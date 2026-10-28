@@ -1,0 +1,71 @@
+// In-memory store that stands in for the backend. Changes last until the page reloads.
+
+import type {
+  AppNotification,
+  ConversationSummary,
+  DivisionFeedback,
+  ExtractedTask,
+  Member,
+  Project,
+  ProjectId,
+  ReportSnapshot,
+  SalaryProfile,
+  Task,
+} from '@/types';
+import * as seed from './data';
+
+export interface CheckInRecord {
+  taskId: string;
+  memberId: string;
+  assignedAgo: string;
+}
+
+export interface MockDb {
+  members: Member[];
+  projects: Project[];
+  projectMembers: Record<ProjectId, string[]>;
+  tasks: Task[];
+  extractedTasks: ExtractedTask[];
+  summaries: Record<ProjectId, ConversationSummary>;
+  divisionFeedback: DivisionFeedback[];
+  notifications: AppNotification[];
+  pendingCheckIns: CheckInRecord[];
+  checkInLog: Array<{ taskId: string; memberId: string; response: string }>;
+  crawlParticipants: Array<{ memberId: string; note: string }>;
+  reportSnapshots: ReportSnapshot[];
+  salaryProfiles: SalaryProfile[];
+  sprint: { initialized: boolean; nextNumber: number };
+  sequence: number;
+}
+
+function createDb(): MockDb {
+  return structuredClone({
+    members: seed.members,
+    projects: seed.projects,
+    projectMembers: seed.projectMembers,
+    tasks: seed.tasks,
+    extractedTasks: seed.extractedTasks,
+    summaries: seed.summaries,
+    divisionFeedback: seed.divisionFeedback,
+    notifications: seed.notifications,
+    pendingCheckIns: seed.pendingCheckIns,
+    checkInLog: [],
+    crawlParticipants: seed.crawlParticipants,
+    reportSnapshots: seed.reportSnapshots,
+    salaryProfiles: seed.salaryProfiles,
+    sprint: { initialized: false, nextNumber: 3 },
+    sequence: 300,
+  });
+}
+
+export const db: MockDb = createDb();
+
+/** Restores the sample data; used by tests. */
+export function resetMockDb(): void {
+  Object.assign(db, createDb());
+}
+
+export function nextId(prefix: string): string {
+  db.sequence += 1;
+  return `${prefix}${db.sequence}`;
+}

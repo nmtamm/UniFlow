@@ -1,0 +1,67 @@
+import { describe, expect, it } from 'vitest';
+import type { ExtractedTask } from '@/types';
+import { dueTag, estimateTokens, pendingCount, visibleExtractedTasks } from './logic';
+
+const base: ExtractedTask = {
+  id: 'e1',
+  projectId: 'P1',
+  title: 'Task',
+  description: '',
+  assigneeId: 'alice',
+  recommendedAssigneeId: 'alice',
+  fitScore: 90,
+  dueDate: '2026-10-18',
+  rationale: '',
+  candidates: [],
+  confirmed: false,
+  memberReady: false,
+};
+
+const tasks: ExtractedTask[] = [
+  base,
+  { ...base, id: 'e2', assigneeId: 'bob', confirmed: true, memberReady: true },
+  { ...base, id: 'e3', projectId: 'P2', assigneeId: 'alice' },
+];
+
+describe('visibleExtractedTasks', () => {
+  it('gives a manager every task in scope', () => {
+    const visible = visibleExtractedTasks(tasks, {
+      role: 'manager',
+      memberId: 'zoe',
+      projectIds: ['P1'],
+    });
+    expect(visible.map((t) => t.id)).toEqual(['e1', 'e2']);
+  });
+
+  it('gives a member only the tasks assigned to them', () => {
+    const visible = visibleExtractedTasks(tasks, {
+      role: 'member',
+      memberId: 'alice',
+      projectIds: ['P1', 'P2'],
+    });
+    expect(visible.map((t) => t.id)).toEqual(['e1', 'e3']);
+  });
+});
+
+describe('pendingCount', () => {
+  it('counts unconfirmed tasks for managers and unready tasks for members', () => {
+    expect(pendingCount(tasks, 'manager')).toBe(2);
+    expect(pendingCount(tasks.slice(1), 'member')).toBe(1);
+  });
+});
+
+describe('dueTag', () => {
+  it('highlights missing and urgent deadlines', () => {
+    expect(dueTag(null, '2026-10-17')).toEqual({ label: 'No due date', tone: 'amber' });
+    expect(dueTag('2026-10-17', '2026-10-17')).toEqual({ label: 'Due today', tone: 'red' });
+    expect(dueTag('2026-10-18', '2026-10-17').tone).toBe('amber');
+    expect(dueTag('2026-10-25', '2026-10-17').tone).toBe('klein');
+  });
+});
+
+describe('estimateTokens', () => {
+  it('charges 20% more tokens for the local Qwen model', () => {
+    expect(estimateTokens('buffer', 'Gemini 1.5 Flash').tokens).toBe(1200);
+    expect(estimateTokens('buffer', 'Qwen2.5-7B').tokens).toBe(1440);
+  });
+});

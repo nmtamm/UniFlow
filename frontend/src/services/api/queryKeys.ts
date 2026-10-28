@@ -1,0 +1,19 @@
+// TanStack Query keys, shared so a mutation in one feature refreshes the views of another.
+export const queryKeys = {
+  members: ['members'] as const,
+  projects: ['projects'] as const,
+  projectMembers: ['projects', 'members'] as const,
+  tasks: ['tasks'] as const,
+  sprintState: ['tasks', 'sprint-state'] as const,
+  extractedTasks: ['extraction', 'tasks'] as const,
+  summaries: ['extraction', 'summaries'] as const,
+  feedback: ['division', 'feedback'] as const,
+  notifications: ['notifications'] as const,
+  checkIn: ['notifications', 'check-in'] as const,
+  snapshots: ['reports', 'snapshots'] as const,
+  salaryProfiles: ['reports', 'salary-profiles'] as const,
+};
+
+export const mutationKeys = {
+  fetchMessages: ['extraction', 'fetch-messages'] as const,
+};

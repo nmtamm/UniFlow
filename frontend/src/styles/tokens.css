@@ -1,0 +1,80 @@
+/* UniFlow "clay" theme, ported from docs/analysis and design/UI_prototype_v1.html.
+   Components use these variables instead of raw colors. */
+:root {
+  --clay-bg: #ebf0f7;
+  --clay-surface: #f4f7fc;
+  --clay-card: #ffffff;
+  --ink: #1e2538;
+  --ink-hover: #2d3748;
+  --ink-secondary: #475569;
+  --muted: #64748b;
+  --muted2: #94a3b8;
+  --on-accent: #ffffff;
+  --border-light: rgba(255, 255, 255, 0.85);
+
+  --primary: #4361ee;
+  --primary-hover: #3651d8;
+  --primary-deep: #3046bc;
+  --primary-light: #ebf0ff;
+  --primary-tint: #f4f7ff;
+  --primary-wash: rgba(67, 97, 238, 0.04);
+  --primary-border: rgba(67, 97, 238, 0.2);
+  --primary-border-strong: rgba(67, 97, 238, 0.4);
+
+  --green: #10b981;
+  --green-light: #e6fbf3;
+  --green-border: rgba(16, 185, 129, 0.2);
+
+  --red: #f43f5e;
+  --red-light: #ffe4e8;
+  --red-border: rgba(244, 63, 94, 0.2);
+
+  --amber: #f59e0b;
+  --amber-ink: #b45309;
+  --amber-light: #fef3c7;
+  --amber-border: rgba(245, 158, 11, 0.25);
+
+  --purple: #7c3aed;
+  --purple-light: #f3e8ff;
+  --purple-border: rgba(124, 58, 237, 0.2);
+
+  --surface2: #e8eef8;
+  --kanban-col: #f8fafd;
+  --unread-bg: #f6f9ff;
+  --border: rgba(215, 226, 242, 0.85);
+  --border2: rgba(230, 238, 248, 0.85);
+  --border-subtle: rgba(215, 226, 242, 0.7);
+  --overlay: rgba(30, 37, 56, 0.45);
+  --glass: rgba(255, 255, 255, 0.82);
+  --glass-soft: rgba(255, 255, 255, 0.65);
+  --on-accent-soft: rgba(255, 255, 255, 0.18);
+  --on-accent-line: rgba(255, 255, 255, 0.22);
+
+  --sans: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;
+  --mono: 'IBM Plex Mono', 'Courier New', monospace;
+
+  --shadow-subtle: 0 2px 6px rgba(30, 37, 56, 0.04);
+  --shadow-card:
+    0 10px 25px -4px rgba(30, 37, 56, 0.08), 0 2px 6px -1px rgba(30, 37, 56, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95);
+  --shadow-card-sm:
+    0 4px 12px -2px rgba(30, 37, 56, 0.06), 0 1px 3px rgba(30, 37, 56, 0.03),
+    inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-pill: 0 2px 6px rgba(30, 37, 56, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.85);
+  --shadow-inset: inset 0 2px 4px rgba(30, 37, 56, 0.06), inset 0 -1px 2px rgba(255, 255, 255, 0.9);
+  --shadow-popover: 0 16px 36px rgba(30, 37, 56, 0.14);
+  --shadow-modal: 0 20px 50px rgba(30, 37, 56, 0.18);
+  --shadow-btn-primary: 0 4px 14px rgba(67, 97, 238, 0.32), inset 0 1px 0 rgba(255, 255, 255, 0.4);
+  --shadow-btn-ghost: 0 2px 6px rgba(30, 37, 56, 0.05), inset 0 1px 0 rgba(255, 255, 255, 0.9);
+  --shadow-btn-dark: 0 2px 8px rgba(30, 37, 56, 0.18);
+  --shadow-btn-green: 0 2px 8px rgba(16, 185, 129, 0.25);
+  --shadow-btn-amber: 0 2px 8px rgba(245, 158, 11, 0.25);
+  --shadow-btn-red: 0 2px 8px rgba(244, 63, 94, 0.25);
+  --shadow-focus: 0 0 0 3px rgba(67, 97, 238, 0.16);
+  --shadow-glow: 0 4px 14px rgba(67, 97, 238, 0.12);
+
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-xl: 20px;
+}
