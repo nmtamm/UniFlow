@@ -2,33 +2,17 @@
   {
     "chat_id": -5523802673,
     "chat_title": "test",
-    "message_id": 7,
+    "message_id": 40,
     "user_id": 8813585574,
-    "text": "hello",
-    "date": "2026-10-26T03:53:55+00:00"
-  },
-  {
-    "chat_id": -5523802673,
-    "chat_title": "test",
-    "message_id": 8,
-    "user_id": 8813585574,
-    "text": "hello",
-    "date": "2026-10-26T03:53:56+00:00"
-  },
-  {
-    "chat_id": -5523802673,
-    "chat_title": "test",
-    "message_id": 9,
-    "user_id": 8813585574,
-    "text": "test 1",
-    "date": "2026-10-26T03:54:10+00:00"
-  },
-  {
-    "chat_id": -5523802673,
-    "chat_title": "test",
-    "message_id": 10,
-    "user_id": 8813585574,
-    "text": "test 2",
-    "date": "2026-10-26T03:54:12+00:00"
+    "text": "",
+    "date": "2026-10-28T20:40:03+00:00",
+    "attachments": [
+      {
+        "file_id": "BQACAgUAAxkBAAMoauJdo7h4yYitdgYdVtMhzjp1fYUAAjshAAJkCRFX-vjyF4s-vaA9BA",
+        "file_unique_id": "AgADOyEAAmQJEVc",
+        "file_type": "Document",
+        "file_name": "add_project.png"
+      }
+    ]
   }
 ]
