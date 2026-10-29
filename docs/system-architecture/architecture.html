@@ -4637,30 +4637,54 @@ globalThis["mermaid"] = globalThis.__esbuild_esm_mermaid_nm["mermaid"].default;
 <h3 id="33-development-view">3.3. DEVELOPMENT VIEW </h3>
 <p>The Development View describes the static organization of software modules, source code packages, build artifacts, and dependency governance rules within the development environment.</p>
 <h4 id="331-package-diagram-source-code-hierarchy--dependency-inversion">3.3.1. Package Diagram (Source Code Hierarchy &amp; Dependency Inversion) </h4>
-<p>The Package Diagram captures the internal package layout of both the Frontend and Backend codebases, emphasizing the <strong>Dependency Inversion Principle (DIP)</strong> where application services and infrastructure adapters both depend on abstract ports rather than on concrete driver implementations.</p>
+<p>The Package Diagram captures the internal package layout of both the Frontend and Backend codebases. The Frontend adopts a <strong>Feature-Driven (Vertical Slice) Architecture</strong> that encapsulates cohesive business domain logic into modular feature packages, while the Backend adheres to the <strong>Dependency Inversion Principle (DIP)</strong> via Hexagonal Lite (Ports &amp; Adapters) where application services and infrastructure adapters both depend on abstract boundary interfaces rather than on concrete driver implementations.</p>
 <div class="mermaid">flowchart TB
     %% STYLING
     classDef pkg fill:#F8FAFC,stroke:#334155,stroke-width:2px,color:#0F172A;
+    classDef shellpkg fill:#EFF6FF,stroke:#2563EB,stroke-width:1.5px,color:#1E3A8A;
+    classDef featpkg fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F;
+    classDef sharedpkg fill:#F1F5F9,stroke:#475569,stroke-width:1.5px,color:#1E293B;
     classDef subpkg fill:#EFF6FF,stroke:#2563EB,stroke-width:1.5px,color:#1E3A8A;
     classDef portpkg fill:#FAF5FF,stroke:#9333EA,stroke-width:1.5px,stroke-dasharray: 4 4,color:#581C87;
     classDef adaptpkg fill:#FEF2F2,stroke:#DC2626,stroke-width:1.5px,color:#7F1D1D;
 
-    subgraph FRONTEND["Package: frontend (React 18 + TypeScript)"]
+    subgraph FRONTEND["Package: src/frontend (Feature-Driven Architecture)"]
         direction TB
-        F_MAIN["app/main&lt;br/&gt;(Vite Entrypoint &amp; Router)"]:::subpkg
-        F_VIEWS["views&lt;br/&gt;(Kanban, Settings, ...)"]:::subpkg
-        F_COMP["components&lt;br/&gt;(KanbanBoard, Modals, Common)"]:::subpkg
-        F_STORES["stores&lt;br/&gt;(Zustand State Stores)"]:::subpkg
-        F_API["api&lt;br/&gt;(TanStack Query &amp; Axios)"]:::subpkg
-        F_TYPES["types&lt;br/&gt;(TypeScript Contracts &amp; DTOs)"]:::subpkg
 
-        F_MAIN --&gt; F_VIEWS
-        F_VIEWS --&gt; F_COMP
-        F_VIEWS --&gt; F_STORES
-        F_VIEWS --&gt; F_API
+        subgraph F_SHELL["1. Application Shell &amp; Routing"]
+            direction TB
+            F_APP["app/&lt;br/&gt;(main.tsx, AppShell, Router, Providers)"]:::shellpkg
+            F_PAGES["pages/&lt;br/&gt;(Auth, Dashboard, Tasks, Extraction, Reports)"]:::shellpkg
+        end
+
+        subgraph F_FEATURES["2. Feature-Driven Slices (features/*)"]
+            direction TB
+            FEAT_AUTH["auth&lt;br/&gt;(Login, Register, Demo Roles)"]:::featpkg
+            FEAT_PROJ["projects&lt;br/&gt;(Project Switcher, Integrations)"]:::featpkg
+            FEAT_TASK["tasks&lt;br/&gt;(Kanban Board, Sprints, Rework)"]:::featpkg
+            FEAT_EXTR["extraction&lt;br/&gt;(Chat Ingest, AI Task Division)"]:::featpkg
+            FEAT_CAL["calendar&lt;br/&gt;(Deadlines, Day Details)"]:::featpkg
+            FEAT_REP["reports&lt;br/&gt;(Analytics, Velocity, Salary, Export)"]:::featpkg
+            FEAT_NOTIF["notifications&lt;br/&gt;(Drawer, Check-in, Monitor)"]:::featpkg
+        end
+
+        subgraph F_SHARED["3. Shared Foundation &amp; Infrastructure"]
+            direction TB
+            F_COMP["components/&lt;br/&gt;(ui, layout, modals)"]:::sharedpkg
+            F_SERVICES["services/api/&lt;br/&gt;(TanStack Query, HTTP Client)"]:::shellpkg
+            F_HOOKS["hooks/&lt;br/&gt;(useRole, useSession, useModals)"]:::sharedpkg
+            F_TYPES["types/ &amp; utils/ &amp; styles/&lt;br/&gt;(Contracts, Pure Helpers, Tokens)"]:::sharedpkg
+        end
+
+        F_APP --&gt; F_PAGES
+        F_PAGES --&gt; F_FEATURES
+        F_FEATURES --&gt; F_COMP
+        F_FEATURES --&gt; F_SERVICES
+        F_FEATURES --&gt; F_HOOKS
+        F_FEATURES --&gt; F_TYPES
         F_COMP --&gt; F_TYPES
-        F_STORES --&gt; F_TYPES
-        F_API --&gt; F_TYPES
+        F_SERVICES --&gt; F_TYPES
+        F_HOOKS --&gt; F_TYPES
     end
 
     subgraph BACKEND["Package: backend.app (FastAPI Core)"]
@@ -4686,8 +4710,54 @@ globalThis["mermaid"] = globalThis.__esbuild_esm_mermaid_nm["mermaid"].default;
         B_ADAPTERS --&gt; B_SCHEMAS
     end
 
-    F_API -.-&gt;|HTTP REST JSON - Bearer JWT| B_API
-</div><hr>
+    F_SERVICES -.-&gt;|HTTP REST JSON - Bearer JWT| B_API
+</div><h5 id="feature-driven-package-architecture-srcfrontend">Feature-Driven Package Architecture (<code>src/frontend</code>) </h5>
+<p>The frontend application (<code>src/frontend</code>) is organized using a <strong>Feature-Driven (Vertical Slice) Package Hierarchy</strong> that groups user workflows, view components, local state, and business domain logic by distinct capabilities rather than technical roles:</p>
+<ol>
+<li>
+<p><strong>Application Shell &amp; Routing Layer (<code>src/app/</code>, <code>src/pages/</code>, <code>src/main.tsx</code>):</strong></p>
+<ul>
+<li><strong><code>main.tsx</code> &amp; <code>app/App.tsx</code>:</strong> Vite application bootstrapping, stylesheet inclusion (<code>styles/tokens.css</code>, <code>styles/global.css</code>), and root provider mounting.</li>
+<li><strong><code>app/router/</code> (<code>routes.tsx</code>, <code>RequireAuth.tsx</code>):</strong> Client-side route declarations and authorization route guards verifying authentication state before displaying private routes.</li>
+<li><strong><code>app/providers/</code>:</strong> Cross-cutting React Context providers managing authentication session (<code>SessionProvider</code>), active project scope (<code>ProjectScopeProvider</code>), notification toasts (<code>ToastProvider</code>), and application-wide modal dialogs (<code>ModalsProvider</code>).</li>
+<li><strong><code>app/layouts/</code> (<code>AppShell.tsx</code>):</strong> Unified responsive layout shell featuring the top navigation bar, collapsible sidebar navigation, role indicator, and content outlet.</li>
+<li><strong><code>pages/</code> (<code>Auth</code>, <code>Dashboard</code>, <code>Extraction</code>, <code>Tasks</code>, <code>Reports</code>):</strong> Thin routable page components that serve as layout orchestrators, assembling one or more feature modules into coherent route views.</li>
+</ul>
+</li>
+<li>
+<p><strong>Feature-Driven Domain Slices (<code>src/features/*</code>):</strong><br>
+Each vertical feature package operates as a self-contained module exposing its public contract through an explicit <code>index.ts</code> barrier:</p>
+<ul>
+<li><strong><code>features/auth/</code>:</strong> User authentication screens, demo role quick-switching (<code>Manager</code> vs. <code>Member</code>), and token persistence.</li>
+<li><strong><code>features/projects/</code>:</strong> Project switcher dropdown, multi-tenant workspace context, project creation dialogs, and external chat workspace linking (Discord bot token / Telegram group integration).</li>
+<li><strong><code>features/tasks/</code>:</strong> Kanban task board with drag-and-drop column states (<code>To do</code>, <code>In progress</code>, <code>In review</code>, <code>Done</code>), sprint selector, task cards, rework cycle tracking, and task detail creation/editing dialogs.</li>
+<li><strong><code>features/extraction/</code>:</strong> Raw chat transcript ingestion from Discord/Telegram, automated AI message summarization, candidate task proposal review, and interactive AI task division modals.</li>
+<li><strong><code>features/calendar/</code>:</strong> Interactive deadline and milestone calendar with monthly/weekly views and day-detail schedule drawers.</li>
+<li><strong><code>features/reports/</code>:</strong> Analytics dashboard visualizing velocity charts, rework ratios, workload distribution, risk indicators, salary review audits, and multi-format exports (Markdown, CSV, LaTeX).</li>
+<li><strong><code>features/notifications/</code>:</strong> Side drawer notification center, activity check-in prompts, and sidebar monitor status badges.</li>
+</ul>
+</li>
+<li>
+<p><strong>Shared Foundation &amp; Infrastructure Layer:</strong></p>
+<ul>
+<li><strong><code>components/</code> (<code>ui/</code>, <code>layout/</code>, <code>modals/</code>):</strong> Reusable design system atoms and layout shells (Button, Tag, Avatar, Panel, StatTile, Segmented, StepTabs, Icon, Toast, Modal, Drawer) styled via CSS theme tokens.</li>
+<li><strong><code>services/api/</code> (<code>client.ts</code>, <code>queryKeys.ts</code>, domain endpoints):</strong> Centralized HTTP REST data client and TanStack Query hooks. Acts as the <strong>sole authorized gateway</strong> for frontend-to-backend communication. Supported by <code>services/mock/</code> for standalone local evaluation.</li>
+<li><strong><code>hooks/</code>:</strong> Shared custom React hooks (<code>useRole</code>, <code>useSession</code>, <code>useProjectScope</code>, <code>useModals</code>, <code>useToast</code>, <code>useWorkspace</code>).</li>
+<li><strong><code>types/</code>:</strong> Global TypeScript data transfer objects (DTOs), database entity representations, and enum definitions.</li>
+<li><strong><code>utils/</code>:</strong> Pure algorithmic helpers for date manipulations (<code>date.ts</code>), task filtering and status mapping (<code>task.ts</code>), format converters, and download generation (<code>download.ts</code>).</li>
+<li><strong><code>styles/</code>:</strong> Global CSS custom property definitions (<code>tokens.css</code>) defining the UniFlow Clay theme and base element rules (<code>global.css</code>).</li>
+</ul>
+</li>
+</ol>
+<h5 id="package-dependency--boundary-governance-rules">Package Dependency &amp; Boundary Governance Rules </h5>
+<p>To preserve loose coupling and avoid architectural erosion, the frontend package hierarchy enforces four architectural invariants (guarded by ESLint):</p>
+<ul>
+<li><strong>Strict Feature Encapsulation:</strong> A feature package is never permitted to import internal implementation files from another feature package (<code>@/features/&lt;feature&gt;/*</code>). Any cross-feature interaction must route through the feature's public <code>index.ts</code> or be hoisted to shared providers / pages.</li>
+<li><strong>Data Access Boundary:</strong> UI components and features must never execute direct network calls or import sample/mock database state (<code>@/services/mock</code>). All data fetching and cache invalidations are routed through <code>@/services/api</code> using query key factory conventions.</li>
+<li><strong>Thin Route Pages:</strong> Pages contain minimal logic; they exclusively compose features, supply layout scaffolding, and route parameters.</li>
+<li><strong>Strict Directionality:</strong> Dependencies flow strictly downward from Application Shell -&gt; Pages -&gt; Features -&gt; Shared Components / Services -&gt; Foundation Types &amp; Utilities.</li>
+</ul>
+<hr>
 <h4 id="332-implementation-component-diagram-runtime--build-artifacts">3.3.2. Implementation Component Diagram (Runtime &amp; Build Artifacts) </h4>
 <p>The Implementation Component Diagram illustrates the physical and compiled software artifacts produced by build toolchains, their embedded third-party runtime dependencies, and their connections to persistence storage drivers.</p>
 <div class="mermaid">flowchart TB

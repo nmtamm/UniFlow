@@ -1,8 +1,31 @@
 import './ui.css';
 
 export { Avatar } from './Avatar';
-export { Button, type ButtonVariant } from './Button';
+export { Button, type ButtonVariant, type ButtonSize, buttonVariants } from './Button';
 export { Icon, type IconName } from './Icon';
+export {
+  Dialog,
+  DialogPortal,
+  DialogOverlay,
+  DialogClose,
+  DialogTrigger,
+  DialogContent,
+  DialogHeader,
+  DialogFooter,
+  DialogTitle,
+  DialogDescription,
+} from './dialog';
+export {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuCheckboxItem,
+  DropdownMenuRadioItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuGroup,
+} from './dropdown-menu';
 export { EmptyState, Panel, PullQuote } from './Panel';
 export { RichText } from './RichText';
 export { Segmented } from './Segmented';

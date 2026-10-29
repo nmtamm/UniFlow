@@ -240,32 +240,56 @@ The Development View describes the static organization of software modules, sour
 
 #### 3.3.1. Package Diagram (Source Code Hierarchy & Dependency Inversion)
 
-The Package Diagram captures the internal package layout of both the Frontend and Backend codebases, emphasizing the **Dependency Inversion Principle (DIP)** where application services and infrastructure adapters both depend on abstract ports rather than on concrete driver implementations.
+The Package Diagram captures the internal package layout of both the Frontend and Backend codebases. The Frontend adopts a **Feature-Driven (Vertical Slice) Architecture** that encapsulates cohesive business domain logic into modular feature packages, while the Backend adheres to the **Dependency Inversion Principle (DIP)** via Hexagonal Lite (Ports & Adapters) where application services and infrastructure adapters both depend on abstract boundary interfaces rather than on concrete driver implementations.
 
 ```mermaid
 flowchart TB
     %% STYLING
     classDef pkg fill:#F8FAFC,stroke:#334155,stroke-width:2px,color:#0F172A;
+    classDef shellpkg fill:#EFF6FF,stroke:#2563EB,stroke-width:1.5px,color:#1E3A8A;
+    classDef featpkg fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F;
+    classDef sharedpkg fill:#F1F5F9,stroke:#475569,stroke-width:1.5px,color:#1E293B;
     classDef subpkg fill:#EFF6FF,stroke:#2563EB,stroke-width:1.5px,color:#1E3A8A;
     classDef portpkg fill:#FAF5FF,stroke:#9333EA,stroke-width:1.5px,stroke-dasharray: 4 4,color:#581C87;
     classDef adaptpkg fill:#FEF2F2,stroke:#DC2626,stroke-width:1.5px,color:#7F1D1D;
 
-    subgraph FRONTEND["Package: frontend (React 18 + TypeScript)"]
+    subgraph FRONTEND["Package: src/frontend (Feature-Driven Architecture)"]
         direction TB
-        F_MAIN["app/main<br/>(Vite Entrypoint & Router)"]:::subpkg
-        F_VIEWS["views<br/>(Kanban, Settings, ...)"]:::subpkg
-        F_COMP["components<br/>(KanbanBoard, Modals, Common)"]:::subpkg
-        F_STORES["stores<br/>(Zustand State Stores)"]:::subpkg
-        F_API["api<br/>(TanStack Query & Axios)"]:::subpkg
-        F_TYPES["types<br/>(TypeScript Contracts & DTOs)"]:::subpkg
 
-        F_MAIN --> F_VIEWS
-        F_VIEWS --> F_COMP
-        F_VIEWS --> F_STORES
-        F_VIEWS --> F_API
+        subgraph F_SHELL["1. Application Shell & Routing"]
+            direction TB
+            F_APP["app/<br/>(main.tsx, AppShell, Router, Providers)"]:::shellpkg
+            F_PAGES["pages/<br/>(Auth, Dashboard, Tasks, Extraction, Reports)"]:::shellpkg
+        end
+
+        subgraph F_FEATURES["2. Feature-Driven Slices (features/*)"]
+            direction TB
+            FEAT_AUTH["auth<br/>(Login, Register, Demo Roles)"]:::featpkg
+            FEAT_PROJ["projects<br/>(Project Switcher, Integrations)"]:::featpkg
+            FEAT_TASK["tasks<br/>(Kanban Board, Sprints, Rework)"]:::featpkg
+            FEAT_EXTR["extraction<br/>(Chat Ingest, AI Task Division)"]:::featpkg
+            FEAT_CAL["calendar<br/>(Deadlines, Day Details)"]:::featpkg
+            FEAT_REP["reports<br/>(Analytics, Velocity, Salary, Export)"]:::featpkg
+            FEAT_NOTIF["notifications<br/>(Drawer, Check-in, Monitor)"]:::featpkg
+        end
+
+        subgraph F_SHARED["3. Shared Foundation & Infrastructure"]
+            direction TB
+            F_COMP["components/<br/>(ui, layout, modals)"]:::sharedpkg
+            F_SERVICES["services/api/<br/>(TanStack Query, HTTP Client)"]:::shellpkg
+            F_HOOKS["hooks/<br/>(useRole, useSession, useModals)"]:::sharedpkg
+            F_TYPES["types/ & utils/ & styles/<br/>(Contracts, Pure Helpers, Tokens)"]:::sharedpkg
+        end
+
+        F_APP --> F_PAGES
+        F_PAGES --> F_FEATURES
+        F_FEATURES --> F_COMP
+        F_FEATURES --> F_SERVICES
+        F_FEATURES --> F_HOOKS
+        F_FEATURES --> F_TYPES
         F_COMP --> F_TYPES
-        F_STORES --> F_TYPES
-        F_API --> F_TYPES
+        F_SERVICES --> F_TYPES
+        F_HOOKS --> F_TYPES
     end
 
     subgraph BACKEND["Package: backend.app (FastAPI Core)"]
@@ -291,8 +315,45 @@ flowchart TB
         B_ADAPTERS --> B_SCHEMAS
     end
 
-    F_API -.->|HTTP REST JSON - Bearer JWT| B_API
+    F_SERVICES -.->|HTTP REST JSON - Bearer JWT| B_API
 ```
+
+##### Feature-Driven Package Architecture (`src/frontend`)
+
+The frontend application (`src/frontend`) is organized using a **Feature-Driven (Vertical Slice) Package Hierarchy** that groups user workflows, view components, local state, and business domain logic by distinct capabilities rather than technical roles:
+
+1. **Application Shell & Routing Layer (`src/app/`, `src/pages/`, `src/main.tsx`):**
+   - **`main.tsx` & `app/App.tsx`:** Vite application bootstrapping, stylesheet inclusion (`styles/tokens.css`, `styles/tailwind.css`, `styles/global.css`), and root provider mounting.
+   - **`app/router/` (`routes.tsx`, `RequireAuth.tsx`):** Client-side route declarations and authorization route guards verifying authentication state before displaying private routes.
+   - **`app/providers/`:** Cross-cutting React Context providers managing authentication session (`SessionProvider`), active project scope (`ProjectScopeProvider`), notification toasts (`ToastProvider`), and application-wide modal dialogs (`ModalsProvider`).
+   - **`app/layouts/` (`AppShell.tsx`):** Unified responsive layout shell featuring the top navigation bar, collapsible sidebar navigation, role indicator, and content outlet.
+   - **`pages/` (`Auth`, `Dashboard`, `Extraction`, `Tasks`, `Reports`):** Thin routable page components that serve as layout orchestrators, assembling one or more feature modules into coherent route views.
+
+2. **Feature-Driven Domain Slices (`src/features/*`):**
+   Each vertical feature package operates as a self-contained module exposing its public contract through an explicit `index.ts` barrier:
+   - **`features/auth/`:** User authentication screens, demo role quick-switching (`Manager` vs. `Member`), and token persistence.
+   - **`features/projects/`:** Project switcher dropdown, multi-tenant workspace context, project creation dialogs, and external chat workspace linking (Discord bot token / Telegram group integration).
+   - **`features/tasks/`:** Kanban task board with drag-and-drop column states (`To do`, `In progress`, `In review`, `Done`), sprint selector, task cards, rework cycle tracking, and task detail creation/editing dialogs.
+   - **`features/extraction/`:** Raw chat transcript ingestion from Discord/Telegram, automated AI message summarization, candidate task proposal review, and interactive AI task division modals.
+   - **`features/calendar/`:** Interactive deadline and milestone calendar with monthly/weekly views and day-detail schedule drawers.
+   - **`features/reports/`:** Analytics dashboard visualizing velocity charts, rework ratios, workload distribution, risk indicators, salary review audits, and multi-format exports (Markdown, CSV, LaTeX).
+   - **`features/notifications/`:** Side drawer notification center, activity check-in prompts, and sidebar monitor status badges.
+
+3. **Shared Foundation & Infrastructure Layer:**
+   - **`components/` (`ui/`, `layout/`, `modals/`):** Reusable design system atoms and layout shells (Button with CVA & Radix Slot, Dialog, DropdownMenu, Avatar, Tag, Panel, StatTile, Segmented, StepTabs, Icon powered by Lucide, Toast, Modal, Drawer) styled via Tailwind CSS utility classes, Radix UI accessibility primitives, and clay theme tokens.
+   - **`services/api/` (`client.ts`, `queryKeys.ts`, domain endpoints):** Centralized HTTP REST data client and TanStack Query hooks. Acts as the **sole authorized gateway** for frontend-to-backend communication. Supported by `services/mock/` for standalone local evaluation.
+   - **`hooks/`:** Shared custom React hooks (`useRole`, `useSession`, `useProjectScope`, `useModals`, `useToast`, `useWorkspace`).
+   - **`types/`:** Global TypeScript data transfer objects (DTOs), database entity representations, and enum definitions.
+   - **`utils/`:** Pure algorithmic helpers for date manipulations (`date.ts`), task filtering and status mapping (`task.ts`), format converters, class merging (`cn.ts` via `clsx` + `tailwind-merge`), and download generation (`download.ts`).
+   - **`styles/`:** Global CSS custom property definitions (`tokens.css`) defining the UniFlow Clay theme, the Tailwind CSS entrypoint (`tailwind.css`), and base element rules (`global.css`), seamlessly bridged into `tailwind.config.ts`.
+
+##### Package Dependency & Boundary Governance Rules
+
+To preserve loose coupling and avoid architectural erosion, the frontend package hierarchy enforces four architectural invariants (guarded by ESLint):
+- **Strict Feature Encapsulation:** A feature package is never permitted to import internal implementation files from another feature package (`@/features/<feature>/*`). Any cross-feature interaction must route through the feature's public `index.ts` or be hoisted to shared providers / pages.
+- **Data Access Boundary:** UI components and features must never execute direct network calls or import sample/mock database state (`@/services/mock`). All data fetching and cache invalidations are routed through `@/services/api` using query key factory conventions.
+- **Thin Route Pages:** Pages contain minimal logic; they exclusively compose features, supply layout scaffolding, and route parameters.
+- **Strict Directionality:** Dependencies flow strictly downward from Application Shell -> Pages -> Features -> Shared Components / Services -> Foundation Types & Utilities.
 
 ---
 
