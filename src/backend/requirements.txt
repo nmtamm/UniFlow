@@ -1,0 +1,8 @@
+fastapi
+uvicorn
+dotenv
+telegram
+python-telegram-bot
+discord
+pyodbc
+pandas
