@@ -3,6 +3,7 @@ import { MemoryRouter, useRoutes } from 'react-router-dom';
 import { createQueryClient } from '@/app/queryClient';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { routes } from '@/app/router/routes';
+import { useSessionStore } from '@/stores/sessionStore';
 import type { Role, Session } from '@/types';
 import { db } from '@/services/mock';
 
@@ -16,6 +17,9 @@ export function renderApp(path: string, signedInAs?: Role | Session) {
         ? { role: signedInAs, member: db.members.find((m) => m.id === DEMO[signedInAs])! }
         : signedInAs;
     localStorage.setItem('uniflow.session', JSON.stringify(session));
+    useSessionStore.getState().setSession(session);
+  } else {
+    useSessionStore.getState().syncFromStorage();
   }
   return render(
     <AppProviders queryClient={createQueryClient()}>

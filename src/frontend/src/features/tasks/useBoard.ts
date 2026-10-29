@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
-import type { NewTaskInput, TaskStatus } from '@/types';
+import type { NewTaskInput, Task, TaskStatus } from '@/types';
 
 export function useTasks() {
   return useQuery({ queryKey: queryKeys.tasks, queryFn: api.tasks.listTasks });
@@ -23,10 +23,35 @@ function useBoardMutation<TInput, TResult>(fn: (input: TInput) => Promise<TResul
 }
 
 export function useTaskActions() {
-  return {
-    move: useBoardMutation((v: { taskId: string; status: TaskStatus }) =>
+  const queryClient = useQueryClient();
+
+  const move = useMutation({
+    mutationFn: (v: { taskId: string; status: TaskStatus }) =>
       api.tasks.updateTaskStatus(v.taskId, v.status),
-    ),
+    onMutate: ({ taskId, status }) => {
+      const previousTasks = queryClient.getQueryData<Task[]>(queryKeys.tasks);
+
+      queryClient.setQueryData<Task[]>(queryKeys.tasks, (old = []) =>
+        old.map((t) => (t.id === taskId ? { ...t, status } : t)),
+      );
+
+      queryClient.cancelQueries({ queryKey: queryKeys.tasks });
+
+      return { previousTasks };
+    },
+    onError: (_err, _newStatus, context) => {
+      if (context?.previousTasks) {
+        queryClient.setQueryData(queryKeys.tasks, context.previousTasks);
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+    },
+  });
+
+  return {
+    move,
     requestRework: useBoardMutation(api.tasks.requestRework),
     create: useBoardMutation((input: NewTaskInput) => api.tasks.createTask(input)),
     autoOrderSprints: useBoardMutation(api.tasks.autoOrderSprints),

@@ -1,12 +1,13 @@
-import { useMemo, useState } from 'react';
+import { useMemo } from 'react';
 import { Segmented, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useScopeMembers } from '@/hooks/useWorkspace';
+import { useTaskBoardStore } from '@/stores/taskBoardStore';
 import type { TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
-import { DEFAULT_FILTERS, filterBoardTasks, groupTasks, sprintNames, type GroupBy } from './logic';
+import { filterBoardTasks, groupTasks, sprintNames, type GroupBy } from './logic';
 import { useSprintState, useTasks } from './useBoard';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
@@ -22,8 +23,10 @@ export function TaskBoardView() {
   const members = useScopeMembers();
   const { data: allTasks = [], isLoading } = useTasks();
   const { data: sprintState } = useSprintState();
-  const [filters, setFilters] = useState(DEFAULT_FILTERS);
-  const [groupBy, setGroupBy] = useState<GroupBy>('none');
+  const filters = useTaskBoardStore((s) => s.filters);
+  const setFilters = useTaskBoardStore((s) => s.setFilters);
+  const groupBy = useTaskBoardStore((s) => s.groupBy);
+  const setGroupBy = useTaskBoardStore((s) => s.setGroupBy);
 
   const visible = useMemo(
     () => filterBoardTasks(allTasks, { role, memberId: member.id, projectIds }, filters),
@@ -48,13 +51,14 @@ export function TaskBoardView() {
 
   return (
     <>
-      <div className="board-toolbar">
-        <div className="row">
-          <span className="toolbar-label">Filter:</span>
+      <div className="bg-clay-surface border-b border-border px-4 md:px-6 py-2.5 flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
           <select
             aria-label="Filter by member"
             value={isManager ? filters.assigneeId : member.id}
             disabled={!isManager}
+            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary disabled:text-muted disabled:bg-clay-surface disabled:cursor-not-allowed"
             onChange={(e) => setFilters((f) => ({ ...f, assigneeId: e.target.value }))}
           >
             {isManager ? (
@@ -74,6 +78,7 @@ export function TaskBoardView() {
           <select
             aria-label="Filter by status"
             value={filters.status}
+            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary"
             onChange={(e) =>
               setFilters((f) => ({ ...f, status: e.target.value as TaskStatus | 'ALL' }))
             }
@@ -88,6 +93,7 @@ export function TaskBoardView() {
           <select
             aria-label="Filter by sprint"
             value={filters.sprint}
+            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary"
             onChange={(e) => setFilters((f) => ({ ...f, sprint: e.target.value }))}
           >
             <option value="ALL">All sprints</option>
@@ -99,8 +105,8 @@ export function TaskBoardView() {
             <option value="NONE">Unsprinted</option>
           </select>
         </div>
-        <div className="row">
-          <span className="toolbar-label">Group by:</span>
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="text-xs font-semibold text-ink-secondary">Group by:</span>
           <Segmented
             options={GROUP_OPTIONS}
             value={groupBy}
@@ -110,31 +116,35 @@ export function TaskBoardView() {
         </div>
       </div>
 
-      <div className="board-hint">
-        <div className="row">
-          <span className="board-hint-flow">
+      <div className="px-4 md:px-6 pt-2 flex items-center justify-between flex-wrap gap-2 text-xs text-muted">
+        <div className="flex items-center gap-2 flex-wrap">
+          <span className="inline-flex items-center gap-1.5 before:content-[''] before:w-1.5 before:h-1.5 before:rounded-full before:bg-primary font-medium text-ink">
             4-stage flow (To do → In progress → In review → Done)
           </span>
-          <span style={{ color: 'var(--border)' }}>|</span>
+          <span className="text-border">|</span>
           <span>
             {isManager
-              ? 'Manager: can auto-assign tasks, organize sprints, approve reviews & request rework'
-              : 'Member: start tasks, submit to review & track personal tasks (sprints and review approval are managed by the manager)'}
+              ? 'Manager: drag cards or use action buttons · approve reviews & request rework'
+              : 'Member: drag cards or start tasks, submit to review & track personal tasks (sprints and review approval managed by manager)'}
           </span>
         </div>
-        <span className="sprint-indicator">{sprintText}</span>
+        <span className="font-semibold text-primary">{sprintText}</span>
       </div>
 
-      <div className="board-viewport">
-        {isLoading && <div className="text-muted">Loading board…</div>}
+      <div className="flex-1 px-4 md:px-6 pb-6 pt-4">
+        {isLoading && <div className="text-muted text-xs">Loading board…</div>}
         {!isLoading &&
           (groupBy === 'none' ? (
             <KanbanColumns tasks={visible} allTasks={allTasks} />
           ) : (
             groups.map((group) => (
-              <section key={group.name} className="swimlane" aria-label={group.name}>
-                <div className="swimlane-header">
-                  <div className="swimlane-title">
+              <section
+                key={group.name}
+                className="bg-white/65 backdrop-blur-sm rounded-2xl p-4 md:p-[18px] border border-border mb-4"
+                aria-label={group.name}
+              >
+                <div className="flex items-center justify-between mb-3 pb-2 border-b border-border gap-2 flex-wrap">
+                  <div className="text-[13.5px] font-bold text-ink flex items-center gap-2">
                     <Tag tone="klein">{groupBy === 'time' ? 'Time group' : 'Purpose group'}</Tag>
                     <span>{group.name}</span>
                   </div>

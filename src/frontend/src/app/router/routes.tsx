@@ -9,6 +9,7 @@ import { AppShell } from '../layouts/AppShell';
 import { RequireAuth } from './RequireAuth';
 
 export const routes: RouteObject[] = [
+  { path: '/', element: <Navigate to="/dashboard" replace /> },
   { path: '/login', element: <AuthPage mode="login" /> },
   { path: '/register', element: <AuthPage mode="register" /> },
   { path: '/logged-out', element: <LogoutPage /> },

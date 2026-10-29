@@ -1,12 +1,5 @@
-import { createContext, useContext } from 'react';
-import type { ProjectId } from '@/types';
-
-/** App-wide dialogs that several pages or features can open. */
-export type ModalRequest =
-  | { id: 'aiSummary' }
-  | { id: 'checkIn' }
-  | { id: 'taskDivision'; feedbackNote?: string }
-  | { id: 'addProject'; confirmRolesFor?: ProjectId };
+import { useModalsStore, type ModalRequest } from '@/stores/modalsStore';
+export type { ModalRequest };
 
 export interface ModalsContextValue {
   modal: ModalRequest | null;
@@ -16,10 +9,11 @@ export interface ModalsContextValue {
   setDrawerOpen: (open: boolean) => void;
 }
 
-export const ModalsContext = createContext<ModalsContextValue | null>(null);
-
 export function useModals(): ModalsContextValue {
-  const value = useContext(ModalsContext);
-  if (!value) throw new Error('useModals must be used inside ModalsProvider');
-  return value;
+  const modal = useModalsStore((s) => s.modal);
+  const openModal = useModalsStore((s) => s.openModal);
+  const closeModal = useModalsStore((s) => s.closeModal);
+  const drawerOpen = useModalsStore((s) => s.drawerOpen);
+  const setDrawerOpen = useModalsStore((s) => s.setDrawerOpen);
+  return { modal, openModal, closeModal, drawerOpen, setDrawerOpen };
 }
