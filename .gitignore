@@ -1,3 +1,7 @@
 .venv/
 .env
+.env.*
+!.env.sample
+__pycache__/
+*.pyc
 draft/
