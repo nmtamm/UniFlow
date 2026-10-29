@@ -27,15 +27,15 @@ BEGIN
 END;
 
 -- 3. project_member Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'project_member')
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Project_Member')
 BEGIN
-    CREATE TABLE [project_member] (
+    CREATE TABLE [Project_Member] (
         [project_id] INT NOT NULL,
         [user_id] INT NOT NULL,
         [messaging_account_id] NVARCHAR(100) NOT NULL,
-        CONSTRAINT [PK_project_member] PRIMARY KEY ([project_id], [user_id]),
-        CONSTRAINT [FK_project_member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        CONSTRAINT [FK_project_member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id])
+        CONSTRAINT [PK_Project_Member] PRIMARY KEY ([project_id], [user_id]),
+        CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
+        CONSTRAINT [FK_Project_Member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id])
     );
 END;
 
