@@ -33,8 +33,5 @@ app.add_middleware(
 # Include routers
 app.include_router(database_router.router, prefix="/api")
 
-# Try curl GET request to test the database connection
-# curl -X GET "http://localhost:8000/api/test-database-connection" -H "accept: application/json"
-
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)
