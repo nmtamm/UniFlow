@@ -13,7 +13,7 @@ describe('role-based views', () => {
 
   it('signs in as the demo manager and shows manager-only tools', async () => {
     renderApp('/login');
-    await userEvent.click(await screen.findByRole('button', { name: 'Manager (Minh Tam)' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
     expect(await screen.findByText('Manager view · All team tasks')).toBeInTheDocument();
     expect(screen.getByText('Data & AI (Manager)')).toBeInTheDocument();
   });

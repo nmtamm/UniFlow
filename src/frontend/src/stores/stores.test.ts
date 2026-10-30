@@ -31,7 +31,7 @@ const mockSession: Session = {
 
 describe('Zustand Client State Stores', () => {
   it('manages session state with signIn and signOut', () => {
-    useSessionStore.getState().signIn(mockSession, false);
+    useSessionStore.getState().signIn(mockSession);
     expect(useSessionStore.getState().session).toEqual(mockSession);
 
     useSessionStore.getState().signOut();

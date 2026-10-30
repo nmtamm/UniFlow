@@ -5,7 +5,7 @@ const STORAGE_KEY = 'uniflow.session';
 
 export function readStoredSession(): Session | null {
   try {
-    const raw = localStorage.getItem(STORAGE_KEY) ?? sessionStorage.getItem(STORAGE_KEY);
+    const raw = sessionStorage.getItem(STORAGE_KEY);
     if (!raw) return null;
     const parsed = JSON.parse(raw) as Session;
     if (!parsed || !parsed.role || !parsed.member || typeof parsed.member.name !== 'string') {
@@ -28,7 +28,7 @@ export function clearStoredSession() {
 
 export interface SessionState {
   session: Session | null;
-  signIn: (session: Session, remember: boolean) => void;
+  signIn: (session: Session, remember?: boolean) => void;
   signOut: () => void;
   setSession: (session: Session | null) => void;
   syncFromStorage: () => void;
@@ -36,10 +36,10 @@ export interface SessionState {
 
 export const useSessionStore = create<SessionState>((set) => ({
   session: readStoredSession(),
-  signIn: (next, remember) => {
+  signIn: (next) => {
     clearStoredSession();
     try {
-      (remember ? localStorage : sessionStorage).setItem(STORAGE_KEY, JSON.stringify(next));
+      sessionStorage.setItem(STORAGE_KEY, JSON.stringify(next));
     } catch {
       // Storage unavailable
     }

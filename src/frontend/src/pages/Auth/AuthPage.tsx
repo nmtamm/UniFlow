@@ -1,6 +1,6 @@
 import { useNavigate } from 'react-router-dom';
 import { Button, StepTabs } from '@/components/ui';
-import { AuthBrandPane, LoginForm, RegisterForm } from '@/features/auth';
+import { LoginForm, RegisterForm } from '@/features/auth';
 import { useSession } from '@/hooks/useSession';
 
 type Mode = 'login' | 'register';
@@ -23,7 +23,6 @@ export function AuthPage({ mode }: { mode: Mode }) {
   return (
     <div className="auth-screen">
       <div className="auth-shell">
-        <AuthBrandPane />
         <div className="auth-form">
           <div className="row-between">
             <div>

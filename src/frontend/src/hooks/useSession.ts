@@ -3,8 +3,7 @@ import type { Session } from '@/types';
 
 export interface SessionContextValue {
   session: Session | null;
-  /** `remember` keeps the session across browser restarts. */
-  signIn: (session: Session, remember: boolean) => void;
+  signIn: (session: Session, remember?: boolean) => void;
   signOut: () => void;
 }
 

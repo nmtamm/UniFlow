@@ -3,9 +3,10 @@ import type { Member, Role, Session } from '@/types';
 import { fail, respond } from './client';
 
 export interface LoginInput {
-  email: string;
+  username: string;
+  email?: string;
   password: string;
-  role: Role;
+  role?: Role;
 }
 
 export interface RegisterInput {
@@ -19,11 +20,26 @@ export interface RegisterInput {
 const DEMO_MEMBER: Record<Role, string> = { manager: 'u_tam', member: 'u_anh' };
 
 export function login(input: LoginInput): Promise<Session> {
-  const email = input.email.trim().toLowerCase();
-  const member = db.members.find((m) => m.email.toLowerCase() === email);
-  if (!member) return fail('No UniFlow account uses this email.');
+  const identifier = (input.username || input.email || '').trim().toLowerCase();
+  const member = db.members.find((m) => {
+    const handleClean = m.handle.replace(/^@/, '').toLowerCase();
+    const handleRaw = m.handle.toLowerCase();
+    const emailClean = m.email.toLowerCase();
+    const emailUser = m.email.split('@')[0]?.toLowerCase();
+    return (
+      handleClean === identifier ||
+      handleRaw === identifier ||
+      m.id.toLowerCase() === identifier ||
+      m.name.toLowerCase() === identifier ||
+      m.fullName.toLowerCase() === identifier ||
+      emailClean === identifier ||
+      emailUser === identifier
+    );
+  });
+  if (!member) return fail('No UniFlow account uses this username.');
   if (!input.password) return fail('Enter your password.');
-  return respond({ member, role: input.role });
+  const role = input.role ?? member.defaultRole ?? 'member';
+  return respond({ member, role });
 }
 
 /** One-click sign-in for the two demo personas. */
