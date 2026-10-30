@@ -1,10 +1,12 @@
 import { useState, type FormEvent } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api, type LoginInput } from '@/services/api';
 import { useSignIn } from './useSignIn';
 
 export function LoginForm() {
+  const navigate = useNavigate();
   const showToast = useToast();
   const [username, setUsername] = useState('minhtam_lead');
   const [password, setPassword] = useState('demo-password');
@@ -53,8 +55,17 @@ export function LoginForm() {
           Forgot password?
         </button>
       </div>
-      <Button type="submit" variant="primary" size="md" block disabled={signIn.isPending}>
-        {signIn.isPending ? 'Signing in…' : 'Sign in'}
+      <Button
+        type="button"
+        variant="outline"
+        size="md"
+        block
+        onClick={() => navigate('/register')}
+      >
+        Don't have an account? Sign up
+      </Button>
+      <Button type="submit" variant="green" size="md" block disabled={signIn.isPending}>
+        {signIn.isPending ? 'Logging in…' : 'Log in'}
       </Button>
     </form>
   );

@@ -10,11 +10,12 @@ export interface LoginInput {
 }
 
 export interface RegisterInput {
-  fullName: string;
-  handle: string;
-  email: string;
+  username: string;
   password: string;
-  role: Role;
+  fullName?: string;
+  handle?: string;
+  email?: string;
+  role?: Role;
 }
 
 const DEMO_MEMBER: Record<Role, string> = { manager: 'u_tam', member: 'u_anh' };
@@ -49,33 +50,50 @@ export function loginAsDemo(role: Role): Promise<Session> {
 }
 
 export function register(input: RegisterInput): Promise<Session> {
-  const fullName = input.fullName.trim();
-  const email = input.email.trim();
-  if (!fullName || !email) return fail('Enter your full name and email.');
-  if (db.members.some((m) => m.email.toLowerCase() === email.toLowerCase())) {
-    return fail('An account with this email already exists.');
+  const username = input.username.trim();
+  if (!username) return fail('Enter your username.');
+  if (!input.password) return fail('Enter your password.');
+
+  const cleanUsername = username.replace(/^@/, '').toLowerCase();
+  const exists = db.members.some((m) => {
+    const handleClean = m.handle.replace(/^@/, '').toLowerCase();
+    return (
+      handleClean === cleanUsername ||
+      m.id.toLowerCase() === cleanUsername ||
+      (m.email && m.email.split('@')[0]?.toLowerCase() === cleanUsername)
+    );
+  });
+  if (exists) {
+    return fail('An account with this username already exists.');
   }
+
+  const role: Role = input.role ?? 'member';
+  const handle = username.startsWith('@') ? username : `@${username}`;
+  const fullName = input.fullName?.trim() || username;
   const words = fullName.split(/\s+/);
-  const name = words.slice(-2).join(' ');
+  const name = words.slice(-2).join(' ') || username;
+  const initials =
+    words
+      .slice(-2)
+      .map((w) => w[0]?.toUpperCase() ?? '')
+      .join('') || username.slice(0, 2).toUpperCase();
+
   const member: Member = {
     id: nextId('u_'),
     name,
     fullName,
-    email,
-    handle: input.handle.trim() || `@${words[words.length - 1].toLowerCase()}`,
-    initials: words
-      .slice(-2)
-      .map((w) => w[0]?.toUpperCase() ?? '')
-      .join(''),
+    email: input.email?.trim() || `${cleanUsername}@workspace.local`,
+    handle,
+    initials,
     avatarColor: '#4361EE',
-    focus: input.role === 'manager' ? 'Manager' : 'Member',
+    focus: role === 'manager' ? 'Manager' : 'Member',
     skills: [],
     strongPurposes: [],
     velocity: 0,
     skillFit: 0,
-    defaultRole: input.role,
+    defaultRole: role,
   };
   db.members.push(member);
   for (const ids of Object.values(db.projectMembers)) ids.push(member.id);
-  return respond({ member, role: input.role });
+  return respond({ member, role });
 }
