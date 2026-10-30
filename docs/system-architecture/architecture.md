@@ -166,46 +166,48 @@ The Physical View maps software elements onto hardware nodes and cloud infrastru
 The entire application operates self-contained on a developer or evaluator workstation, supporting both connected and air-gapped evaluation scenarios:
 
 ```mermaid
+
 flowchart TB
-    %% STYLING
-    classDef device fill:#F8FAFC,stroke:#334155,stroke-width:2px,color:#0F172A;
-    classDef exec fill:#EFF6FF,stroke:#2563EB,stroke-width:1.5px,color:#1E3A8A;
-    classDef artifact fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F;
-    classDef ext fill:#F1F5F9,stroke:#64748B,stroke-width:1.5px,color:#334155;
+    classDef app fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A;
+    classDef data fill:#FEF3C7,stroke:#D97706,color:#78350F;
+    classDef cloud fill:#F1F5F9,stroke:#64748B,color:#334155;
+    classDef ai fill:#F3E8FF,stroke:#9333EA,color:#581C87;
 
-    subgraph WORKSTATION["«device» Local Workstation - Evaluation Host"]
+    subgraph APP["UniFlow Application - Local or Deployed"]
         direction TB
-
-        subgraph BROWSER_ENV["«execution environment» Web Browser"]
-            SPA_ARTIFACT["«artifact»<br/><b>React 18 SPA</b><br/>http://localhost:5173"]:::artifact
-        end
-
-        subgraph PYTHON_ENV["«execution environment» Python 3.11 - Uvicorn ASGI Server"]
-            FASTAPI_APP["«artifact»<br/><b>FastAPI Application</b><br/>http://localhost:8000"]:::artifact
-        end
-
-        subgraph STORAGE_ENV["«execution environment» Database Engine"]
-            SQLSERVER_DB[("«database»<br/><b>Microsoft SQL Server</b><br/>(Managed via SSMS / Port 1433)")]:::artifact
-        end
-
-        subgraph OPTIONAL_LLM["«execution environment» Localhost LLM Server - Optional"]
-            OLLAMA_SRV["«artifact»<br/><b>Ollama / LM Studio</b><br/>http://localhost:11434"]:::artifact
-        end
-
-        SPA_ARTIFACT -->|HTTP REST - JSON| FASTAPI_APP
-        FASTAPI_APP -->|ODBC Driver 18 - Port 1433| SQLSERVER_DB
-        FASTAPI_APP -.->|Offline REST - Fallback| OLLAMA_SRV
+        FE["Frontend<br/>React 18<br/>localhost:5173 / Server Host"]:::app
+        BE["Backend<br/>FastAPI + Uvicorn<br/>localhost:8000 / Server Host"]:::app
+        FE <-->|"HTTP(S) REST / JSON"| BE
     end
 
-    subgraph CLOUD_SERVICES["«cloud» External Web Services"]
-        DISCORD_OAUTH["Discord OAuth2 & API<br/>HTTPS Port 443"]:::ext
-        TELEGRAM_AUTH["Telegram Auth Gateway<br/>HTTPS Port 443"]:::ext
-        GEMINI_API["Google Gemini Cloud API<br/>HTTPS Port 443"]:::ext
+    subgraph DATA["Data and File Storage"]
+        DB[("Microsoft SQL Server<br/>Relational Data")]:::data
+        R2["Cloudflare R2<br/>Object and File Storage"]:::data
     end
 
-    FASTAPI_APP -->|HTTPS - Code Exchange| DISCORD_OAUTH
-    FASTAPI_APP -->|HTTPS - Data Validation| TELEGRAM_AUTH
-    FASTAPI_APP -->|HTTPS REST - Online AI| GEMINI_API
+    subgraph AI["AI Services"]
+        GEMINI["Google Gemini API<br/>Primary AI"]:::ai
+        QWEN["Qwen2.5 7B<br/>Google Colab + ngrok<br/>Fallback AI Endpoint"]:::ai
+    end
+
+    subgraph INTEGRATIONS["External Collaboration Services"]
+        DO["Discord OAuth2<br/>Bot Installation"]:::cloud
+        DG["Discord Gateway<br/>Bot Message Events"]:::cloud
+        DR["Discord REST API<br/>Historical Message Retrieval"]:::cloud
+        TG["Telegram Bot API<br/>Group Messages and Updates"]:::cloud
+    end
+
+    BE <-->|"SQL connection<br/>Tailscale VPN during local evaluation"| DB
+    BE <-->|"S3-compatible API over HTTPS"| R2
+    BE -->|"HTTPS API requests"| GEMINI
+    BE -.->|"Fallback inference requests"| QWEN
+
+    FE -->|"Open authorization URL"| DO
+    DO -.->|"Bot installation completed"| DG
+    BE <-->|"Bot token + Gateway connection"| DG
+    BE <-->|"HTTPS requests, when needed"| DR
+    BE <-->|"HTTPS Bot API requests / polling"| TG
+
 ```
 
 * **Frontend Node:** Node development server serving the React SPA on `http://localhost:5173`.

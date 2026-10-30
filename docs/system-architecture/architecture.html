@@ -4572,45 +4572,46 @@ globalThis["mermaid"] = globalThis.__esbuild_esm_mermaid_nm["mermaid"].default;
 <h4 id="321-environment-1-local-evaluation--academic-defense-pa3-prototype">3.2.1. Environment 1: Local Evaluation &amp; Academic Defense (PA3 Prototype) </h4>
 <p>The entire application operates self-contained on a developer or evaluator workstation, supporting both connected and air-gapped evaluation scenarios:</p>
 <div class="mermaid">flowchart TB
-    %% STYLING
-    classDef device fill:#F8FAFC,stroke:#334155,stroke-width:2px,color:#0F172A;
-    classDef exec fill:#EFF6FF,stroke:#2563EB,stroke-width:1.5px,color:#1E3A8A;
-    classDef artifact fill:#FEF3C7,stroke:#D97706,stroke-width:1.5px,color:#78350F;
-    classDef ext fill:#F1F5F9,stroke:#64748B,stroke-width:1.5px,color:#334155;
+    classDef app fill:#DBEAFE,stroke:#2563EB,color:#1E3A8A;
+    classDef data fill:#FEF3C7,stroke:#D97706,color:#78350F;
+    classDef cloud fill:#F1F5F9,stroke:#64748B,color:#334155;
+    classDef ai fill:#F3E8FF,stroke:#9333EA,color:#581C87;
 
-    subgraph WORKSTATION["«device» Local Workstation - Evaluation Host"]
+    subgraph APP["UniFlow Application - Local or Deployed"]
         direction TB
-
-        subgraph BROWSER_ENV["«execution environment» Web Browser"]
-            SPA_ARTIFACT["«artifact»&lt;br/&gt;&lt;b&gt;React 18 SPA&lt;/b&gt;&lt;br/&gt;http://localhost:5173"]:::artifact
-        end
-
-        subgraph PYTHON_ENV["«execution environment» Python 3.11 - Uvicorn ASGI Server"]
-            FASTAPI_APP["«artifact»&lt;br/&gt;&lt;b&gt;FastAPI Application&lt;/b&gt;&lt;br/&gt;http://localhost:8000"]:::artifact
-        end
-
-        subgraph STORAGE_ENV["«execution environment» Database Engine"]
-            SQLSERVER_DB[("«database»&lt;br/&gt;&lt;b&gt;Microsoft SQL Server&lt;/b&gt;&lt;br/&gt;(Managed via SSMS / Port 1433)")]:::artifact
-        end
-
-        subgraph OPTIONAL_LLM["«execution environment» Localhost LLM Server - Optional"]
-            OLLAMA_SRV["«artifact»&lt;br/&gt;&lt;b&gt;Ollama / LM Studio&lt;/b&gt;&lt;br/&gt;http://localhost:11434"]:::artifact
-        end
-
-        SPA_ARTIFACT --&gt;|HTTP REST - JSON| FASTAPI_APP
-        FASTAPI_APP --&gt;|ODBC Driver 18 - Port 1433| SQLSERVER_DB
-        FASTAPI_APP -.-&gt;|Offline REST - Fallback| OLLAMA_SRV
+        FE["Frontend&lt;br/&gt;React 18&lt;br/&gt;localhost:5173 / Server Host"]:::app
+        BE["Backend&lt;br/&gt;FastAPI + Uvicorn&lt;br/&gt;localhost:8000 / Server Host"]:::app
+        FE &lt;--&gt;|"HTTP(S) REST / JSON"| BE
     end
 
-    subgraph CLOUD_SERVICES["«cloud» External Web Services"]
-        DISCORD_OAUTH["Discord OAuth2 &amp; API&lt;br/&gt;HTTPS Port 443"]:::ext
-        TELEGRAM_AUTH["Telegram Auth Gateway&lt;br/&gt;HTTPS Port 443"]:::ext
-        GEMINI_API["Google Gemini Cloud API&lt;br/&gt;HTTPS Port 443"]:::ext
+    subgraph DATA["Data and File Storage"]
+        DB[("Microsoft SQL Server&lt;br/&gt;Relational Data")]:::data
+        R2["Cloudflare R2&lt;br/&gt;Object and File Storage"]:::data
     end
 
-    FASTAPI_APP --&gt;|HTTPS - Code Exchange| DISCORD_OAUTH
-    FASTAPI_APP --&gt;|HTTPS - Data Validation| TELEGRAM_AUTH
-    FASTAPI_APP --&gt;|HTTPS REST - Online AI| GEMINI_API
+    subgraph AI["AI Services"]
+        GEMINI["Google Gemini API&lt;br/&gt;Primary AI"]:::ai
+        QWEN["Qwen2.5 7B&lt;br/&gt;Google Colab + ngrok&lt;br/&gt;Fallback AI Endpoint"]:::ai
+    end
+
+    subgraph INTEGRATIONS["External Collaboration Services"]
+        DO["Discord OAuth2&lt;br/&gt;Bot Installation"]:::cloud
+        DG["Discord Gateway&lt;br/&gt;Bot Message Events"]:::cloud
+        DR["Discord REST API&lt;br/&gt;Historical Message Retrieval"]:::cloud
+        TG["Telegram Bot API&lt;br/&gt;Group Messages and Updates"]:::cloud
+    end
+
+    BE &lt;--&gt;|"SQL connection&lt;br/&gt;Tailscale VPN during local evaluation"| DB
+    BE &lt;--&gt;|"S3-compatible API over HTTPS"| R2
+    BE --&gt;|"HTTPS API requests"| GEMINI
+    BE -.-&gt;|"Fallback inference requests"| QWEN
+
+    FE --&gt;|"Open authorization URL"| DO
+    DO -.-&gt;|"Bot installation completed"| DG
+    BE &lt;--&gt;|"Bot token + Gateway connection"| DG
+    BE &lt;--&gt;|"HTTPS requests, when needed"| DR
+    BE &lt;--&gt;|"HTTPS Bot API requests / polling"| TG
+
 </div><ul>
 <li><strong>Frontend Node:</strong> Node development server serving the React SPA on <code>http://localhost:5173</code>.</li>
 <li><strong>Backend Node:</strong> FastAPI application hosted by Uvicorn on <code>http://localhost:8000</code>.</li>
@@ -4717,7 +4718,7 @@ globalThis["mermaid"] = globalThis.__esbuild_esm_mermaid_nm["mermaid"].default;
 <li>
 <p><strong>Application Shell &amp; Routing Layer (<code>src/app/</code>, <code>src/pages/</code>, <code>src/main.tsx</code>):</strong></p>
 <ul>
-<li><strong><code>main.tsx</code> &amp; <code>app/App.tsx</code>:</strong> Vite application bootstrapping, stylesheet inclusion (<code>styles/tokens.css</code>, <code>styles/global.css</code>), and root provider mounting.</li>
+<li><strong><code>main.tsx</code> &amp; <code>app/App.tsx</code>:</strong> Vite application bootstrapping, stylesheet inclusion (<code>styles/tokens.css</code>, <code>styles/tailwind.css</code>, <code>styles/global.css</code>), and root provider mounting.</li>
 <li><strong><code>app/router/</code> (<code>routes.tsx</code>, <code>RequireAuth.tsx</code>):</strong> Client-side route declarations and authorization route guards verifying authentication state before displaying private routes.</li>
 <li><strong><code>app/providers/</code>:</strong> Cross-cutting React Context providers managing authentication session (<code>SessionProvider</code>), active project scope (<code>ProjectScopeProvider</code>), notification toasts (<code>ToastProvider</code>), and application-wide modal dialogs (<code>ModalsProvider</code>).</li>
 <li><strong><code>app/layouts/</code> (<code>AppShell.tsx</code>):</strong> Unified responsive layout shell featuring the top navigation bar, collapsible sidebar navigation, role indicator, and content outlet.</li>
@@ -4740,12 +4741,12 @@ Each vertical feature package operates as a self-contained module exposing its p
 <li>
 <p><strong>Shared Foundation &amp; Infrastructure Layer:</strong></p>
 <ul>
-<li><strong><code>components/</code> (<code>ui/</code>, <code>layout/</code>, <code>modals/</code>):</strong> Reusable design system atoms and layout shells (Button, Tag, Avatar, Panel, StatTile, Segmented, StepTabs, Icon, Toast, Modal, Drawer) styled via CSS theme tokens.</li>
+<li><strong><code>components/</code> (<code>ui/</code>, <code>layout/</code>, <code>modals/</code>):</strong> Reusable design system atoms and layout shells (Button with CVA &amp; Radix Slot, Dialog, DropdownMenu, Avatar, Tag, Panel, StatTile, Segmented, StepTabs, Icon powered by Lucide, Toast, Modal, Drawer) styled via Tailwind CSS utility classes, Radix UI accessibility primitives, and clay theme tokens.</li>
 <li><strong><code>services/api/</code> (<code>client.ts</code>, <code>queryKeys.ts</code>, domain endpoints):</strong> Centralized HTTP REST data client and TanStack Query hooks. Acts as the <strong>sole authorized gateway</strong> for frontend-to-backend communication. Supported by <code>services/mock/</code> for standalone local evaluation.</li>
 <li><strong><code>hooks/</code>:</strong> Shared custom React hooks (<code>useRole</code>, <code>useSession</code>, <code>useProjectScope</code>, <code>useModals</code>, <code>useToast</code>, <code>useWorkspace</code>).</li>
 <li><strong><code>types/</code>:</strong> Global TypeScript data transfer objects (DTOs), database entity representations, and enum definitions.</li>
-<li><strong><code>utils/</code>:</strong> Pure algorithmic helpers for date manipulations (<code>date.ts</code>), task filtering and status mapping (<code>task.ts</code>), format converters, and download generation (<code>download.ts</code>).</li>
-<li><strong><code>styles/</code>:</strong> Global CSS custom property definitions (<code>tokens.css</code>) defining the UniFlow Clay theme and base element rules (<code>global.css</code>).</li>
+<li><strong><code>utils/</code>:</strong> Pure algorithmic helpers for date manipulations (<code>date.ts</code>), task filtering and status mapping (<code>task.ts</code>), format converters, class merging (<code>cn.ts</code> via <code>clsx</code> + <code>tailwind-merge</code>), and download generation (<code>download.ts</code>).</li>
+<li><strong><code>styles/</code>:</strong> Global CSS custom property definitions (<code>tokens.css</code>) defining the UniFlow Clay theme, the Tailwind CSS entrypoint (<code>tailwind.css</code>), and base element rules (<code>global.css</code>), seamlessly bridged into <code>tailwind.config.ts</code>.</li>
 </ul>
 </li>
 </ol>
