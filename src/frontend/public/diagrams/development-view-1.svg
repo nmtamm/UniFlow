@@ -1,0 +1,124 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 860 480" width="100%" height="100%" style="background: linear-gradient(135deg, #f8fafc 0%, #eef2f6 100%); font-family: 'Plus Jakarta Sans', system-ui, -apple-system, sans-serif;">
+  <defs>
+    <filter id="clay-shadow" x="-5%" y="-5%" width="115%" height="120%">
+      <feDropShadow dx="0" dy="4" stdDeviation="6" flood-color="#1e2538" flood-opacity="0.08" />
+    </filter>
+    <linearGradient id="fe-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EFF6FF" />
+      <stop offset="100%" stop-color="#DBEAFE" />
+    </linearGradient>
+    <linearGradient id="be-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FAF5FF" />
+      <stop offset="100%" stop-color="#F3E8FF" />
+    </linearGradient>
+    <linearGradient id="ai-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#EEF2FF" />
+      <stop offset="100%" stop-color="#E0E7FF" />
+    </linearGradient>
+    <linearGradient id="db-grad" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0%" stop-color="#FEF3C7" />
+      <stop offset="100%" stop-color="#FDE68A" />
+    </linearGradient>
+  </defs>
+
+  <!-- Title Header -->
+  <rect x="25" y="18" width="810" height="42" rx="10" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1" filter="url(#clay-shadow)" />
+  <circle cx="45" cy="39" r="7" fill="#4361EE" />
+  <text x="62" y="44" font-size="14" font-weight="800" fill="#1E2538">UniFlow System Architecture — Development View 1 (Tam's Approved Revision)</text>
+  <rect x="710" y="27" width="110" height="24" rx="12" fill="#E0E7FF" stroke="#C7D2FE" stroke-width="1" />
+  <text x="765" y="43" font-size="11" font-weight="700" fill="#3730A3" text-anchor="middle">PA0 Architecture</text>
+
+  <!-- Layer 1: Presentation Layer (Frontend) -->
+  <g filter="url(#clay-shadow)">
+    <rect x="25" y="75" width="250" height="375" rx="14" fill="url(#fe-grad)" stroke="#93C5FD" stroke-width="1.5" />
+    <rect x="37" y="87" width="226" height="28" rx="8" fill="#FFFFFF" stroke="#BFDBFE" stroke-width="1" />
+    <text x="150" y="106" font-size="12" font-weight="800" fill="#1E40AF" text-anchor="middle">Presentation Layer (React 18 SPA)</text>
+
+    <!-- Component 1: UI Primitives -->
+    <rect x="37" y="127" width="226" height="60" rx="10" fill="#FFFFFF" stroke="#DBEAFE" stroke-width="1" />
+    <text x="50" y="148" font-size="12" font-weight="700" fill="#1E293B">Claymorphism &amp; Radix UI</text>
+    <text x="50" y="167" font-size="10.5" font-weight="500" fill="#64748B">Soft 3D tokens, Tailwind, accessible dialogs</text>
+
+    <!-- Component 2: State Store -->
+    <rect x="37" y="198" width="226" height="60" rx="10" fill="#FFFFFF" stroke="#DBEAFE" stroke-width="1" />
+    <text x="50" y="219" font-size="12" font-weight="700" fill="#1E293B">Zustand State Store</text>
+    <text x="50" y="238" font-size="10.5" font-weight="500" fill="#64748B">Kanban DnD animations &amp; reactive filters</text>
+
+    <!-- Component 3: Role Views -->
+    <rect x="37" y="269" width="226" height="60" rx="10" fill="#FFFFFF" stroke="#DBEAFE" stroke-width="1" />
+    <text x="50" y="290" font-size="12" font-weight="700" fill="#1E293B">Role-Based Contexts</text>
+    <text x="50" y="309" font-size="10.5" font-weight="500" fill="#64748B">Manager vs Member board workflows</text>
+
+    <!-- Component 4: AI Summary & Extraction -->
+    <rect x="37" y="340" width="226" height="88" rx="10" fill="#FFFFFF" stroke="#DBEAFE" stroke-width="1" />
+    <text x="50" y="361" font-size="12" font-weight="700" fill="#4361EE">Scenario 5 Synthesis View</text>
+    <text x="50" y="380" font-size="10.5" font-weight="500" fill="#64748B">Incremental chat synthesis &amp; smart chips</text>
+    <rect x="50" y="394" width="75" height="18" rx="4" fill="#DCFCE7" />
+    <text x="87" y="407" font-size="9.5" font-weight="700" fill="#15803D" text-anchor="middle">Active Ready</text>
+  </g>
+
+  <!-- Layer 2: Application / Domain Services (FastAPI Backend) -->
+  <g filter="url(#clay-shadow)">
+    <rect x="305" y="75" width="250" height="375" rx="14" fill="url(#be-grad)" stroke="#D8B4FE" stroke-width="1.5" />
+    <rect x="317" y="87" width="226" height="28" rx="8" fill="#FFFFFF" stroke="#E9D5FF" stroke-width="1" />
+    <text x="430" y="106" font-size="12" font-weight="800" fill="#6B21A8" text-anchor="middle">Application Core (FastAPI / Python)</text>
+
+    <!-- Service 1: TaskService -->
+    <rect x="317" y="127" width="226" height="60" rx="10" fill="#FFFFFF" stroke="#F3E8FF" stroke-width="1" />
+    <text x="330" y="148" font-size="12" font-weight="700" fill="#1E293B">TaskService</text>
+    <text x="330" y="167" font-size="10.5" font-weight="500" fill="#64748B">Parent-child rework chains (TASK-102-R1)</text>
+
+    <!-- Service 2: AIExtractionService -->
+    <rect x="317" y="198" width="226" height="60" rx="10" fill="#FFFFFF" stroke="#F3E8FF" stroke-width="1" />
+    <text x="330" y="219" font-size="12" font-weight="700" fill="#1E293B">AIExtractionService</text>
+    <text x="330" y="238" font-size="10.5" font-weight="500" fill="#64748B">Delta comparison &amp; prompt synthesis</text>
+
+    <!-- Service 3: MessageSyncService -->
+    <rect x="317" y="269" width="226" height="60" rx="10" fill="#FFFFFF" stroke="#F3E8FF" stroke-width="1" />
+    <text x="330" y="290" font-size="12" font-weight="700" fill="#1E293B">MessageSyncService</text>
+    <text x="330" y="309" font-size="10.5" font-weight="500" fill="#64748B">Discord/Telegram cursor crawl &amp; deduplication</text>
+
+    <!-- Service 4: Gesture & SLA Engine -->
+    <rect x="317" y="340" width="226" height="88" rx="10" fill="#FFFFFF" stroke="#F3E8FF" stroke-width="1" />
+    <text x="330" y="361" font-size="12" font-weight="700" fill="#7C3AED">SLA &amp; Gesture Engine</text>
+    <text x="330" y="380" font-size="10.5" font-weight="500" fill="#64748B">2h inactivity tracking &amp; check-in prompts</text>
+    <rect x="330" y="394" width="70" height="18" rx="4" fill="#FEF3C7" />
+    <text x="365" y="407" font-size="9.5" font-weight="700" fill="#B45309" text-anchor="middle">SLA: 94%</text>
+  </g>
+
+  <!-- Layer 3: External Adapters, AI Models & Storage -->
+  <g filter="url(#clay-shadow)">
+    <rect x="585" y="75" width="250" height="375" rx="14" fill="#FFFFFF" stroke="#CBD5E1" stroke-width="1.5" />
+    <rect x="597" y="87" width="226" height="28" rx="8" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+    <text x="710" y="106" font-size="12" font-weight="800" fill="#334155" text-anchor="middle">Adapters, Models &amp; Storage</text>
+
+    <!-- AI Primary: Gemini 1.5 Flash -->
+    <rect x="597" y="127" width="226" height="60" rx="10" fill="url(#ai-grad)" stroke="#C7D2FE" stroke-width="1" />
+    <text x="610" y="148" font-size="12" font-weight="700" fill="#1E1B4B">Gemini 1.5 Flash (Primary)</text>
+    <text x="610" y="167" font-size="10.5" font-weight="500" fill="#4338CA">Cloud API, ~1.2s latency, high precision</text>
+
+    <!-- AI Fallback: Qwen2.5-7B -->
+    <rect x="597" y="198" width="226" height="60" rx="10" fill="#F1F5F9" stroke="#CBD5E1" stroke-width="1" />
+    <text x="610" y="219" font-size="12" font-weight="700" fill="#1E293B">Qwen2.5-7B (Fallback)</text>
+    <text x="610" y="238" font-size="10.5" font-weight="500" fill="#64748B">Colab + ngrok / Ollama local offline host</text>
+
+    <!-- Database: SQL Server -->
+    <rect x="597" y="269" width="226" height="60" rx="10" fill="url(#db-grad)" stroke="#FCD34D" stroke-width="1" />
+    <text x="610" y="290" font-size="12" font-weight="700" fill="#78350F">Microsoft SQL Server</text>
+    <text x="610" y="309" font-size="10.5" font-weight="500" fill="#92400E">ODBC Driver 18, Port 1433 via Tailscale</text>
+
+    <!-- Object Storage: Cloudflare R2 -->
+    <rect x="597" y="340" width="226" height="88" rx="10" fill="#F8FAFC" stroke="#E2E8F0" stroke-width="1" />
+    <text x="610" y="361" font-size="12" font-weight="700" fill="#1E293B">Cloudflare R2 Storage</text>
+    <text x="610" y="380" font-size="10.5" font-weight="500" fill="#64748B">S3-compatible bucket for PDF / attachments</text>
+    <rect x="610" y="394" width="90" height="18" rx="4" fill="#DBEAFE" />
+    <text x="655" y="407" font-size="9.5" font-weight="700" fill="#1E40AF" text-anchor="middle">S3 API SSL</text>
+  </g>
+
+  <!-- Connective Arrows -->
+  <line x1="275" y1="210" x2="305" y2="210" stroke="#4361EE" stroke-width="2" stroke-dasharray="4 2" />
+  <polygon points="305,210 297,206 297,214" fill="#4361EE" />
+
+  <line x1="555" y1="210" x2="585" y2="210" stroke="#7C3AED" stroke-width="2" stroke-dasharray="4 2" />
+  <polygon points="585,210 577,206 577,214" fill="#7C3AED" />
+</svg>
