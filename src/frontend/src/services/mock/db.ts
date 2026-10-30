@@ -9,6 +9,7 @@ import type {
   Project,
   ProjectId,
   ReportSnapshot,
+  Role,
   SalaryProfile,
   Task,
 } from '@/types';
@@ -24,6 +25,7 @@ export interface MockDb {
   members: Member[];
   projects: Project[];
   projectMembers: Record<ProjectId, string[]>;
+  projectRoles: Record<ProjectId, Record<string, Role>>;
   tasks: Task[];
   extractedTasks: ExtractedTask[];
   summaries: Record<ProjectId, ConversationSummary>;
@@ -43,6 +45,7 @@ function createDb(): MockDb {
     members: seed.members,
     projects: seed.projects,
     projectMembers: seed.projectMembers,
+    projectRoles: seed.projectRoles,
     tasks: seed.tasks,
     extractedTasks: seed.extractedTasks,
     summaries: seed.summaries,

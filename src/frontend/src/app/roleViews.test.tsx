@@ -56,4 +56,37 @@ describe('role-based views', () => {
     ).toBeInTheDocument();
     expect(within(card).getByText('Waiting on TASK-105-R1')).toBeInTheDocument();
   });
+
+  it('renders Tam as a manager in CS300_Project and as a member in AI_Research_Lab', async () => {
+    renderApp('/tasks', 'manager');
+    expect(await screen.findByText('Manager view · Full project board')).toBeInTheDocument();
+    expect(await screen.findByText('Manager · CS300_Project')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Auto-order into sprint/ })).toBeInTheDocument();
+    expect(screen.getByText('Data & AI (Manager)')).toBeInTheDocument();
+
+    // Switch project scope to AI_Research_Lab
+    const switcher = screen.getByTitle('Switch project or add one from Discord / Telegram');
+    await userEvent.click(switcher);
+    const aiLabOption = await screen.findByRole('menuitemradio', { name: /AI_Research_Lab/ });
+    await userEvent.click(aiLabOption);
+
+    // Tam's view in AI_Research_Lab must be non-manager (member)
+    expect(await screen.findByText("Member view · Minh Tam's tasks only")).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Auto-order into sprint/ })).not.toBeInTheDocument();
+    expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
+    expect(screen.getByText('Member · AI_Research_Lab')).toBeInTheDocument();
+
+    // Board displays only Tam's task, not Tuan Anh's task
+    expect(
+      await screen.findByText('Curate Vietnamese dialogue dataset for fine-tuning'),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByText('Evaluate LoRA rank hyperparameters on Qwen2.5'),
+    ).not.toBeInTheDocument();
+
+    // Filter dropdown is disabled and locked to Minh Tam (you)
+    const filterSelect = screen.getByLabelText('Filter by member');
+    expect(filterSelect).toBeDisabled();
+    expect(within(filterSelect).getByText('Minh Tam (you)')).toBeInTheDocument();
+  });
 });

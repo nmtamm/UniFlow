@@ -10,6 +10,7 @@ import type {
   Project,
   ProjectId,
   ReportSnapshot,
+  Role,
   SalaryProfile,
   Task,
 } from '@/types';
@@ -126,6 +127,21 @@ export const projects: Project[] = [
 export const projectMembers: Record<ProjectId, string[]> = {
   CS300_Project: ['u_tam', 'u_anh', 'u_phat', 'u_chuong', 'u_hau'],
   AI_Research_Lab: ['u_tam', 'u_anh'],
+};
+
+/** Member roles per project. Tam is manager in CS300_Project and member in AI_Research_Lab. */
+export const projectRoles: Record<ProjectId, Record<string, Role>> = {
+  CS300_Project: {
+    u_tam: 'manager',
+    u_anh: 'member',
+    u_phat: 'member',
+    u_chuong: 'member',
+    u_hau: 'member',
+  },
+  AI_Research_Lab: {
+    u_tam: 'member',
+    u_anh: 'manager',
+  },
 };
 
 function task(

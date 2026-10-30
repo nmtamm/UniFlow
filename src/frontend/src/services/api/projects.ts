@@ -26,6 +26,11 @@ export function listProjectMembers(): Promise<Record<ProjectId, string[]>> {
   return respond(db.projectMembers);
 }
 
+/** Member roles per project. */
+export function listProjectRoles(): Promise<Record<ProjectId, Record<string, Role>>> {
+  return respond(db.projectRoles);
+}
+
 function participants(): DetectedParticipant[] {
   return db.crawlParticipants.map(({ memberId, note }) => {
     const member = db.members.find((m) => m.id === memberId)!;
@@ -68,6 +73,7 @@ export function createProject(
   };
   db.projects.push(project);
   db.projectMembers[id] = Object.keys(roles);
+  db.projectRoles[id] = roles;
   pushNotification({
     type: 'success',
     title: `Project ${id} added`,
@@ -79,6 +85,7 @@ export function createProject(
 
 export function confirmRoles(projectId: ProjectId, roles: Record<string, Role>): Promise<void> {
   db.projectMembers[projectId] = Object.keys(roles);
+  db.projectRoles[projectId] = roles;
   db.notifications = db.notifications.filter(
     (n) => !(n.action.kind === 'confirm-roles' && n.action.projectId === projectId),
   );

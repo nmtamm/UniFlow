@@ -3,6 +3,7 @@ export const queryKeys = {
   members: ['members'] as const,
   projects: ['projects'] as const,
   projectMembers: ['projects', 'members'] as const,
+  projectRoles: ['projects', 'roles'] as const,
   tasks: ['tasks'] as const,
   sprintState: ['tasks', 'sprint-state'] as const,
   extractedTasks: ['extraction', 'tasks'] as const,
