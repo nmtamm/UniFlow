@@ -5,6 +5,7 @@ import { useToast } from '@/hooks/useToast';
 import { useMemberLookup, useScopeMembers } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
+import { AutoAssignButton, ConfirmAllButton } from './ExtractionActions';
 import { dueTag } from './logic';
 import { useExtractedTaskActions, useVisibleExtractedTasks } from './useExtraction';
 
@@ -20,17 +21,28 @@ export function ExtractedTaskList() {
 
   return (
     <section>
-      <div className="row-between" style={{ marginBottom: 10 }}>
-        <span className="section-label">
-          {isManager
-            ? 'Extracted project tasks (review & auto-assign)'
-            : `My extracted tasks (${member.name})`}
-        </span>
-        <span className="text-muted" style={{ fontSize: 12, fontWeight: 600 }}>
-          {isManager
-            ? `${pending} pending, ${done} confirmed`
-            : `${pending} awaiting your confirmation, ${done} ready`}
-        </span>
+      <div
+        className="row-between"
+        style={{ marginBottom: 12, alignItems: 'center', flexWrap: 'wrap', gap: 8 }}
+      >
+        <div className="row" style={{ alignItems: 'baseline', gap: 10 }}>
+          <span className="section-label">
+            {isManager
+              ? 'Extracted project tasks'
+              : `My extracted tasks (${member.name})`}
+          </span>
+          <span className="text-muted" style={{ fontSize: 12, fontWeight: 600 }}>
+            {isManager
+              ? `${pending} pending · ${done} confirmed`
+              : `${pending} awaiting your confirmation · ${done} ready`}
+          </span>
+        </div>
+        {isManager && tasks.length > 0 && (
+          <div className="row" style={{ gap: 8 }}>
+            <AutoAssignButton size="xs" />
+            <ConfirmAllButton size="xs" />
+          </div>
+        )}
       </div>
       {isLoading && <div className="text-muted">Loading…</div>}
       {!isLoading && tasks.length === 0 && (

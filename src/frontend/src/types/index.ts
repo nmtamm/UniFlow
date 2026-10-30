@@ -119,6 +119,14 @@ export interface ConversationSummary {
   text: string;
   bufferedMessages: number;
   channel: string;
+  /** Checkpoint timestamp from SQL Server PROJECT table (Scenario 5). */
+  latestSummarizationTime?: string;
+  /** Key decisions extracted from delta messages (Scenario 5). */
+  keyDecisions?: string[];
+  /** Unresolved discussions or items under monitoring (Scenario 5). */
+  unresolvedIssues?: string[];
+  /** Flag indicating whether the summary was newly generated or served from cache. */
+  isNew?: boolean;
 }
 
 export type FeedbackStatus = 'confirmed' | 'adjustment_requested' | 'adjustment_accepted';

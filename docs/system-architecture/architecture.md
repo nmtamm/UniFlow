@@ -712,10 +712,17 @@ sequenceDiagram
 
 #### Scenario 6: Automated Task Extraction & Two-Tier Approval (UC: Automatic Task & Deadline Extraction)
 
-This scenario formalizes the automated task extraction and two-tier human-in-the-loop validation process according to **UC: Automatic Task & Deadline Extraction**. To prevent database pollution and unneeded write overhead from AI hallucinations, raw extracted candidates are held in **ephemeral client-side staging memory** rather than being prematurely written to the database:
-1. **Extraction & Client-Side Staging:** When the Project Manager triggers extraction, the backend fetches unprocessed messages and invokes the LLM (`ILLMService`). The resulting `CandidateTaskListDTO` is delivered directly to the frontend without persistent storage. Candidates are held in client-side state (Zustand / `sessionStorage`), allowing the manager to review, prune hallucinated items, and adjust deadlines with instant UI responsiveness.
-2. **Batch Dispatch (Tier 1 Approval):** Only after the manager reviews and clicks *"Approve & Dispatch"* does the frontend send the curated tasks to the backend via `POST /api/tasks/batch-dispatch`. The backend performs an atomic batch insert into SQL Server with `status = 'PENDING_MEMBER_ACCEPT'`.
-3. **Member Acceptance (Tier 2 Approval):** The assigned member receives a task assignment prompt. Once the member confirms acceptance, the task status transitions to `TODO` and formally surfaces on the interactive Kanban board.
+This scenario formalizes the automated task extraction and two-tier human-in-the-loop validation process according to **UC: Automatic Task & Deadline Extraction (UC 2.6)**. To prevent database pollution and unneeded write overhead from AI hallucinations, raw extracted candidates are held in **ephemeral client-side staging memory** rather than being prematurely written to the database:
+
+1. **Message Retrieval & AI Task Extraction (Steps 1–3):** When the Project Manager clicks *"Fetch Messages & Extract Tasks"*, the backend (`MessageSyncService`) fetches recent unprocessed conversation messages from the connected platform (Discord/Telegram). The AI service (`AIExtractionService`) invokes `ILLMService` to extract candidate tasks, responsible assignees, contextual descriptions, due dates, and document references (if any). The resulting `CandidateTaskListDTO` is delivered directly to the frontend without database persistence and cached in ephemeral client-side state (Zustand store / `sessionStorage`).
+2. **Manager Review & Tier 1 Approval (Steps 4–5):** The system presents the extracted candidates to the Project Manager within an interactive Staging Modal. The manager reviews, prunes hallucinated or irrelevant tasks, resolves any ambiguous assignments or deadlines, and clicks *"Approve & Dispatch"*. The frontend transmits the curated tasks via `POST /api/tasks/batch-dispatch`. The backend performs an atomic batch insert into SQL Server with `status = 'PENDING_MEMBER_ACCEPT'`.
+3. **Member Review & Tier 2 Acceptance (Steps 6–8):** The system pushes an assignment notification and prompt to the assigned member. The member inspects the task details and clicks *"Accept Task"*. Upon member approval (`PATCH /api/tasks/{task_id}/accept`), the backend transitions the task status to `TODO`, and the confirmed task card formally surfaces on the interactive Kanban task board.
+
+##### Alternative Flows (UC 2.6 Specification Sync):
+- **Alternative 1 (Missing or ambiguous deadline/assignee in message):** At Step 3, if the LLM detects an actionable task but flags the due date or assignee as missing or ambiguous, the system annotates the candidate with ambiguity flags. The frontend highlights the missing/ambiguous fields with visual alert badges. The Project Manager manually designates the assignee from the member dropdown or selects a due date using the calendar picker, then proceeds to Step 5 (Approval & Dispatch).
+- **Alternative 2 (No actionable tasks detected in message stream):** At Step 3, if the LLM pipeline identifies no actionable tasks or work items in the selected chat history, the backend returns an empty list (`tasks: []`). The frontend displays an informational message indicating that no tasks were found in the selected range, and the flow terminates cleanly without database persistence.
+- **Alternative 3 (Manager does not approve task extraction):** At Step 4, if the Project Manager does not approve the extracted candidate tasks (e.g., poor extraction fidelity or inappropriate task proposals), the manager can either: (a) click the refresh button to re-trigger extraction with an adjusted timeframe or prompt parameters, or (b) discard the staged candidates entirely from client memory and manually create tasks via Manual Task Assignment (UC 2.7 / Scenario 7). In either case, unapproved candidates are never persisted to the database.
+- **Alternative 4 (Member does not approve task assignment):** At Step 6, if the assigned member declines the task assignment (e.g., due to workload overload or scope mismatch), the member clicks *"Decline Task"* with an optional explanation. The frontend calls `PATCH /api/tasks/{task_id}/reject`. The system updates the task status to `'REJECTED'`, notifies the Project Manager with the member's feedback, and prompts the manager to review and reassign or adjust the task (continuing Step 6 in the basic flow).
 
 ```mermaid
 sequenceDiagram
@@ -730,48 +737,78 @@ sequenceDiagram
     participant TaskRepo as SQLServerTaskRepository
     participant DB as SQL Server DB (SSMS)
 
-    %% Phase 1: AI Task Extraction & Ephemeral Client-Side Staging
+    %% Step 1 & 2: Trigger & Message Retrieval
     Manager->>ReactUI: Click "Fetch Messages & Extract Tasks"
     ReactUI->>API: POST /api/extract { channel_id }
     API->>Svc: extract_actionable_tasks(channel_id, manager_id)
-    
     Svc->>MsgSync: get_unprocessed_messages(channel_id)
     MsgSync-->>Svc: Valid conversation messages
-    
+
+    %% Step 3: LLM Task Extraction & Alternative 2 Handling
     Svc->>LLM: extract_tasks(messages_text)
-    LLM-->>Svc: Candidate tasks (Title, Description, Due Date, Assignee)
     
-    %% Return DTO directly to client without DB persistence
-    Svc-->>API: CandidateTaskListDTO
-    API-->>ReactUI: HTTP 200 OK (Extracted Candidates)
-    ReactUI->>ReactUI: Store candidates in Zustand / sessionStorage
+    alt Alternative 2: No actionable tasks detected in message stream
+        LLM-->>Svc: No actionable tasks found (empty candidate list)
+        Svc-->>API: CandidateTaskListDTO (tasks: [])
+        API-->>ReactUI: HTTP 200 OK (tasks: [])
+        ReactUI-->>Manager: Display informational alert: "No tasks were found"
+        Note over Manager,ReactUI: Flow terminates cleanly without DB persistence
+    else Tasks extracted (Candidate tasks available)
+        LLM-->>Svc: Candidate tasks (Title, Description, Due Date, Assignee, Ambiguity Flags)
+        Svc-->>API: CandidateTaskListDTO
+        API-->>ReactUI: HTTP 200 OK (Extracted Candidates)
+        ReactUI->>ReactUI: Store candidates in Zustand / sessionStorage
+        ReactUI-->>Manager: Render Staging Modal with candidate tasks
+    end
 
-    %% Phase 2: Tier 1 Approval - Manager Local Staging & Review
-    ReactUI-->>Manager: Render Staging Modal with candidate tasks
-    Manager->>ReactUI: Prune invalid tasks, adjust deadlines & reassign members
-    Manager->>ReactUI: Click "Approve & Dispatch"
+    %% Alternative 1: Missing or ambiguous deadline/assignee
+    opt Alternative 1: Missing or ambiguous deadline or assignee detected
+        ReactUI-->>Manager: Highlight missing/ambiguous fields with visual indicators
+        Manager->>ReactUI: Manually select assignee from dropdown / pick date via calendar picker
+        ReactUI->>ReactUI: Update candidate state in local staging store
+    end
 
-    %% Phase 3: Persistent Batch Insertion (Only Finalized Tasks)
-    ReactUI->>API: POST /api/tasks/batch-dispatch { approved_tasks }
-    API->>Svc: dispatch_approved_tasks(approved_tasks)
-    Svc->>TaskRepo: save_tasks(approved_tasks, status='PENDING_MEMBER_ACCEPT')
-    TaskRepo->>DB: INSERT INTO tasks (title, due_date, assignee_id, status='PENDING_MEMBER_ACCEPT')
-    DB-->>TaskRepo: OK
-    Svc-->>API: BatchTaskResponseDTO
-    API-->>ReactUI: HTTP 201 Created (Tasks Persisted)
-    ReactUI->>ReactUI: Clear client-side candidate cache
+    %% Step 4 & 5: Tier 1 Approval (Manager Review)
+    alt Alternative 3: Manager does not approve task extraction
+        Manager->>ReactUI: Click "Refresh / Re-extract" OR "Discard Staged Tasks"
+        ReactUI->>ReactUI: Clear client-side candidate cache
+        Note over Manager,ReactUI: No batch dispatch sent and zero DB write overhead. Manager can switch to Scenario 7
+    else Basic Flow Step 5: Manager approves assignment & dispatches
+        Manager->>ReactUI: Click "Approve & Dispatch"
+        ReactUI->>API: POST /api/tasks/batch-dispatch { approved_tasks }
+        API->>Svc: dispatch_approved_tasks(approved_tasks)
+        Svc->>TaskRepo: save_tasks(approved_tasks, status='PENDING_MEMBER_ACCEPT')
+        TaskRepo->>DB: INSERT INTO tasks (title, due_date, assignee_id, status='PENDING_MEMBER_ACCEPT')
+        DB-->>TaskRepo: OK
+        Svc-->>API: BatchTaskResponseDTO
+        API-->>ReactUI: HTTP 201 Created (Tasks Persisted)
+        ReactUI->>ReactUI: Clear client-side candidate cache
+    end
 
-    %% Phase 4: Tier 2 Approval - Member Acceptance
+    %% Step 6, 7 & 8: Tier 2 Approval (Member Review & Acceptance)
     API-->>ReactUI: Push task assignment notification to assigned member
-    ReactUI-->>Member: Display assignment prompt & task details
-    Member->>ReactUI: Click "Accept Task"
-    ReactUI->>API: PATCH /api/tasks/{task_id}/accept
-    API->>Svc: member_accept_task(task_id, member_id)
-    Svc->>TaskRepo: update_task_status(task_id, 'TODO')
-    TaskRepo->>DB: UPDATE tasks SET status='TODO' WHERE id=task_id
-    DB-->>TaskRepo: OK
-    API-->>ReactUI: HTTP 200 OK
-    ReactUI->>ReactUI: Task card formally lands on Kanban "To Do" column
+    ReactUI-->>Member: Display assignment prompt & task details (Step 6)
+
+    alt Alternative 4: Member does not approve task assignment
+        Member->>ReactUI: Click "Decline Task" (provide rejection reason)
+        ReactUI->>API: PATCH /api/tasks/{task_id}/reject { reason }
+        API->>Svc: member_reject_task(task_id, member_id, reason)
+        Svc->>TaskRepo: update_task_status(task_id, 'REJECTED')
+        TaskRepo->>DB: UPDATE tasks SET status='REJECTED' WHERE id=task_id
+        DB-->>TaskRepo: OK
+        API-->>ReactUI: HTTP 200 OK
+        ReactUI-->>Manager: Notify Manager: Member declined task assignment
+        Manager->>ReactUI: Review feedback & reassign task / adjust parameters (Re-enters Step 6)
+    else Basic Flow Steps 7 and 8: Member approves task assignment
+        Member->>ReactUI: Click "Accept Task" (Step 7: Member approve the task)
+        ReactUI->>API: PATCH /api/tasks/{task_id}/accept
+        API->>Svc: member_accept_task(task_id, member_id)
+        Svc->>TaskRepo: update_task_status(task_id, 'TODO')
+        TaskRepo->>DB: UPDATE tasks SET status='TODO' WHERE id=task_id
+        DB-->>TaskRepo: OK
+        API-->>ReactUI: HTTP 200 OK
+        ReactUI->>ReactUI: Confirmed task card formally lands on Kanban "To Do" column
+    end
 ```
 
 ---

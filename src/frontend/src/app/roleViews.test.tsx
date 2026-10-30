@@ -36,7 +36,7 @@ describe('role-based views', () => {
     const phat = db.members.find((m) => m.id === 'u_phat')!;
     renderApp('/extraction', { role: 'member', member: phat });
     expect(
-      await screen.findByText('Member view · Assigned to you (Hung Phat)'),
+      await screen.findByText('My extracted tasks (Hung Phat)'),
     ).toBeInTheDocument();
     expect(
       await screen.findByText('Write User Interview section in PA0 report'),

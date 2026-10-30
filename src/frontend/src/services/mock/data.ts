@@ -389,16 +389,35 @@ export const summaries: Record<ProjectId, ConversationSummary> = {
   CS300_Project: {
     model: 'Gemini 1.5 Flash',
     tokensUsed: 1240,
-    text: 'Selected **Gemini 1.5 Flash** (with **Qwen2.5-7B** fallback) for extraction, initialized the PA0 Overleaf report, and queued UI review and sprint board setup.',
+    text: 'Incremental synthesis from Discord **#general**: Team finalized the **PA0 Overleaf template**, designated **Gemini 1.5 Flash** as primary extraction engine with **Qwen2.5-7B** local fallback, and confirmed all Sprint 1 tasks for development review.',
     bufferedMessages: 28,
     channel: '#general',
+    latestSummarizationTime: '2026-10-21 14:30',
+    keyDecisions: [
+      'Initialized PA0 Overleaf document structure with LaTeX sections.',
+      'Adopted Gemini 1.5 Flash (fallback to Qwen2.5-7B) for task extraction.',
+      'Configured sprint board workflow across 4 core statuses.',
+    ],
+    unresolvedIssues: [
+      'Monitor local GPU memory overhead for Qwen2.5-7B batching.',
+    ],
+    isNew: false,
   },
   AI_Research_Lab: {
     model: 'Qwen2.5-7B',
     tokensUsed: 860,
-    text: 'Agreed to clean the **Telegram dialogue dataset** before fine-tuning and to compare **r=8 vs r=16** LoRA adapters next week.',
+    text: 'Incremental synthesis from Telegram **AI Lab group**: Cleaned dialogue dataset, confirmed **r=16** LoRA hyperparameters, and scheduled fine-tuning run.',
     bufferedMessages: 12,
     channel: 'AI Lab group',
+    latestSummarizationTime: '2026-10-22 09:15',
+    keyDecisions: [
+      'Curated and deduplicated Telegram dialogue dataset (12k samples).',
+      'Set target LoRA rank to r=16 with alpha=32 for next pilot run.',
+    ],
+    unresolvedIssues: [
+      'Verify RTX 4090 thermal limits under 12-hour continuous training.',
+    ],
+    isNew: false,
   },
 };
 

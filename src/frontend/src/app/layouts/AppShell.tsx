@@ -92,7 +92,7 @@ function ShellLayout() {
             <NavGroupLabel>Data & AI (Manager)</NavGroupLabel>
             <FetchMessagesButton placement="sidebar" />
             <NavButtonItem
-              icon="star"
+              icon="clayDocSummary"
               label="AI summary"
               title="Configure scope and AI model (consumes tokens)"
               onClick={() => {
