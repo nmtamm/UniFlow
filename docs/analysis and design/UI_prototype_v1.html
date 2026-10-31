@@ -3147,10 +3147,10 @@ input[type="checkbox"] {
     const confirmAllBtn = document.getElementById('confirm-all-btn');
     const extManagerControls = document.getElementById('ext-summary-manager-controls');
     if (extFetchBtn) extFetchBtn.style.display = isManager ? 'inline-flex' : 'none';
-    if (extAiSumBtn) extAiSumBtn.style.display = isManager ? 'inline-flex' : 'none';
+    if (extAiSumBtn) extAiSumBtn.style.display = 'inline-flex';
     if (extAutoAssignBtn) extAutoAssignBtn.style.display = isManager ? 'inline-flex' : 'none';
     if (confirmAllBtn) confirmAllBtn.style.display = isManager ? 'inline-flex' : 'none';
-    if (extManagerControls) extManagerControls.style.display = isManager ? 'flex' : 'none';
+    if (extManagerControls) extManagerControls.style.display = 'flex';
     if (extDivBtnLabel) {
       extDivBtnLabel.textContent = isManager ? 'AI task division (Modes 1 & 2)' : 'My task feedback (Mode 2)';
     }

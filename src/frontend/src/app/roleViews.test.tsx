@@ -44,6 +44,17 @@ describe('role-based views', () => {
     expect(screen.queryByText('Review interactive prototype HTML draft')).not.toBeInTheDocument();
   });
 
+  it('allows a non-manager member to view and activate AI Conversation Summary on extraction screen', async () => {
+    renderApp('/extraction', 'member');
+    const summaryBtn = await screen.findByRole('button', { name: /AI Conversation Summary/i });
+    expect(summaryBtn).toBeInTheDocument();
+
+    await userEvent.click(summaryBtn);
+    expect(
+      await screen.findByText(/Conversation is up to date/i),
+    ).toBeInTheDocument();
+  });
+
   it('lets a manager request rework, which creates a linked task', async () => {
     renderApp('/tasks', 'manager');
     const reviewColumn = await screen.findByRole('region', { name: 'In review column' });

@@ -3,7 +3,6 @@ import { useNavigate } from 'react-router-dom';
 import { Modal } from '@/components/modals';
 import { Button, Icon, type IconName, Panel, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
-import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { cn } from '@/utils/cn';
 import { useSummaries } from './useExtraction';
@@ -200,7 +199,6 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
  */
 export function SummaryCard() {
   const navigate = useNavigate();
-  const { isManager } = useRole();
   const { projectIds, projects, isAll } = useProjectScope();
   const { data: summaries = {} } = useSummaries();
   const showToast = useToast();
@@ -213,11 +211,6 @@ export function SummaryCard() {
   // Modals
   const [showDiagramModal, setShowDiagramModal] = useState(false);
   const [activeSmartItem, setActiveSmartItem] = useState<SmartItem | null>(null);
-
-  // Members see their assigned extracted tasks directly without redundant boilerplate cards.
-  if (!isManager) {
-    return null;
-  }
 
   const inScope = projects.filter((p) => projectIds.includes(p.id) && summaries[p.id]);
   if (inScope.length === 0) {
