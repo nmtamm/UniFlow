@@ -1,11 +1,10 @@
 import { useState } from 'react';
 import { Outlet, useNavigate } from 'react-router-dom';
-import { NavButtonItem, NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
+import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
-import { FetchMessagesButton, useExtractionBadge } from '@/features/extraction';
+import { useExtractionBadge } from '@/features/extraction';
 import { GestureMonitorCard } from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
-import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
@@ -26,7 +25,6 @@ export function AppShell() {
 function ShellLayout() {
   const { isManager, member } = useRole();
   const { label } = useProjectScope();
-  const { openModal } = useModals();
   const showToast = useToast();
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();
@@ -77,31 +75,23 @@ function ShellLayout() {
       >
         <NavGroupLabel>Workspace</NavGroupLabel>
         <NavLinkItem to="/dashboard" icon="calendar" label="Dashboard" onNavigate={closeMenu} />
+        <NavGroupLabel>Project execution</NavGroupLabel>
+        <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
+        <NavLinkItem to="/reports" icon="chart" label="Reports" onNavigate={closeMenu} />
+        <NavGroupLabel>Data Retrieval</NavGroupLabel>
+        <NavLinkItem
+          to="/summary"
+          icon="clayDocSummary"
+          label="AI summary"
+          onNavigate={closeMenu}
+        />
         <NavLinkItem
           to="/extraction"
-          icon="star"
+          icon="planningList"
           label="Task extraction"
           badge={extractionBadge}
           onNavigate={closeMenu}
         />
-        <NavGroupLabel>Project execution</NavGroupLabel>
-        <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
-        <NavLinkItem to="/reports" icon="chart" label="Reports" onNavigate={closeMenu} />
-        {isManager && (
-          <>
-            <NavGroupLabel>Data & AI (Manager)</NavGroupLabel>
-            <FetchMessagesButton placement="sidebar" />
-            <NavButtonItem
-              icon="clayDocSummary"
-              label="AI summary"
-              title="Configure scope and AI model (consumes tokens)"
-              onClick={() => {
-                closeMenu();
-                openModal({ id: 'aiSummary' });
-              }}
-            />
-          </>
-        )}
       </Sidebar>
 
       <main className="main">

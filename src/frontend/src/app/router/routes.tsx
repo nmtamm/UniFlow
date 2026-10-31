@@ -4,6 +4,7 @@ import { LogoutPage } from '@/pages/Auth/LogoutPage';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
 import { ExtractionPage } from '@/pages/Extraction/ExtractionPage';
 import { ReportsPage } from '@/pages/Reports/ReportsPage';
+import { SummaryPage } from '@/pages/Summary/SummaryPage';
 import { TasksPage } from '@/pages/Tasks/TasksPage';
 import { AppShell } from '../layouts/AppShell';
 import { RequireAuth } from './RequireAuth';
@@ -24,6 +25,7 @@ export const routes: RouteObject[] = [
       { path: '/extraction', element: <ExtractionPage /> },
       { path: '/tasks', element: <TasksPage /> },
       { path: '/reports', element: <ReportsPage /> },
+      { path: '/summary', element: <SummaryPage /> },
     ],
   },
   { path: '*', element: <Navigate to="/dashboard" replace /> },

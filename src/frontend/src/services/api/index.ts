@@ -20,5 +20,5 @@ export const api = { auth, projects, tasks, extraction, notifications, reports }
 export { ApiError } from './client';
 export { mutationKeys, queryKeys } from './queryKeys';
 export type { LoginInput, RegisterInput } from './auth';
-export type { FetchResult } from './extraction';
+export type { FetchResult, Scenario6Key } from './extraction';
 export type { CreateTaskResult, StatusChangeResult } from './tasks';

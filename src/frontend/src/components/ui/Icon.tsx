@@ -28,12 +28,34 @@ import {
 } from 'lucide-react';
 
 import giraffeImg from '@/assets/cute-giraffe-business-wearing-tie.png';
+import planningListImg from '@/assets/planning-list.png';
 
 function ClayDocSummaryIcon({ size = 14, className, ...rest }: LucideProps) {
   return (
     <img
       src={giraffeImg}
       alt="AI Conversation Summary"
+      width={size}
+      height={size}
+      className={className}
+      aria-hidden="true"
+      style={{
+        width: size,
+        height: size,
+        objectFit: 'contain',
+        display: 'inline-block',
+        verticalAlign: 'middle',
+      }}
+      {...(rest as any)}
+    />
+  );
+}
+
+function PlanningListIcon({ size = 14, className, ...rest }: LucideProps) {
+  return (
+    <img
+      src={planningListImg}
+      alt="Extract new tasks"
       width={size}
       height={size}
       className={className}
@@ -71,6 +93,7 @@ const ICON_MAP = {
   close: X,
   check: Check,
   clayDocSummary: ClayDocSummaryIcon,
+  planningList: PlanningListIcon,
   sparkles: Sparkles,
   fileText: FileText,
   layers: Layers,

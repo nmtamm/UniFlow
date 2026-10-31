@@ -1340,11 +1340,6 @@ input[type="checkbox"] {
         <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3" y="4" width="18" height="18" rx="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
         <span>Dashboard</span>
       </button>
-      <button class="nav-item" id="nav-extraction" onclick="goto('extraction')">
-        <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-        <span>Task extraction</span>
-        <span class="nav-badge" id="nav-ext-badge">3</span>
-      </button>
 
       <div class="nav-group-label">Project Execution</div>
       <button class="nav-item" id="nav-tasks" onclick="goto('tasks')">
@@ -1357,14 +1352,15 @@ input[type="checkbox"] {
       </button>
 
       <div id="sidebar-data-ai-group">
-        <div class="nav-group-label">Data &amp; AI (Manager)</div>
-        <button class="nav-item" id="sidebar-fetch-btn" onclick="triggerImmediateMessageSync()" title="Low-cost instant raw message sync (0 AI tokens)">
-          <svg id="sidebar-fetch-icon" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
-          <span id="sidebar-fetch-label">Fetch messages</span>
-        </button>
-        <button class="nav-item" id="sidebar-ai-summary-btn" onclick="openAiSummaryModal()" title="Configure scope and AI model (consumes tokens)">
+        <div class="nav-group-label" id="sidebar-data-ai-label">Data Retrieval</div>
+        <button class="nav-item" id="nav-summary" onclick="goto('summary')" title="AI conversation summary">
           <svg width="15" height="15" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
           <span>AI summary</span>
+        </button>
+        <button class="nav-item" id="nav-extraction" onclick="goto('extraction')">
+          <img src="../../assets/planning-list.png" alt="Task extraction" style="width:15px; height:15px; object-fit:contain; vertical-align:middle; display:inline-block;" />
+          <span>Task extraction</span>
+          <span class="nav-badge" id="nav-ext-badge">3</span>
         </button>
       </div>
     </nav>
@@ -1509,46 +1505,58 @@ input[type="checkbox"] {
             <span>AI summary</span>
           </button>
 
-          <button class="btn btn-ghost btn-sm" id="ext-auto-assign-btn" onclick="runManagerAutoAssign()" title="Automatically assign extracted tasks to members with highest skill match">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M16 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="8.5" cy="7" r="4"/><polyline points="17 11 19 13 23 9"/></svg>
-            <span>Auto-assign tasks</span>
-          </button>
-
-          <button class="btn btn-klein btn-sm" id="ext-division-btn" onclick="openCapabilityModal()">
-            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
-            <span id="ext-division-btn-label">AI task division</span>
-          </button>
-
           <button class="btn btn-primary btn-sm" id="confirm-all-btn" onclick="confirmAllExtracted()">Confirm all (3)</button>
         </div>
       </div>
 
       <div class="page-body" id="extraction-layout-grid" style="max-width:920px; width:100%; margin:0 auto;">
-        <!-- Compact Conversation Summary -->
-        <div class="panel" style="padding:16px 20px; border-left:3px solid var(--primary);">
-          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; flex-wrap:wrap;">
-            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
-              <span id="ext-summary-card-title" style="font-weight:700; font-size:13px; color:var(--ink);">Conversation Summary</span>
-              <span class="tag tag-green" id="last-sync-mode-badge">Gemini 1.5 Flash • ~1,240 tokens</span>
-            </div>
-            <div id="ext-summary-manager-controls" style="display:flex; align-items:center; gap:8px;">
-              <span id="raw-sync-status-label" style="font-size:11.5px; color:var(--muted); font-weight:500;">Buffer: 28 raw messages (0 tokens)</span>
-              <button class="btn btn-ghost btn-xs" onclick="openAiSummaryModal()">Summarize with AI</button>
-            </div>
+        <!-- ROW 1: Scenario 6 Demos (Outside and above the Task Extraction card) -->
+        <div class="scenario-demo-bar" style="display:flex; align-items:center; justify-content:space-between; gap:10px; padding:8px 14px; background:var(--primary-wash, #eef3ff); border:1px dashed var(--primary-border, #bfdbfe); border-radius:10px; margin-bottom:10px; font-size:11.5px;">
+          <span style="display:flex; align-items:center; gap:6px; color:var(--primary); font-weight:600;">
+            <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><circle cx="12" cy="12" r="10"/><line x1="12" y1="16" x2="12" y2="12"/><line x1="12" y1="8" x2="12.01" y2="8"/></svg>
+            <span>Scenario 6 Demos:</span>
+          </span>
+          <div style="display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-ghost btn-xs demo-s6-btn active" id="demo-s6-flow-a" onclick="switchScenario6Preset('flow_a')" style="font-weight:600;">Flow A: 3 Valid Candidates</button>
+            <button type="button" class="btn btn-ghost btn-xs demo-s6-btn" id="demo-s6-alt-1" onclick="switchScenario6Preset('alt_1')" style="font-weight:600;">Alt 1: Ambiguity Flags</button>
+            <button type="button" class="btn btn-ghost btn-xs demo-s6-btn" id="demo-s6-alt-2" onclick="switchScenario6Preset('alt_2')" style="font-weight:600;">Alt 2: Zero Tasks</button>
           </div>
-          <p style="font-size:12.5px; color:var(--ink-secondary); line-height:1.55;" id="ext-summary-paragraph">
-            Selected <strong>Gemini 1.5 Flash</strong> (with <strong>Qwen2.5-7B</strong> fallback) for extraction, initialized the PA0 Overleaf report, and queued UI review and sprint board setup.
-          </p>
         </div>
 
-        <!-- Normalized Extracted Tasks List -->
-        <div>
-          <div class="section-rule" style="margin-bottom:10px;">
-            <span class="section-label" id="ext-list-section-label">Extracted Tasks</span>
-            <span id="ext-status-summary" style="font-size:12px; color:var(--muted); font-weight:600;">3 pending, 2 confirmed</span>
+        <!-- Task Extraction Card -->
+        <div class="card" id="task-extraction-card" style="background:#FFFFFF; border:1px solid var(--border); border-radius:14px; padding:18px 20px; box-shadow:var(--shadow-card-sm);">
+          <div class="row-between" style="display:flex; align-items:center; justify-content:space-between; margin-bottom:14px; flex-wrap:wrap; gap:10px;">
+            <!-- Activation button: "Extract new tasks" with planning-list.png icon -->
+            <button type="button" class="summary-title-btn" id="ext-activate-extract-btn" onclick="triggerTaskExtractionPrototype()" title="Click to run AI task extraction on recent conversation messages">
+              <div class="summary-title-bubble">
+                <img src="../../assets/planning-list.png" alt="Extract new tasks" style="width:24px; height:24px; object-fit:contain;" />
+              </div>
+              <span class="summary-title-text" id="ext-title-button-text">Extract new tasks</span>
+              <span class="summary-title-badge" style="background:rgba(67,97,238,0.1); color:var(--primary);">AI</span>
+            </button>
+
+            <div id="ext-card-header-actions" style="display:flex; align-items:center; gap:8px;">
+              <button class="btn btn-primary btn-xs" id="confirm-all-card-btn" onclick="confirmAllExtracted()">Confirm all (3)</button>
+            </div>
           </div>
+
+          <!-- Ambiguity callout banner -->
+          <div id="ext-ambiguity-banner" style="display:none; align-items:center; gap:8px; padding:10px 14px; background:var(--amber-light, #fef3c7); border:1px solid var(--amber-border, #fcd34d); border-radius:10px; color:var(--amber-ink, #92400e); font-size:12px; font-weight:600; margin-bottom:12px;">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="10"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>
+            <span>LLM flagged ambiguous metadata (missing assignee or deadline). Please review and set fields before dispatching.</span>
+          </div>
+
           <div id="extracted-tasks-container">
             <!-- Populated dynamically by renderExtractedTasks() -->
+          </div>
+
+          <!-- Bottom of Task Extraction Card: Refresh Button -->
+          <div id="ext-card-footer" style="display:flex; align-items:center; justify-content:space-between; border-top:1px solid var(--border); padding-top:14px; margin-top:14px;">
+            <span id="ext-footer-task-count" style="font-size:12px; color:var(--muted);">5 candidate tasks in review queue</span>
+            <button class="btn btn-ghost btn-sm" id="ext-bottom-refresh-btn" onclick="refreshExtractedTasksPrototype()" title="Refresh extracted tasks list">
+              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M21.5 2v6h-6M2.5 22v-6h6M2 11.5a10 10 0 0 1 18.8-4.3M22 12.5a10 10 0 0 1-18.8 4.2"/></svg>
+              <span>Refresh</span>
+            </button>
           </div>
         </div>
       </div>
@@ -1751,6 +1759,43 @@ input[type="checkbox"] {
               </div>
             </div>
           </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ================================================================= -->
+    <!-- PAGE 5: AI SUMMARY SCREEN                                         -->
+    <!-- ================================================================= -->
+    <div class="page" id="page-summary">
+      <div class="topbar">
+        <span class="topbar-title">AI summary</span>
+        <span class="topbar-sub">CS300_Project / Conversation synthesis</span>
+        <span class="tag tag-klein" id="summary-role-context-badge">AI Conversation Summary</span>
+        <div class="topbar-rule"></div>
+        <div class="topbar-actions">
+          <button class="btn btn-ghost btn-sm" onclick="openAiSummaryModal()" title="Configure scope and AI model (consumes tokens)">
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="currentColor"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg>
+            <span>Configure AI summary</span>
+          </button>
+        </div>
+      </div>
+
+      <div class="page-body" style="max-width:920px; width:100%; margin:0 auto;">
+        <!-- Compact Conversation Summary -->
+        <div class="panel" style="padding:16px 20px; border-left:3px solid var(--primary);">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:10px; margin-bottom:8px; flex-wrap:wrap;">
+            <div style="display:flex; align-items:center; gap:8px; flex-wrap:wrap;">
+              <span id="ext-summary-card-title" style="font-weight:700; font-size:13px; color:var(--ink);">Conversation Summary</span>
+              <span class="tag tag-green" id="last-sync-mode-badge">Gemini 1.5 Flash • ~1,240 tokens</span>
+            </div>
+            <div id="ext-summary-manager-controls" style="display:flex; align-items:center; gap:8px;">
+              <span id="raw-sync-status-label" style="font-size:11.5px; color:var(--muted); font-weight:500;">Buffer: 28 raw messages (0 tokens)</span>
+              <button class="btn btn-ghost btn-xs" onclick="openAiSummaryModal()">Summarize with AI</button>
+            </div>
+          </div>
+          <p style="font-size:12.5px; color:var(--ink-secondary); line-height:1.55;" id="ext-summary-paragraph">
+            Selected <strong>Gemini 1.5 Flash</strong> (with <strong>Qwen2.5-7B</strong> fallback) for extraction, initialized the PA0 Overleaf report, and queued UI review and sprint board setup.
+          </p>
         </div>
       </div>
     </div>
@@ -2686,7 +2731,7 @@ input[type="checkbox"] {
   // =========================================================================
   // APPLICATION STATE
   // =========================================================================
-  const pages = ['dashboard', 'extraction', 'tasks', 'reports'];
+  const pages = ['dashboard', 'extraction', 'tasks', 'reports', 'summary'];
   let currentRole = 'manager'; // 'manager' (Minh Tam) or 'member' (Tuan Anh)
   let currentProject = 'CS300_Project'; // 'CS300_Project', 'AI_Research_Lab', or 'ALL'
   let selectedCalendarDay = null; // null = show all dates, or day number (1..31)
@@ -2706,7 +2751,7 @@ input[type="checkbox"] {
       dueLabel: 'Due today',
       dueClass: 'tag-red',
       confirmed: false,
-      memberReady: true,
+      memberReady: false,
       description: 'Summarize key findings from the 5 student interviews in Section 3.2 of the Overleaf report.'
     },
     {
@@ -2730,7 +2775,7 @@ input[type="checkbox"] {
       dueLabel: 'Due Oct 18',
       dueClass: 'tag-amber',
       confirmed: false,
-      memberReady: true,
+      memberReady: false,
       description: 'Define strict JSON schema prompt for extracting task titles, descriptions, assignees, and deadlines.'
     },
     {
@@ -2742,7 +2787,7 @@ input[type="checkbox"] {
       dueLabel: 'Due Oct 18',
       dueClass: 'tag-ink',
       confirmed: true,
-      memberReady: true,
+      memberReady: false,
       description: 'Configure the 4-stage workflow board and add Google Calendar API secrets to the repository.'
     },
     {
@@ -2754,8 +2799,34 @@ input[type="checkbox"] {
       dueLabel: 'Due Oct 20',
       dueClass: 'tag-klein',
       confirmed: true,
-      memberReady: true,
+      memberReady: false,
       description: 'Compare JSON validity and latency of local Qwen2.5-7B against Gemini 1.5 Flash.'
+    },
+    {
+      id: 'ext-lab-1',
+      project: 'AI_Research_Lab',
+      title: 'Curate Vietnamese dialogue dataset for fine-tuning',
+      assignee: 'Minh Tam',
+      recommendedAssignee: 'Minh Tam',
+      fitScore: 97,
+      dueLabel: 'Due Oct 18',
+      dueClass: 'tag-amber',
+      confirmed: true,
+      memberReady: false,
+      description: 'Clean and tokenize 2,500 group chat threads from Telegram for LLM evaluation.'
+    },
+    {
+      id: 'ext-lab-2',
+      project: 'AI_Research_Lab',
+      title: 'Benchmark Colab ngrok tunnel latency for local Qwen inference',
+      assignee: 'Minh Tam',
+      recommendedAssignee: 'Minh Tam',
+      fitScore: 94,
+      dueLabel: 'Due Oct 22',
+      dueClass: 'tag-green',
+      confirmed: true,
+      memberReady: false,
+      description: 'Profile response times and request queue drops across 50 concurrent JSON extractions.'
     }
   ];
 
@@ -3098,7 +3169,9 @@ input[type="checkbox"] {
     if (addProjWrap) addProjWrap.style.display = isManager ? 'block' : 'none';
 
     const dataAiGroup = document.getElementById('sidebar-data-ai-group');
-    if (dataAiGroup) dataAiGroup.style.display = isManager ? 'block' : 'none';
+    if (dataAiGroup) dataAiGroup.style.display = 'block';
+    const dataAiLabel = document.getElementById('sidebar-data-ai-label');
+    if (dataAiLabel) dataAiLabel.textContent = 'Data Retrieval';
 
     const gestureTitle = document.getElementById('sidebar-gesture-title');
     const gestureDesc = document.getElementById('sidebar-gesture-desc');
@@ -3249,6 +3322,13 @@ input[type="checkbox"] {
     const menu = document.getElementById('project-dropdown-menu');
     if (menu) menu.classList.remove('open');
 
+    // Role mapping: Minh Tam is Manager in CS300_Project, and Member in AI_Research_Lab
+    if (proj === 'AI_Research_Lab') {
+      currentRole = 'member';
+    } else {
+      currentRole = 'manager';
+    }
+
     document.getElementById('proj-opt-cs300').classList.toggle('active', proj === 'CS300_Project');
     document.getElementById('proj-opt-ailab').classList.toggle('active', proj === 'AI_Research_Lab');
     document.getElementById('proj-opt-all').classList.toggle('active', proj === 'ALL');
@@ -3258,6 +3338,11 @@ input[type="checkbox"] {
     document.getElementById('sidebar-project-badge').textContent = (proj === 'ALL') ? 'Unified' : 'Single';
     document.getElementById('dashboard-project-pill').textContent = 'Scope: ' + label;
     document.getElementById('sidebar-user-role-label').textContent = (currentRole === 'manager' ? 'Manager' : 'Employee (Member)') + ' · ' + label;
+    const rolePill = document.getElementById('sidebar-role-pill');
+    if (rolePill) {
+      rolePill.textContent = (currentRole === 'manager') ? 'Manager' : 'Employee';
+      rolePill.className = (currentRole === 'manager') ? 'tag tag-klein' : 'tag tag-green';
+    }
     const scopeBadgeEl = document.getElementById('cal-modal-scope-badge');
     if (scopeBadgeEl) scopeBadgeEl.textContent = label;
 
@@ -3266,7 +3351,7 @@ input[type="checkbox"] {
     renderTaskBoard();
     updateReportViewForCurrentProject();
     renderReportModule();
-    showToast('Switched workspace scope to: ' + label, 'info');
+    showToast('Switched workspace scope to: ' + label + ' (' + (currentRole === 'manager' ? 'Manager view' : 'Non-manager view') + ')', 'info');
   }
 
   function setDashboardScope(scope) {
@@ -3507,33 +3592,258 @@ input[type="checkbox"] {
   }
 
   // =========================================================================
-  // SECTION 5: TASK EXTRACTION (No right column by default; Task Description)
+  // SECTION 5: TASK EXTRACTION (Scenario 6: Demos, Choosing View, Refresh)
   // =========================================================================
+  const SCENARIO_6_PRESETS = {
+    flow_a: [
+      {
+        id: 'ext-1',
+        title: 'Write User Interview section in PA0 report',
+        assignee: 'Hung Phat',
+        recommendedAssignee: 'Hung Phat',
+        fitScore: 98,
+        dueLabel: 'Due today',
+        dueClass: 'tag-red',
+        confirmed: false,
+        memberReady: false,
+        description: 'Summarize key findings from the 5 student interviews in Section 3.2 of the Overleaf report.'
+      },
+      {
+        id: 'ext-2',
+        title: 'Review interactive prototype HTML draft',
+        assignee: 'Tuan Anh',
+        recommendedAssignee: 'Tuan Anh',
+        fitScore: 94,
+        dueLabel: 'Due Oct 17',
+        dueClass: 'tag-amber',
+        confirmed: false,
+        memberReady: false,
+        description: 'Check layout responsiveness, navigation flow, and task board columns across desktop and tablet.'
+      },
+      {
+        id: 'ext-3',
+        title: 'Design task extraction prompt for Gemini and Qwen',
+        assignee: 'Tuan Anh',
+        recommendedAssignee: 'Tuan Anh',
+        fitScore: 95,
+        dueLabel: 'Due Oct 18',
+        dueClass: 'tag-amber',
+        confirmed: false,
+        memberReady: false,
+        description: 'Define strict JSON schema prompt for extracting task titles, descriptions, assignees, and deadlines.'
+      },
+      {
+        id: 'ext-4',
+        title: 'Set up PA1 sprint board & GCal credentials',
+        assignee: 'Trung Hau',
+        recommendedAssignee: 'Trung Hau',
+        fitScore: 95,
+        dueLabel: 'Due Oct 18',
+        dueClass: 'tag-ink',
+        confirmed: true,
+        memberReady: false,
+        description: 'Store the Discord and Telegram bot tokens in local environment secrets and verify sprint board webhooks.'
+      },
+      {
+        id: 'ext-5',
+        project: 'CS300_Project',
+        title: 'Benchmark Qwen2.5-7B on task extraction dataset',
+        assignee: 'Minh Tam',
+        recommendedAssignee: 'Minh Tam',
+        fitScore: 96,
+        dueLabel: 'Due Oct 20',
+        dueClass: 'tag-green',
+        confirmed: true,
+        memberReady: false,
+        description: 'Benchmark token latency and JSON accuracy of local Qwen2.5-7B against Gemini 1.5 Flash.'
+      },
+      {
+        id: 'ext-lab-1',
+        project: 'AI_Research_Lab',
+        title: 'Curate Vietnamese dialogue dataset for fine-tuning',
+        assignee: 'Minh Tam',
+        recommendedAssignee: 'Minh Tam',
+        fitScore: 97,
+        dueLabel: 'Due Oct 18',
+        dueClass: 'tag-amber',
+        confirmed: true,
+        memberReady: false,
+        description: 'Clean and tokenize 2,500 group chat threads from Telegram for LLM evaluation.'
+      },
+      {
+        id: 'ext-lab-2',
+        project: 'AI_Research_Lab',
+        title: 'Benchmark Colab ngrok tunnel latency for local Qwen inference',
+        assignee: 'Minh Tam',
+        recommendedAssignee: 'Minh Tam',
+        fitScore: 94,
+        dueLabel: 'Due Oct 22',
+        dueClass: 'tag-green',
+        confirmed: true,
+        memberReady: false,
+        description: 'Profile response times and request queue drops across 50 concurrent JSON extractions.'
+      }
+    ],
+    alt_1: [
+      {
+        id: 'ext-ambig-1',
+        title: 'Refactor Discord webhook parser for multiline payloads',
+        assignee: null,
+        recommendedAssignee: 'Trung Hau',
+        fitScore: 88,
+        dueLabel: 'Due Oct 19',
+        dueClass: 'tag-amber',
+        confirmed: false,
+        memberReady: false,
+        description: 'Webhook parser throws intermittent JSON decoding error on multiline payload. Needs urgent patch.'
+      },
+      {
+        id: 'ext-ambig-2',
+        title: 'Draft OpenAPI specification for task extraction endpoints',
+        assignee: 'Tuan Anh',
+        recommendedAssignee: 'Tuan Anh',
+        fitScore: 92,
+        dueLabel: null,
+        dueClass: 'tag-amber',
+        confirmed: false,
+        memberReady: false,
+        description: 'Document OpenAPI schema endpoints and sample cURL requests for backend developers.'
+      },
+      {
+        id: 'ext-ambig-3',
+        title: 'Verify tailscale subnet route for SQL Server testbed',
+        assignee: null,
+        recommendedAssignee: 'Trung Hau',
+        fitScore: 90,
+        dueLabel: null,
+        dueClass: 'tag-amber',
+        confirmed: false,
+        memberReady: false,
+        description: 'Ensure local test runners can reach the private staging database without gateway timeout.'
+      }
+    ],
+    alt_2: []
+  };
+
+  let activeScenario6 = 'flow_a';
+
+  function switchScenario6Preset(presetKey) {
+    activeScenario6 = presetKey;
+    extractedTasks = JSON.parse(JSON.stringify(SCENARIO_6_PRESETS[presetKey]));
+
+    ['flow-a', 'alt-1', 'alt-2'].forEach(k => {
+      const btn = document.getElementById(`demo-s6-${k}`);
+      if (!btn) return;
+      if (k === presetKey.replace('_', '-')) {
+        btn.classList.add('active', 'btn-klein');
+        btn.classList.remove('btn-ghost');
+      } else {
+        btn.classList.remove('active', 'btn-klein');
+        btn.classList.add('btn-ghost');
+      }
+    });
+
+    renderExtractedTasks();
+    const msgs = {
+      flow_a: 'Loaded Flow A: 3 Valid Candidates.',
+      alt_1: 'Loaded Alt 1: Ambiguity Flags (Missing assignees & deadlines).',
+      alt_2: 'Loaded Alt 2: Zero tasks detected.'
+    };
+    showToast(msgs[presetKey], 'info');
+  }
+
+  function switchExtractionRoleView(role) {
+    switchRole(role);
+    renderExtractedTasks();
+  }
+
+  function discardExtractedTaskPrototype(idx) {
+    if (extractedTasks[idx]) {
+      const title = extractedTasks[idx].title;
+      extractedTasks.splice(idx, 1);
+      renderExtractedTasks();
+      showToast(`Discarded candidate task "${title}".`, 'info');
+    }
+  }
+
+  function refreshExtractedTasksPrototype() {
+    if (extractedTasks.length === 0) return;
+    renderExtractedTasks();
+    showToast('Extracted tasks refreshed from server.', 'success');
+  }
+
+  function triggerTaskExtractionPrototype() {
+    showToast('AI Task Extraction completed! Staged new candidate tasks for review.', 'success');
+    renderExtractedTasks();
+  }
+
   function renderExtractedTasks() {
     const container = document.getElementById('extracted-tasks-container');
     if (!container) return;
 
     const isManager = (currentRole === 'manager');
     const activeMember = getCurrentMemberName();
-    const summaryTitleEl = document.getElementById('ext-summary-card-title');
-    const summaryParaEl = document.getElementById('ext-summary-paragraph');
-    const sectionLabelEl = document.getElementById('ext-list-section-label');
+    const titleTextEl = document.getElementById('ext-title-button-text');
+    const ambiguityBanner = document.getElementById('ext-ambiguity-banner');
+    const refreshBtn = document.getElementById('ext-bottom-refresh-btn');
+    const countEl = document.getElementById('ext-footer-task-count');
+    const cardHeaderActions = document.getElementById('ext-card-header-actions');
+
+    if (titleTextEl) {
+      titleTextEl.textContent = isManager ? 'Extract new tasks' : `My extracted tasks (${activeMember})`;
+    }
+
+    // Filter tasks by current project scope
+    const projectTasks = (currentProject === 'ALL')
+      ? extractedTasks
+      : extractedTasks.filter(t => !t.project || t.project === currentProject);
+
+    // Ambiguity banner
+    const hasAmbiguity = projectTasks.some(t => !t.assignee || !t.dueLabel);
+    if (ambiguityBanner) {
+      ambiguityBanner.style.display = (isManager && hasAmbiguity) ? 'flex' : 'none';
+    }
+
+    // Bottom Refresh button availability
+    if (refreshBtn) {
+      if (projectTasks.length === 0) {
+        refreshBtn.disabled = true;
+        refreshBtn.style.opacity = '0.45';
+        refreshBtn.style.cursor = 'not-allowed';
+        refreshBtn.title = 'No extracted tasks to refresh';
+      } else {
+        refreshBtn.disabled = false;
+        refreshBtn.style.opacity = '1';
+        refreshBtn.style.cursor = 'pointer';
+        refreshBtn.title = 'Refresh extracted tasks list';
+      }
+    }
+
+    if (countEl) {
+      countEl.textContent = projectTasks.length > 0
+        ? `${projectTasks.length} candidate tasks in review queue`
+        : '0 candidate tasks in queue';
+    }
 
     if (!isManager) {
-      // EMPLOYEE VIEW: Only shows tasks extracted & assigned to this employee, with Readiness & Feedback buttons
-      if (summaryTitleEl) summaryTitleEl.textContent = `Your Assigned Action Items (${activeMember})`;
-      if (summaryParaEl) {
-        summaryParaEl.innerHTML = `Showing tasks extracted from <strong>#general</strong> that were assigned to <strong>${activeMember}</strong>. Confirm your readiness or request a deadline adjustment from your Manager.`;
-      }
-      if (sectionLabelEl) sectionLabelEl.textContent = `My Extracted Tasks (${activeMember})`;
+      // EMPLOYEE VIEW: Only shows tasks assigned to this employee
+      if (cardHeaderActions) cardHeaderActions.innerHTML = '';
 
-      const myExtracted = extractedTasks.filter(t => t.assignee === activeMember);
+      const myExtracted = projectTasks.filter(t => t.assignee === activeMember);
       const readyCount = myExtracted.filter(t => t.memberReady).length;
       const pendingCount = myExtracted.length - readyCount;
-      const summaryEl = document.getElementById('ext-status-summary');
       const badge = document.getElementById('nav-ext-badge');
       if (badge) badge.textContent = pendingCount;
-      if (summaryEl) summaryEl.textContent = `${pendingCount} awaiting your confirmation, ${readyCount} ready`;
+
+      if (myExtracted.length === 0) {
+        container.innerHTML = `
+          <div style="text-align:center; padding:32px 16px; color:var(--muted);">
+            <div style="font-weight:700; font-size:14px; color:var(--ink); margin-bottom:4px;">No extracted tasks detected</div>
+            <div>No extracted tasks are assigned to you in this view.</div>
+          </div>
+        `;
+        return;
+      }
 
       container.innerHTML = myExtracted.map((item) => {
         const realIdx = extractedTasks.findIndex(x => x.id === item.id);
@@ -3543,7 +3853,7 @@ input[type="checkbox"] {
               <div style="display:flex; align-items:center; gap:8px; margin-bottom:4px; flex-wrap:wrap;">
                 <span class="ext-task" style="font-size:13.5px; margin-bottom:0;">${item.title}</span>
                 <span class="tag tag-klein" style="font-size:10px;">AI Fit: ${item.fitScore}%</span>
-                <span class="tag ${item.dueClass}" style="font-size:10px;">${item.dueLabel}</span>
+                <span class="tag ${item.dueClass || 'tag-amber'}" style="font-size:10px;">${item.dueLabel || 'No deadline'}</span>
               </div>
               <div style="font-size:12px; color:var(--muted); line-height:1.4;">${item.description}</div>
             </div>
@@ -3551,7 +3861,7 @@ input[type="checkbox"] {
               <button class="btn ${item.memberReady ? 'btn-green' : 'btn-klein'} btn-xs" onclick="toggleEmployeeTaskReady(${realIdx})">
                 ${item.memberReady ? '&check; ReadyConfirmed' : 'Confirm readiness'}
               </button>
-              <button class="btn btn-ghost btn-xs" onclick="openEmployeeFeedbackForTask('${item.title.replace(/'/g, "\'")}')">
+              <button class="btn btn-ghost btn-xs" onclick="openEmployeeFeedbackForTask('${item.title.replace(/'/g, "\\'")}')">
                 Request adjustment
               </button>
             </div>
@@ -3561,34 +3871,99 @@ input[type="checkbox"] {
       return;
     }
 
-    // MANAGER VIEW: Shows all extracted project tasks, inline assignee selector, AI Fit score & Confirm button
-    if (summaryTitleEl) summaryTitleEl.textContent = 'Conversation Summary & AI Extraction (Manager)';
-    if (sectionLabelEl) sectionLabelEl.textContent = 'Extracted Project Tasks (Review & Auto-Assign)';
+    // MANAGER VIEW: Shows all extracted tasks for project
+    if (cardHeaderActions) {
+      const remaining = projectTasks.filter(t => !t.confirmed).length;
+      if (projectTasks.length > 0) {
+        cardHeaderActions.innerHTML = remaining === 0
+          ? '<button class="btn btn-green btn-xs" disabled>All Confirmed ✓</button>'
+          : `<button class="btn btn-primary btn-xs" onclick="confirmAllExtracted()">Confirm all (${remaining})</button>`;
+      } else {
+        cardHeaderActions.innerHTML = '';
+      }
+    }
+
+    if (projectTasks.length === 0) {
+      container.innerHTML = `
+        <div style="text-align:center; padding:32px 16px; color:var(--muted);">
+          <div style="font-weight:700; font-size:14px; color:var(--ink); margin-bottom:4px;">No extracted tasks detected</div>
+          <div>No actionable tasks detected in message stream since checkpoint.</div>
+        </div>
+      `;
+      updateExtractedConfirmCount();
+      return;
+    }
 
     const membersList = ['Hung Phat', 'Tuan Anh', 'Minh Tam', 'Chanh Chuong', 'Trung Hau'];
 
-    container.innerHTML = extractedTasks.map((item, idx) => `
-      <div class="ext-row" style="align-items:center; padding:13px 18px; margin-bottom:10px; opacity:${item.confirmed ? '0.85' : '1'};">
-        <button class="ext-check ${item.confirmed ? 'confirmed' : ''}" onclick="toggleConfirmExtracted(${idx})" title="Confirm task to project board" style="margin-top:0;">
-          &check;
-        </button>
-        <div style="flex:1; min-width:0;">
-          <div style="display:flex; align-items:center; gap:8px; margin-bottom:3px; flex-wrap:wrap;">
-            <span class="ext-task" style="font-size:13.5px; margin-bottom:0;">${item.title}</span>
-            <span class="tag tag-green" style="font-size:10px;">AI Match: ${item.fitScore}% (${item.recommendedAssignee})</span>
+    container.innerHTML = projectTasks.map((item) => {
+      const idx = extractedTasks.findIndex(x => x.id === item.id);
+      const isFrozen = item.confirmed && !item.memberReady;
+
+      return `
+        <div class="ext-row ${isFrozen ? 'is-frozen' : ''}" style="align-items:center; padding:13px 18px; margin-bottom:10px; ${isFrozen ? 'border-left:3px solid var(--amber); background:linear-gradient(135deg, rgba(245,158,11,0.05) 0%, #ffffff 100%);' : item.confirmed ? 'opacity:0.9;' : ''}">
+          <div style="flex:1; min-width:0;">
+            <div style="display:flex; align-items:center; gap:8px; margin-bottom:3px; flex-wrap:wrap;">
+              <span class="ext-task" style="font-size:13.5px; margin-bottom:0;">${item.title}</span>
+              <span class="tag tag-green" style="font-size:10px;">AI Match: ${item.fitScore}% (${item.recommendedAssignee})</span>
+              ${!item.assignee ? '<span class="tag tag-amber" style="font-size:10px;">⚠️ Ambiguous Assignee</span>' : ''}
+              ${!item.dueLabel ? '<span class="tag tag-amber" style="font-size:10px;">⚠️ Missing Deadline</span>' : ''}
+              ${isFrozen ? '<span class="tag tag-amber" style="font-size:10px;">⏳ Frozen · Awaiting assignee feedback</span>' : ''}
+            </div>
+            <div style="font-size:12px; color:var(--muted); line-height:1.4;">${item.description}</div>
           </div>
-          <div style="font-size:12px; color:var(--muted); line-height:1.4;">${item.description}</div>
+          <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
+            <select onchange="changeExtractedTaskAssignee(${idx}, this.value)" ${item.confirmed ? 'disabled' : ''} style="padding:4px 8px; font-size:11.5px; font-weight:600; color:${item.assignee ? 'var(--primary)' : 'var(--amber-ink, #92400e)'}; background:${item.assignee ? 'var(--primary-light)' : 'var(--amber-light, #fef3c7)'}; border:1px solid ${item.assignee ? 'rgba(67,97,238,0.25)' : 'var(--amber-border, #fcd34d)'}; border-radius:7px; ${item.confirmed ? 'opacity:0.75; cursor:not-allowed;' : ''}" title="${item.confirmed ? 'Task is confirmed' : 'Manager: Change assignee'}">
+              <option value="">${item.assignee ? 'Unassigned' : '⚠️ Select assignee...'}</option>
+              ${membersList.map(m => `<option value="${m}" ${item.assignee === m ? 'selected' : ''}>${m}</option>`).join('')}
+            </select>
+            ${item.dueLabel ? `<span class="tag ${item.dueClass}">${item.dueLabel}</span>` : ''}
+            <input type="date" ${item.confirmed ? 'disabled' : ''} style="padding:3px 6px; font-size:11px; border:1px solid var(--border); border-radius:7px; ${item.confirmed ? 'opacity:0.75; cursor:not-allowed;' : ''}" title="${item.confirmed ? 'Task is confirmed' : 'Set task deadline'}" onchange="extractedTasks[${idx}].dueLabel='Due '+this.value; extractedTasks[${idx}].dueClass='tag-green'; renderExtractedTasks();">
+            
+            ${!item.confirmed ? `
+              <button class="btn btn-primary btn-xs" ${!item.assignee ? 'disabled style="opacity:0.5; cursor:not-allowed;" title="Assign a member before confirming"' : ''} onclick="confirmSingleExtractedTask(${idx})" title="Confirm task and freeze until assignee feedback">Confirm</button>
+            ` : `
+              <button class="btn btn-ghost btn-xs" disabled style="background:var(--amber-light, #fef3c7); color:var(--amber-ink, #92400e); border-color:var(--amber-border, #fcd34d); cursor:not-allowed; opacity:0.9;" title="Task is temporarily frozen until receiving assignee feedback">⏳ Awaiting feedback</button>
+            `}
+
+            <button class="btn btn-xs btn-ghost" style="color:var(--red); border-color:rgba(244,63,94,0.3);" onclick="discardExtractedTaskPrototype(${idx})" title="Discard candidate task">✕ Discard</button>
+          </div>
         </div>
-        <div style="display:flex; align-items:center; gap:6px; flex-shrink:0;">
-          <select onchange="changeExtractedTaskAssignee(${idx}, this.value)" style="padding:4px 8px; font-size:11.5px; font-weight:600; color:var(--primary); background:var(--primary-light); border:1px solid rgba(67,97,238,0.25); border-radius:7px;" title="Manager: Change assignee">
-            ${membersList.map(m => `<option value="${m}" ${item.assignee === m ? 'selected' : ''}>${m}</option>`).join('')}
-          </select>
-          <span class="tag ${item.dueClass}">${item.dueLabel}</span>
-        </div>
-      </div>
-    `).join('');
+      `;
+    }).join('');
 
     updateExtractedConfirmCount();
+  }
+
+  function confirmSingleExtractedTask(idx) {
+    if (!extractedTasks[idx]) return;
+    if (!extractedTasks[idx].assignee) {
+      showToast('Please select an assignee before confirming this task.', 'warn');
+      return;
+    }
+    const task = extractedTasks[idx];
+    if (task.memberReady) {
+      boardTasks.unshift({
+        id: `TASK-${Date.now().toString().slice(-4)}`,
+        project: task.project || currentProject || 'CS300_Project',
+        title: task.title,
+        description: task.description,
+        assignee: task.assignee || 'Unassigned',
+        avatarBg: '#4361EE',
+        initials: (task.assignee || 'UN').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase(),
+        status: 'todo',
+        dueDay: 20,
+        dueText: task.dueLabel || 'Due Oct 20'
+      });
+      extractedTasks.splice(idx, 1);
+      renderExtractedTasks();
+      renderTaskBoard();
+      showToast('Task accepted by both manager and assignee! Moved to the Task Board (TODO).', 'success');
+      return;
+    }
+    task.confirmed = true;
+    renderExtractedTasks();
+    showToast(`Confirmed "${task.title}". Task is temporarily frozen awaiting assignee feedback.`, 'success');
   }
 
   function changeExtractedTaskAssignee(idx, newAssignee) {
@@ -3599,12 +3974,32 @@ input[type="checkbox"] {
 
   function toggleEmployeeTaskReady(idx) {
     if (!extractedTasks[idx]) return;
-    extractedTasks[idx].memberReady = !extractedTasks[idx].memberReady;
+    const task = extractedTasks[idx];
+    if (task.confirmed) {
+      boardTasks.unshift({
+        id: `TASK-${Date.now().toString().slice(-4)}`,
+        project: task.project || currentProject || 'CS300_Project',
+        title: task.title,
+        description: task.description,
+        assignee: task.assignee || 'Unassigned',
+        avatarBg: '#4361EE',
+        initials: (task.assignee || 'UN').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase(),
+        status: 'todo',
+        dueDay: 20,
+        dueText: task.dueLabel || 'Due Oct 20'
+      });
+      extractedTasks.splice(idx, 1);
+      renderExtractedTasks();
+      renderTaskBoard();
+      showToast('Task accepted by both manager and assignee! Moved to the Task Board (TODO).', 'success');
+      return;
+    }
+    task.memberReady = !task.memberReady;
     renderExtractedTasks();
     showToast(
-      extractedTasks[idx].memberReady
-        ? `Confirmed readiness for "${extractedTasks[idx].title}"!`
-        : `Marked "${extractedTasks[idx].title}" as pending review.`,
+      task.memberReady
+        ? `Confirmed readiness for "${task.title}"!`
+        : `Marked "${task.title}" as pending review.`,
       'success'
     );
   }
@@ -3638,9 +4033,36 @@ input[type="checkbox"] {
 
   function confirmAllExtracted() {
     if (currentRole !== 'manager') return;
-    extractedTasks.forEach(t => { t.confirmed = true; });
+    let promotedCount = 0;
+    const remainingTasks = [];
+    extractedTasks.forEach(t => {
+      t.confirmed = true;
+      if (t.memberReady) {
+        boardTasks.unshift({
+          id: `TASK-${Date.now().toString().slice(-4)}`,
+          project: t.project || currentProject || 'CS300_Project',
+          title: t.title,
+          description: t.description,
+          assignee: t.assignee || 'Unassigned',
+          avatarBg: '#4361EE',
+          initials: (t.assignee || 'UN').split(' ').map(x => x[0]).join('').slice(0, 2).toUpperCase(),
+          status: 'todo',
+          dueDay: 20,
+          dueText: t.dueLabel || 'Due Oct 20'
+        });
+        promotedCount++;
+      } else {
+        remainingTasks.push(t);
+      }
+    });
+    extractedTasks = remainingTasks;
     renderExtractedTasks();
-    showToast('All extracted tasks confirmed and synced to the Task Board!', 'success');
+    renderTaskBoard();
+    if (promotedCount > 0) {
+      showToast(`${promotedCount} task(s) accepted by both sides moved to Task Board. Remaining are awaiting feedback.`, 'success');
+    } else {
+      showToast('All extracted tasks confirmed by manager. Now awaiting assignee feedback.', 'info');
+    }
   }
 
   function updateExtractedConfirmCount() {

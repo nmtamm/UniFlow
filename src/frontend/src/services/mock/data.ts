@@ -310,7 +310,7 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_tam', fit: 76 },
     ],
     confirmed: false,
-    memberReady: true,
+    memberReady: false,
   },
   {
     id: 'ext-2',
@@ -346,7 +346,7 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_tam', fit: 91 },
     ],
     confirmed: false,
-    memberReady: true,
+    memberReady: false,
   },
   {
     id: 'ext-4',
@@ -364,7 +364,7 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_chuong', fit: 80 },
     ],
     confirmed: true,
-    memberReady: true,
+    memberReady: false,
   },
   {
     id: 'ext-5',
@@ -381,7 +381,40 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_anh', fit: 85 },
     ],
     confirmed: true,
-    memberReady: true,
+    memberReady: false,
+  },
+  {
+    id: 'ext-lab-1',
+    projectId: 'AI_Research_Lab',
+    title: 'Curate Vietnamese dialogue dataset for fine-tuning',
+    description: 'Clean and tokenize 2,500 group chat threads from Telegram for LLM evaluation.',
+    assigneeId: 'u_tam',
+    recommendedAssigneeId: 'u_tam',
+    fitScore: 97,
+    dueDate: '2026-10-18',
+    rationale: 'Tam leads data curation and tokenization benchmarks in AI Research Lab.',
+    candidates: [
+      { memberId: 'u_tam', fit: 97 },
+      { memberId: 'u_anh', fit: 84 },
+    ],
+    confirmed: true,
+    memberReady: false,
+  },
+  {
+    id: 'ext-lab-2',
+    projectId: 'AI_Research_Lab',
+    title: 'Benchmark Colab ngrok tunnel latency for local Qwen inference',
+    description: 'Profile response times and request queue drops across 50 concurrent JSON extractions.',
+    assigneeId: 'u_tam',
+    recommendedAssigneeId: 'u_tam',
+    fitScore: 94,
+    dueDate: '2026-10-22',
+    rationale: 'Experienced with local endpoint tunnel setup and latency testing.',
+    candidates: [
+      { memberId: 'u_tam', fit: 94 },
+    ],
+    confirmed: true,
+    memberReady: false,
   },
 ];
 
