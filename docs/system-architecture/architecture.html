@@ -5150,7 +5150,7 @@ Each vertical feature package operates as a self-contained module exposing its p
         LLM--&gt;&gt;Svc: No actionable tasks found (empty candidate list)
         Svc--&gt;&gt;API: CandidateTaskListDTO (tasks: [])
         API--&gt;&gt;ReactUI: HTTP 200 OK (tasks: [])
-        ReactUI--&gt;&gt;Manager: Display informational alert: "No tasks were found in the selected range"
+        ReactUI--&gt;&gt;Manager: Display informational alert: "No tasks were found"
         Note over Manager,ReactUI: Flow terminates cleanly without DB persistence
     else Tasks extracted (Candidate tasks available)
         LLM--&gt;&gt;Svc: Candidate tasks (Title, Description, Due Date, Assignee, Ambiguity Flags)
@@ -5210,15 +5210,21 @@ Each vertical feature package operates as a self-contained module exposing its p
     end
 </div><hr>
 <h4 id="scenario-7-manual-task-creation--assignment-uc-manual-task-assignment">Scenario 7: Manual Task Creation &amp; Assignment (UC: Manual Task Assignment) </h4>
-<p>This scenario formalizes the direct task authoring and delegation process according to <strong>UC: Manual Task Assignment</strong>. Unlike automated extraction from chat corpora, this workflow allows the Project Manager to directly create project-level deliverables, configure deadlines, assign tasks to specific team members, and attach initial resources:</p>
+<p>This scenario formalizes the direct task authoring and delegation process according to <strong>UC: Manual Task Assignment</strong> and the official relational database schema (<code>Documents/database</code>). Unlike automated extraction from chat corpora, this workflow allows the Project Manager to directly create project-level deliverables, configure deadlines, assign tasks to specific team members, and attach initial resources:</p>
 <ol>
-<li><strong>Manager Authoring &amp; Assignment (Basic Flow):</strong> The Project Manager opens the task creation modal, enters the task details (title, description, due date, priority), designates the assigned member, and attaches initial document URLs or embedded reference links.</li>
-<li><strong>Project Management Role Authorization:</strong> The backend verifies that the acting user holds the manager role for the targeted project. Upon verification, the task is persisted into SQL Server (<code>is_personal = 0</code>, <code>status = 'TODO'</code>), attachment records are saved, and an in-app assignment notification is emitted to the assigned member.</li>
-<li><strong>Member Delivery &amp; Resource Management:</strong> The assigned member views the new task card on the project Kanban board and can upload or modify attached reference documents and files as work progresses.</li>
+<li><strong>Manager Authoring &amp; Assignment (Basic Flow):</strong> The Project Manager opens the task creation modal, enters the task details (description, due date, optional parent task link for subtasks, sprint or purpose alignment), designates the assigned member (<code>user_id</code>), and attaches initial resources (<code>Resource.link</code>). Note that according to the official database schema, <code>Task</code> records have a single comprehensive <code>description</code> attribute (no separate title or priority columns), with execution deadlines tracked via <code>due_date</code>, and assignment timestamps recorded via <code>assigned_time</code>.</li>
+<li><strong>Project Management Role Authorization &amp; Automated DB Triggers:</strong> The backend verifies that the acting user holds the manager role for the targeted project by checking <code>Project.manager_id</code>. Upon verification, the task is persisted into the <code>Task</code> table in SQL Server (<code>personal = 0</code>, <code>status = 'to-do'</code>, <code>assigned_time = CURRENT_TIMESTAMP</code>, <code>user_id</code>, <code>project_id</code>, optional <code>parent_task_id</code>, <code>sprint_id</code>, <code>purpose_id</code>). Initial reference links are saved into the <code>Resource</code> table (<code>link</code>, <code>task_id</code>). After inserting a record into the <code>Task</code> table, a database trigger automatically triggers a following insertion into <code>Notification</code> (<code>project_id</code>, <code>task_id</code>, <code>content</code>, <code>date</code>). Subsequently, after inserting a record into <code>Notification</code>, another database trigger triggers an insertion into <code>Notification_User</code> (<code>notification_id</code>, <code>user_id</code>, <code>status = 'unread'</code>).</li>
+<li><strong>Dual Execution Paths (Task Update Path vs. Notification Path):</strong>
+<ul>
+<li><strong>Task Update Path (Manager / Creator):</strong> The repository returns the persisted <code>TaskEntity</code> (with generated ID and resources) to <code>TaskService</code>. The API responds with <code>HTTP 201 Created</code> (<code>TaskResponseDTO</code>), and the Manager's frontend displays a success toast and updates the project Kanban board.</li>
+<li><strong>Notification Path (Assigned Member):</strong> The repository fetches the triggered notification record (<code>status = 'unread'</code>), and the backend dispatches a real-time assignment notification event to the assigned member. The member's interface displays an assignment toast and updates the unread badge in the Notification Drawer. When the member inspects the notification, the system calls <code>PATCH /api/notifications/{notification_id}/read</code> to update <code>Notification_User.status = 'read'</code> in SQL Server, and navigates to the assigned task card on the Kanban board.</li>
+</ul>
+</li>
+<li><strong>Member Delivery &amp; Resource Management:</strong> The assigned member views the new task card on the project Kanban board ('to-do' column) and can upload or modify attached reference resources (<code>Resource</code>) as work progresses.</li>
 </ol>
 <ul>
-<li><strong>Alternative 1 (Member attempts to edit core task metadata):</strong> If an assigned member attempts to modify the task's core metadata (title, description, due date, or assignee), the system checks user permissions, enforces a read-only policy for core fields, and returns <code>HTTP 403 Forbidden</code> (<code>"Only managers can modify core task details"</code>).</li>
-<li><strong>Alternative 2 (Non-manager attempts to assign task - Immediate Exit):</strong> Directly from step 1, if a non-manager team member attempts to manually create a project-level task or assign a task to another member, the backend authorization guard intercepts the request, checks project permissions, and immediately rejects the action with <code>HTTP 403 Forbidden</code> (<code>"You are not the manager of this project"</code>). The system notifies the user and exits the flow immediately without creating any records.</li>
+<li><strong>Alternative 1 (Member attempts to edit core task metadata):</strong> If an assigned member attempts to modify the task's core metadata (<code>description</code>, <code>due_date</code>, or assigned <code>user_id</code>), the system checks user permissions against <code>Project.manager_id</code>, enforces a read-only policy for core fields, and returns <code>HTTP 403 Forbidden</code> (<code>"Only managers can modify core task details"</code>).</li>
+<li><strong>Alternative 2 (Non-manager attempts to assign task - Immediate Exit):</strong> Directly from step 1, if a non-manager team member attempts to manually create a project-level task or assign a task to another member, the backend authorization guard intercepts the request, checks project permissions against <code>Project.manager_id</code> (<code>Project.manager_id != caller_id</code>), and immediately rejects the action with <code>HTTP 403 Forbidden</code> (<code>"You are not the manager of this project"</code>). The system notifies the user and exits the flow immediately without creating any records.</li>
 </ul>
 <div class="mermaid">sequenceDiagram
     autonumber
@@ -5232,49 +5238,85 @@ Each vertical feature package operates as a self-contained module exposing its p
 
     alt Alternative 2: Non-Manager attempts to manually create/assign task
         Manager-&gt;&gt;ReactUI: Non-manager attempts to click "Add Task" or dispatch task payload
-        ReactUI-&gt;&gt;API: POST /api/projects/{project_id}/tasks { title, due_date, assignee_id }
+        ReactUI-&gt;&gt;API: POST /api/projects/{project_id}/tasks { description, due_date, user_id }
         API-&gt;&gt;TaskSvc: create_manual_task(project_id, caller_id, task_dto)
+        TaskSvc-&gt;&gt;Repo: get_project(project_id)
+        Repo-&gt;&gt;DB: SELECT manager_id FROM Project WHERE id = ?
+        DB--&gt;&gt;Repo: ProjectEntity (manager_id != caller_id)
         TaskSvc-&gt;&gt;TaskSvc: verify_project_manager_role(project_id, caller_id) -&gt; False
         TaskSvc--&gt;&gt;API: Raise AuthorizationError("You are not the manager of this project")
         API--&gt;&gt;ReactUI: HTTP 403 Forbidden { detail: "You are not the manager of this project" }
         ReactUI--&gt;&gt;Manager: Display alert: "You are not the manager of this project. Operation aborted."
         Note over Manager,ReactUI: Flow exits immediately
     else Basic Flow: Authorized Project Manager creates and assigns task
-        Manager-&gt;&gt;ReactUI: Fill in task details (title, due_date, priority, assignee_id, attachments)
+        Manager-&gt;&gt;ReactUI: Fill in task details (description, due_date, user_id, resources, optional parent_task_id/sprint_id/purpose_id)
         Manager-&gt;&gt;ReactUI: Click "Create &amp; Assign Task"
-        ReactUI-&gt;&gt;API: POST /api/projects/{project_id}/tasks { title, due_date, priority, assignee_id, attachments }
+        ReactUI-&gt;&gt;API: POST /api/projects/{project_id}/tasks { description, due_date, user_id, resources, parent_task_id, sprint_id, purpose_id }
         API-&gt;&gt;TaskSvc: create_manual_task(project_id, manager_id, task_dto)
+        TaskSvc-&gt;&gt;Repo: get_project(project_id)
+        Repo-&gt;&gt;DB: SELECT manager_id FROM Project WHERE id = ?
+        DB--&gt;&gt;Repo: ProjectEntity (manager_id == manager_id)
         TaskSvc-&gt;&gt;TaskSvc: verify_project_manager_role(project_id, manager_id) -&gt; True
         
-        %% Persist task to SQL Server
-        TaskSvc-&gt;&gt;Repo: save_manual_task(project_id, task_dto, status='TODO', is_personal=0)
-        Repo-&gt;&gt;DB: INSERT INTO tasks (project_id, title, description, due_date, priority, assignee_id, status, is_personal) VALUES (...)
-        Repo-&gt;&gt;DB: INSERT INTO task_attachments (task_id, file_url, title) VALUES (...)
-        DB--&gt;&gt;Repo: OK (task_id generated)
-        Repo--&gt;&gt;TaskSvc: TaskEntity (persisted)
+        %% Persist Task record conforming to official schema
+        TaskSvc-&gt;&gt;Repo: save_manual_task(project_id, task_dto, status='to-do', personal=0)
+        Repo-&gt;&gt;DB: INSERT INTO Task (project_id, user_id, description, due_date, assigned_time, status, personal, parent_task_id, sprint_id, purpose_id) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 'to-do', 0, ?, ?, ?)
+        DB--&gt;&gt;Repo: OK (id generated)
         
+        %% Persist associated Resource records (link, task_id)
+        opt Initial resources attached
+            Repo-&gt;&gt;DB: INSERT INTO Resource (task_id, link) VALUES (id, link)
+            DB--&gt;&gt;Repo: OK (resource_id generated)
+        end
+
+        %% Automated DB Triggers for Assignment Notification (Steps 24-27)
+        DB-&gt;&gt;DB: Trigger (AFTER INSERT on Task): Trigger following INSERT INTO Notification (project_id, task_id, content, date) VALUES (project_id, id, ?, CURRENT_TIMESTAMP)
+        DB--&gt;&gt;DB: Notification record created (notification_id generated)
+        DB-&gt;&gt;DB: Trigger (AFTER INSERT on Notification): Trigger INSERT INTO Notification_User (notification_id, user_id, status) VALUES (notification_id, user_id, 'unread')
+        DB--&gt;&gt;DB: Notification_User record created (status = 'unread')
+        
+        %% ========================================================
+        %% PATH 1: Task Update Path (Response to Manager)
+        %% ========================================================
+        Repo--&gt;&gt;TaskSvc: TaskEntity (persisted with generated id &amp; resources)
         TaskSvc--&gt;&gt;API: TaskResponseDTO
-        API--&gt;&gt;ReactUI: HTTP 201 Created
-        ReactUI--&gt;&gt;Manager: Display success toast &amp; update Kanban board
+        API--&gt;&gt;ReactUI: HTTP 201 Created (Task Persisted)
+        ReactUI--&gt;&gt;Manager: Display success toast &amp; render new task on Kanban board
         
-        %% Member notification &amp; viewing
-        API--&gt;&gt;ReactUI: Push assignment event to assigned member
-        ReactUI--&gt;&gt;Member: Display assignment notification: "You have been assigned to [Task Name]"
-        Member-&gt;&gt;ReactUI: View assigned task card in "To Do" column
+        %% ========================================================
+        %% PATH 2: Notification Path (Delivery to Assigned Member)
+        %% ========================================================
+        Repo-&gt;&gt;DB: SELECT n.id, n.content, n.date, nu.status FROM Notification n JOIN Notification_User nu ON n.id = nu.notification_id WHERE n.task_id = id AND nu.user_id = user_id
+        DB--&gt;&gt;Repo: Return triggered notification record (status = 'unread')
+        Repo--&gt;&gt;TaskSvc: NotificationEntity
+        TaskSvc--&gt;&gt;API: Emit NotificationEvent(user_id, content)
+        API--&gt;&gt;ReactUI: Push real-time assignment event to assigned member
+        ReactUI--&gt;&gt;Member: Display assignment notification &amp; update unread badge in Notification Drawer
+        
+        opt Member reads notification &amp; inspects task
+            Member-&gt;&gt;ReactUI: Click notification / Open Notification Drawer
+            ReactUI-&gt;&gt;API: PATCH /api/notifications/{notification_id}/read
+            API-&gt;&gt;TaskSvc: mark_notification_as_read(notification_id, member_id)
+            TaskSvc-&gt;&gt;Repo: update_notification_status(notification_id, member_id, 'read')
+            Repo-&gt;&gt;DB: UPDATE Notification_User SET status = 'read' WHERE notification_id = ? AND user_id = ?
+            DB--&gt;&gt;Repo: OK
+            API--&gt;&gt;ReactUI: HTTP 200 OK (status = 'read')
+            ReactUI--&gt;&gt;Member: Clear unread badge &amp; focus assigned task card in "To Do" column
+        end
         
         %% Step 5 / Alternative 1: Resource modification vs Core Metadata restriction
         alt Member manages attached resources (Allowed)
-            Member-&gt;&gt;ReactUI: Attach reference document link / embedded file
-            ReactUI-&gt;&gt;API: POST /api/tasks/{task_id}/attachments { file_url, title }
-            API-&gt;&gt;TaskSvc: add_task_attachment(task_id, member_id, attachment_dto)
-            TaskSvc-&gt;&gt;Repo: save_attachment(task_id, attachment_dto)
-            Repo-&gt;&gt;DB: INSERT INTO task_attachments (...)
-            DB--&gt;&gt;Repo: OK
-            API--&gt;&gt;ReactUI: HTTP 201 Created (Attachment added)
-            ReactUI--&gt;&gt;Member: Updated attachments rendered on task modal
+            Member-&gt;&gt;ReactUI: Attach reference resource link
+            ReactUI-&gt;&gt;API: POST /api/tasks/{task_id}/resources { link }
+            API-&gt;&gt;TaskSvc: add_task_resource(task_id, member_id, resource_dto)
+            TaskSvc-&gt;&gt;Repo: save_resource(task_id, link)
+            Repo-&gt;&gt;DB: INSERT INTO Resource (task_id, link) VALUES (?, ?)
+            DB--&gt;&gt;Repo: OK (id generated)
+            API--&gt;&gt;ReactUI: HTTP 201 Created (Resource added)
+            ReactUI--&gt;&gt;Member: Updated resources rendered on task modal
         else Alternative 1: Member attempts to edit core task metadata (Restricted)
-            Member-&gt;&gt;ReactUI: Attempt to modify task title, description, or due date
-            ReactUI-&gt;&gt;API: PATCH /api/tasks/{task_id} { title: "New Title" }
+            Member-&gt;&gt;ReactUI: Attempt to modify task description or due date
+            ReactUI-&gt;&gt;API: PATCH /api/tasks/{task_id} { description: "New Description" }
             API-&gt;&gt;TaskSvc: update_task_metadata(task_id, member_id, metadata_dto)
             TaskSvc-&gt;&gt;TaskSvc: verify_project_manager_role(project_id, member_id) -&gt; False
             TaskSvc--&gt;&gt;API: Raise PermissionDeniedException("Only managers can modify core task details")
