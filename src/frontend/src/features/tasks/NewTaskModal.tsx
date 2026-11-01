@@ -108,27 +108,33 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
     const raw = (urlToAdd ?? customResourceUrl).trim();
     if (!raw) return;
 
+    if (raw === 'http://' || raw === 'https://') {
+      setResourceInputError('Please enter a complete URL or reference.');
+      return;
+    }
+
+    let normalized = raw;
     try {
-      // Basic URL normalization
-      const parsed = new URL(raw.startsWith('http') ? raw : `https://${raw}`);
-      const validUrl = parsed.toString();
-      if (!resources.includes(validUrl)) {
-        setResources([...resources, validUrl]);
-        setCustomResourceUrl('');
-        setResourceInputError('');
-      } else {
-        setResourceInputError('This resource link is already attached.');
-      }
+      // First try parsing directly (supports valid schemes like http:, https:, ftp:, obsidian:, etc.)
+      normalized = new URL(raw).toString();
     } catch {
-      // Allow non-strict link if user enters custom reference
-      if (!resources.includes(raw)) {
-        setResources([...resources, raw]);
-        setCustomResourceUrl('');
-        setResourceInputError('');
-      } else {
-        setResourceInputError('This resource link is already attached.');
+      try {
+        // Fall back to prepending https:// for bare domains (e.g. github.com/repo)
+        normalized = new URL(`https://${raw}`).toString();
+      } catch {
+        // Allow non-strict link if user enters custom reference string
+        normalized = raw;
       }
     }
+
+    if (resources.includes(normalized) || resources.includes(raw)) {
+      setResourceInputError('This resource link is already attached.');
+      return;
+    }
+
+    setResources([...resources, normalized]);
+    setCustomResourceUrl('');
+    setResourceInputError('');
   };
 
   const handleRemoveResource = (index: number) => {
@@ -169,7 +175,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
         isPersonal: mode === 'personal',
         sprint: mode === 'project' && sprint !== 'NONE' ? sprint : null,
         parentId: mode === 'project' && parentId !== 'NONE' ? parentId : null,
-        resources: mode === 'project' ? resources : undefined,
+        resources,
       },
       {
         onSuccess: ({ task, autoAssigned }) => {
@@ -522,101 +528,99 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
           )}
 
           {/* Section 4: Relevant resources and documents */}
-          {mode === 'project' && (
-            <div className="bg-clay-card p-3.5 rounded-xl border border-border shadow-card-sm space-y-2.5">
-              <div className="field-row">
-                <div>
-                  <label
-                    className="field-label text-xs font-bold text-ink"
-                    htmlFor="new-resource-input"
-                  >
-                    Relevant resources and documents
-                  </label>
-                  <div className="text-[11px] text-muted">
-                    Attach initial embedded documents, specs, Figma files, or Overleaf draft links
-                  </div>
-                </div>
-                <span className="text-[10px] font-mono text-primary font-semibold">
-                  {resources.length} attached
-                </span>
-              </div>
-
-              {/* Input & Add Button */}
-              <div className="flex items-center gap-2">
-                <div className="relative flex-1">
-                  <Icon
-                    name="link"
-                    size={13}
-                    className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"
-                  />
-                  <input
-                    id="new-resource-input"
-                    type="text"
-                    className="w-full text-xs pl-8 placeholder:text-muted2"
-                    placeholder="Paste URL (e.g. https://github.com/hcmus/uniflow/pull/42)"
-                    value={customResourceUrl}
-                    onChange={(e) => {
-                      setCustomResourceUrl(e.target.value);
-                      setResourceInputError('');
-                    }}
-                    onKeyDown={(e) => {
-                      if (e.key === 'Enter') {
-                        e.preventDefault();
-                        handleAddResource();
-                      }
-                    }}
-                  />
-                </div>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  icon="plus"
-                  disabled={!customResourceUrl.trim()}
-                  onClick={() => handleAddResource()}
-                  className="cursor-pointer"
+          <div className="bg-clay-card p-3.5 rounded-xl border border-border shadow-card-sm space-y-2.5">
+            <div className="field-row">
+              <div>
+                <label
+                  className="field-label text-xs font-bold text-ink"
+                  htmlFor="new-resource-input"
                 >
-                  Add Link
-                </Button>
-              </div>
-
-              {resourceInputError && (
-                <div className="text-red text-[11px] font-medium">{resourceInputError}</div>
-              )}
-
-              {/* List of currently attached resources */}
-              {resources.length > 0 && (
-                <div className="space-y-1.5 pt-1">
-                  {resources.map((url, idx) => (
-                    <div
-                      key={idx}
-                      className="flex items-center justify-between gap-2 p-1.5 px-2.5 rounded-lg bg-surface2/60 border border-border text-xs"
-                    >
-                      <a
-                        href={url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex items-center gap-1.5 text-primary hover:underline font-mono text-[11px] truncate flex-1"
-                        title={url}
-                      >
-                        <Icon name="externalLink" size={11} className="shrink-0" />
-                        <span className="truncate">{url}</span>
-                      </a>
-                      <button
-                        type="button"
-                        onClick={() => handleRemoveResource(idx)}
-                        className="text-muted hover:text-red transition-colors p-1 cursor-pointer"
-                        title="Remove resource"
-                        aria-label={`Remove resource ${url}`}
-                      >
-                        <Icon name="trash" size={12} />
-                      </button>
-                    </div>
-                  ))}
+                  Relevant resources and documents
+                </label>
+                <div className="text-[11px] text-muted">
+                  Attach initial embedded documents, specs, Figma files, or Overleaf draft links
                 </div>
-              )}
+              </div>
+              <span className="text-[10px] font-mono text-primary font-semibold">
+                {resources.length} attached
+              </span>
             </div>
-          )}
+
+            {/* Input & Add Button */}
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Icon
+                  name="link"
+                  size={13}
+                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"
+                />
+                <input
+                  id="new-resource-input"
+                  type="text"
+                  className="w-full text-xs pl-8 placeholder:text-muted2"
+                  placeholder="Paste URL (e.g. https://github.com/hcmus/uniflow/pull/42)"
+                  value={customResourceUrl}
+                  onChange={(e) => {
+                    setCustomResourceUrl(e.target.value);
+                    setResourceInputError('');
+                  }}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      handleAddResource();
+                    }
+                  }}
+                />
+              </div>
+              <Button
+                type="button"
+                size="sm"
+                variant="ghost"
+                icon="plus"
+                disabled={!customResourceUrl.trim()}
+                onClick={() => handleAddResource()}
+                className="cursor-pointer"
+              >
+                Add Link
+              </Button>
+            </div>
+
+            {resourceInputError && (
+              <div className="text-red text-[11px] font-medium">{resourceInputError}</div>
+            )}
+
+            {/* List of currently attached resources */}
+            {resources.length > 0 && (
+              <div className="space-y-1.5 pt-1">
+                {resources.map((url, idx) => (
+                  <div
+                    key={idx}
+                    className="flex items-center justify-between gap-2 p-1.5 px-2.5 rounded-lg bg-surface2/60 border border-border text-xs"
+                  >
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex items-center gap-1.5 text-primary hover:underline font-mono text-[11px] truncate flex-1"
+                      title={url}
+                    >
+                      <Icon name="externalLink" size={11} className="shrink-0" />
+                      <span className="truncate">{url}</span>
+                    </a>
+                    <button
+                      type="button"
+                      onClick={() => handleRemoveResource(idx)}
+                      className="text-muted hover:text-red transition-colors p-1 cursor-pointer"
+                      title="Remove resource"
+                      aria-label={`Remove resource ${url}`}
+                    >
+                      <Icon name="trash" size={12} />
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </form>
       )}
     </Modal>

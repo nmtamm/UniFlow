@@ -71,6 +71,7 @@ describe('Redesigned Manual Task Creation & Assignment UI (UC 2.7 & 2.8)', () =>
     expect(screen.queryByRole('button', { name: /Project Deliverable/i })).not.toBeInTheDocument();
     expect(screen.queryByText('Restricted')).not.toBeInTheDocument();
     expect(screen.getByLabelText(/Task Title/i)).toBeInTheDocument();
+    expect(screen.getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Add task to board/i })).not.toBeDisabled();
   });
 
@@ -146,6 +147,7 @@ describe('Redesigned Manual Task Creation & Assignment UI (UC 2.7 & 2.8)', () =>
     expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
     expect(within(dialog).getByRole('button', { name: /Add task to board/i })).not.toBeDisabled();
     expect(within(dialog).getByLabelText(/Task Title/i)).toBeInTheDocument();
+    expect(within(dialog).getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
 
     // Switching back to CS300_Project brings the Project Deliverable choice back
     await userEvent.selectOptions(
@@ -154,6 +156,126 @@ describe('Redesigned Manual Task Creation & Assignment UI (UC 2.7 & 2.8)', () =>
     );
     expect(
       within(dialog).getByRole('button', { name: /Project Deliverable/i }),
+    ).toBeInTheDocument();
+  });
+
+  it('allows authoring a personal task with attached resources and renders them on personal task cards', async () => {
+    renderApp('/tasks', 'member');
+
+    const openBtn = await screen.findByRole('button', { name: /New personal task/i });
+    await userEvent.click(openBtn);
+
+    // Modal opens on Personal Task Creation (UC 2.8)
+    expect(
+      await screen.findByRole('heading', { name: /Create personal tracking task \(Member\)/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Personal Checklist', { selector: '.tag' })).toBeInTheDocument();
+
+    // Verify presence of "Relevant resources and documents" section
+    expect(screen.getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
+
+    // Attach a resource link
+    const resourceInput = screen.getByPlaceholderText(/Paste URL/i);
+    await userEvent.type(resourceInput, 'https://notion.so/my-personal-study-notes');
+    const addLinkBtn = screen.getByRole('button', { name: /Add Link/i });
+    await userEvent.click(addLinkBtn);
+    expect(screen.getByText('https://notion.so/my-personal-study-notes')).toBeInTheDocument();
+    expect(screen.getByText('1 attached')).toBeInTheDocument();
+
+    // Attach a second resource link via Enter key (including custom URI scheme)
+    await userEvent.type(resourceInput, 'obsidian://open?vault=study{enter}');
+    expect(screen.getByText('obsidian://open?vault=study')).toBeInTheDocument();
+    expect(screen.getByText('2 attached')).toBeInTheDocument();
+
+    // Verify duplicate resource warning in personal mode
+    await userEvent.type(resourceInput, 'https://notion.so/my-personal-study-notes');
+    await userEvent.click(addLinkBtn);
+    expect(screen.getByText('This resource link is already attached.')).toBeInTheDocument();
+
+    // Remove the second resource
+    const removeSecondBtn = screen.getByRole('button', {
+      name: /Remove resource obsidian:\/\/open\?vault=study/i,
+    });
+    await userEvent.click(removeSecondBtn);
+    expect(screen.queryByText('obsidian://open?vault=study')).not.toBeInTheDocument();
+    expect(screen.getByText('1 attached')).toBeInTheDocument();
+
+    // Fill in personal task title
+    const titleInput = screen.getByLabelText(/Task Title/i);
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'Review lab 5 benchmark requirements');
+
+    // Submit personal task
+    const submitBtn = screen.getByRole('button', { name: /Add task to board/i });
+    await userEvent.click(submitBtn);
+
+    // Verify toast confirmation for personal task
+    expect(
+      await screen.findByText(
+        /Created personal task "Review lab 5 benchmark requirements" \(excluded from official project metrics\)\./i,
+      ),
+    ).toBeInTheDocument();
+
+    // Verify personal task card is rendered on the board with the attached resource link
+    expect(await screen.findByText('Review lab 5 benchmark requirements')).toBeInTheDocument();
+    expect(
+      screen.getByTitle('Resource: https://notion.so/my-personal-study-notes'),
+    ).toBeInTheDocument();
+
+    // Verify clicking the personal task card opens TaskDetailModal showing the attached link
+    await userEvent.click(screen.getByText('Review lab 5 benchmark requirements'));
+    const detailDialog = await screen.findByRole('dialog');
+    expect(within(detailDialog).getByText('Personal task')).toBeInTheDocument();
+    expect(
+      within(detailDialog).getByRole('link', {
+        name: 'https://notion.so/my-personal-study-notes',
+      }),
+    ).toBeInTheDocument();
+  });
+
+  it('allows a manager to switch to Personal Task mode, attach resources, and persist them', async () => {
+    renderApp('/tasks', 'manager');
+
+    const openBtn = await screen.findByRole('button', { name: /New project task/i });
+    await userEvent.click(openBtn);
+
+    // Switch to Personal Task mode
+    const personalModeBtn = await screen.findByRole('button', { name: /Personal Task/i });
+    await userEvent.click(personalModeBtn);
+
+    expect(
+      await screen.findByRole('heading', { name: /Personal Task Creation/i }),
+    ).toBeInTheDocument();
+    expect(screen.getByText('Personal Checklist', { selector: '.tag' })).toBeInTheDocument();
+
+    // Verify "Relevant resources and documents" is present
+    expect(screen.getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
+
+    // Attach resource
+    const resourceInput = screen.getByPlaceholderText(/Paste URL/i);
+    await userEvent.type(resourceInput, 'https://github.com/hcmus/personal-eval');
+    const addLinkBtn = screen.getByRole('button', { name: /Add Link/i });
+    await userEvent.click(addLinkBtn);
+    expect(screen.getByText('https://github.com/hcmus/personal-eval')).toBeInTheDocument();
+
+    // Fill title
+    const titleInput = screen.getByLabelText(/Task Title/i);
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'Manager personal draft notes');
+
+    // Submit
+    const submitBtn = screen.getByRole('button', { name: /Add task to board/i });
+    await userEvent.click(submitBtn);
+
+    // Verify toast and board rendering
+    expect(
+      await screen.findByText(
+        /Created personal task "Manager personal draft notes" \(excluded from official project metrics\)\./i,
+      ),
+    ).toBeInTheDocument();
+    expect(await screen.findByText('Manager personal draft notes')).toBeInTheDocument();
+    expect(
+      screen.getByTitle('Resource: https://github.com/hcmus/personal-eval'),
     ).toBeInTheDocument();
   });
 });
