@@ -18,6 +18,7 @@ import {
   FileText,
   Info,
   Layers,
+  SlidersHorizontal,
   LayoutGrid,
   Link2,
   Lock,
@@ -118,6 +119,7 @@ const ICON_MAP = {
   externalLink: ExternalLink,
   arrowUpRight: ArrowUpRight,
   clock: Clock,
+  sliders: SlidersHorizontal,
   shieldAlert: ShieldAlert,
   trash: Trash2,
 } as const satisfies Record<string, React.ComponentType<LucideProps>>;

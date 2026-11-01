@@ -109,13 +109,6 @@
 .summary-board > section + section {
   border-left: 1px solid var(--border);
 }
-.summary-box {
-  margin-top: 16px;
-  padding: 16px 18px 18px;
-  border-radius: var(--radius-lg);
-  background: var(--clay-surface);
-  border: 1px solid var(--border);
-}
 .summary-section-head {
   display: flex;
   align-items: baseline;
@@ -185,50 +178,6 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--ink);
-}
-.summary-links {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.summary-link {
-  display: flex;
-  align-items: flex-start;
-  gap: 8px;
-  max-width: 100%;
-  padding: 8px 12px;
-  border-radius: 10px;
-  border: 1px solid var(--border);
-  background: var(--clay-card);
-  color: var(--ink-secondary);
-  font-family: var(--sans);
-  text-align: left;
-  cursor: pointer;
-  transition:
-    border-color 0.15s ease,
-    color 0.15s ease;
-}
-.summary-link > svg {
-  margin-top: 2px;
-  flex-shrink: 0;
-}
-.summary-link:hover {
-  border-color: var(--primary-border-strong);
-  color: var(--primary);
-}
-.summary-link-text {
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-}
-.summary-link-title {
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--ink);
-}
-.summary-link-meta {
-  font-size: 11.5px;
-  color: var(--muted);
 }
 .summary-empty {
   margin: 4px 0 0;
@@ -681,4 +630,58 @@
   .ext-actions > * {
     flex: 1;
   }
+}
+
+/* Summary settings dialog */
+.settings-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.settings-field label {
+  display: block;
+  margin-bottom: 6px;
+  font-size: 13.5px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.settings-input {
+  display: flex;
+  align-items: center;
+  width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--clay-card);
+  transition: border-color 0.15s ease;
+}
+.settings-input:focus-within {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-focus);
+}
+.settings-input input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 12px;
+  font-family: var(--sans);
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ink);
+  background: transparent;
+  border: none;
+  outline: none;
+  box-shadow: none;
+}
+.settings-input span {
+  padding: 0 12px;
+  font-size: 13px;
+  color: var(--muted);
+}
+.settings-input:has(input[aria-invalid='true']) {
+  border-color: var(--red);
+}
+.settings-field p.is-error {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--red);
 }

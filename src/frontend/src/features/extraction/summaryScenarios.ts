@@ -1,21 +1,9 @@
 // Demo content for the AI summary screen (Scenario 5). Replace with summaries from services/api
 // once the backend serves them.
-import type { IconName } from '@/components/ui';
 import { formatShort } from '@/utils/date';
 import type { DeadlineItem } from './logic';
 
 export type ScenarioScript = 'up_to_date' | 'new_gemini' | 'over_quota';
-
-export interface SmartItem {
-  id: string;
-  title: string;
-  meta: string;
-  type: 'task' | 'diagram' | 'doc' | 'integration';
-  icon: IconName;
-  actionPrompt: string;
-  detailBody?: string;
-  linkTo?: string;
-}
 
 interface KeyPoint {
   title: string;
@@ -28,56 +16,10 @@ export interface ScenarioState {
   newMessagesCount: number;
   synthesisTitle: string;
   keyPoints: KeyPoint[];
-  smartItems: SmartItem[];
   unresolvedIssues: string[];
   /** Tasks with deadlines the AI found in the summarized messages. */
   deadlines: DeadlineItem[];
 }
-
-const COMMON_CHIPS: Record<string, SmartItem> = {
-  devView1: {
-    id: 'DEV-VIEW-1',
-    title: '3.2.1 Architecture Diagram',
-    meta: "Tam's Approved Revision",
-    type: 'diagram',
-    icon: 'layers',
-    actionPrompt: 'Opening Development View 1 architecture diagram',
-    detailBody:
-      'System architecture specification formally separating Presentation (React 18 SPA), Domain Core (FastAPI), External Adapters (Discord, Telegram, LLMs), and Relational Storage (SQL Server via Tailscale VPN).',
-  },
-  taskRework: {
-    id: 'TASK-102-R1',
-    title: 'TASK-102-R1: User Interviews',
-    meta: 'Assigned to Phat · Rework',
-    type: 'task',
-    icon: 'fileText',
-    actionPrompt: 'Navigating to Kanban Board: TASK-102-R1 highlighted',
-    detailBody:
-      'Manager requested rework on Section 3.2 User Interviews. Phat completed the updated synthesis artifact with 6 interview transcripts.',
-    linkTo: '/tasks',
-  },
-  docPA0: {
-    id: 'DOC-PA0',
-    title: 'Overleaf PA0 Draft',
-    meta: 'LaTeX Report · 18 pages',
-    type: 'doc',
-    icon: 'fileText',
-    actionPrompt: 'Opening Overleaf PA0 document specification',
-    detailBody:
-      'LaTeX report draft hosted on Overleaf with structured sections, author headers, and academic bibtex references.',
-  },
-  task101: {
-    id: 'TASK-101',
-    title: 'TASK-101: Discord Bot Spec',
-    meta: 'Crawler cursor pagination',
-    type: 'task',
-    icon: 'chat',
-    actionPrompt: 'Navigating to Kanban Board: TASK-101 highlighted',
-    detailBody:
-      'Defines Discord bot gateway event listeners, slash command registration, and cursor pagination to stay within the 50 req/sec limit.',
-    linkTo: '/tasks',
-  },
-};
 
 const UP_TO_DATE: ScenarioState = {
   model: 'Gemini 1.5 Flash',
@@ -101,7 +43,6 @@ const UP_TO_DATE: ScenarioState = {
         'Validated Zustand Kanban drag-and-drop animations; enforced 2-hour gesture responsiveness tracking SLA.',
     },
   ],
-  smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
   unresolvedIssues: [
     'Monitor Discord Gateway crawl rate limits when processing message backlogs (>200 msgs).',
     'Resolve duplicate BibTeX citation warnings in PA0 Overleaf draft before final PDF export.',
@@ -173,21 +114,6 @@ export const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
         detail: 'Summarize the 14 new messages to fold them into this summary and the task list.',
       },
     ],
-    smartItems: [
-      COMMON_CHIPS.devView1,
-      {
-        id: 'TASK-104',
-        title: 'TASK-104: Prototype Review',
-        meta: 'Tuan Anh · Extension requested',
-        type: 'task',
-        icon: 'clock',
-        actionPrompt: 'Navigating to Kanban Board: TASK-104 highlighted',
-        detailBody:
-          'Interactive prototype HTML draft review assigned to Tuan Anh. Pending 3-hour extension approval.',
-        linkTo: '/tasks',
-      },
-      COMMON_CHIPS.task101,
-    ],
     unresolvedIssues: [
       '14 unread messages arrived since checkpoint awaiting incremental synthesis.',
       'Tuan Anh requested a 3-hour extension on prototype HTML review.',
@@ -240,7 +166,6 @@ export const AFTER_NEW_MESSAGES: ScenarioState = {
       detail: "Closed TASK-102-R1 rework loop with Phat's updated interview synthesis artifact.",
     },
   ],
-  smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
   unresolvedIssues: ['Monitor Discord bot webhook connection stability across network reconnects.'],
   deadlines: [
     {

@@ -93,3 +93,14 @@ export function byDueDate(a: { dueDate: string | null }, b: { dueDate: string | 
   if (b.dueDate === null) return -1;
   return a.dueDate.localeCompare(b.dueDate);
 }
+
+/** Whole minutes left before another summary may run; 0 when the cooldown has passed. */
+export function cooldownMinutesLeft(
+  lastSummarizedAt: number | null,
+  cooldownMinutes: number,
+  now: number,
+): number {
+  if (lastSummarizedAt === null) return 0;
+  const leftMs = lastSummarizedAt + cooldownMinutes * 60_000 - now;
+  return leftMs > 0 ? Math.ceil(leftMs / 60_000) : 0;
+}

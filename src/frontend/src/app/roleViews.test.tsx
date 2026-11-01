@@ -173,4 +173,28 @@ describe('role-based views', () => {
       await screen.findByText('Curate Vietnamese dialogue dataset for fine-tuning'),
     ).toBeInTheDocument();
   });
+
+  it('lets a manager set the summary cooldown', async () => {
+    renderApp('/summary', 'manager');
+    await userEvent.click(await screen.findByRole('button', { name: 'Summary settings' }));
+
+    const minMessages = await screen.findByLabelText('Minimum new messages');
+    await userEvent.clear(minMessages);
+    await userEvent.type(minMessages, '20');
+    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
+    expect(await screen.findByText('Summary settings saved.')).toBeInTheDocument();
+
+    // 14 new messages is below the new minimum of 20, so nothing is summarized
+    await userEvent.click(screen.getByRole('button', { name: '14 new messages' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Summarize 14 new messages' }));
+    expect(
+      await screen.findByText('Only 14 new messages so far. A summary needs at least 20.'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not show summary settings to members', async () => {
+    renderApp('/summary', 'member');
+    await screen.findByRole('heading', { name: 'Your deadlines from the chat' });
+    expect(screen.queryByRole('button', { name: 'Summary settings' })).not.toBeInTheDocument();
+  });
 });

@@ -12,6 +12,7 @@ import type {
   ReportSnapshot,
   Role,
   SalaryProfile,
+  SummarySettings,
   Task,
 } from '@/types';
 
@@ -417,6 +418,11 @@ export const extractedTasks: ExtractedTask[] = [
     memberReady: false,
   },
 ];
+
+export const summarySettings: Record<ProjectId, SummarySettings> = {
+  CS300_Project: { cooldownMinutes: 30, minNewMessages: 10 },
+  AI_Research_Lab: { cooldownMinutes: 60, minNewMessages: 5 },
+};
 
 export const summaries: Record<ProjectId, ConversationSummary> = {
   CS300_Project: {

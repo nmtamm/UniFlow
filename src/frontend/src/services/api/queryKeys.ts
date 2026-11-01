@@ -8,6 +8,7 @@ export const queryKeys = {
   sprintState: ['tasks', 'sprint-state'] as const,
   extractedTasks: ['extraction', 'tasks'] as const,
   summaries: ['extraction', 'summaries'] as const,
+  summarySettings: (projectId: string) => ['extraction', 'summary-settings', projectId] as const,
   feedback: ['division', 'feedback'] as const,
   notifications: ['notifications'] as const,
   checkIn: ['notifications', 'check-in'] as const,

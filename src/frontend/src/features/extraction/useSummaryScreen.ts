@@ -1,13 +1,16 @@
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useToast } from '@/hooks/useToast';
-import type { Project } from '@/types';
+import { api, queryKeys } from '@/services/api';
+import type { Project, SummarySettings } from '@/types';
 import {
   AFTER_NEW_MESSAGES,
   SCENARIOS,
   type ScenarioScript,
   type ScenarioState,
 } from './summaryScenarios';
+import { cooldownMinutesLeft } from './logic';
 import { useSummaries } from './useExtraction';
 
 export interface SummaryScreen {
@@ -19,6 +22,8 @@ export interface SummaryScreen {
   hasNew: boolean;
   isSummarizing: boolean;
   quotaExceeded: boolean;
+  /** Undefined until loaded. */
+  settings: SummarySettings | undefined;
   summarize: () => void;
   selectScript: (script: ScenarioScript) => void;
 }
@@ -34,7 +39,14 @@ export function useSummaryScreen(): SummaryScreen {
   const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [summary, setSummary] = useState<ScenarioState>(SCENARIOS.up_to_date);
 
+  const [lastSummarizedAt, setLastSummarizedAt] = useState<number | null>(null);
+
   const project = projects.find((p) => projectIds.includes(p.id) && summaries[p.id]) ?? null;
+  const { data: settings } = useQuery({
+    queryKey: queryKeys.summarySettings(project?.id ?? ''),
+    queryFn: () => api.extraction.getSummarySettings(project!.id),
+    enabled: project !== null,
+  });
   const hasNew = summary.newMessagesCount > 0;
 
   const selectScript = (script: ScenarioScript) => {
@@ -47,6 +59,25 @@ export function useSummaryScreen(): SummaryScreen {
     if (!hasNew) {
       showToast(
         'Conversation is up to date (no new messages found since latest checkpoint).',
+        'info',
+      );
+      return;
+    }
+
+    if (settings && summary.newMessagesCount < settings.minNewMessages) {
+      showToast(
+        `Only ${summary.newMessagesCount} new messages so far. A summary needs at least ${settings.minNewMessages}.`,
+        'info',
+      );
+      return;
+    }
+
+    const waitMinutes = settings
+      ? cooldownMinutesLeft(lastSummarizedAt, settings.cooldownMinutes, Date.now())
+      : 0;
+    if (waitMinutes > 0) {
+      showToast(
+        `The last summary was less than ${settings!.cooldownMinutes} minutes ago. Try again in ${waitMinutes} ${waitMinutes === 1 ? 'minute' : 'minutes'}.`,
         'info',
       );
       return;
@@ -65,6 +96,7 @@ export function useSummaryScreen(): SummaryScreen {
     setTimeout(() => {
       setIsSummarizing(false);
       setSummary(AFTER_NEW_MESSAGES);
+      setLastSummarizedAt(Date.now());
       showToast(
         'Incremental summary generated with Gemini 1.5 Flash (14 new messages merged).',
         'success',
@@ -80,6 +112,7 @@ export function useSummaryScreen(): SummaryScreen {
     hasNew,
     isSummarizing,
     quotaExceeded,
+    settings,
     summarize,
     selectScript,
   };

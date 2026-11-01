@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { ExtractedTask } from '@/types';
 import {
   byDueDate,
+  cooldownMinutesLeft,
   dueTag,
   estimateTokens,
   groupByDeadline,
@@ -105,5 +106,17 @@ describe('byDueDate', () => {
       { ...base, id: 'soon', dueDate: '2026-10-17' },
     ].sort(byDueDate);
     expect(sorted.map((t) => t.id)).toEqual(['soon', 'late', 'none']);
+  });
+});
+
+describe('cooldownMinutesLeft', () => {
+  const minute = 60_000;
+  it('is 0 before the first summary and after the cooldown has passed', () => {
+    expect(cooldownMinutesLeft(null, 30, 0)).toBe(0);
+    expect(cooldownMinutesLeft(0, 30, 30 * minute)).toBe(0);
+  });
+  it('rounds the time left up to whole minutes', () => {
+    expect(cooldownMinutesLeft(0, 30, 10 * minute)).toBe(20);
+    expect(cooldownMinutesLeft(0, 30, 29.5 * minute)).toBe(1);
   });
 });

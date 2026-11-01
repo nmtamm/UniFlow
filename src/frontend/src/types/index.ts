@@ -134,6 +134,14 @@ export interface ConversationSummary {
   isNew?: boolean;
 }
 
+/** Per-project limits on how often the manager-triggered AI summary may run. */
+export interface SummarySettings {
+  /** Minutes that must pass after a summary before the next one can run. */
+  cooldownMinutes: number;
+  /** New messages needed since the last summary before the next one can run. */
+  minNewMessages: number;
+}
+
 export type FeedbackStatus = 'confirmed' | 'adjustment_requested' | 'adjustment_accepted';
 
 export interface DivisionFeedback {

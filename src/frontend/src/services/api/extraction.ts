@@ -5,6 +5,7 @@ import type {
   ExtractedTask,
   ProjectId,
   SummaryRequest,
+  SummarySettings,
   Task,
 } from '@/types';
 import { fail, respond } from './client';
@@ -15,6 +16,24 @@ export function listExtractedTasks(): Promise<ExtractedTask[]> {
 
 export function listSummaries(): Promise<Record<ProjectId, ConversationSummary>> {
   return respond(db.summaries);
+}
+
+const DEFAULT_SUMMARY_SETTINGS: SummarySettings = { cooldownMinutes: 30, minNewMessages: 10 };
+
+export function getSummarySettings(projectId: ProjectId): Promise<SummarySettings> {
+  return respond(db.summarySettings[projectId] ?? DEFAULT_SUMMARY_SETTINGS);
+}
+
+/** Managers only; the backend will reject other roles. */
+export function updateSummarySettings(
+  projectId: ProjectId,
+  settings: SummarySettings,
+): Promise<SummarySettings> {
+  if (settings.cooldownMinutes < 0 || settings.minNewMessages < 1) {
+    return fail('Cooldown must be 0 or more minutes, and at least 1 new message is required.');
+  }
+  db.summarySettings[projectId] = settings;
+  return respond(settings);
 }
 
 function findTask(id: string): ExtractedTask | undefined {
@@ -195,7 +214,8 @@ export const SCENARIO_6_PRESETS: Record<Scenario6Key, ExtractedTask[]> = {
       id: 'ext-5',
       projectId: 'CS300_Project',
       title: 'Benchmark Qwen2.5-7B on task extraction dataset',
-      description: 'Compare JSON validity and latency of local Qwen2.5-7B against Gemini 1.5 Flash.',
+      description:
+        'Compare JSON validity and latency of local Qwen2.5-7B against Gemini 1.5 Flash.',
       assigneeId: 'u_tam',
       recommendedAssigneeId: 'u_tam',
       fitScore: 96,
@@ -229,15 +249,14 @@ export const SCENARIO_6_PRESETS: Record<Scenario6Key, ExtractedTask[]> = {
       id: 'ext-lab-2',
       projectId: 'AI_Research_Lab',
       title: 'Benchmark Colab ngrok tunnel latency for local Qwen inference',
-      description: 'Profile response times and request queue drops across 50 concurrent JSON extractions.',
+      description:
+        'Profile response times and request queue drops across 50 concurrent JSON extractions.',
       assigneeId: 'u_tam',
       recommendedAssigneeId: 'u_tam',
       fitScore: 94,
       dueDate: '2026-10-22',
       rationale: 'Experienced with local endpoint tunnel setup and latency testing.',
-      candidates: [
-        { memberId: 'u_tam', fit: 94 },
-      ],
+      candidates: [{ memberId: 'u_tam', fit: 94 }],
       confirmed: true,
       memberReady: false,
     },

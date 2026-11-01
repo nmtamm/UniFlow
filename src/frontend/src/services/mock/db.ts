@@ -11,6 +11,7 @@ import type {
   ReportSnapshot,
   Role,
   SalaryProfile,
+  SummarySettings,
   Task,
 } from '@/types';
 import * as seed from './data';
@@ -29,6 +30,7 @@ export interface MockDb {
   tasks: Task[];
   extractedTasks: ExtractedTask[];
   summaries: Record<ProjectId, ConversationSummary>;
+  summarySettings: Record<ProjectId, SummarySettings>;
   divisionFeedback: DivisionFeedback[];
   notifications: AppNotification[];
   pendingCheckIns: CheckInRecord[];
@@ -49,6 +51,7 @@ function createDb(): MockDb {
     tasks: seed.tasks,
     extractedTasks: seed.extractedTasks,
     summaries: seed.summaries,
+    summarySettings: seed.summarySettings,
     divisionFeedback: seed.divisionFeedback,
     notifications: seed.notifications,
     pendingCheckIns: seed.pendingCheckIns,

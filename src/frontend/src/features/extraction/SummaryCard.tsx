@@ -1,10 +1,7 @@
-import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Modal } from '@/components/modals';
 import { Button, Icon, Panel, Tag } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { DeadlineRail } from './DeadlineRail';
-import { DEMO_SCRIPTS, formatSyncTime, type SmartItem } from './summaryScenarios';
+import { DEMO_SCRIPTS, formatSyncTime } from './summaryScenarios';
 import type { SummaryScreen } from './useSummaryScreen';
 
 /** Lives in the page's top bar; summarizes the messages that arrived since the last summary. */
@@ -27,12 +24,7 @@ export function SummarizeButton({ screen }: { screen: SummaryScreen }) {
 
 /** The AI summary screen: what the chat decided, the deadlines it set, and what is still open. */
 export function SummaryCard({ screen }: { screen: SummaryScreen }) {
-  const navigate = useNavigate();
   const { project, isAll, activeScript, summary, hasNew, isSummarizing, quotaExceeded } = screen;
-
-  // Modals
-  const [showDiagramModal, setShowDiagramModal] = useState(false);
-  const [activeSmartItem, setActiveSmartItem] = useState<SmartItem | null>(null);
 
   if (!project) {
     return (
@@ -50,14 +42,6 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
       </Panel>
     );
   }
-
-  const handleSmartItemClick = (item: SmartItem) => {
-    if (item.type === 'diagram') {
-      setShowDiagramModal(true);
-      return;
-    }
-    setActiveSmartItem(item);
-  };
 
   return (
     <>
@@ -107,30 +91,6 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
           <DeadlineRail items={summary.deadlines} />
         </div>
 
-        {summary.smartItems.length > 0 && (
-          <section className="summary-box" aria-labelledby="summary-links-title">
-            <div className="summary-section-head">
-              <h3 id="summary-links-title">Mentioned in the chat</h3>
-            </div>
-            <div className="summary-links">
-              {summary.smartItems.map((item) => (
-                <button
-                  key={item.id}
-                  type="button"
-                  className="summary-link"
-                  onClick={() => handleSmartItemClick(item)}
-                >
-                  <Icon name={item.icon} size={14} />
-                  <span className="summary-link-text">
-                    <span className="summary-link-title">{item.title}</span>
-                    <span className="summary-link-meta">{item.meta}</span>
-                  </span>
-                </button>
-              ))}
-            </div>
-          </section>
-        )}
-
         {summary.unresolvedIssues.length > 0 && (
           <section className="summary-open" aria-labelledby="summary-open-title">
             <div className="summary-section-head">
@@ -164,87 +124,6 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
           </button>
         ))}
       </div>
-
-      {showDiagramModal && (
-        <Modal
-          open={showDiagramModal}
-          onClose={() => setShowDiagramModal(false)}
-          title="UniFlow System Architecture: Development View 1"
-          subtitle="Section 3.2.1 — Tam's Approved Revision for PA0 / PA1 Documentation"
-          icon="layers"
-          maxWidth={880}
-          footer={
-            <div
-              className="row"
-              style={{ width: '100%', justifyContent: 'space-between', alignItems: 'center' }}
-            >
-              <span className="text-muted text-xs">
-                Rendered from <code>/diagrams/development-view-1.svg</code>
-              </span>
-              <Button size="sm" variant="ghost" onClick={() => setShowDiagramModal(false)}>
-                Close Viewer
-              </Button>
-            </div>
-          }
-        >
-          <div style={{ padding: '8px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div
-              style={{
-                borderRadius: 12,
-                overflow: 'hidden',
-                border: '1px solid var(--border)',
-                background: '#ffffff',
-              }}
-            >
-              <img
-                src="/diagrams/development-view-1.svg"
-                alt="UniFlow System Architecture Development View 1"
-                style={{ width: '100%', height: 'auto', display: 'block' }}
-              />
-            </div>
-            <p className="text-muted text-xs" style={{ margin: 0, lineHeight: 1.5 }}>
-              Separates Presentation (React 18 SPA + Zustand), Application Core (FastAPI TaskService
-              &amp; AIExtractionService), External Adapters (Discord, Telegram, Gemini, Qwen), and
-              Storage (SQL Server via Tailscale VPN, Cloudflare R2).
-            </p>
-          </div>
-        </Modal>
-      )}
-
-      {activeSmartItem && (
-        <Modal
-          open={Boolean(activeSmartItem)}
-          onClose={() => setActiveSmartItem(null)}
-          title={activeSmartItem.title}
-          subtitle={activeSmartItem.meta}
-          icon={activeSmartItem.icon}
-          maxWidth={540}
-          footer={
-            <div className="row" style={{ width: '100%', justifyContent: 'flex-end', gap: 8 }}>
-              <Button size="sm" variant="ghost" onClick={() => setActiveSmartItem(null)}>
-                Close
-              </Button>
-              {activeSmartItem.linkTo && (
-                <Button
-                  size="sm"
-                  variant="primary"
-                  onClick={() => {
-                    const to = activeSmartItem.linkTo!;
-                    setActiveSmartItem(null);
-                    navigate(to);
-                  }}
-                >
-                  Open task board
-                </Button>
-              )}
-            </div>
-          }
-        >
-          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.55, margin: 0 }}>
-            {activeSmartItem.detailBody}
-          </p>
-        </Modal>
-      )}
     </>
   );
 }
