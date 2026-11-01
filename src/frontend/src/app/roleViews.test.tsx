@@ -35,23 +35,17 @@ describe('role-based views', () => {
     expect(screen.getByText('Tuan Anh (you)')).toBeInTheDocument();
   });
 
-  it('uses the signed-in member’s name, not the demo persona', async () => {
+  it('keeps Task extraction for managers only', async () => {
     const { db } = await import('@/services/mock');
     const phat = db.members.find((m) => m.id === 'u_phat')!;
     renderApp('/extraction', { role: 'member', member: phat });
-    expect(await screen.findByText('My extracted tasks (Hung Phat)')).toBeInTheDocument();
-    expect(
-      await screen.findByText('Write User Interview section in PA0 report'),
-    ).toBeInTheDocument();
-    expect(screen.queryByText('Review interactive prototype HTML draft')).not.toBeInTheDocument();
+    // A member who opens the address directly lands on the dashboard
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Task extraction/i })).not.toBeInTheDocument();
   });
 
-  it('removes AI Conversation Summary from extraction screen and provides it on the AI summary screen', async () => {
-    renderApp('/extraction', 'member');
-    // AI Conversation Summary card removed from Task extraction screen
-    expect(
-      screen.queryByRole('button', { name: /AI Conversation Summary/i }),
-    ).not.toBeInTheDocument();
+  it('provides the AI summary screen to members', async () => {
+    renderApp('/dashboard', 'member');
 
     // Left panel does NOT have "Fetch messages"
     expect(screen.queryByRole('button', { name: /Fetch messages/i })).not.toBeInTheDocument();
@@ -162,16 +156,15 @@ describe('role-based views', () => {
     expect((await screen.findAllByText('No assignee in the chat')).length).toBeGreaterThan(0);
     expect(screen.getAllByText('No deadline in the chat').length).toBeGreaterThan(0);
 
-    // 5. Switch project scope to AI_Research_Lab -> Tam sees Non-manager's view for Tam
+    // 5. Switch project scope to AI_Research_Lab
     const switcher = screen.getByTitle('Switch project or add one from Discord / Telegram');
     await userEvent.click(switcher);
     const aiLabOption = await screen.findByRole('menuitemradio', { name: /AI_Research_Lab/ });
     await userEvent.click(aiLabOption);
 
-    expect(await screen.findByText('My extracted tasks (Minh Tam)')).toBeInTheDocument();
-    expect(
-      await screen.findByText('Curate Vietnamese dialogue dataset for fine-tuning'),
-    ).toBeInTheDocument();
+    // Tam is only a member there, so Task extraction disappears
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /Task extraction/i })).not.toBeInTheDocument();
   });
 
   it('lets a manager set the summary cooldown', async () => {

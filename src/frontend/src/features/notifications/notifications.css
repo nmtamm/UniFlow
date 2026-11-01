@@ -480,3 +480,7 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+.manage-accept {
+  margin-bottom: 8px;
+}

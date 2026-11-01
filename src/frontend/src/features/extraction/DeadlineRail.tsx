@@ -97,7 +97,7 @@ export function DeadlineRail({ items }: { items: DeadlineItem[] }) {
           variant="ghost"
           size="sm"
           className="deadline-review-btn"
-          onClick={() => navigate('/extraction')}
+          onClick={() => navigate(isManager ? '/extraction' : '/notifications')}
         >
           {isManager ? 'Review tasks' : 'Open my tasks'}
         </Button>

@@ -56,6 +56,15 @@ describe('Notifications and Manage task', () => {
     expect(screen.queryByRole('button', { name: 'Resend' })).not.toBeInTheDocument();
   });
 
+  it('lets the assignee accept a confirmed task, which moves it to the board', async () => {
+    await api.extraction.setExtractedConfirmed('ext-2', true);
+    renderApp('/manage/ext-2', 'member');
+    await userEvent.click(await screen.findByRole('button', { name: 'Accept task' }));
+    expect(await screen.findByText('Task accepted.')).toBeInTheDocument();
+    expect(await screen.findByText('To do')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Accept task' })).not.toBeInTheDocument();
+  });
+
   it('does not notify or ask for feedback when a manager takes a task themself', async () => {
     const before = (await api.inbox.listInbox('u_tam')).length;
     await api.extraction.setExtractedAssignee('ext-1', 'u_tam');

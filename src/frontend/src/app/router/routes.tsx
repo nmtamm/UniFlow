@@ -10,6 +10,7 @@ import { SummaryPage } from '@/pages/Summary/SummaryPage';
 import { TasksPage } from '@/pages/Tasks/TasksPage';
 import { AppShell } from '../layouts/AppShell';
 import { RequireAuth } from './RequireAuth';
+import { RequireManager } from './RequireManager';
 
 export const routes: RouteObject[] = [
   { path: '/', element: <Navigate to="/dashboard" replace /> },
@@ -24,7 +25,14 @@ export const routes: RouteObject[] = [
     ),
     children: [
       { path: '/dashboard', element: <DashboardPage /> },
-      { path: '/extraction', element: <ExtractionPage /> },
+      {
+        path: '/extraction',
+        element: (
+          <RequireManager>
+            <ExtractionPage />
+          </RequireManager>
+        ),
+      },
       { path: '/tasks', element: <TasksPage /> },
       { path: '/reports', element: <ReportsPage /> },
       { path: '/summary', element: <SummaryPage /> },

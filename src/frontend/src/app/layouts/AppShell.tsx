@@ -93,13 +93,15 @@ function ShellLayout() {
           label="AI summary"
           onNavigate={closeMenu}
         />
-        <NavLinkItem
-          to="/extraction"
-          icon="planningList"
-          label="Task extraction"
-          badge={extractionBadge}
-          onNavigate={closeMenu}
-        />
+        {isManager && (
+          <NavLinkItem
+            to="/extraction"
+            icon="planningList"
+            label="Task extraction"
+            badge={extractionBadge}
+            onNavigate={closeMenu}
+          />
+        )}
       </Sidebar>
 
       <main className="main">

@@ -148,7 +148,12 @@ export function ManageTask({
 
       <div className="manage-aside">
         {isAssignee && !isManager && (
-          <FeedbackComposer taskId={task.id} currentDue={task.dueDate} hasOpen={hasOpen} />
+          <FeedbackComposer
+            taskId={task.id}
+            currentDue={task.dueDate}
+            hasOpen={hasOpen}
+            canAccept={task.source === 'extraction' && !task.memberReady}
+          />
         )}
 
         {visibleFeedback.length > 0 && (
@@ -182,12 +187,14 @@ function FeedbackComposer({
   taskId,
   currentDue,
   hasOpen,
+  canAccept,
 }: {
   taskId: string;
   currentDue: string | null;
   hasOpen: boolean;
+  canAccept: boolean;
 }) {
-  const { sendFeedback } = useInboxActions();
+  const { sendFeedback, accept } = useInboxActions();
   const showToast = useToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<FeedbackReason>('deadline');
@@ -212,7 +219,23 @@ function FeedbackComposer({
   if (!open) {
     return (
       <div className="manage-box">
-        <h3>Something wrong with this task?</h3>
+        <h3>{canAccept ? 'Ready to start?' : 'Something wrong with this task?'}</h3>
+        {canAccept && (
+          <Button
+            variant="primary"
+            icon="check"
+            block
+            className="manage-accept"
+            disabled={accept.isPending}
+            onClick={() =>
+              accept.mutate(taskId, {
+                onSuccess: () => showToast('Task accepted.', 'success'),
+              })
+            }
+          >
+            Accept task
+          </Button>
+        )}
         <Button
           variant="ghost"
           icon="chat"

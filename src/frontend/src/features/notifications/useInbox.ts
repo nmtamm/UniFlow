@@ -65,6 +65,8 @@ export function useInboxActions() {
   const memberId = useSignedInId();
   return {
     markRead: useInboxMutation((ids: string[]) => api.inbox.markInboxRead(ids)),
+    /** The assignee accepts an extracted task; it moves to the board once the manager confirmed. */
+    accept: useInboxMutation((taskId: string) => api.extraction.setMemberReady(taskId, true)),
     sendFeedback: useInboxMutation((input: Omit<SendFeedbackInput, 'fromId'>) =>
       api.inbox.sendTaskFeedback({ ...input, fromId: memberId }),
     ),
