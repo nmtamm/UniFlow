@@ -10,7 +10,7 @@ import { DeadlineRail } from './DeadlineRail';
 import type { DeadlineItem } from './logic';
 import { useSummaries } from './useExtraction';
 
-type ScenarioScript = 'up_to_date' | 'new_gemini' | 'fallback_qwen';
+type ScenarioScript = 'up_to_date' | 'new_gemini' | 'over_quota';
 
 interface SmartItem {
   id: string;
@@ -85,77 +85,79 @@ const COMMON_CHIPS: Record<string, SmartItem> = {
   },
 };
 
+const UP_TO_DATE: ScenarioState = {
+  model: 'Gemini 1.5 Flash',
+  latestTime: '2026-10-21 14:30',
+  newMessagesCount: 0,
+  synthesisTitle: 'Sprint 1 architecture realigned and the team is ready to build',
+  keyPoints: [
+    {
+      title: 'Architecture agreed',
+      detail:
+        "Formally adopted Tam's simplified Development View 1 diagram, decoupling domain services from chat ingestion adapters.",
+    },
+    {
+      title: 'Database and infrastructure',
+      detail:
+        'Verified SQL Server schema migrations over Tailscale VPN (port 1433) and confirmed Cloudflare R2 object bucket credentials.',
+    },
+    {
+      title: 'Frontend and team rules',
+      detail:
+        'Validated Zustand Kanban drag-and-drop animations; enforced 2-hour gesture responsiveness tracking SLA.',
+    },
+  ],
+  smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
+  unresolvedIssues: [
+    'Monitor Discord Gateway crawl rate limits when processing message backlogs (>200 msgs).',
+    'Resolve duplicate BibTeX citation warnings in PA0 Overleaf draft before final PDF export.',
+  ],
+  deadlines: [
+    {
+      id: 'up-1',
+      title: 'Add Development View 1 diagram to SAD section 3.2.1',
+      assigneeId: 'u_phat',
+      dueDate: '2026-10-17',
+      confirmed: true,
+      memberReady: false,
+    },
+    {
+      id: 'up-2',
+      title: 'Run SQL Server schema migrations on the Tailscale host',
+      assigneeId: 'u_hau',
+      dueDate: '2026-10-18',
+      confirmed: false,
+      memberReady: false,
+    },
+    {
+      id: 'up-3',
+      title: 'Check Zustand drag-and-drop on tablet widths',
+      assigneeId: 'u_anh',
+      dueDate: '2026-10-18',
+      confirmed: false,
+      memberReady: false,
+    },
+    {
+      id: 'up-4',
+      title: 'Fix duplicate BibTeX warnings in the PA0 draft',
+      assigneeId: 'u_chuong',
+      dueDate: '2026-10-20',
+      confirmed: true,
+      memberReady: false,
+    },
+    {
+      id: 'up-5',
+      title: 'Watch Discord crawl rate limits on backlogs over 200 messages',
+      assigneeId: 'u_tam',
+      dueDate: null,
+      confirmed: false,
+      memberReady: false,
+    },
+  ],
+};
+
 const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
-  up_to_date: {
-    model: 'Gemini 1.5 Flash',
-    latestTime: '2026-10-21 14:30',
-    newMessagesCount: 0,
-    synthesisTitle: 'Sprint 1 architecture realigned and the team is ready to build',
-    keyPoints: [
-      {
-        title: 'Architecture agreed',
-        detail:
-          "Formally adopted Tam's simplified Development View 1 diagram, decoupling domain services from chat ingestion adapters.",
-      },
-      {
-        title: 'Database and infrastructure',
-        detail:
-          'Verified SQL Server schema migrations over Tailscale VPN (port 1433) and confirmed Cloudflare R2 object bucket credentials.',
-      },
-      {
-        title: 'Frontend and team rules',
-        detail:
-          'Validated Zustand Kanban drag-and-drop animations; enforced 2-hour gesture responsiveness tracking SLA.',
-      },
-    ],
-    smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
-    unresolvedIssues: [
-      'Monitor Discord Gateway crawl rate limits when processing message backlogs (>200 msgs).',
-      'Resolve duplicate BibTeX citation warnings in PA0 Overleaf draft before final PDF export.',
-    ],
-    deadlines: [
-      {
-        id: 'up-1',
-        title: 'Add Development View 1 diagram to SAD section 3.2.1',
-        assigneeId: 'u_phat',
-        dueDate: '2026-10-17',
-        confirmed: true,
-        memberReady: false,
-      },
-      {
-        id: 'up-2',
-        title: 'Run SQL Server schema migrations on the Tailscale host',
-        assigneeId: 'u_hau',
-        dueDate: '2026-10-18',
-        confirmed: false,
-        memberReady: false,
-      },
-      {
-        id: 'up-3',
-        title: 'Check Zustand drag-and-drop on tablet widths',
-        assigneeId: 'u_anh',
-        dueDate: '2026-10-18',
-        confirmed: false,
-        memberReady: false,
-      },
-      {
-        id: 'up-4',
-        title: 'Fix duplicate BibTeX warnings in the PA0 draft',
-        assigneeId: 'u_chuong',
-        dueDate: '2026-10-20',
-        confirmed: true,
-        memberReady: false,
-      },
-      {
-        id: 'up-5',
-        title: 'Watch Discord crawl rate limits on backlogs over 200 messages',
-        assigneeId: 'u_tam',
-        dueDate: null,
-        confirmed: false,
-        memberReady: false,
-      },
-    ],
-  },
+  up_to_date: UP_TO_DATE,
   new_gemini: {
     model: 'Gemini 1.5 Flash',
     latestTime: '2026-10-21 14:30',
@@ -215,212 +217,79 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
       },
     ],
   },
-  fallback_qwen: {
-    model: 'Gemini 1.5 Flash',
-    latestTime: '2026-10-21 14:30',
+  // The previous summary stays as it is; the 22 new messages wait until the quota resets.
+  over_quota: {
+    ...UP_TO_DATE,
     newMessagesCount: 22,
-    synthesisTitle: 'Message spike while Gemini is over its quota',
-    keyPoints: [
-      {
-        title: 'Traffic spike',
-        detail:
-          '22 unread messages queued in #general; cloud Gemini API quota exceeded (HTTP 429 Resource Exhausted).',
-      },
-      {
-        title: 'Fallback ready',
-        detail: 'Secondary Qwen2.5-7B local engine (Colab + ngrok) primed for zero-drop ingestion.',
-      },
-      {
-        title: 'Next step',
-        detail: 'Summarize now and UniFlow will switch to the local Qwen model automatically.',
-      },
-    ],
-    smartItems: [
-      {
-        id: 'AI-FALLBACK',
-        title: 'Qwen2.5-7B Local Endpoint',
-        meta: 'Google Colab + ngrok bridge',
-        type: 'integration',
-        icon: 'sparkles',
-        actionPrompt: 'Inspecting Qwen2.5-7B local fallback telemetry',
-        detailBody:
-          'Secondary LLM endpoint hosted on Google Colab with an active ngrok SSL tunnel. Automatically engages upon Gemini HTTP 429 or network timeouts.',
-      },
-      COMMON_CHIPS.devView1,
-      COMMON_CHIPS.taskRework,
-    ],
-    unresolvedIssues: [
-      'High traffic load: Google Gemini API quota threshold reached (HTTP 429).',
-      '22 delta messages pending synthesis via secondary local LLM adapter.',
-    ],
-    deadlines: [
-      {
-        id: 'fq-1',
-        title: 'Switch summaries to local Qwen while Gemini is over quota',
-        assigneeId: 'u_tam',
-        dueDate: '2026-10-17',
-        confirmed: false,
-        memberReady: false,
-      },
-      {
-        id: 'fq-2',
-        title: 'Check GPU memory headroom for Qwen2.5-7B',
-        assigneeId: 'u_anh',
-        dueDate: null,
-        confirmed: false,
-        memberReady: false,
-      },
-    ],
   },
 };
 
-/** What each demo scenario looks like right after the user summarizes the new messages. */
-const AFTER_SUMMARY: Record<Exclude<ScenarioScript, 'up_to_date'>, ScenarioState> = {
-  // Scenario 5 Flow B: Gemini Flash incremental success
-  new_gemini: {
-    model: 'Gemini 1.5 Flash',
-    latestTime: 'Just now',
-    newMessagesCount: 0,
-    synthesisTitle: 'Sprint 1 scope locked and crawler pagination approved',
-    keyPoints: [
-      {
-        title: 'Extension granted',
-        detail:
-          'Granted 3-hour extension to Tuan Anh for prototype review without impacting Friday cutoff.',
-      },
-      {
-        title: 'Crawler pagination',
-        detail:
-          'Implemented cursor pagination with backoff, eliminating Discord 429 gateway rate-limit spikes.',
-      },
-      {
-        title: 'Rework closed',
-        detail: "Closed TASK-102-R1 rework loop with Phat's updated interview synthesis artifact.",
-      },
-    ],
-    smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
-    unresolvedIssues: [
-      'Monitor Discord bot webhook connection stability across network reconnects.',
-    ],
-    deadlines: [
-      {
-        id: 'ng-a1',
-        title: 'Finish prototype review (3-hour extension granted)',
-        assigneeId: 'u_anh',
-        dueDate: '2026-10-17',
-        confirmed: true,
-        memberReady: false,
-      },
-      {
-        id: 'ng-a2',
-        title: 'Close TASK-102-R1 interview rework',
-        assigneeId: 'u_phat',
-        dueDate: '2026-10-17',
-        confirmed: true,
-        memberReady: true,
-      },
-      {
-        id: 'ng-a3',
-        title: 'Ship crawler cursor pagination with backoff',
-        assigneeId: 'u_tam',
-        dueDate: '2026-10-18',
-        confirmed: true,
-        memberReady: false,
-      },
-      {
-        id: 'ng-a4',
-        title: 'Test the Discord bot webhook across network reconnects',
-        assigneeId: 'u_hau',
-        dueDate: '2026-10-21',
-        confirmed: false,
-        memberReady: false,
-      },
-      {
-        id: 'ng-a5',
-        title: 'Lock Sprint 1 scope on the task board',
-        assigneeId: 'u_chuong',
-        dueDate: null,
-        confirmed: false,
-        memberReady: false,
-      },
-    ],
-  },
-  // Scenario 5 Alt: primary LLM rate limit, fallback to local Qwen 7B
-  fallback_qwen: {
-    model: 'Qwen2.5-7B (fallback)',
-    latestTime: 'Just now',
-    newMessagesCount: 0,
-    synthesisTitle: 'Local Qwen took over and PA1 architecture is ready',
-    keyPoints: [
-      {
-        title: 'No messages dropped',
-        detail:
-          'Secondary Qwen2.5-7B synthesized 22 delta messages without dropped events after Gemini 429 quota alert.',
-      },
-      {
-        title: 'Overleaf report fixed',
-        detail:
-          'Resolved LaTeX compilation warnings and updated bibtex author references for PA1 submission.',
-      },
-      {
-        title: 'Container networking',
-        detail:
-          'Confirmed Docker Compose port bindings for FastAPI (8000) and SQL Server (1433) over Tailscale.',
-      },
-    ],
-    smartItems: [
-      {
-        id: 'AI-FALLBACK',
-        title: 'Qwen2.5-7B Local Endpoint',
-        meta: 'Synthesized 22 messages with zero errors',
-        type: 'integration',
-        icon: 'sparkles',
-        actionPrompt: 'Inspecting Qwen2.5-7B failover log',
-        detailBody:
-          'Successfully completed inference on 22 delta messages. Memory usage: 14.8 GB VRAM. Zero dropped events.',
-      },
-      COMMON_CHIPS.devView1,
-      COMMON_CHIPS.taskRework,
-    ],
-    unresolvedIssues: [
-      'Renew Colab ngrok tunnel token before scheduled nightly automated sync.',
-      'Monitor host workstation GPU temperature during continuous local batch inference.',
-    ],
-    deadlines: [
-      {
-        id: 'fq-a1',
-        title: 'Renew the Colab ngrok tunnel token before the nightly sync',
-        assigneeId: 'u_tam',
-        dueDate: '2026-10-17',
-        confirmed: false,
-        memberReady: false,
-      },
-      {
-        id: 'fq-a2',
-        title: 'Fix PA1 Overleaf compile warnings and BibTeX authors',
-        assigneeId: 'u_chuong',
-        dueDate: '2026-10-18',
-        confirmed: true,
-        memberReady: false,
-      },
-      {
-        id: 'fq-a3',
-        title: 'Verify Docker Compose ports for FastAPI and SQL Server',
-        assigneeId: 'u_hau',
-        dueDate: '2026-10-20',
-        confirmed: false,
-        memberReady: false,
-      },
-      {
-        id: 'fq-a4',
-        title: 'Watch GPU temperature during local batch inference',
-        assigneeId: 'u_anh',
-        dueDate: null,
-        confirmed: false,
-        memberReady: false,
-      },
-    ],
-  },
+/** Scenario 5 flow B: how the summary looks after Gemini Flash summarizes the new messages. */
+const AFTER_NEW_MESSAGES: ScenarioState = {
+  model: 'Gemini 1.5 Flash',
+  latestTime: 'Just now',
+  newMessagesCount: 0,
+  synthesisTitle: 'Sprint 1 scope locked and crawler pagination approved',
+  keyPoints: [
+    {
+      title: 'Extension granted',
+      detail:
+        'Granted 3-hour extension to Tuan Anh for prototype review without impacting Friday cutoff.',
+    },
+    {
+      title: 'Crawler pagination',
+      detail:
+        'Implemented cursor pagination with backoff, eliminating Discord 429 gateway rate-limit spikes.',
+    },
+    {
+      title: 'Rework closed',
+      detail: "Closed TASK-102-R1 rework loop with Phat's updated interview synthesis artifact.",
+    },
+  ],
+  smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
+  unresolvedIssues: ['Monitor Discord bot webhook connection stability across network reconnects.'],
+  deadlines: [
+    {
+      id: 'ng-a1',
+      title: 'Finish prototype review (3-hour extension granted)',
+      assigneeId: 'u_anh',
+      dueDate: '2026-10-17',
+      confirmed: true,
+      memberReady: false,
+    },
+    {
+      id: 'ng-a2',
+      title: 'Close TASK-102-R1 interview rework',
+      assigneeId: 'u_phat',
+      dueDate: '2026-10-17',
+      confirmed: true,
+      memberReady: true,
+    },
+    {
+      id: 'ng-a3',
+      title: 'Ship crawler cursor pagination with backoff',
+      assigneeId: 'u_tam',
+      dueDate: '2026-10-18',
+      confirmed: true,
+      memberReady: false,
+    },
+    {
+      id: 'ng-a4',
+      title: 'Test the Discord bot webhook across network reconnects',
+      assigneeId: 'u_hau',
+      dueDate: '2026-10-21',
+      confirmed: false,
+      memberReady: false,
+    },
+    {
+      id: 'ng-a5',
+      title: 'Lock Sprint 1 scope on the task board',
+      assigneeId: 'u_chuong',
+      dueDate: null,
+      confirmed: false,
+      memberReady: false,
+    },
+  ],
 };
 
 const DEMO_SCRIPTS: Array<{ value: ScenarioScript; label: string; hint: string }> = [
@@ -435,9 +304,9 @@ const DEMO_SCRIPTS: Array<{ value: ScenarioScript; label: string; hint: string }
     hint: 'Scenario 5, flow B: new messages summarized by Gemini Flash',
   },
   {
-    value: 'fallback_qwen',
+    value: 'over_quota',
     label: 'Gemini over quota',
-    hint: 'Scenario 5, alternative flow: Gemini hits its rate limit and local Qwen 7B takes over',
+    hint: 'Scenario 5, alternative flow: Gemini is over its quota, so nothing changes until it resets',
   },
 ];
 
@@ -456,6 +325,7 @@ export function SummaryCard() {
 
   const [activeScript, setActiveScript] = useState<ScenarioScript>('up_to_date');
   const [isSummarizing, setIsSummarizing] = useState(false);
+  const [quotaExceeded, setQuotaExceeded] = useState(false);
   const [scenarioState, setScenarioState] = useState<ScenarioState>(SCENARIOS.up_to_date);
 
   // Modals
@@ -486,6 +356,7 @@ export function SummaryCard() {
   const selectScript = (script: ScenarioScript) => {
     setActiveScript(script);
     setScenarioState(SCENARIOS[script]);
+    setQuotaExceeded(false);
   };
 
   const handleSummarize = () => {
@@ -497,22 +368,23 @@ export function SummaryCard() {
       return;
     }
 
+    if (activeScript === 'over_quota') {
+      setQuotaExceeded(true);
+      showToast(
+        `Gemini is over its quota, so the ${scenarioState.newMessagesCount} new messages were not summarized. Try again after the quota resets.`,
+        'warn',
+      );
+      return;
+    }
+
     setIsSummarizing(true);
     setTimeout(() => {
       setIsSummarizing(false);
-      if (activeScript === 'fallback_qwen') {
-        setScenarioState(AFTER_SUMMARY.fallback_qwen);
-        showToast(
-          'Gemini rate limit exceeded. Automatically synthesized via local Qwen2.5-7B fallback.',
-          'success',
-        );
-      } else {
-        setScenarioState(AFTER_SUMMARY.new_gemini);
-        showToast(
-          'Incremental summary generated with Gemini 1.5 Flash (14 new messages merged).',
-          'success',
-        );
-      }
+      setScenarioState(AFTER_NEW_MESSAGES);
+      showToast(
+        'Incremental summary generated with Gemini 1.5 Flash (14 new messages merged).',
+        'success',
+      );
     }, 600);
   };
 
@@ -558,6 +430,17 @@ export function SummaryCard() {
               : 'Check for new messages'}
           </Button>
         </header>
+
+        {quotaExceeded && (
+          <div className="summary-quota" role="status">
+            <Icon name="alert" size={16} />
+            <p>
+              <strong>Gemini is over its quota.</strong> The {scenarioState.newMessagesCount} new
+              messages were not summarized, so this is still the summary from{' '}
+              {formatSyncTime(scenarioState.latestTime)}. Try again after the quota resets.
+            </p>
+          </div>
+        )}
 
         <h2 className="summary-headline">{scenarioState.synthesisTitle}</h2>
 
