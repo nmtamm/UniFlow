@@ -371,17 +371,6 @@
 .summary-card.panel {
   padding: 22px 26px 24px;
 }
-.summary-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
-  flex-wrap: wrap;
-}
-.summary-head-text {
-  min-width: 0;
-  flex: 1 1 320px;
-}
 .summary-heading {
   margin: 0;
   font-size: 15px;
@@ -393,8 +382,8 @@
   align-items: center;
   flex-wrap: wrap;
   gap: 4px 10px;
-  margin: 8px 0 0;
-  font-size: 12.5px;
+  margin: 10px 0 0;
+  font-size: 13px;
 }
 .summary-sync-dot {
   width: 8px;
@@ -412,9 +401,6 @@
 .summary-sync-state {
   font-weight: 700;
   color: var(--ink);
-}
-.summary-sync-detail {
-  color: var(--muted);
 }
 .summary-quota {
   display: flex;
@@ -438,7 +424,7 @@
   color: var(--ink);
 }
 .summary-headline {
-  margin: 18px 0 0;
+  margin: 0;
   max-width: 30ch;
   font-size: clamp(22px, 2.6vw, 28px);
   font-weight: 800;
@@ -507,6 +493,7 @@
   color: var(--ink-secondary);
 }
 .summary-open {
+  margin-top: 24px;
   padding: 12px 14px;
   border-radius: var(--radius-md);
   background: var(--amber-light);
@@ -765,9 +752,6 @@
 @media (max-width: 520px) {
   .summary-card.panel {
     padding: 18px 16px 20px;
-  }
-  .summary-head > button {
-    width: 100%;
   }
 }
 .capability-grid {
