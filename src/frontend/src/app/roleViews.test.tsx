@@ -39,9 +39,7 @@ describe('role-based views', () => {
     const { db } = await import('@/services/mock');
     const phat = db.members.find((m) => m.id === 'u_phat')!;
     renderApp('/extraction', { role: 'member', member: phat });
-    expect(
-      await screen.findByText('My extracted tasks (Hung Phat)'),
-    ).toBeInTheDocument();
+    expect(await screen.findByText('My extracted tasks (Hung Phat)')).toBeInTheDocument();
     expect(
       await screen.findByText('Write User Interview section in PA0 report'),
     ).toBeInTheDocument();
@@ -51,7 +49,9 @@ describe('role-based views', () => {
   it('removes AI Conversation Summary from extraction screen and provides it on the AI summary screen', async () => {
     renderApp('/extraction', 'member');
     // AI Conversation Summary card removed from Task extraction screen
-    expect(screen.queryByRole('button', { name: /AI Conversation Summary/i })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /AI Conversation Summary/i }),
+    ).not.toBeInTheDocument();
 
     // Left panel does NOT have "Fetch messages"
     expect(screen.queryByRole('button', { name: /Fetch messages/i })).not.toBeInTheDocument();
@@ -63,14 +63,16 @@ describe('role-based views', () => {
     // Navigate to new AI summary screen
     await userEvent.click(aiSummaryTab);
 
-    // AI Conversation Summary card is present on the new screen and can be activated by non-manager
-    const summaryBtn = await screen.findByRole('button', { name: /AI Conversation Summary/i });
-    expect(summaryBtn).toBeInTheDocument();
-
-    await userEvent.click(summaryBtn);
+    // AI Conversation Summary is present on the new screen and a non-manager can re-check it
     expect(
-      await screen.findByText(/Conversation is up to date/i),
+      await screen.findByRole('heading', { name: /AI Conversation Summary/i }),
     ).toBeInTheDocument();
+    expect(
+      screen.getByRole('heading', { name: 'Your deadlines from the chat' }),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Check for new messages' }));
+    expect(await screen.findByText(/Conversation is up to date/i)).toBeInTheDocument();
   });
 
   it('lets a manager request rework, which creates a linked task', async () => {
@@ -103,7 +105,9 @@ describe('role-based views', () => {
 
     // Tam's view in AI_Research_Lab must be non-manager (member)
     expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Auto-order into sprint/ })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('button', { name: /Auto-order into sprint/ }),
+    ).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
     expect(screen.getByText('Member · AI_Research_Lab')).toBeInTheDocument();
 
@@ -137,20 +141,28 @@ describe('role-based views', () => {
     expect(screen.queryByText(/\d+ pending · \d+ confirmed/i)).not.toBeInTheDocument();
 
     // 2. In Flow A, tasks exist and Refresh button is enabled
-    expect(await screen.findByText('Write User Interview section in PA0 report')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Write User Interview section in PA0 report'),
+    ).toBeInTheDocument();
     const refreshBtn = screen.getByRole('button', { name: /^Refresh$/i });
     expect(refreshBtn).toBeInTheDocument();
     expect(refreshBtn).not.toBeDisabled();
 
     // Verify Manager view: NO checkbox on the left, but individual Confirm button near Discard
     expect(screen.queryByTitle('Confirm task to project board')).not.toBeInTheDocument();
-    const confirmBtn = screen.getByRole('button', { name: 'Confirm Review interactive prototype HTML draft' });
+    const confirmBtn = screen.getByRole('button', {
+      name: 'Confirm Review interactive prototype HTML draft',
+    });
     expect(confirmBtn).toBeInTheDocument();
 
     // Confirm the task -> it freezes awaiting assignee feedback
     await userEvent.click(confirmBtn);
-    expect((await screen.findAllByText('⏳ Frozen · Awaiting assignee feedback')).length).toBeGreaterThanOrEqual(1);
-    expect(screen.getByRole('button', { name: 'Frozen Review interactive prototype HTML draft' })).toBeDisabled();
+    expect(
+      (await screen.findAllByText('⏳ Frozen · Awaiting assignee feedback')).length,
+    ).toBeGreaterThanOrEqual(1);
+    expect(
+      screen.getByRole('button', { name: 'Frozen Review interactive prototype HTML draft' }),
+    ).toBeDisabled();
 
     // 3. Switch to Alt 2 (Zero Tasks)
     const alt2Btn = screen.getByRole('button', { name: /Alt 2: Zero Tasks/i });
@@ -178,6 +190,8 @@ describe('role-based views', () => {
     await userEvent.click(aiLabOption);
 
     expect(await screen.findByText('My extracted tasks (Minh Tam)')).toBeInTheDocument();
-    expect(await screen.findByText('Curate Vietnamese dialogue dataset for fine-tuning')).toBeInTheDocument();
+    expect(
+      await screen.findByText('Curate Vietnamese dialogue dataset for fine-tuning'),
+    ).toBeInTheDocument();
   });
 });

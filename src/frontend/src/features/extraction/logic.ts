@@ -44,3 +44,36 @@ export function estimateTokens(
   const tokens = model === 'Qwen2.5-7B' ? Math.round(base * 1.2) : base;
   return { tokens, cost: (tokens * 0.00000015).toFixed(4) };
 }
+
+export interface DeadlineGroup {
+  /** Null collects the tasks whose chat gave no deadline. */
+  dueDate: string | null;
+  tasks: ExtractedTask[];
+}
+
+/** Extracted tasks grouped by due date, earliest first; tasks without a deadline come last. */
+export function groupByDeadline(tasks: ExtractedTask[]): DeadlineGroup[] {
+  const byDate = new Map<string | null, ExtractedTask[]>();
+  for (const task of tasks) {
+    const group = byDate.get(task.dueDate);
+    if (group) group.push(task);
+    else byDate.set(task.dueDate, [task]);
+  }
+  return [...byDate.entries()]
+    .map(([dueDate, grouped]) => ({ dueDate, tasks: grouped }))
+    .sort((a, b) => {
+      if (a.dueDate === b.dueDate) return 0;
+      if (a.dueDate === null) return 1;
+      if (b.dueDate === null) return -1;
+      return a.dueDate.localeCompare(b.dueDate);
+    });
+}
+
+/** "Today", "Tomorrow", "In 3 days" or "2 days overdue" for a deadline group heading. */
+export function relativeDeadline(dueDate: string, now: string = today()): string {
+  const days = diffDays(now, dueDate);
+  if (days === 0) return 'Today';
+  if (days === 1) return 'Tomorrow';
+  if (days > 1) return `In ${days} days`;
+  return days === -1 ? '1 day overdue' : `${-days} days overdue`;
+}

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { ExtractedTask } from '@/types';
-import { dueTag, estimateTokens, pendingCount, visibleExtractedTasks } from './logic';
+import {
+  dueTag,
+  estimateTokens,
+  groupByDeadline,
+  pendingCount,
+  relativeDeadline,
+  visibleExtractedTasks,
+} from './logic';
 
 const base: ExtractedTask = {
   id: 'e1',
@@ -63,5 +70,28 @@ describe('estimateTokens', () => {
   it('charges 20% more tokens for the local Qwen model', () => {
     expect(estimateTokens('buffer', 'Gemini 1.5 Flash').tokens).toBe(1200);
     expect(estimateTokens('buffer', 'Qwen2.5-7B').tokens).toBe(1440);
+  });
+});
+
+describe('groupByDeadline', () => {
+  it('groups tasks by due date, earliest first, with missing deadlines last', () => {
+    const groups = groupByDeadline([
+      { ...base, id: 'late', dueDate: '2026-10-20' },
+      { ...base, id: 'none', dueDate: null },
+      { ...base, id: 'soon-a', dueDate: '2026-10-17' },
+      { ...base, id: 'soon-b', dueDate: '2026-10-17' },
+    ]);
+    expect(groups.map((g) => g.dueDate)).toEqual(['2026-10-17', '2026-10-20', null]);
+    expect(groups[0].tasks.map((t) => t.id)).toEqual(['soon-a', 'soon-b']);
+  });
+});
+
+describe('relativeDeadline', () => {
+  it('describes a due date relative to today', () => {
+    expect(relativeDeadline('2026-10-17', '2026-10-17')).toBe('Today');
+    expect(relativeDeadline('2026-10-18', '2026-10-17')).toBe('Tomorrow');
+    expect(relativeDeadline('2026-10-20', '2026-10-17')).toBe('In 3 days');
+    expect(relativeDeadline('2026-10-16', '2026-10-17')).toBe('1 day overdue');
+    expect(relativeDeadline('2026-10-14', '2026-10-17')).toBe('3 days overdue');
   });
 });

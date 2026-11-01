@@ -5,6 +5,8 @@ import { Button, Icon, type IconName, Panel, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useToast } from '@/hooks/useToast';
 import { cn } from '@/utils/cn';
+import { formatShort } from '@/utils/date';
+import { DeadlineRail } from './DeadlineRail';
 import { useSummaries } from './useExtraction';
 
 type ScenarioScript = 'up_to_date' | 'new_gemini' | 'fallback_qwen';
@@ -82,23 +84,23 @@ const COMMON_CHIPS: Record<string, SmartItem> = {
 
 const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
   up_to_date: {
-    model: 'Flash',
+    model: 'Gemini 1.5 Flash',
     latestTime: '2026-10-21 14:30',
     newMessagesCount: 0,
-    synthesisTitle: 'Sprint 1 Architecture Realignment & Technical Readiness',
+    synthesisTitle: 'Sprint 1 architecture realigned and the team is ready to build',
     keyPoints: [
       {
-        title: 'Architecture Consensus',
+        title: 'Architecture agreed',
         detail:
           "Formally adopted Tam's simplified Development View 1 diagram, decoupling domain services from chat ingestion adapters.",
       },
       {
-        title: 'Database & Infrastructure',
+        title: 'Database and infrastructure',
         detail:
           'Verified SQL Server schema migrations over Tailscale VPN (port 1433) and confirmed Cloudflare R2 object bucket credentials.',
       },
       {
-        title: 'Frontend & Governance',
+        title: 'Frontend and team rules',
         detail:
           'Validated Zustand Kanban drag-and-drop animations; enforced 2-hour gesture responsiveness tracking SLA.',
       },
@@ -110,25 +112,24 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
     ],
   },
   new_gemini: {
-    model: 'Flash',
+    model: 'Gemini 1.5 Flash',
     latestTime: '2026-10-21 14:30',
     newMessagesCount: 14,
-    synthesisTitle: 'Sprint 1 Milestone Calibration & Crawler Rate-Limit Spec',
+    synthesisTitle: 'Sprint 1 milestone timing and the crawler rate-limit spec',
     keyPoints: [
       {
-        title: 'Pending Ingestion',
+        title: 'Messages waiting',
         detail:
           '14 new messages queued in #general discussing prototype review timelines and Discord crawler limits.',
       },
       {
-        title: 'Extension Request',
+        title: 'Extension requested',
         detail:
           'Tuan Anh requested a 3-hour extension on prototype HTML review due to lab schedule conflict.',
       },
       {
-        title: 'Action Required',
-        detail:
-          'Click the AI Conversation Summary button above to merge delta messages into the sprint board.',
+        title: 'Next step',
+        detail: 'Summarize the 14 new messages to fold them into this summary and the task list.',
       },
     ],
     smartItems: [
@@ -152,25 +153,23 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
     ],
   },
   fallback_qwen: {
-    model: 'Flash',
+    model: 'Gemini 1.5 Flash',
     latestTime: '2026-10-21 14:30',
     newMessagesCount: 22,
-    synthesisTitle: 'High-Volume Message Spike & Gemini Quota Alert',
+    synthesisTitle: 'Message spike while Gemini is over its quota',
     keyPoints: [
       {
-        title: 'Traffic Spike',
+        title: 'Traffic spike',
         detail:
           '22 unread messages queued in #general; cloud Gemini API quota exceeded (HTTP 429 Resource Exhausted).',
       },
       {
-        title: 'Failover Ready',
-        detail:
-          'Secondary Qwen2.5-7B local engine (Colab + ngrok) primed for zero-drop ingestion.',
+        title: 'Fallback ready',
+        detail: 'Secondary Qwen2.5-7B local engine (Colab + ngrok) primed for zero-drop ingestion.',
       },
       {
-        title: 'Action Required',
-        detail:
-          'Click the title button above to execute automatic failover synthesis via local secondary LLM.',
+        title: 'Next step',
+        detail: 'Summarize now and UniFlow will switch to the local Qwen model automatically.',
       },
     ],
     smartItems: [
@@ -194,9 +193,104 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
   },
 };
 
-/**
- * Minimalist, high-signal Intelligent Chat Summarization card.
- */
+/** What each demo scenario looks like right after the user summarizes the new messages. */
+const AFTER_SUMMARY: Record<Exclude<ScenarioScript, 'up_to_date'>, ScenarioState> = {
+  // Scenario 5 Flow B: Gemini Flash incremental success
+  new_gemini: {
+    model: 'Gemini 1.5 Flash',
+    latestTime: 'Just now',
+    newMessagesCount: 0,
+    synthesisTitle: 'Sprint 1 scope locked and crawler pagination approved',
+    keyPoints: [
+      {
+        title: 'Extension granted',
+        detail:
+          'Granted 3-hour extension to Tuan Anh for prototype review without impacting Friday cutoff.',
+      },
+      {
+        title: 'Crawler pagination',
+        detail:
+          'Implemented cursor pagination with backoff, eliminating Discord 429 gateway rate-limit spikes.',
+      },
+      {
+        title: 'Rework closed',
+        detail: "Closed TASK-102-R1 rework loop with Phat's updated interview synthesis artifact.",
+      },
+    ],
+    smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
+    unresolvedIssues: [
+      'Monitor Discord bot webhook connection stability across network reconnects.',
+    ],
+  },
+  // Scenario 5 Alt: primary LLM rate limit, fallback to local Qwen 7B
+  fallback_qwen: {
+    model: 'Qwen2.5-7B (fallback)',
+    latestTime: 'Just now',
+    newMessagesCount: 0,
+    synthesisTitle: 'Local Qwen took over and PA1 architecture is ready',
+    keyPoints: [
+      {
+        title: 'No messages dropped',
+        detail:
+          'Secondary Qwen2.5-7B synthesized 22 delta messages without dropped events after Gemini 429 quota alert.',
+      },
+      {
+        title: 'Overleaf report fixed',
+        detail:
+          'Resolved LaTeX compilation warnings and updated bibtex author references for PA1 submission.',
+      },
+      {
+        title: 'Container networking',
+        detail:
+          'Confirmed Docker Compose port bindings for FastAPI (8000) and SQL Server (1433) over Tailscale.',
+      },
+    ],
+    smartItems: [
+      {
+        id: 'AI-FALLBACK',
+        title: 'Qwen2.5-7B Local Endpoint',
+        meta: 'Synthesized 22 messages with zero errors',
+        type: 'integration',
+        icon: 'sparkles',
+        actionPrompt: 'Inspecting Qwen2.5-7B failover log',
+        detailBody:
+          'Successfully completed inference on 22 delta messages. Memory usage: 14.8 GB VRAM. Zero dropped events.',
+      },
+      COMMON_CHIPS.devView1,
+      COMMON_CHIPS.taskRework,
+    ],
+    unresolvedIssues: [
+      'Renew Colab ngrok tunnel token before scheduled nightly automated sync.',
+      'Monitor host workstation GPU temperature during continuous local batch inference.',
+    ],
+  },
+};
+
+const DEMO_SCRIPTS: Array<{ value: ScenarioScript; label: string; hint: string }> = [
+  {
+    value: 'up_to_date',
+    label: 'Up to date',
+    hint: 'Scenario 5, flow A: no new messages since the last summary',
+  },
+  {
+    value: 'new_gemini',
+    label: '14 new messages',
+    hint: 'Scenario 5, flow B: new messages summarized by Gemini Flash',
+  },
+  {
+    value: 'fallback_qwen',
+    label: 'Gemini over quota',
+    hint: 'Scenario 5, alternative flow: Gemini hits its rate limit and local Qwen 7B takes over',
+  },
+];
+
+/** "2026-10-21 14:30" becomes "Oct 21 at 14:30"; anything else ("Just now") is shown as is. */
+function formatSyncTime(value: string): string {
+  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(value);
+  return match ? `${formatShort(match[1])} at ${match[2]}` : value;
+}
+
+/** The AI summary screen: what the chat decided, what is still open, and the deadlines it set. */
 export function SummaryCard() {
   const navigate = useNavigate();
   const { projectIds, projects, isAll } = useProjectScope();
@@ -204,7 +298,6 @@ export function SummaryCard() {
   const showToast = useToast();
 
   const [activeScript, setActiveScript] = useState<ScenarioScript>('up_to_date');
-  const [showDetails, setShowDetails] = useState(false);
   const [isSummarizing, setIsSummarizing] = useState(false);
   const [scenarioState, setScenarioState] = useState<ScenarioState>(SCENARIOS.up_to_date);
 
@@ -216,31 +309,34 @@ export function SummaryCard() {
   if (inScope.length === 0) {
     return (
       <Panel className="summary-card">
-        <div className="summary-card-header">
-          <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-            <Icon name="clayDocSummary" size={20} />
-            <span className="summary-title-text">AI Conversation Summary</span>
+        <div className="summary-empty-state">
+          <Icon name="clayDocSummary" size={28} />
+          <div>
+            <h2 className="summary-heading">AI Conversation Summary</h2>
+            <p className="summary-empty">
+              No messages have been synced for this project yet. Once the Discord or Telegram bot
+              fetches the chat, the summary and its deadlines show up here.
+            </p>
           </div>
-          <Tag tone="ink" style={{ fontSize: 10, padding: '1px 7px' }}>
-            Awaiting sync
-          </Tag>
         </div>
-        <p className="summary-card-text text-muted" style={{ margin: '8px 0 0 0' }}>
-          No messages have been synced for this project scope yet.
-        </p>
       </Panel>
     );
   }
 
+  const source = summaries[inScope[0].id];
+  const hasNew = scenarioState.newMessagesCount > 0;
+
   const selectScript = (script: ScenarioScript) => {
     setActiveScript(script);
     setScenarioState(SCENARIOS[script]);
-    setShowDetails(false);
   };
 
   const handleSummarize = () => {
-    if (scenarioState.newMessagesCount === 0) {
-      showToast('Conversation is up to date (no new messages found since latest checkpoint).', 'info');
+    if (!hasNew) {
+      showToast(
+        'Conversation is up to date (no new messages found since latest checkpoint).',
+        'info',
+      );
       return;
     }
 
@@ -248,79 +344,17 @@ export function SummaryCard() {
     setTimeout(() => {
       setIsSummarizing(false);
       if (activeScript === 'fallback_qwen') {
-        // Scenario 5 Alt: Primary LLM rate limit -> fallback to local Qwen 7B
-        setScenarioState({
-          model: 'Qwen 7B (Fallback)',
-          latestTime: 'Just now',
-          newMessagesCount: 0,
-          synthesisTitle: 'Automated Secondary LLM Failover & PA1 Architecture Readiness',
-          keyPoints: [
-            {
-              title: 'Zero-Downtime Failover',
-              detail:
-                'Secondary Qwen2.5-7B synthesized 22 delta messages without dropped events after Gemini 429 quota alert.',
-            },
-            {
-              title: 'Overleaf Document Sync',
-              detail:
-                'Resolved LaTeX compilation warnings and updated bibtex author references for PA1 submission.',
-            },
-            {
-              title: 'Container Networking',
-              detail:
-                'Confirmed Docker Compose port bindings for FastAPI (8000) and SQL Server (1433) over Tailscale.',
-            },
-          ],
-          smartItems: [
-            {
-              id: 'AI-FALLBACK',
-              title: 'Qwen2.5-7B Local Endpoint',
-              meta: 'Synthesized 22 messages · Zero errors',
-              type: 'integration',
-              icon: 'sparkles',
-              actionPrompt: 'Inspecting Qwen2.5-7B failover log',
-              detailBody:
-                'Successfully completed inference on 22 delta messages. Memory usage: 14.8 GB VRAM. Zero dropped events.',
-            },
-            COMMON_CHIPS.devView1,
-            COMMON_CHIPS.taskRework,
-          ],
-          unresolvedIssues: [
-            'Renew Colab ngrok tunnel token before scheduled nightly automated sync.',
-            'Monitor host workstation GPU temperature during continuous local batch inference.',
-          ],
-        });
-        showToast('Gemini rate limit exceeded. Automatically synthesized via local Qwen2.5-7B fallback.', 'success');
+        setScenarioState(AFTER_SUMMARY.fallback_qwen);
+        showToast(
+          'Gemini rate limit exceeded. Automatically synthesized via local Qwen2.5-7B fallback.',
+          'success',
+        );
       } else {
-        // Scenario 5 Flow B: Gemini Flash incremental success
-        setScenarioState({
-          model: 'Flash',
-          latestTime: 'Just now',
-          newMessagesCount: 0,
-          synthesisTitle: 'Sprint 1 Scope Locked & Crawler Cursor Pagination Approved',
-          keyPoints: [
-            {
-              title: 'SLA Adjusted',
-              detail:
-                'Granted 3-hour extension to Tuan Anh for prototype review without impacting Friday cutoff.',
-            },
-            {
-              title: 'Crawler Pagination',
-              detail:
-                'Implemented cursor pagination with backoff, eliminating Discord 429 gateway rate-limit spikes.',
-            },
-            {
-              title: 'Rework Synchronized',
-              detail:
-                "Closed TASK-102-R1 rework loop with Phat's updated interview synthesis artifact.",
-            },
-          ],
-          smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
-          unresolvedIssues: [
-            'Monitor Discord bot webhook connection stability across network reconnects.',
-          ],
-        });
-        showToast('Incremental summary generated with Gemini 1.5 Flash (14 new messages merged).', 'success');
+        setScenarioState(AFTER_SUMMARY.new_gemini);
+        showToast(
+          'Incremental summary generated with Gemini 1.5 Flash (14 new messages merged).',
+          'success',
+        );
       }
     }, 600);
   };
@@ -331,168 +365,126 @@ export function SummaryCard() {
       return;
     }
     setActiveSmartItem(item);
-    showToast(item.actionPrompt, 'info');
   };
 
   return (
     <>
-      {/* Temporary Scenario 5 Demo Script Selector */}
-      <div className="scenario-demo-bar">
-        <span className="scenario-demo-label">
-          <Icon name="info" size={13} />
-          <span>Demo Scenario 5 Scripts:</span>
-        </span>
-        <div className="scenario-demo-actions">
-          <button
-            type="button"
-            className={cn('demo-script-btn', activeScript === 'up_to_date' && 'active')}
-            onClick={() => selectScript('up_to_date')}
-            title="Demonstrate Scenario 5: No new messages found since latest checkpoint"
-          >
-            Flow A: 0 Delta (Up-to-date)
-          </button>
-          <button
-            type="button"
-            className={cn('demo-script-btn', activeScript === 'new_gemini' && 'active')}
-            onClick={() => selectScript('new_gemini')}
-            title="Demonstrate Scenario 5: 14 new messages processed with primary model Gemini Flash"
-          >
-            Flow B: 14 New Msgs (Gemini Flash)
-          </button>
-          <button
-            type="button"
-            className={cn('demo-script-btn', activeScript === 'fallback_qwen' && 'active')}
-            onClick={() => selectScript('fallback_qwen')}
-            title="Demonstrate Scenario 5: Rate limit fallback to local secondary model Qwen 7B"
-          >
-            Flow C: Fallback (Qwen 7B)
-          </button>
-        </div>
-      </div>
-
-      <Panel className="summary-card">
-        {/* Header: Title with Clay icon is the primary button */}
-        <div className="summary-card-header">
-          <button
-            type="button"
-            className={cn(
-              'summary-title-btn',
-              scenarioState.newMessagesCount > 0 ? 'has-unread' : 'is-up-to-date',
-              isSummarizing && 'is-summarizing',
-            )}
-            onClick={handleSummarize}
+      <Panel className="summary-card" aria-busy={isSummarizing}>
+        <header className="summary-head">
+          <div className="summary-head-text">
+            <h2 className="summary-heading">
+              AI Conversation Summary
+              {isAll && <Tag tone="ghost">{inScope[0].name}</Tag>}
+            </h2>
+            <p className="summary-sync" aria-live="polite">
+              <span className={cn('summary-sync-dot', hasNew ? 'is-new' : 'is-current')} />
+              <span className="summary-sync-state">
+                {isSummarizing
+                  ? 'Summarizing new messages…'
+                  : hasNew
+                    ? `${scenarioState.newMessagesCount} new messages since the last summary`
+                    : 'Up to date'}
+              </span>
+              <span className="summary-sync-detail">
+                Summarized {formatSyncTime(scenarioState.latestTime)} from {source.channel} with{' '}
+                {scenarioState.model}
+              </span>
+            </p>
+          </div>
+          <Button
+            variant={hasNew ? 'primary' : 'ghost'}
+            size="md"
+            icon={hasNew ? 'sparkles' : 'refresh'}
+            spinning={isSummarizing}
             disabled={isSummarizing}
-            title={
-              scenarioState.newMessagesCount > 0
-                ? `Click to summarize ${scenarioState.newMessagesCount} new messages`
-                : 'Conversation is up-to-date (click to re-verify)'
-            }
+            onClick={handleSummarize}
           >
-            <div className="summary-title-bubble">
-              <Icon
-                name="clayDocSummary"
-                size={24}
-                className={cn(isSummarizing && 'summary-icon-spin')}
-              />
-            </div>
+            {hasNew
+              ? `Summarize ${scenarioState.newMessagesCount} new messages`
+              : 'Check for new messages'}
+          </Button>
+        </header>
 
-            <span className="summary-title-text">
-              {isAll
-                ? `${projects.find((p) => projectIds.includes(p.id))?.name ?? ''} · AI Conversation Summary`
-                : 'AI Conversation Summary'}
-            </span>
+        <p className="summary-headline">{scenarioState.synthesisTitle}</p>
 
-            {scenarioState.newMessagesCount > 0 && (
-              <span className="summary-title-badge">
-                {scenarioState.newMessagesCount} new
-              </span>
-            )}
-          </button>
-
-          <div className="summary-card-meta">
-            <button
-              type="button"
-              className={cn('summary-details-btn', showDetails && 'active')}
-              onClick={() => setShowDetails((prev) => !prev)}
-              title="Show or hide sync status and unresolved monitoring"
-            >
-              <span>{showDetails ? 'Hide details' : 'Details'}</span>
-              <Icon
-                name="chevronDown"
-                size={14}
-                className={cn('summary-details-chevron', showDetails && 'rotate')}
-              />
-            </button>
-          </div>
-        </div>
-
-        {/* Minimalist Synthesis Body */}
-        <div className="summary-synthesis-heading">
-          <span className="summary-synthesis-dot" />
-          <span>{scenarioState.synthesisTitle}</span>
-        </div>
-
-        {/* 3 Numbered Key Takeaways */}
-        <ol className="summary-minimal-list">
-          {scenarioState.keyPoints.map((pt, idx) => (
-            <li key={idx}>
-              <strong>{pt.title}: </strong>
-              <span>{pt.detail}</span>
-            </li>
-          ))}
-        </ol>
-
-        {/* Compact Smart Chips Row */}
-        {scenarioState.smartItems.length > 0 && (
-          <div className="summary-chips-row">
-            {scenarioState.smartItems.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                className="summary-chip"
-                onClick={() => handleSmartItemClick(item)}
-                title={item.actionPrompt}
-              >
-                <Icon name={item.icon} size={12} />
-                <span>{item.title}</span>
-                <Icon name="arrowUpRight" size={11} className="summary-chip-arrow" />
-              </button>
-            ))}
-          </div>
-        )}
-
-        {/* Collapsible Details: Sync metadata & Blockers */}
-        {showDetails && (
-          <div className="summary-details-section">
-            <div className="summary-details-meta">
-              <span className="summary-time-text">
-                Synced {scenarioState.latestTime}
-              </span>
-
-              <Tag tone={scenarioState.newMessagesCount > 0 ? 'amber' : 'green'} style={{ fontSize: 10, padding: '1px 7px' }}>
-                {scenarioState.newMessagesCount > 0
-                  ? `${scenarioState.newMessagesCount} new msgs pending`
-                  : `Up-to-date · ${scenarioState.model}`}
-              </Tag>
-            </div>
+        <div className="summary-columns">
+          <div className="summary-main">
+            <section aria-labelledby="summary-points-title">
+              <div className="summary-section-head">
+                <h3 id="summary-points-title">What the team agreed</h3>
+              </div>
+              <ul className="summary-points">
+                {scenarioState.keyPoints.map((pt) => (
+                  <li key={pt.title}>
+                    <strong>{pt.title}</strong>
+                    <span>{pt.detail}</span>
+                  </li>
+                ))}
+              </ul>
+            </section>
 
             {scenarioState.unresolvedIssues.length > 0 && (
-              <div className="summary-block" style={{ marginTop: 4 }}>
-                <span className="summary-block-heading warning">
-                  <Icon name="alert" size={11} /> Unresolved / Monitoring
-                </span>
-                <ul className="summary-list">
-                  {scenarioState.unresolvedIssues.map((issue, idx) => (
-                    <li key={idx}>{issue}</li>
+              <section className="summary-open" aria-labelledby="summary-open-title">
+                <div className="summary-section-head">
+                  <h3 id="summary-open-title">
+                    <Icon name="alert" size={14} />
+                    Still open
+                  </h3>
+                </div>
+                <ul>
+                  {scenarioState.unresolvedIssues.map((issue) => (
+                    <li key={issue}>{issue}</li>
                   ))}
                 </ul>
-              </div>
+              </section>
+            )}
+
+            {scenarioState.smartItems.length > 0 && (
+              <section aria-labelledby="summary-links-title">
+                <div className="summary-section-head">
+                  <h3 id="summary-links-title">Mentioned in the chat</h3>
+                </div>
+                <div className="summary-links">
+                  {scenarioState.smartItems.map((item) => (
+                    <button
+                      key={item.id}
+                      type="button"
+                      className="summary-link"
+                      onClick={() => handleSmartItemClick(item)}
+                    >
+                      <Icon name={item.icon} size={14} />
+                      <span className="summary-link-text">
+                        <span className="summary-link-title">{item.title}</span>
+                        <span className="summary-link-meta">{item.meta}</span>
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              </section>
             )}
           </div>
-        )}
+
+          <DeadlineRail />
+        </div>
       </Panel>
 
-      {/* Full Diagram Inspect Modal */}
+      {/* Scenario 5 demo controls, kept out of the way of the summary itself */}
+      <div className="summary-demo" role="group" aria-label="Demo scenario">
+        <span className="summary-demo-label">Demo scenario</span>
+        {DEMO_SCRIPTS.map((script) => (
+          <button
+            key={script.value}
+            type="button"
+            className={cn('summary-demo-btn', activeScript === script.value && 'active')}
+            aria-pressed={activeScript === script.value}
+            title={script.hint}
+            onClick={() => selectScript(script.value)}
+          >
+            {script.label}
+          </button>
+        ))}
+      </div>
+
       {showDiagramModal && (
         <Modal
           open={showDiagramModal}
@@ -502,7 +494,10 @@ export function SummaryCard() {
           icon="layers"
           maxWidth={880}
           footer={
-            <div className="row" style={{ width: '100%', justifyContent: 'space-between', alignItems: 'center' }}>
+            <div
+              className="row"
+              style={{ width: '100%', justifyContent: 'space-between', alignItems: 'center' }}
+            >
               <span className="text-muted text-xs">
                 Rendered from <code>/diagrams/development-view-1.svg</code>
               </span>
@@ -513,7 +508,14 @@ export function SummaryCard() {
           }
         >
           <div style={{ padding: '8px 0', display: 'flex', flexDirection: 'column', gap: 12 }}>
-            <div style={{ borderRadius: 12, overflow: 'hidden', border: '1px solid var(--border)', background: '#ffffff' }}>
+            <div
+              style={{
+                borderRadius: 12,
+                overflow: 'hidden',
+                border: '1px solid var(--border)',
+                background: '#ffffff',
+              }}
+            >
               <img
                 src="/diagrams/development-view-1.svg"
                 alt="UniFlow System Architecture Development View 1"
@@ -521,13 +523,14 @@ export function SummaryCard() {
               />
             </div>
             <p className="text-muted text-xs" style={{ margin: 0, lineHeight: 1.5 }}>
-              Separates Presentation (React 18 SPA + Zustand), Application Core (FastAPI TaskService &amp; AIExtractionService), External Adapters (Discord, Telegram, Gemini, Qwen), and Storage (SQL Server via Tailscale VPN, Cloudflare R2).
+              Separates Presentation (React 18 SPA + Zustand), Application Core (FastAPI TaskService
+              &amp; AIExtractionService), External Adapters (Discord, Telegram, Gemini, Qwen), and
+              Storage (SQL Server via Tailscale VPN, Cloudflare R2).
             </p>
           </div>
         </Modal>
       )}
 
-      {/* Smart Item Detail Modal */}
       {activeSmartItem && (
         <Modal
           open={Boolean(activeSmartItem)}
@@ -539,7 +542,7 @@ export function SummaryCard() {
           footer={
             <div className="row" style={{ width: '100%', justifyContent: 'flex-end', gap: 8 }}>
               <Button size="sm" variant="ghost" onClick={() => setActiveSmartItem(null)}>
-                Dismiss
+                Close
               </Button>
               {activeSmartItem.linkTo && (
                 <Button
@@ -551,23 +554,15 @@ export function SummaryCard() {
                     navigate(to);
                   }}
                 >
-                  Go to Kanban Board
+                  Open task board
                 </Button>
               )}
             </div>
           }
         >
-          <div style={{ display: 'flex', flexDirection: 'column', gap: 12, padding: '4px 0' }}>
-            <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-              <span className="text-xs text-muted">Artifact Type:</span>
-              <Tag tone="klein" style={{ fontSize: 10, textTransform: 'uppercase' }}>
-                {activeSmartItem.type}
-              </Tag>
-            </div>
-            <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.5, margin: 0 }}>
-              {activeSmartItem.detailBody}
-            </p>
-          </div>
+          <p style={{ fontSize: 13, color: 'var(--ink-secondary)', lineHeight: 1.55, margin: 0 }}>
+            {activeSmartItem.detailBody}
+          </p>
         </Modal>
       )}
     </>
