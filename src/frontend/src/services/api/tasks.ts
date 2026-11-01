@@ -93,12 +93,27 @@ export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
     status: 'todo',
     dueDate: input.dueDate,
     purpose: input.purpose,
-    sprint: null,
+    sprint: input.sprint ?? null,
     isPersonal: input.isPersonal,
-    parentId: null,
+    parentId: input.parentId ?? null,
     childId: null,
+    resources: input.resources ?? [],
   };
   db.tasks.unshift(task);
+
+  // Automated DB Triggers (Scenario 7 / UC 2.7):
+  // When a project task is created and assigned, a trigger inserts a Notification record
+  // and dispatches real-time event to the assigned member.
+  if (!input.isPersonal) {
+    const assignee = db.members.find((m) => m.id === assigneeId);
+    pushNotification({
+      type: 'info',
+      title: `New task assigned: ${task.id}`,
+      body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}).`,
+      action: { kind: 'navigate', label: 'View on board', to: '/tasks' },
+    });
+  }
+
   return respond({ task, autoAssigned });
 }
 

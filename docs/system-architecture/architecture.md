@@ -823,7 +823,7 @@ This scenario formalizes the direct task authoring and delegation process accord
    - **Notification Path (Assigned Member):** The repository fetches the triggered notification record (`status = 'unread'`), and the backend dispatches a real-time assignment notification event to the assigned member. The member's interface displays an assignment toast and updates the unread badge in the Notification Drawer. When the member inspects the notification, the system calls `PATCH /api/notifications/{notification_id}/read` to update `Notification_User.status = 'read'` in SQL Server, and navigates to the assigned task card on the Kanban board.
 4. **Member Delivery & Resource Management:** The assigned member views the new task card on the project Kanban board ('to-do' column) and can upload or modify attached reference resources (`Resource`) as work progresses.
 - **Alternative 1 (Member attempts to edit core task metadata):** If an assigned member attempts to modify the task's core metadata (`description`, `due_date`, or assigned `user_id`), the system checks user permissions against `Project.manager_id`, enforces a read-only policy for core fields, and returns `HTTP 403 Forbidden` (`"Only managers can modify core task details"`).
-- **Alternative 2 (Non-manager attempts to assign task - Immediate Exit):** Directly from step 1, if a non-manager team member attempts to manually create a project-level task or assign a task to another member, the backend authorization guard intercepts the request, checks project permissions against `Project.manager_id` (`Project.manager_id != caller_id`), and immediately rejects the action with `HTTP 403 Forbidden` (`"You are not the manager of this project"`). The system notifies the user and exits the flow immediately without creating any records.
+- **Alternative 2 (Non-manager attempts to assign task - Immediate Frontend Block):** If a non-manager team member attempts to manually create a project-level deliverable (by selecting the "Project Deliverable" mode in the task modal), the flow is blocked immediately at the frontend. The UI checks user permissions against `Project.manager_id` (`isManagerOfTarget == false`), displays an announcement that this feature is only available to manager members, and deletes/hides all Project Deliverable form elements and submission controls. No API request is dispatched to the backend, and the flow exits immediately at the frontend.
 
 ```mermaid
 sequenceDiagram
@@ -836,18 +836,11 @@ sequenceDiagram
     participant Repo as SQLServerTaskRepository
     participant DB as SQL Server DB (SSMS)
 
-    alt Alternative 2: Non-Manager attempts to manually create/assign task
-        Manager->>ReactUI: Non-manager attempts to click "Add Task" or dispatch task payload
-        ReactUI->>API: POST /api/projects/{project_id}/tasks { description, due_date, user_id }
-        API->>TaskSvc: create_manual_task(project_id, caller_id, task_dto)
-        TaskSvc->>Repo: get_project(project_id)
-        Repo->>DB: SELECT manager_id FROM Project WHERE id = ?
-        DB-->>Repo: ProjectEntity (manager_id != caller_id)
-        TaskSvc->>TaskSvc: verify_project_manager_role(project_id, caller_id) -> False
-        TaskSvc-->>API: Raise AuthorizationError("You are not the manager of this project")
-        API-->>ReactUI: HTTP 403 Forbidden { detail: "You are not the manager of this project" }
-        ReactUI-->>Manager: Display alert: "You are not the manager of this project. Operation aborted."
-        Note over Manager,ReactUI: Flow exits immediately
+    alt Alternative 2: Non-Manager attempts to access Project Deliverable (Immediate Frontend Block)
+        Manager->>ReactUI: Non-manager member selects "Project Deliverable" mode
+        ReactUI->>ReactUI: Check user role for target project (isManagerOfTarget == false)
+        ReactUI-->>Manager: Display announcement: "This feature is only available to manager members" & remove all form elements
+        Note over Manager,ReactUI: Flow is blocked immediately at the frontend and exits here (no backend request dispatched)
     else Basic Flow: Authorized Project Manager creates and assigns task
         Manager->>ReactUI: Fill in task details (description, due_date, user_id, resources, optional parent_task_id/sprint_id/purpose_id)
         Manager->>ReactUI: Click "Create & Assign Task"

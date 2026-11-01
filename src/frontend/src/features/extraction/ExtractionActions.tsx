@@ -1,7 +1,6 @@
 import { Button, type ButtonSize, type ButtonVariant } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
-import { useRole } from '@/hooks/useRole';
-import { useAutoAssign, useConfirmAll } from './useExtractionCommands';
+import { useConfirmAll } from './useExtractionCommands';
 import { useVisibleExtractedTasks } from './useExtraction';
 
 export function AiSummaryButton({
@@ -21,36 +20,6 @@ export function AiSummaryButton({
       title="Configure scope and AI model (consumes tokens)"
     >
       AI summary
-    </Button>
-  );
-}
-
-export function AutoAssignButton({ size = 'sm' }: { size?: ButtonSize } = {}) {
-  const { run, isPending } = useAutoAssign();
-  return (
-    <Button
-      size={size}
-      icon="userCheck"
-      onClick={run}
-      disabled={isPending}
-      title="Assign extracted tasks to the members with the highest skill match"
-    >
-      Auto-assign tasks
-    </Button>
-  );
-}
-
-/** Opens the AI task division dialog; `compact` is the plain ghost style used on the board. */
-export function TaskDivisionButton({ label, compact }: { label?: string; compact?: boolean }) {
-  const { isManager } = useRole();
-  const { openModal } = useModals();
-  return (
-    <Button
-      variant={isManager && !compact ? 'primary' : 'ghost'}
-      icon={!isManager ? 'chat' : compact ? 'userCheck' : 'star'}
-      onClick={() => openModal({ id: 'taskDivision' })}
-    >
-      {label ?? (isManager ? 'AI task division' : 'My task feedback (Mode 2)')}
     </Button>
   );
 }

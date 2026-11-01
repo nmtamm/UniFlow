@@ -5224,7 +5224,7 @@ Each vertical feature package operates as a self-contained module exposing its p
 </ol>
 <ul>
 <li><strong>Alternative 1 (Member attempts to edit core task metadata):</strong> If an assigned member attempts to modify the task's core metadata (<code>description</code>, <code>due_date</code>, or assigned <code>user_id</code>), the system checks user permissions against <code>Project.manager_id</code>, enforces a read-only policy for core fields, and returns <code>HTTP 403 Forbidden</code> (<code>"Only managers can modify core task details"</code>).</li>
-<li><strong>Alternative 2 (Non-manager attempts to assign task - Immediate Exit):</strong> Directly from step 1, if a non-manager team member attempts to manually create a project-level task or assign a task to another member, the backend authorization guard intercepts the request, checks project permissions against <code>Project.manager_id</code> (<code>Project.manager_id != caller_id</code>), and immediately rejects the action with <code>HTTP 403 Forbidden</code> (<code>"You are not the manager of this project"</code>). The system notifies the user and exits the flow immediately without creating any records.</li>
+<li><strong>Alternative 2 (Non-manager attempts to assign task - Immediate Frontend Block):</strong> If a non-manager team member attempts to manually create a project-level deliverable (by selecting the "Project Deliverable" mode in the task modal), the flow is blocked immediately at the frontend. The UI checks user permissions against <code>Project.manager_id</code> (<code>isManagerOfTarget == false</code>), displays an announcement that this feature is only available to manager members, and deletes/hides all Project Deliverable form elements and submission controls. No API request is dispatched to the backend, and the flow exits immediately at the frontend.</li>
 </ul>
 <div class="mermaid">sequenceDiagram
     autonumber
@@ -5236,18 +5236,11 @@ Each vertical feature package operates as a self-contained module exposing its p
     participant Repo as SQLServerTaskRepository
     participant DB as SQL Server DB (SSMS)
 
-    alt Alternative 2: Non-Manager attempts to manually create/assign task
-        Manager-&gt;&gt;ReactUI: Non-manager attempts to click "Add Task" or dispatch task payload
-        ReactUI-&gt;&gt;API: POST /api/projects/{project_id}/tasks { description, due_date, user_id }
-        API-&gt;&gt;TaskSvc: create_manual_task(project_id, caller_id, task_dto)
-        TaskSvc-&gt;&gt;Repo: get_project(project_id)
-        Repo-&gt;&gt;DB: SELECT manager_id FROM Project WHERE id = ?
-        DB--&gt;&gt;Repo: ProjectEntity (manager_id != caller_id)
-        TaskSvc-&gt;&gt;TaskSvc: verify_project_manager_role(project_id, caller_id) -&gt; False
-        TaskSvc--&gt;&gt;API: Raise AuthorizationError("You are not the manager of this project")
-        API--&gt;&gt;ReactUI: HTTP 403 Forbidden { detail: "You are not the manager of this project" }
-        ReactUI--&gt;&gt;Manager: Display alert: "You are not the manager of this project. Operation aborted."
-        Note over Manager,ReactUI: Flow exits immediately
+    alt Alternative 2: Non-Manager attempts to access Project Deliverable (Immediate Frontend Block)
+        Manager-&gt;&gt;ReactUI: Non-manager member selects "Project Deliverable" mode
+        ReactUI-&gt;&gt;ReactUI: Check user role for target project (isManagerOfTarget == false)
+        ReactUI--&gt;&gt;Manager: Display announcement: "This feature is only available to manager members" &amp; remove all form elements
+        Note over Manager,ReactUI: Flow is blocked immediately at the frontend and exits here (no backend request dispatched)
     else Basic Flow: Authorized Project Manager creates and assigns task
         Manager-&gt;&gt;ReactUI: Fill in task details (description, due_date, user_id, resources, optional parent_task_id/sprint_id/purpose_id)
         Manager-&gt;&gt;ReactUI: Click "Create &amp; Assign Task"

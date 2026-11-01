@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { DragDropContext, Droppable, Draggable, type DropResult } from '@hello-pangea/dnd';
+import { Icon, type IconName } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
@@ -16,7 +17,22 @@ const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
   done: 'text-green',
 };
 
-export function KanbanColumns({ tasks, allTasks }: { tasks: Task[]; allTasks: Task[] }) {
+const STATUS_ICONS: Record<TaskStatus, IconName> = {
+  todo: 'circleDashed',
+  in_progress: 'clock',
+  in_review: 'eye',
+  done: 'checkCircle2',
+};
+
+export function KanbanColumns({
+  tasks,
+  allTasks,
+  isSwimlane = false,
+}: {
+  tasks: Task[];
+  allTasks: Task[];
+  isSwimlane?: boolean;
+}) {
   const { isManager, member } = useRole();
   const showToast = useToast();
   const { move } = useTaskActions();
@@ -103,17 +119,23 @@ export function KanbanColumns({ tasks, allTasks }: { tasks: Task[]; allTasks: Ta
           return (
             <section
               key={status}
-              className="bg-kanban rounded-[14px] p-3 border border-border min-h-[420px] max-md:min-h-0"
+              className={cn(
+                'bg-kanban rounded-[14px] p-2.5 md:p-3 border border-border transition-all',
+                isSwimlane ? 'min-h-[100px]' : 'min-h-[420px] max-md:min-h-0',
+              )}
               aria-label={`${label} column`}
             >
               <div
                 className={cn(
-                  'text-[12.5px] font-bold flex items-center justify-between mb-2.5 px-1',
+                  'flex items-center justify-between mb-2.5 px-1 font-sans text-[11px] font-extrabold uppercase tracking-wider text-ink-secondary',
                   STATUS_HEAD_COLORS[status],
                 )}
               >
-                <span>{label}</span>
-                <span className="bg-clay-card text-ink-secondary font-mono text-[11px] font-semibold px-2 py-0.5 rounded-md border border-border">
+                <div className="flex items-center gap-1.5">
+                  <Icon name={STATUS_ICONS[status]} size={13} className="shrink-0" />
+                  <span>{label}</span>
+                </div>
+                <span className="bg-clay-card text-ink-secondary font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full border border-border tabular-nums shadow-card-sm">
                   {column.length}
                 </span>
               </div>
@@ -123,13 +145,19 @@ export function KanbanColumns({ tasks, allTasks }: { tasks: Task[]; allTasks: Ta
                     ref={provided.innerRef}
                     {...provided.droppableProps}
                     className={cn(
-                      'flex flex-col gap-2.5 min-h-[120px] rounded-lg transition-colors duration-150',
+                      'flex flex-col gap-2 rounded-lg transition-colors duration-150',
+                      isSwimlane ? 'min-h-[48px]' : 'min-h-[120px]',
                       snapshot.isDraggingOver &&
                         'bg-primary/[0.08] outline-dashed outline-2 outline-primary/45 -outline-offset-2',
                     )}
                   >
                     {column.length === 0 && !snapshot.isDraggingOver ? (
-                      <div className="py-4 px-2.5 text-center text-muted2 text-[11.5px]">
+                      <div
+                        className={cn(
+                          'text-center text-muted2 font-mono',
+                          isSwimlane ? 'py-2 px-1 text-[10.5px]' : 'py-4 px-2 text-[11px]',
+                        )}
+                      >
                         No tasks in {label}
                       </div>
                     ) : (

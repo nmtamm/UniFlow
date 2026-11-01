@@ -64,4 +64,26 @@ describe('Kanban Drag-and-Drop and Action Interactions', () => {
       within(inProgressCol).getByText('Review interactive prototype HTML draft'),
     ).toBeInTheDocument();
   });
+
+  it('renders primary CTA for new tasks and minimal check indicator in Done column', async () => {
+    renderApp('/tasks', 'manager');
+
+    // Primary CTA is present
+    const newBtn = await screen.findByRole('button', { name: /New project task/ });
+    expect(newBtn).toBeInTheDocument();
+
+    // Done column cards have minimal check indicator and do not have alarming overdue text
+    const doneCol = await screen.findByRole('region', { name: 'Done column' });
+    const doneCard = within(doneCol)
+      .getByText('Set up GitHub repository structure & branch rules')
+      .closest('article')!;
+    expect(doneCard).toBeInTheDocument();
+
+    // Completed cards must NOT display red overdue text
+    const dateElement = within(doneCard).getByTitle(/Due:/);
+    expect(dateElement.className).not.toContain('text-red');
+    // Redundant text "✓ Done" is suppressed; minimal check indicator is present
+    expect(within(doneCard).queryByText('✓ Done')).not.toBeInTheDocument();
+    expect(within(doneCard).getByLabelText('Completed')).toBeInTheDocument();
+  });
 });

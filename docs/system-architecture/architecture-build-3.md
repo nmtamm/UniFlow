@@ -720,7 +720,7 @@ This scenario formalizes the direct task authoring and delegation process accord
 2. **Project Management Role Authorization:** The backend verifies that the acting user holds the manager role for the targeted project. Upon verification, the task is persisted into SQL Server (`is_personal = 0`, `status = 'TODO'`), attachment records are saved, and an in-app assignment notification is emitted to the assigned member.
 3. **Member Delivery & Resource Management:** The assigned member views the new task card on the project Kanban board and can upload or modify attached reference documents and files as work progresses.
 - **Alternative 1 (Member attempts to edit core task metadata):** If an assigned member attempts to modify the task's core metadata (title, description, due date, or assignee), the system checks user permissions, enforces a read-only policy for core fields, and returns `HTTP 403 Forbidden` (`"Only managers can modify core task details"`).
-- **Alternative 2 (Non-manager attempts to assign task - Immediate Exit):** Directly from step 1, if a non-manager team member attempts to manually create a project-level task or assign a task to another member, the backend authorization guard intercepts the request, checks project permissions, and immediately rejects the action with `HTTP 403 Forbidden` (`"You are not the manager of this project"`). The system notifies the user and exits the flow immediately without creating any records.
+- **Alternative 2 (Non-manager attempts to assign task - Immediate Frontend Block):** If a non-manager team member attempts to manually create a project-level deliverable (by selecting the "Project Deliverable" mode in the task creation dialog), the flow is blocked immediately at the frontend. The UI checks project role authorization (`isManagerOfTarget == false`), displays an announcement that this feature is only available to manager members, and removes/hides all Project Deliverable form elements and submission controls. No request is dispatched to the backend, and the flow exits immediately at the frontend.
 
 ```mermaid
 sequenceDiagram
@@ -733,15 +733,11 @@ sequenceDiagram
     participant Repo as SQLServerTaskRepository
     participant DB as SQL Server DB (SSMS)
 
-    alt Alternative 2: Non-Manager attempts to manually create/assign task
-        Manager->>ReactUI: Non-manager attempts to click "Add Task" or dispatch task payload
-        ReactUI->>API: POST /api/projects/{project_id}/tasks { title, due_date, assignee_id }
-        API->>TaskSvc: create_manual_task(project_id, caller_id, task_dto)
-        TaskSvc->>TaskSvc: verify_project_manager_role(project_id, caller_id) -> False
-        TaskSvc-->>API: Raise AuthorizationError("You are not the manager of this project")
-        API-->>ReactUI: HTTP 403 Forbidden { detail: "You are not the manager of this project" }
-        ReactUI-->>Manager: Display alert: "You are not the manager of this project. Operation aborted."
-        Note over Manager,ReactUI: Flow exits immediately
+    alt Alternative 2: Non-Manager attempts to access Project Deliverable (Immediate Frontend Block)
+        Manager->>ReactUI: Non-manager member selects "Project Deliverable" mode
+        ReactUI->>ReactUI: Check user role for target project (isManagerOfTarget == false)
+        ReactUI-->>Manager: Display announcement: "This feature is only available to manager members" & remove all form elements
+        Note over Manager,ReactUI: Flow is blocked immediately at the frontend and exits here (no backend request dispatched)
     else Basic Flow: Authorized Project Manager creates and assigns task
         Manager->>ReactUI: Fill in task details (title, due_date, priority, assignee_id, attachments)
         Manager->>ReactUI: Click "Create & Assign Task"

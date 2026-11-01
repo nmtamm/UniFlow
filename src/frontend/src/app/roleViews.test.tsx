@@ -20,7 +20,10 @@ describe('role-based views', () => {
 
   it('shows a member only their own tasks on the board, under their own name', async () => {
     renderApp('/tasks', 'member');
-    expect(await screen.findByText("Member view · Tuan Anh's tasks only")).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Task board' })).toBeInTheDocument();
+    expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Workflow board/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'My task feedback' })).not.toBeInTheDocument();
     expect(await screen.findByText('Review interactive prototype HTML draft')).toBeInTheDocument();
     expect(
       screen.queryByText('LLM evaluation: Qwen2.5-7B on local inference'),
@@ -29,6 +32,7 @@ describe('role-based views', () => {
       screen.queryByRole('button', { name: /Auto-order into sprint/ }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
+    expect(screen.getByText('Tuan Anh (you)')).toBeInTheDocument();
   });
 
   it('uses the signed-in member’s name, not the demo persona', async () => {
@@ -84,7 +88,9 @@ describe('role-based views', () => {
 
   it('renders Tam as a manager in CS300_Project and as a member in AI_Research_Lab', async () => {
     renderApp('/tasks', 'manager');
-    expect(await screen.findByText('Manager view · Full project board')).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: 'Task board' })).toBeInTheDocument();
+    expect(screen.queryByText(/Manager view/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'AI auto-assign' })).not.toBeInTheDocument();
     expect(await screen.findByText('Manager · CS300_Project')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Auto-order into sprint/ })).toBeInTheDocument();
     expect(screen.getByText('Data Retrieval')).toBeInTheDocument();
@@ -96,7 +102,7 @@ describe('role-based views', () => {
     await userEvent.click(aiLabOption);
 
     // Tam's view in AI_Research_Lab must be non-manager (member)
-    expect(await screen.findByText("Member view · Minh Tam's tasks only")).toBeInTheDocument();
+    expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Auto-order into sprint/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
     expect(screen.getByText('Member · AI_Research_Lab')).toBeInTheDocument();

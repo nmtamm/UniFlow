@@ -66,6 +66,8 @@ export interface Task {
   parentId: string | null;
   /** Set on a task that was sent back: its rework task. */
   childId: string | null;
+  /** Initial embedded documents or shared resource links (UC 2.7 / Scenario 7) */
+  resources?: string[];
 }
 
 export interface NewTaskInput {
@@ -77,6 +79,9 @@ export interface NewTaskInput {
   purpose: string;
   dueDate: string;
   isPersonal: boolean;
+  sprint?: string | null;
+  parentId?: string | null;
+  resources?: string[];
 }
 
 export interface AssigneeCandidate {
