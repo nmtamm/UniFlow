@@ -86,49 +86,50 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
           </div>
         )}
 
-        <div className="summary-columns">
-          <div className="summary-main">
-            <section aria-labelledby="summary-points-title">
-              <div className="summary-section-head">
-                <h3 id="summary-points-title">What the team agreed</h3>
-              </div>
-              <ul className="summary-points">
-                {summary.keyPoints.map((pt) => (
-                  <li key={pt.title}>
-                    <strong>{pt.title}</strong>
-                    <span>{pt.detail}</span>
-                  </li>
-                ))}
-              </ul>
-            </section>
-
-            {summary.smartItems.length > 0 && (
-              <section aria-labelledby="summary-links-title">
-                <div className="summary-section-head">
-                  <h3 id="summary-links-title">Mentioned in the chat</h3>
-                </div>
-                <div className="summary-links">
-                  {summary.smartItems.map((item) => (
-                    <button
-                      key={item.id}
-                      type="button"
-                      className="summary-link"
-                      onClick={() => handleSmartItemClick(item)}
-                    >
-                      <Icon name={item.icon} size={14} />
-                      <span className="summary-link-text">
-                        <span className="summary-link-title">{item.title}</span>
-                        <span className="summary-link-meta">{item.meta}</span>
-                      </span>
-                    </button>
-                  ))}
-                </div>
-              </section>
-            )}
-          </div>
+        <div className="summary-board">
+          <section aria-labelledby="summary-points-title">
+            <div className="summary-section-head">
+              <h3 id="summary-points-title">What the team agreed</h3>
+              <span className="summary-section-count">
+                {summary.keyPoints.length} {summary.keyPoints.length === 1 ? 'point' : 'points'}
+              </span>
+            </div>
+            <ul className="summary-points">
+              {summary.keyPoints.map((pt) => (
+                <li key={pt.title}>
+                  <strong>{pt.title}</strong>
+                  <span>{pt.detail}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
 
           <DeadlineRail items={summary.deadlines} />
         </div>
+
+        {summary.smartItems.length > 0 && (
+          <section className="summary-box" aria-labelledby="summary-links-title">
+            <div className="summary-section-head">
+              <h3 id="summary-links-title">Mentioned in the chat</h3>
+            </div>
+            <div className="summary-links">
+              {summary.smartItems.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  className="summary-link"
+                  onClick={() => handleSmartItemClick(item)}
+                >
+                  <Icon name={item.icon} size={14} />
+                  <span className="summary-link-text">
+                    <span className="summary-link-title">{item.title}</span>
+                    <span className="summary-link-meta">{item.meta}</span>
+                  </span>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
 
         {summary.unresolvedIssues.length > 0 && (
           <section className="summary-open" aria-labelledby="summary-open-title">

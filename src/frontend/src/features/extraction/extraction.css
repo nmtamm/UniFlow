@@ -432,19 +432,27 @@
   color: var(--ink);
   text-wrap: pretty;
 }
-.summary-columns {
+.summary-board {
   display: grid;
-  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 28px;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   margin-top: 22px;
-  padding-top: 20px;
-  border-top: 1px solid var(--border2);
+  border-radius: var(--radius-lg);
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
 }
-.summary-main {
-  display: flex;
-  flex-direction: column;
-  gap: 22px;
+.summary-board > section {
   min-width: 0;
+  padding: 16px 18px 18px;
+}
+.summary-board > section + section {
+  border-left: 1px solid var(--border);
+}
+.summary-box {
+  margin-top: 16px;
+  padding: 16px 18px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
 }
 .summary-section-head {
   display: flex;
@@ -473,15 +481,16 @@
   padding: 0;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 6px;
 }
 .summary-points li {
   display: flex;
   flex-direction: column;
-  gap: 2px;
-  padding-left: 12px;
-  border-left: 2px solid var(--primary-border-strong);
-  max-width: 62ch;
+  gap: 4px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--clay-card);
+  border: 1px solid var(--border2);
 }
 .summary-points strong {
   font-size: 13.5px;
@@ -528,7 +537,7 @@
   padding: 8px 12px;
   border-radius: 10px;
   border: 1px solid var(--border);
-  background: var(--clay-surface);
+  background: var(--clay-card);
   color: var(--ink-secondary);
   font-family: var(--sans);
   text-align: left;
@@ -605,14 +614,6 @@
 }
 
 /* Deadlines from the chat: a date-ordered timeline */
-.deadline-rail {
-  min-width: 0;
-  padding: 16px 16px 18px;
-  border-radius: var(--radius-lg);
-  background: var(--clay-surface);
-  border: 1px solid var(--border);
-  align-self: start;
-}
 .deadline-list {
   list-style: none;
   margin: 0;
@@ -741,8 +742,14 @@
 }
 
 @media (max-width: 860px) {
-  .summary-columns {
+  .summary-board {
     grid-template-columns: minmax(0, 1fr);
+  }
+  .summary-board > section + section {
+    border-left: none;
+  }
+  .summary-board > section:first-child {
+    border-top: 1px solid var(--border);
   }
   /* On one column, deadlines are the most actionable part, so they come first */
   .deadline-rail {
