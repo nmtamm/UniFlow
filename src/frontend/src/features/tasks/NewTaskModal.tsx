@@ -1,4 +1,4 @@
-import { useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
 import { Button, Icon, Tag } from '@/components/ui';
@@ -49,12 +49,16 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
   const targetProject = projects.find((p) => p.id === projectId) ?? projects[0];
 
   // Specific role authorization check for the targeted project (Scenario 7 / UC 2.7 Alternative 2)
-  const isManagerOfTarget = useMemo(() => {
-    if (projectRoles[projectId]?.[member.id]) {
-      return projectRoles[projectId][member.id] === 'manager';
-    }
-    return isAll ? isManager : role === 'manager';
-  }, [projectRoles, projectId, member.id, isAll, isManager, role]);
+  const isManagerOf = useCallback(
+    (id: ProjectId) => {
+      if (projectRoles[id]?.[member.id]) {
+        return projectRoles[id][member.id] === 'manager';
+      }
+      return isAll ? isManager : role === 'manager';
+    },
+    [projectRoles, member.id, isAll, isManager, role],
+  );
+  const isManagerOfTarget = useMemo(() => isManagerOf(projectId), [isManagerOf, projectId]);
 
   // Mode: Manager defaults to project deliverable (UC 2.7); Member defaults to personal task (UC 2.8)
   const [mode, setMode] = useState<'project' | 'personal'>(
@@ -92,6 +96,8 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
 
   const handleProjectChange = (newProjectId: ProjectId) => {
     setProjectId(newProjectId);
+    // Only managers of a project can create its deliverables, so others fall back to a personal task
+    if (!isManagerOf(newProjectId)) setMode('personal');
     const newProj = projects.find((p) => p.id === newProjectId);
     if (newProj && newProj.purposes.length > 0) {
       setPurpose(newProj.purposes[0]);
@@ -242,54 +248,59 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
         </>
       }
     >
-      {/* Scope Mode Selector (Segmented Buttons) */}
-      <div
-        role="group"
-        aria-label="Task creation mode"
-        className="bg-surface2/80 p-1 rounded-xl border border-border flex items-center gap-1 shadow-inset"
-      >
-        <button
-          type="button"
-          aria-pressed={mode === 'project'}
-          onClick={() => setMode('project')}
-          className={cn(
-            'flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-            mode === 'project'
-              ? 'bg-clay-card text-primary shadow-card-sm border border-primary/20'
-              : 'text-ink-secondary hover:text-ink hover:bg-clay-card/50',
-          )}
+      {/* Scope Mode Selector (Segmented Buttons): only managers of the target project can choose
+          Project Deliverable, so non-managers create personal tasks without a choice */}
+      {isManagerOfTarget && (
+        <div
+          role="group"
+          aria-label="Task creation mode"
+          className="bg-surface2/80 p-1 rounded-xl border border-border flex items-center gap-1 shadow-inset"
         >
-          <Icon name="layers" size={13} className={mode === 'project' ? 'text-primary' : 'text-muted'} />
-          <span>Project Deliverable</span>
-          {isManagerOfTarget ? (
+          <button
+            type="button"
+            aria-pressed={mode === 'project'}
+            onClick={() => setMode('project')}
+            className={cn(
+              'flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
+              mode === 'project'
+                ? 'bg-clay-card text-primary shadow-card-sm border border-primary/20'
+                : 'text-ink-secondary hover:text-ink hover:bg-clay-card/50',
+            )}
+          >
+            <Icon
+              name="layers"
+              size={13}
+              className={mode === 'project' ? 'text-primary' : 'text-muted'}
+            />
+            <span>Project Deliverable</span>
             <span className="text-[10px] bg-primary-light text-primary font-mono px-1.5 py-0.2 rounded font-bold">
               Manager
             </span>
-          ) : (
-            <span className="text-[10px] bg-red-light text-red font-mono px-1.5 py-0.2 rounded font-bold">
-              Restricted
-            </span>
-          )}
-        </button>
+          </button>
 
-        <button
-          type="button"
-          aria-pressed={mode === 'personal'}
-          onClick={() => setMode('personal')}
-          className={cn(
-            'flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple',
-            mode === 'personal'
-              ? 'bg-clay-card text-purple shadow-card-sm border border-purple/20'
-              : 'text-ink-secondary hover:text-ink hover:bg-clay-card/50',
-          )}
-        >
-          <Icon name="checkCircle2" size={13} className={mode === 'personal' ? 'text-purple' : 'text-muted'} />
-          <span>Personal Task</span>
-          <span className="text-[10px] bg-purple-light text-purple font-mono px-1.5 py-0.2 rounded font-bold">
-            Private
-          </span>
-        </button>
-      </div>
+          <button
+            type="button"
+            aria-pressed={mode === 'personal'}
+            onClick={() => setMode('personal')}
+            className={cn(
+              'flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple',
+              mode === 'personal'
+                ? 'bg-clay-card text-purple shadow-card-sm border border-purple/20'
+                : 'text-ink-secondary hover:text-ink hover:bg-clay-card/50',
+            )}
+          >
+            <Icon
+              name="checkCircle2"
+              size={13}
+              className={mode === 'personal' ? 'text-purple' : 'text-muted'}
+            />
+            <span>Personal Task</span>
+            <span className="text-[10px] bg-purple-light text-purple font-mono px-1.5 py-0.2 rounded font-bold">
+              Private
+            </span>
+          </button>
+        </div>
+      )}
 
       {/* Alternative 2: Non-Manager Notice (Scenario 7 / UC 2.7) */}
       {isUnauthorizedProjectMode ? (
@@ -299,9 +310,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
         >
           <Icon name="shieldAlert" size={18} className="shrink-0 text-red mt-0.5" />
           <div className="flex-1 text-xs">
-            <strong className="block text-sm font-bold text-red mb-1">
-              Notice
-            </strong>
+            <strong className="block text-sm font-bold text-red mb-1">Notice</strong>
             <p className="text-red leading-relaxed mb-3">
               This feature is only available to manager members.
             </p>
@@ -330,9 +339,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
                 <label className="field-label text-ink font-bold text-xs" htmlFor="new-task-title">
                   Task Title <span className="text-red">*</span>
                 </label>
-                <span className="text-[10.5px] font-mono text-muted">
-                  {title.length}/100 chars
-                </span>
+                <span className="text-[10.5px] font-mono text-muted">{title.length}/100 chars</span>
               </div>
               <input
                 id="new-task-title"
@@ -519,7 +526,10 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
             <div className="bg-clay-card p-3.5 rounded-xl border border-border shadow-card-sm space-y-2.5">
               <div className="field-row">
                 <div>
-                  <label className="field-label text-xs font-bold text-ink" htmlFor="new-resource-input">
+                  <label
+                    className="field-label text-xs font-bold text-ink"
+                    htmlFor="new-resource-input"
+                  >
                     Relevant resources and documents
                   </label>
                   <div className="text-[11px] text-muted">
