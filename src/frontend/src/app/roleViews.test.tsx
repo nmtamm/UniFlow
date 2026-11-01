@@ -59,7 +59,7 @@ describe('role-based views', () => {
 
     // The summary is on the new screen and a non-manager can check for new messages
     expect(
-      await screen.findByRole('heading', { name: 'Your deadlines from the chat' }),
+      await screen.findByRole('heading', { name: 'What the team agreed' }),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Check for new messages' }));
@@ -187,7 +187,7 @@ describe('role-based views', () => {
 
   it('does not show summary settings to members', async () => {
     renderApp('/summary', 'member');
-    await screen.findByRole('heading', { name: 'Your deadlines from the chat' });
+    await screen.findByRole('heading', { name: 'What the team agreed' });
     expect(screen.queryByRole('button', { name: 'Summary settings' })).not.toBeInTheDocument();
   });
 });

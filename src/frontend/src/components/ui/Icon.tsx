@@ -1,6 +1,7 @@
 import type { LucideProps } from 'lucide-react';
 import {
   AlertCircle,
+  AlertTriangle,
   ArrowUpRight,
   BarChart3,
   Bell,
@@ -11,6 +12,7 @@ import {
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  ChevronUp,
   CircleDashed,
   Clock,
   ExternalLink,
@@ -21,6 +23,7 @@ import {
   SlidersHorizontal,
   LayoutGrid,
   Link2,
+  Loader2,
   Lock,
   LogIn,
   LogOut,
@@ -57,7 +60,7 @@ function ClayDocSummaryIcon({ size = 14, className, ...rest }: LucideProps) {
         display: 'inline-block',
         verticalAlign: 'middle',
       }}
-      {...(rest as any)}
+      {...(rest as React.ImgHTMLAttributes<HTMLImageElement>)}
     />
   );
 }
@@ -78,7 +81,7 @@ function PlanningListIcon({ size = 14, className, ...rest }: LucideProps) {
         display: 'inline-block',
         verticalAlign: 'middle',
       }}
-      {...(rest as any)}
+      {...(rest as React.ImgHTMLAttributes<HTMLImageElement>)}
     />
   );
 }
@@ -99,8 +102,11 @@ const ICON_MAP = {
   chevronDown: ChevronDown,
   chevronLeft: ChevronLeft,
   chevronRight: ChevronRight,
+  chevronUp: ChevronUp,
   info: Info,
   alert: AlertCircle,
+  alertTriangle: AlertTriangle,
+  loader: Loader2,
   menu: Menu,
   close: X,
   check: Check,
