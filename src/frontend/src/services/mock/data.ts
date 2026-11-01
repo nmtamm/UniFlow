@@ -12,8 +12,10 @@ import type {
   ReportSnapshot,
   Role,
   SalaryProfile,
+  InboxItem,
   SummarySettings,
   Task,
+  TaskFeedback,
 } from '@/types';
 
 export const PURPOSES = [
@@ -405,15 +407,14 @@ export const extractedTasks: ExtractedTask[] = [
     id: 'ext-lab-2',
     projectId: 'AI_Research_Lab',
     title: 'Benchmark Colab ngrok tunnel latency for local Qwen inference',
-    description: 'Profile response times and request queue drops across 50 concurrent JSON extractions.',
+    description:
+      'Profile response times and request queue drops across 50 concurrent JSON extractions.',
     assigneeId: 'u_tam',
     recommendedAssigneeId: 'u_tam',
     fitScore: 94,
     dueDate: '2026-10-22',
     rationale: 'Experienced with local endpoint tunnel setup and latency testing.',
-    candidates: [
-      { memberId: 'u_tam', fit: 94 },
-    ],
+    candidates: [{ memberId: 'u_tam', fit: 94 }],
     confirmed: true,
     memberReady: false,
   },
@@ -524,6 +525,94 @@ export const notifications: AppNotification[] = [
     body: '5 tasks extracted with concise descriptions from CS300_Project.',
     time: '1 hour ago',
     action: { kind: 'navigate', label: 'Review tasks', to: '/extraction' },
+  },
+];
+
+// Task notifications come from Task extraction: the assignee gets one when the manager confirms.
+export const taskFeedback: TaskFeedback[] = [
+  {
+    id: 'tfb-1',
+    taskId: 'ext-4',
+    projectId: 'CS300_Project',
+    fromId: 'u_hau',
+    reason: 'scope',
+    message:
+      'I need admin access to the GitHub repository to add the bot token secrets. Without it I can only set up the board.',
+    proposedDueDate: null,
+    status: 'open',
+    createdAt: '2026-10-17T10:05',
+    reply: null,
+  },
+  {
+    id: 'tfb-2',
+    taskId: 'ext-lab-1',
+    projectId: 'AI_Research_Lab',
+    fromId: 'u_tam',
+    reason: 'deadline',
+    message: 'Cleaning 2,500 threads takes longer than expected. Two more days would be enough.',
+    proposedDueDate: '2026-10-20',
+    status: 'open',
+    createdAt: '2026-10-17T08:30',
+    reply: null,
+  },
+];
+
+export const inbox: InboxItem[] = [
+  {
+    id: 'in-1',
+    kind: 'feedback',
+    recipientId: 'u_tam',
+    projectId: 'CS300_Project',
+    taskId: 'ext-4',
+    feedbackId: 'tfb-1',
+    createdAt: '2026-10-17T10:05',
+    unread: true,
+  },
+  {
+    id: 'in-2',
+    kind: 'feedback',
+    recipientId: 'u_anh',
+    projectId: 'AI_Research_Lab',
+    taskId: 'ext-lab-1',
+    feedbackId: 'tfb-2',
+    createdAt: '2026-10-17T08:30',
+    unread: true,
+  },
+  {
+    id: 'in-3',
+    kind: 'task',
+    recipientId: 'u_tam',
+    projectId: 'AI_Research_Lab',
+    taskId: 'ext-lab-1',
+    event: 'assigned',
+    actorId: 'u_anh',
+    note: null,
+    createdAt: '2026-10-16T17:20',
+    unread: false,
+  },
+  {
+    id: 'in-4',
+    kind: 'task',
+    recipientId: 'u_tam',
+    projectId: 'AI_Research_Lab',
+    taskId: 'ext-lab-2',
+    event: 'assigned',
+    actorId: 'u_anh',
+    note: null,
+    createdAt: '2026-10-16T17:21',
+    unread: true,
+  },
+  {
+    id: 'in-5',
+    kind: 'task',
+    recipientId: 'u_hau',
+    projectId: 'CS300_Project',
+    taskId: 'ext-4',
+    event: 'assigned',
+    actorId: 'u_tam',
+    note: null,
+    createdAt: '2026-10-16T15:00',
+    unread: false,
   },
 ];
 

@@ -535,3 +535,39 @@ label.check-item {
     max-width: none;
   }
 }
+
+/* Date input: readable date on a button that opens the native calendar */
+.date-field {
+  position: relative;
+}
+.date-field-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 160px;
+  padding: 7px 12px;
+  font-family: var(--sans);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--ink);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  cursor: pointer;
+}
+.date-field-btn > svg {
+  color: var(--muted);
+  flex-shrink: 0;
+}
+.date-field-btn:hover {
+  border-color: var(--primary-border-strong);
+}
+/* Kept in the layout so the calendar opens under the field, but never seen or clicked */
+.date-field-native {
+  position: absolute;
+  inset: 0;
+  opacity: 0;
+  pointer-events: none;
+}

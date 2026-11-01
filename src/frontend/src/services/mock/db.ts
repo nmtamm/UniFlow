@@ -5,6 +5,7 @@ import type {
   ConversationSummary,
   DivisionFeedback,
   ExtractedTask,
+  InboxItem,
   Member,
   Project,
   ProjectId,
@@ -13,6 +14,7 @@ import type {
   SalaryProfile,
   SummarySettings,
   Task,
+  TaskFeedback,
 } from '@/types';
 import * as seed from './data';
 
@@ -33,6 +35,10 @@ export interface MockDb {
   summarySettings: Record<ProjectId, SummarySettings>;
   divisionFeedback: DivisionFeedback[];
   notifications: AppNotification[];
+  inbox: InboxItem[];
+  taskFeedback: TaskFeedback[];
+  /** Extracted task id to the board task it became once both sides confirmed. */
+  promotedTasks: Record<string, string>;
   pendingCheckIns: CheckInRecord[];
   checkInLog: Array<{ taskId: string; memberId: string; response: string }>;
   crawlParticipants: Array<{ memberId: string; note: string }>;
@@ -54,6 +60,9 @@ function createDb(): MockDb {
     summarySettings: seed.summarySettings,
     divisionFeedback: seed.divisionFeedback,
     notifications: seed.notifications,
+    inbox: seed.inbox,
+    taskFeedback: seed.taskFeedback,
+    promotedTasks: {},
     pendingCheckIns: seed.pendingCheckIns,
     checkInLog: [],
     crawlParticipants: seed.crawlParticipants,

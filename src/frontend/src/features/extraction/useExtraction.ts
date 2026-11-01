@@ -39,6 +39,8 @@ export function useExtractionMutation<TInput, TResult>(fn: (input: TInput) => Pr
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      // Confirming a task sends its assignee a notification.
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
     },
   });
 }

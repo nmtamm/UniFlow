@@ -3,6 +3,8 @@ import { AuthPage } from '@/pages/Auth/AuthPage';
 import { LogoutPage } from '@/pages/Auth/LogoutPage';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
 import { ExtractionPage } from '@/pages/Extraction/ExtractionPage';
+import { ManageTaskPage } from '@/pages/ManageTask/ManageTaskPage';
+import { NotificationsPage } from '@/pages/Notifications/NotificationsPage';
 import { ReportsPage } from '@/pages/Reports/ReportsPage';
 import { SummaryPage } from '@/pages/Summary/SummaryPage';
 import { TasksPage } from '@/pages/Tasks/TasksPage';
@@ -26,6 +28,8 @@ export const routes: RouteObject[] = [
       { path: '/tasks', element: <TasksPage /> },
       { path: '/reports', element: <ReportsPage /> },
       { path: '/summary', element: <SummaryPage /> },
+      { path: '/notifications', element: <NotificationsPage /> },
+      { path: '/manage/:taskId', element: <ManageTaskPage /> },
     ],
   },
   { path: '*', element: <Navigate to="/dashboard" replace /> },

@@ -555,31 +555,6 @@
   border: 1px solid var(--border);
   border-radius: 8px;
 }
-.ext-date {
-  position: relative;
-}
-.ext-date-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  text-align: left;
-  cursor: pointer;
-}
-.ext-date-btn > svg {
-  color: var(--muted);
-  flex-shrink: 0;
-}
-.ext-date-btn:hover {
-  border-color: var(--primary-border-strong);
-}
-/* Kept in the layout so the calendar opens under the field, but never seen or clicked */
-.ext-date-native {
-  position: absolute;
-  inset: 0;
-  opacity: 0;
-  pointer-events: none;
-}
 .ext-field.is-missing .ext-input {
   background: var(--amber-light);
   border-color: var(--amber);

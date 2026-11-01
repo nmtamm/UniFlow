@@ -1,12 +1,11 @@
-import { type ReactNode, useRef } from 'react';
-import { Avatar, Button, EmptyState, Icon, Panel, Tag } from '@/components/ui';
+import type { ReactNode } from 'react';
+import { Avatar, Button, DateInput, EmptyState, Icon, Panel, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { useMemberLookup, useScopeMembers } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
-import { formatShort, parseDate } from '@/utils/date';
 import { DateBadge } from './DateBadge';
 import { byDueDate } from './logic';
 import { useExtractedTaskActions, useVisibleExtractedTasks } from './useExtraction';
@@ -194,9 +193,11 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
             </label>
             <div className={cn('ext-field', !task.dueDate && 'is-missing')}>
               <span>Deadline</span>
-              <DateField
+              <DateInput
+                className="ext-input"
                 value={task.dueDate}
                 label={`Due date for ${task.title}`}
+                placeholder="Set a deadline"
                 onChange={changeDueDate}
               />
               {!task.dueDate && <em>No deadline in the chat</em>}
@@ -287,56 +288,5 @@ function MemberCard({ task }: { task: ExtractedTask }) {
         </div>
       </div>
     </li>
-  );
-}
-
-/**
- * Shows the date as "Oct 17, 2026" instead of the browser's locale-dependent mm/dd/yyyy box, and
- * opens the native calendar on click.
- */
-function DateField({
-  value,
-  label,
-  onChange,
-}: {
-  value: string | null;
-  label: string;
-  onChange: (value: string) => void;
-}) {
-  const inputRef = useRef<HTMLInputElement>(null);
-
-  const openPicker = () => {
-    const input = inputRef.current;
-    if (!input) return;
-    try {
-      input.showPicker();
-    } catch {
-      input.focus();
-    }
-  };
-
-  return (
-    <div className="ext-date">
-      <button
-        type="button"
-        className="ext-input ext-date-btn"
-        aria-label={label}
-        onClick={openPicker}
-      >
-        <Icon name="calendar" size={14} />
-        <span>
-          {value ? `${formatShort(value)}, ${parseDate(value).getFullYear()}` : 'Set a deadline'}
-        </span>
-      </button>
-      <input
-        ref={inputRef}
-        type="date"
-        className="ext-date-native"
-        tabIndex={-1}
-        aria-hidden="true"
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value)}
-      />
-    </div>
   );
 }

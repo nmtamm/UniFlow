@@ -3,7 +3,7 @@ import { Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useExtractionBadge } from '@/features/extraction';
-import { GestureMonitorCard } from '@/features/notifications';
+import { GestureMonitorCard, useInboxUnreadCount } from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
@@ -28,6 +28,7 @@ function ShellLayout() {
   const showToast = useToast();
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();
+  const inboxBadge = useInboxUnreadCount();
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 
@@ -75,6 +76,13 @@ function ShellLayout() {
       >
         <NavGroupLabel>Workspace</NavGroupLabel>
         <NavLinkItem to="/dashboard" icon="calendar" label="Dashboard" onNavigate={closeMenu} />
+        <NavLinkItem
+          to="/notifications"
+          icon="bell"
+          label="Notifications"
+          badge={inboxBadge}
+          onNavigate={closeMenu}
+        />
         <NavGroupLabel>Project execution</NavGroupLabel>
         <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
         <NavLinkItem to="/reports" icon="chart" label="Reports" onNavigate={closeMenu} />

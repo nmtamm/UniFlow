@@ -9,6 +9,7 @@ import type {
   Task,
 } from '@/types';
 import { fail, respond } from './client';
+import { notifyTaskConfirmed, notifyTaskPromoted } from './inbox';
 
 export function listExtractedTasks(): Promise<ExtractedTask[]> {
   return respond(db.extractedTasks);
@@ -56,6 +57,7 @@ function promoteToBoard(ext: ExtractedTask) {
     childId: null,
   };
   db.tasks.unshift(newTask);
+  notifyTaskPromoted(ext.id, newTask.id);
 }
 
 export function setExtractedAssignee(
@@ -72,6 +74,7 @@ export function setExtractedConfirmed(id: string, confirmed: boolean): Promise<E
   const task = findTask(id);
   if (!task) return fail('Extracted task not found.');
   task.confirmed = confirmed;
+  if (confirmed) notifyTaskConfirmed(task);
   if (confirmed && task.memberReady) {
     const idx = db.extractedTasks.findIndex((t) => t.id === id);
     if (idx !== -1) {
@@ -84,7 +87,10 @@ export function setExtractedConfirmed(id: string, confirmed: boolean): Promise<E
 
 export function confirmAllExtracted(projectIds: ProjectId[]): Promise<number> {
   const pending = db.extractedTasks.filter((t) => projectIds.includes(t.projectId) && !t.confirmed);
-  pending.forEach((t) => (t.confirmed = true));
+  pending.forEach((t) => {
+    t.confirmed = true;
+    notifyTaskConfirmed(t);
+  });
   const readyAndConfirmed = db.extractedTasks.filter((t) => t.confirmed && t.memberReady);
   for (const rc of readyAndConfirmed) {
     const idx = db.extractedTasks.findIndex((t) => t.id === rc.id);
