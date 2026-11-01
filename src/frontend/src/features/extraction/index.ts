@@ -2,10 +2,8 @@ import './extraction.css';
 
 export { AiSummaryModal } from './AiSummaryModal';
 export { ExtractedTaskList } from './ExtractedTaskList';
-export {
-  AiSummaryButton,
-  ConfirmAllButton,
-} from './ExtractionActions';
+export { AiSummaryButton, ExtractTasksButton } from './ExtractionActions';
+export { ExtractionDemoBar } from './ExtractionDemoBar';
 export { FetchMessagesButton } from './FetchMessagesButton';
 export { SummarizeButton, SummaryCard } from './SummaryCard';
 export { useSummaryScreen } from './useSummaryScreen';

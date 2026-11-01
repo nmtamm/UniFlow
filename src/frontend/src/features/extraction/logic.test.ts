@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { ExtractedTask } from '@/types';
 import {
+  byDueDate,
   dueTag,
   estimateTokens,
   groupByDeadline,
@@ -93,5 +94,16 @@ describe('relativeDeadline', () => {
     expect(relativeDeadline('2026-10-20', '2026-10-17')).toBe('In 3 days');
     expect(relativeDeadline('2026-10-16', '2026-10-17')).toBe('1 day overdue');
     expect(relativeDeadline('2026-10-14', '2026-10-17')).toBe('3 days overdue');
+  });
+});
+
+describe('byDueDate', () => {
+  it('puts the earliest deadline first and missing deadlines last', () => {
+    const sorted = [
+      { ...base, id: 'none', dueDate: null },
+      { ...base, id: 'late', dueDate: '2026-10-20' },
+      { ...base, id: 'soon', dueDate: '2026-10-17' },
+    ].sort(byDueDate);
+    expect(sorted.map((t) => t.id)).toEqual(['soon', 'late', 'none']);
   });
 });

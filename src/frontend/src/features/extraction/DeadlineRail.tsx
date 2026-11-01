@@ -1,9 +1,10 @@
 import { useNavigate } from 'react-router-dom';
-import { Avatar, Button, Icon, Tag } from '@/components/ui';
+import { Avatar, Button, Tag } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import { cn } from '@/utils/cn';
 import { monthName, parseDate } from '@/utils/date';
+import { DateBadge } from './DateBadge';
 import { type DeadlineItem, dueTag, groupByDeadline, relativeDeadline } from './logic';
 
 /**
@@ -56,18 +57,7 @@ export function DeadlineRail({ items }: { items: DeadlineItem[] }) {
             const date = group.dueDate ? parseDate(group.dueDate) : null;
             return (
               <li key={group.dueDate ?? 'none'} className={cn('deadline-group', `is-${tone}`)}>
-                <div className="deadline-date" aria-hidden="true">
-                  {date ? (
-                    <>
-                      <span className="deadline-day">{date.getDate()}</span>
-                      <span className="deadline-month">
-                        {monthName(date.getMonth()).slice(0, 3)}
-                      </span>
-                    </>
-                  ) : (
-                    <Icon name="alert" size={18} />
-                  )}
-                </div>
+                <DateBadge dueDate={group.dueDate} />
                 <div className="deadline-body">
                   <p className="deadline-when">
                     {group.dueDate ? relativeDeadline(group.dueDate) : 'No deadline in the chat'}

@@ -122,63 +122,45 @@ describe('role-based views', () => {
     expect(within(filterSelect).getByText('Minh Tam (you)')).toBeInTheDocument();
   });
 
-  it('demonstrates Use Case 2.6: Scenario 6 demos, choosing view, and bottom refresh button disable state', async () => {
+  it('demonstrates Use Case 2.6: Scenario 6 demos, one-by-one confirmation and missing details', async () => {
     renderApp('/extraction', 'manager');
 
-    // 1. Scenario 6 Demos rendered outside above the card; artificial perspective switcher row deleted
-    expect(await screen.findByText('Scenario 6 Demos:')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Flow A: 3 Valid Candidates/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Alt 1: Ambiguity Flags/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Alt 2: Zero Tasks/i })).toBeInTheDocument();
-    expect(screen.queryByText('Perspective view:')).not.toBeInTheDocument();
-
-    // Activation button "Extract new tasks" is rendered in CS300_Project manager view
+    // 1. Scenario 6 demos sit below the list; "Extract new tasks" is in the top bar
+    expect(await screen.findByRole('group', { name: 'Demo scenario' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '3 clear tasks' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Missing details' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'No tasks found' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Extract new tasks/i })).toBeInTheDocument();
-    // Redundant pending/confirmed counter is deleted
-    expect(screen.queryByText(/\d+ pending · \d+ confirmed/i)).not.toBeInTheDocument();
+    // Tasks are confirmed one by one; there is no bulk "Confirm all"
+    expect(screen.queryByRole('button', { name: /Confirm all/i })).not.toBeInTheDocument();
 
-    // 2. In Flow A, tasks exist and Refresh button is enabled
+    // 2. Flow A: tasks are listed for review
     expect(
       await screen.findByText('Write User Interview section in PA0 report'),
     ).toBeInTheDocument();
-    const refreshBtn = screen.getByRole('button', { name: /^Refresh$/i });
-    expect(refreshBtn).toBeInTheDocument();
-    expect(refreshBtn).not.toBeDisabled();
+    expect(screen.getByRole('heading', { name: 'Needs your review' })).toBeInTheDocument();
 
-    // Verify Manager view: NO checkbox on the left, but individual Confirm button near Discard
-    expect(screen.queryByTitle('Confirm task to project board')).not.toBeInTheDocument();
-    const confirmBtn = screen.getByRole('button', {
-      name: 'Confirm Review interactive prototype HTML draft',
-    });
-    expect(confirmBtn).toBeInTheDocument();
-
-    // Confirm the task -> it freezes awaiting assignee feedback
-    await userEvent.click(confirmBtn);
+    // Confirming a task moves it to "Waiting for the assignee"
+    await userEvent.click(
+      screen.getByRole('button', { name: 'Confirm Review interactive prototype HTML draft' }),
+    );
     expect(
-      (await screen.findAllByText('⏳ Frozen · Awaiting assignee feedback')).length,
+      (await screen.findAllByText(/Waiting for Tuan Anh to accept/)).length,
     ).toBeGreaterThanOrEqual(1);
     expect(
-      screen.getByRole('button', { name: 'Frozen Review interactive prototype HTML draft' }),
-    ).toBeDisabled();
+      screen.queryByRole('button', { name: 'Confirm Review interactive prototype HTML draft' }),
+    ).not.toBeInTheDocument();
 
-    // 3. Switch to Alt 2 (Zero Tasks)
-    const alt2Btn = screen.getByRole('button', { name: /Alt 2: Zero Tasks/i });
-    await userEvent.click(alt2Btn);
-
+    // 3. Switch to "No tasks found"
+    await userEvent.click(screen.getByRole('button', { name: 'No tasks found' }));
     expect(
-      await screen.findByText('No actionable tasks detected in message stream since checkpoint.'),
+      await screen.findByText('No tasks were found in the messages since the last extraction.'),
     ).toBeInTheDocument();
-    // Refresh button at bottom of card is disabled when tasks.length === 0
-    expect(refreshBtn).toBeDisabled();
 
-    // 4. Switch to Alt 1 (Ambiguity Flags)
-    const alt1Btn = screen.getByRole('button', { name: /Alt 1: Ambiguity Flags/i });
-    await userEvent.click(alt1Btn);
-
-    expect(await screen.findByText(/LLM flagged ambiguous metadata/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Ambiguous Assignee/i).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Missing Deadline/i).length).toBeGreaterThan(0);
-    expect(refreshBtn).not.toBeDisabled();
+    // 4. Switch to "Missing details"
+    await userEvent.click(screen.getByRole('button', { name: 'Missing details' }));
+    expect((await screen.findAllByText('No assignee in the chat')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('No deadline in the chat').length).toBeGreaterThan(0);
 
     // 5. Switch project scope to AI_Research_Lab -> Tam sees Non-manager's view for Tam
     const switcher = screen.getByTitle('Switch project or add one from Discord / Telegram');

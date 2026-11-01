@@ -1,7 +1,10 @@
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
 import { Button, type ButtonSize, type ButtonVariant } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
-import { useConfirmAll } from './useExtractionCommands';
-import { useVisibleExtractedTasks } from './useExtraction';
+import { useRole } from '@/hooks/useRole';
+import { useToast } from '@/hooks/useToast';
+import { queryKeys } from '@/services/api';
 
 export function AiSummaryButton({
   size = 'sm',
@@ -24,20 +27,37 @@ export function AiSummaryButton({
   );
 }
 
-export function ConfirmAllButton({ size = 'sm' }: { size?: ButtonSize } = {}) {
-  const { tasks } = useVisibleExtractedTasks();
-  const confirmAll = useConfirmAll();
-  const remaining = tasks.filter((t) => !t.confirmed).length;
-  if (tasks.length > 0 && remaining === 0) {
-    return (
-      <Button size={size} variant="green" disabled>
-        All confirmed ✓
-      </Button>
-    );
-  }
+/** Top-bar action on the Task extraction screen: managers extract again, members refresh. */
+export function ExtractTasksButton() {
+  const { isManager } = useRole();
+  const queryClient = useQueryClient();
+  const showToast = useToast();
+  const [isExtracting, setIsExtracting] = useState(false);
+
+  const run = () => {
+    setIsExtracting(true);
+    setTimeout(() => {
+      setIsExtracting(false);
+      queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
+      showToast(
+        isManager
+          ? 'AI Task Extraction completed! Staged new candidate tasks for review.'
+          : 'Your extracted tasks are up to date.',
+        isManager ? 'success' : 'info',
+      );
+    }, 600);
+  };
+
   return (
-    <Button size={size} variant="primary" onClick={() => confirmAll()} disabled={remaining === 0}>
-      Confirm all ({remaining})
+    <Button
+      size="sm"
+      variant={isManager ? 'primary' : 'ghost'}
+      icon={isManager ? 'sparkles' : 'refresh'}
+      spinning={isExtracting}
+      disabled={isExtracting}
+      onClick={run}
+    >
+      {isManager ? (isExtracting ? 'Extracting…' : 'Extract new tasks') : 'Refresh'}
     </Button>
   );
 }

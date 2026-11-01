@@ -1,142 +1,104 @@
-import { useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
-import { Button, EmptyState, Icon, Panel, Tag } from '@/components/ui';
+import { type ReactNode, useRef } from 'react';
+import { Avatar, Button, EmptyState, Icon, Panel, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { useMemberLookup, useScopeMembers } from '@/hooks/useWorkspace';
-import { queryKeys } from '@/services/api';
 import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
-import { ConfirmAllButton } from './ExtractionActions';
-import { dueTag } from './logic';
+import { formatShort, parseDate } from '@/utils/date';
+import { DateBadge } from './DateBadge';
+import { byDueDate } from './logic';
 import { useExtractedTaskActions, useVisibleExtractedTasks } from './useExtraction';
 
-/** The review list: manager confirms and reassigns, member confirms readiness. */
+/**
+ * The review list. Managers check each AI candidate and confirm it one by one; the assignee then
+ * accepts it (or asks for an adjustment) before it moves to the task board.
+ */
 export function ExtractedTaskList() {
   const { isManager, member } = useRole();
   const { tasks, isLoading } = useVisibleExtractedTasks();
-  const queryClient = useQueryClient();
-  const showToast = useToast();
-  const [isExtracting, setIsExtracting] = useState(false);
 
-  const hasAmbiguity = tasks.some((t) => !t.assigneeId || !t.dueDate);
-
-  const handleExtractNewTasks = () => {
-    setIsExtracting(true);
-    setTimeout(() => {
-      setIsExtracting(false);
-      queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
-      showToast('AI Task Extraction completed! Staged new candidate tasks for review.', 'success');
-    }, 600);
-  };
-
-  const handleRefresh = () => {
-    queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
-    showToast('Extracted tasks refreshed from server.', 'info');
-  };
+  const sorted = [...tasks].sort(byDueDate);
+  const waitingOnMe = sorted.filter((t) => (isManager ? !t.confirmed : !t.memberReady));
+  const done = sorted.filter((t) => (isManager ? t.confirmed : t.memberReady));
 
   return (
     <Panel className="extracted-task-card">
-      <div
-        className="row-between"
-        style={{ marginBottom: 14, alignItems: 'center', flexWrap: 'wrap', gap: 10 }}
-      >
-        <button
-          type="button"
-          className={cn('summary-title-btn', tasks.length > 0 && 'has-unread')}
-          onClick={handleExtractNewTasks}
-          disabled={isExtracting}
-          title={
-            isManager
-              ? 'Click to run AI task extraction on recent conversation messages'
-              : 'Click to refresh your assigned extracted tasks'
-          }
-        >
-          <div className="summary-title-bubble">
-            <Icon
-              name="planningList"
-              size={24}
-              className={cn(isExtracting && 'summary-icon-spin')}
-            />
-          </div>
-          <span className="summary-title-text">
-            {isManager ? 'Extract new tasks' : `My extracted tasks (${member.name})`}
-          </span>
-          {isExtracting ? (
-            <span className="summary-title-badge">Extracting…</span>
-          ) : (
-            <span
-              className="summary-title-badge"
-              style={{ background: 'rgba(67, 97, 238, 0.1)', color: 'var(--primary)' }}
-            >
-              AI
-            </span>
-          )}
-        </button>
-
-        {isManager && tasks.length > 0 && (
-          <div className="row" style={{ gap: 8 }}>
-            <ConfirmAllButton size="xs" />
-          </div>
-        )}
-      </div>
-
-      {isManager && hasAmbiguity && (
-        <div className="ambiguity-callout" role="alert">
-          <Icon name="alert" size={16} />
-          <span>
-            LLM flagged ambiguous metadata (missing assignee or deadline). Please review and set fields before dispatching.
-          </span>
-        </div>
-      )}
+      <header className="ext-head">
+        <h2 className="ext-heading">
+          {isManager ? 'Review the tasks the AI found' : `My extracted tasks (${member.name})`}
+        </h2>
+      </header>
 
       {isLoading && <div className="text-muted">Loading…</div>}
       {!isLoading && tasks.length === 0 && (
-        <EmptyState title="No extracted tasks detected">
+        <EmptyState title="No tasks found">
           {isManager
-            ? 'No actionable tasks detected in message stream since checkpoint.'
+            ? 'No tasks were found in the messages since the last extraction.'
             : 'No extracted tasks are assigned to you in this view.'}
         </EmptyState>
       )}
-      {tasks.map((task) =>
-        isManager ? (
-          <ManagerRow key={task.id} task={task} />
-        ) : (
-          <MemberRow key={task.id} task={task} />
-        ),
+
+      {waitingOnMe.length > 0 && (
+        <TaskGroup
+          title={isManager ? 'Needs your review' : 'Waiting for you'}
+          count={waitingOnMe.length}
+        >
+          {waitingOnMe.map((task) =>
+            isManager ? (
+              <ManagerCard key={task.id} task={task} />
+            ) : (
+              <MemberCard key={task.id} task={task} />
+            ),
+          )}
+        </TaskGroup>
       )}
 
-      <div className="card-bottom-footer">
-        <span className="text-muted" style={{ fontSize: 12 }}>
-          {tasks.length > 0
-            ? `${tasks.length} candidate tasks in review queue`
-            : '0 candidate tasks in queue'}
-        </span>
-        <Button
-          size="sm"
-          variant="ghost"
-          icon="refresh"
-          disabled={tasks.length === 0}
-          onClick={handleRefresh}
-          title={tasks.length === 0 ? 'No extracted tasks to refresh' : 'Refresh extracted tasks list'}
-        >
-          Refresh
-        </Button>
-      </div>
+      {done.length > 0 && (
+        <TaskGroup title={isManager ? 'Waiting for the assignee' : 'Accepted'} count={done.length}>
+          {done.map((task) =>
+            isManager ? (
+              <ManagerCard key={task.id} task={task} />
+            ) : (
+              <MemberCard key={task.id} task={task} />
+            ),
+          )}
+        </TaskGroup>
+      )}
     </Panel>
   );
 }
 
-function ManagerRow({ task }: { task: ExtractedTask }) {
+function TaskGroup({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <section className="ext-group">
+      <div className="summary-section-head">
+        <h3>{title}</h3>
+        <span className="summary-section-count">
+          {count} {count === 1 ? 'task' : 'tasks'}
+        </span>
+      </div>
+      <ul className="ext-list">{children}</ul>
+    </section>
+  );
+}
+
+function ManagerCard({ task }: { task: ExtractedTask }) {
   const members = useScopeMembers();
   const memberOf = useMemberLookup();
   const { setAssignee, setConfirmed, setDueDate, discardTask } = useExtractedTaskActions();
   const showToast = useToast();
-  const due = dueTag(task.dueDate);
   const recommended = memberOf(task.recommendedAssigneeId);
-
-  const isFrozen = task.confirmed && !task.memberReady;
+  const assignee = memberOf(task.assigneeId);
 
   const reassign = (value: string) => {
     const assigneeId = value || null;
@@ -154,7 +116,7 @@ function ManagerRow({ task }: { task: ExtractedTask }) {
     );
   };
 
-  const handleDueDateChange = (value: string) => {
+  const changeDueDate = (value: string) => {
     const dueDate = value || null;
     setDueDate.mutate(
       { id: task.id, dueDate },
@@ -170,160 +132,211 @@ function ManagerRow({ task }: { task: ExtractedTask }) {
     );
   };
 
-  const handleConfirm = () => {
+  const confirm = () => {
     if (!task.assigneeId) {
       showToast('Please select an assignee before confirming this task.', 'warn');
       return;
     }
     setConfirmed.mutate(task, {
       onSuccess: () =>
-        showToast(
-          `Confirmed "${task.title}". Task is temporarily frozen awaiting assignee feedback.`,
-          'success',
-        ),
+        showToast(`Confirmed "${task.title}". It now waits for the assignee to accept.`, 'success'),
     });
   };
 
+  const discard = () =>
+    discardTask.mutate(task.id, {
+      onSuccess: () => showToast(`Discarded candidate task "${task.title}".`, 'info'),
+    });
+
   return (
-    <div className={cn('ext-row', task.confirmed && 'is-confirmed', isFrozen && 'is-frozen')}>
-      <div className="ext-main">
-        <div className="row" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+    <li className={cn('ext-card', task.confirmed && 'is-confirmed')}>
+      <div className="ext-card-body">
+        <DateBadge dueDate={task.dueDate} />
+        <div className="ext-main">
           <span className="ext-title">{task.title}</span>
-          <Tag tone="green">
-            AI match: {task.fitScore}% ({recommended?.name ?? 'n/a'})
-          </Tag>
-          {!task.assigneeId && <Tag tone="amber">⚠️ Ambiguous Assignee</Tag>}
-          {!task.dueDate && <Tag tone="amber">⚠️ Missing Deadline</Tag>}
-          {isFrozen && <Tag tone="amber">⏳ Frozen · Awaiting assignee feedback</Tag>}
+          <p className="ext-desc">{task.description}</p>
+          {recommended && !task.confirmed && task.assigneeId !== recommended.id && (
+            <p className="ext-why">
+              <Icon name="sparkles" size={13} />
+              <span>AI suggested {recommended.name}</span>
+            </p>
+          )}
         </div>
-        <div className="ext-desc">{task.description}</div>
       </div>
-      <div className="ext-side">
-        <select
-          className={cn('assignee-select', !task.assigneeId && 'unassigned')}
-          aria-label={`Assignee for ${task.title}`}
-          value={task.assigneeId ?? ''}
-          onChange={(e) => reassign(e.target.value)}
-          disabled={task.confirmed}
-          title={task.confirmed ? 'Task is confirmed' : 'Select assignee'}
-        >
-          <option value="">{task.assigneeId ? 'Unassigned' : '⚠️ Select assignee...'}</option>
-          {members.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
 
-        {task.dueDate ? (
-          <Tag tone={due.tone}>{due.label}</Tag>
-        ) : null}
-
-        <input
-          type="date"
-          className="date-input"
-          aria-label={`Due date for ${task.title}`}
-          value={task.dueDate ?? ''}
-          onChange={(e) => handleDueDateChange(e.target.value)}
-          disabled={task.confirmed}
-          title={task.confirmed ? 'Task is confirmed' : 'Set or adjust task deadline'}
-        />
-
-        {!task.confirmed ? (
-          <Button
-            size="xs"
-            variant="primary"
-            aria-label={`Confirm ${task.title}`}
-            title={!task.assigneeId ? 'Assign a member before confirming' : 'Confirm task and freeze until assignee feedback'}
-            disabled={!task.assigneeId}
-            onClick={handleConfirm}
-          >
-            Confirm
-          </Button>
-        ) : (
-          <Button
-            size="xs"
-            variant="ghost"
-            disabled
-            className="btn-frozen"
-            aria-label={`Frozen ${task.title}`}
-            title="Task is temporarily frozen until receiving assignee feedback"
-          >
-            ⏳ Awaiting feedback
-          </Button>
-        )}
-
-        <button
-          type="button"
-          className="discard-btn"
-          aria-label={`Discard ${task.title}`}
-          title="Discard candidate task from extraction queue"
-          onClick={() =>
-            discardTask.mutate(task.id, {
-              onSuccess: () => showToast(`Discarded candidate task "${task.title}".`, 'info'),
-            })
-          }
-        >
-          ✕ Discard
-        </button>
-      </div>
-    </div>
+      {task.confirmed ? (
+        <div className="ext-card-foot">
+          <span className="ext-status is-waiting">
+            <Avatar member={assignee} />
+            Waiting for {assignee?.name ?? 'the assignee'} to accept
+            <Icon name="clock" size={13} />
+          </span>
+        </div>
+      ) : (
+        <div className="ext-card-foot">
+          <div className="ext-fields">
+            <label className={cn('ext-field', !task.assigneeId && 'is-missing')}>
+              <span>Assignee</span>
+              <select
+                className="ext-input"
+                aria-label={`Assignee for ${task.title}`}
+                value={task.assigneeId ?? ''}
+                onChange={(e) => reassign(e.target.value)}
+              >
+                <option value="">Choose a member</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              {!task.assigneeId && <em>No assignee in the chat</em>}
+            </label>
+            <div className={cn('ext-field', !task.dueDate && 'is-missing')}>
+              <span>Deadline</span>
+              <DateField
+                value={task.dueDate}
+                label={`Due date for ${task.title}`}
+                onChange={changeDueDate}
+              />
+              {!task.dueDate && <em>No deadline in the chat</em>}
+            </div>
+          </div>
+          <div className="ext-actions">
+            <Button
+              size="sm"
+              variant="ghost"
+              aria-label={`Discard ${task.title}`}
+              onClick={discard}
+            >
+              Discard
+            </Button>
+            <Button
+              size="sm"
+              variant="primary"
+              icon="check"
+              aria-label={`Confirm ${task.title}`}
+              title={task.assigneeId ? undefined : 'Choose an assignee first'}
+              disabled={!task.assigneeId}
+              onClick={confirm}
+            >
+              Confirm
+            </Button>
+          </div>
+        </div>
+      )}
+    </li>
   );
 }
 
-function MemberRow({ task }: { task: ExtractedTask }) {
+function MemberCard({ task }: { task: ExtractedTask }) {
   const { setReady } = useExtractedTaskActions();
   const { openModal } = useModals();
   const showToast = useToast();
-  const due = dueTag(task.dueDate);
+
+  const accept = () =>
+    setReady.mutate(task, {
+      onSuccess: () =>
+        showToast(
+          task.memberReady
+            ? `Moved "${task.title}" back to waiting.`
+            : task.confirmed
+              ? 'Task accepted by both manager and assignee! Moved to the Task Board (To do).'
+              : `Accepted "${task.title}". It moves to the board once your manager confirms it.`,
+          'success',
+        ),
+    });
 
   return (
-    <div className={cn('ext-row', task.memberReady ? 'ready' : 'pending')}>
-      <div className="ext-main">
-        <div className="row" style={{ flexWrap: 'wrap', gap: 6, alignItems: 'center' }}>
+    <li className={cn('ext-card', task.memberReady && 'is-confirmed')}>
+      <div className="ext-card-body">
+        <DateBadge dueDate={task.dueDate} />
+        <div className="ext-main">
           <span className="ext-title">{task.title}</span>
-          <Tag tone="klein">AI fit: {task.fitScore}%</Tag>
-          {task.dueDate ? (
-            <Tag tone={due.tone}>{due.label}</Tag>
+          <p className="ext-desc">{task.description}</p>
+        </div>
+      </div>
+      <div className="ext-card-foot">
+        <span className="ext-status">
+          {task.confirmed && <Tag tone="green">Confirmed by your manager</Tag>}
+        </span>
+        <div className="ext-actions">
+          {task.memberReady ? (
+            <Button size="sm" variant="ghost" onClick={accept}>
+              Undo accept
+            </Button>
           ) : (
-            <Tag tone="amber">No deadline set</Tag>
-          )}
-          {task.confirmed && (
-            <Tag tone="amber">Manager confirmed · Awaiting your acceptance</Tag>
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  openModal({
+                    id: 'taskDivision',
+                    feedbackNote: `Requesting deadline/scope adjustment on "${task.title}": `,
+                  })
+                }
+              >
+                Ask for a change
+              </Button>
+              <Button size="sm" variant="primary" icon="check" onClick={accept}>
+                Accept task
+              </Button>
+            </>
           )}
         </div>
-        <div className="ext-desc">{task.description}</div>
       </div>
-      <div className="ext-side">
-        <Button
-          size="xs"
-          variant="primary"
-          onClick={() =>
-            setReady.mutate(task, {
-              onSuccess: () =>
-                showToast(
-                  task.confirmed
-                    ? `Task accepted by both manager and assignee! Moved to the Task Board (TODO).`
-                    : `Confirmed readiness for "${task.title}"!`,
-                  'success',
-                ),
-            })
-          }
-        >
-          Confirm readiness
-        </Button>
-        <Button
-          size="xs"
-          onClick={() =>
-            openModal({
-              id: 'taskDivision',
-              feedbackNote: `Requesting deadline/scope adjustment on "${task.title}": `,
-            })
-          }
-        >
-          Request adjustment
-        </Button>
-      </div>
+    </li>
+  );
+}
+
+/**
+ * Shows the date as "Oct 17, 2026" instead of the browser's locale-dependent mm/dd/yyyy box, and
+ * opens the native calendar on click.
+ */
+function DateField({
+  value,
+  label,
+  onChange,
+}: {
+  value: string | null;
+  label: string;
+  onChange: (value: string) => void;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+
+  const openPicker = () => {
+    const input = inputRef.current;
+    if (!input) return;
+    try {
+      input.showPicker();
+    } catch {
+      input.focus();
+    }
+  };
+
+  return (
+    <div className="ext-date">
+      <button
+        type="button"
+        className="ext-input ext-date-btn"
+        aria-label={label}
+        onClick={openPicker}
+      >
+        <Icon name="calendar" size={14} />
+        <span>
+          {value ? `${formatShort(value)}, ${parseDate(value).getFullYear()}` : 'Set a deadline'}
+        </span>
+      </button>
+      <input
+        ref={inputRef}
+        type="date"
+        className="ext-date-native"
+        tabIndex={-1}
+        aria-hidden="true"
+        value={value ?? ''}
+        onChange={(e) => onChange(e.target.value)}
+      />
     </div>
   );
 }

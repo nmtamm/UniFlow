@@ -74,12 +74,7 @@ export function groupByDeadline<T extends { dueDate: string | null }>(
   }
   return [...byDate.entries()]
     .map(([dueDate, grouped]) => ({ dueDate, tasks: grouped }))
-    .sort((a, b) => {
-      if (a.dueDate === b.dueDate) return 0;
-      if (a.dueDate === null) return 1;
-      if (b.dueDate === null) return -1;
-      return a.dueDate.localeCompare(b.dueDate);
-    });
+    .sort(byDueDate);
 }
 
 /** "Today", "Tomorrow", "In 3 days" or "2 days overdue" for a deadline group heading. */
@@ -89,4 +84,12 @@ export function relativeDeadline(dueDate: string, now: string = today()): string
   if (days === 1) return 'Tomorrow';
   if (days > 1) return `In ${days} days`;
   return days === -1 ? '1 day overdue' : `${-days} days overdue`;
+}
+
+/** Sort comparator: earliest deadline first, tasks without a deadline last. */
+export function byDueDate(a: { dueDate: string | null }, b: { dueDate: string | null }): number {
+  if (a.dueDate === b.dueDate) return 0;
+  if (a.dueDate === null) return 1;
+  if (b.dueDate === null) return -1;
+  return a.dueDate.localeCompare(b.dueDate);
 }
