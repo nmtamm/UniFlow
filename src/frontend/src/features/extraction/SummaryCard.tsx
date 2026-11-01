@@ -312,7 +312,7 @@ export function SummaryCard() {
         <div className="summary-empty-state">
           <Icon name="clayDocSummary" size={28} />
           <div>
-            <h2 className="summary-heading">AI Conversation Summary</h2>
+            <h2 className="summary-heading">Nothing to summarize yet</h2>
             <p className="summary-empty">
               No messages have been synced for this project yet. Once the Discord or Telegram bot
               fetches the chat, the summary and its deadlines show up here.
@@ -372,11 +372,8 @@ export function SummaryCard() {
       <Panel className="summary-card" aria-busy={isSummarizing}>
         <header className="summary-head">
           <div className="summary-head-text">
-            <h2 className="summary-heading">
-              AI Conversation Summary
-              {isAll && <Tag tone="ghost">{inScope[0].name}</Tag>}
-            </h2>
             <p className="summary-sync" aria-live="polite">
+              {isAll && <Tag tone="ghost">{inScope[0].name}</Tag>}
               <span className={cn('summary-sync-dot', hasNew ? 'is-new' : 'is-current')} />
               <span className="summary-sync-state">
                 {isSummarizing
@@ -405,7 +402,7 @@ export function SummaryCard() {
           </Button>
         </header>
 
-        <p className="summary-headline">{scenarioState.synthesisTitle}</p>
+        <h2 className="summary-headline">{scenarioState.synthesisTitle}</h2>
 
         <div className="summary-columns">
           <div className="summary-main">

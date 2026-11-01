@@ -63,12 +63,9 @@ describe('role-based views', () => {
     // Navigate to new AI summary screen
     await userEvent.click(aiSummaryTab);
 
-    // AI Conversation Summary is present on the new screen and a non-manager can re-check it
+    // The summary is on the new screen and a non-manager can check for new messages
     expect(
-      await screen.findByRole('heading', { name: /AI Conversation Summary/i }),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByRole('heading', { name: 'Your deadlines from the chat' }),
+      await screen.findByRole('heading', { name: 'Your deadlines from the chat' }),
     ).toBeInTheDocument();
 
     await userEvent.click(screen.getByRole('button', { name: 'Check for new messages' }));
