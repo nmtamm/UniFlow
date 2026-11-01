@@ -45,15 +45,28 @@ export function estimateTokens(
   return { tokens, cost: (tokens * 0.00000015).toFixed(4) };
 }
 
-export interface DeadlineGroup {
-  /** Null collects the tasks whose chat gave no deadline. */
+/** A task the AI found in a conversation, as shown in the summary's deadline timeline. */
+export interface DeadlineItem {
+  id: string;
+  title: string;
+  assigneeId: string | null;
+  /** Null means the chat gave no deadline. */
   dueDate: string | null;
-  tasks: ExtractedTask[];
+  confirmed: boolean;
+  memberReady: boolean;
 }
 
-/** Extracted tasks grouped by due date, earliest first; tasks without a deadline come last. */
-export function groupByDeadline(tasks: ExtractedTask[]): DeadlineGroup[] {
-  const byDate = new Map<string | null, ExtractedTask[]>();
+export interface DeadlineGroup<T> {
+  /** Null collects the tasks whose chat gave no deadline. */
+  dueDate: string | null;
+  tasks: T[];
+}
+
+/** Tasks grouped by due date, earliest first; tasks without a deadline come last. */
+export function groupByDeadline<T extends { dueDate: string | null }>(
+  tasks: T[],
+): DeadlineGroup<T>[] {
+  const byDate = new Map<string | null, T[]>();
   for (const task of tasks) {
     const group = byDate.get(task.dueDate);
     if (group) group.push(task);

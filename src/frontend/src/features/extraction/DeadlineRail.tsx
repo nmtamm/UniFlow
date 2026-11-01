@@ -2,21 +2,22 @@ import { useNavigate } from 'react-router-dom';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useMemberLookup } from '@/hooks/useWorkspace';
-import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
 import { monthName, parseDate } from '@/utils/date';
-import { dueTag, groupByDeadline, relativeDeadline } from './logic';
-import { useVisibleExtractedTasks } from './useExtraction';
+import { type DeadlineItem, dueTag, groupByDeadline, relativeDeadline } from './logic';
 
-/** Tasks the AI found in the chat, laid out by due date so the nearest deadline reads first. */
-export function DeadlineRail() {
+/**
+ * Tasks the AI found in the summarized chat, laid out by due date so the nearest deadline reads
+ * first. Managers see every task; members see only their own.
+ */
+export function DeadlineRail({ items }: { items: DeadlineItem[] }) {
   const navigate = useNavigate();
-  const { isManager } = useRole();
-  const { tasks, isLoading } = useVisibleExtractedTasks();
+  const { isManager, member } = useRole();
   const memberById = useMemberLookup();
+  const tasks = isManager ? items : items.filter((t) => t.assigneeId === member.id);
   const groups = groupByDeadline(tasks);
 
-  const reviewState = (task: ExtractedTask) => {
+  const reviewState = (task: DeadlineItem) => {
     if (isManager) {
       return task.confirmed
         ? { label: 'Confirmed', tone: 'green' as const }
@@ -40,7 +41,7 @@ export function DeadlineRail() {
         )}
       </div>
 
-      {!isLoading && groups.length === 0 && (
+      {groups.length === 0 && (
         <p className="summary-empty">
           {isManager
             ? 'No tasks were found in these messages. Summarize new messages to look again.'

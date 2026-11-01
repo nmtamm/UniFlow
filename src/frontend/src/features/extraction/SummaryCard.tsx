@@ -7,6 +7,7 @@ import { useToast } from '@/hooks/useToast';
 import { cn } from '@/utils/cn';
 import { formatShort } from '@/utils/date';
 import { DeadlineRail } from './DeadlineRail';
+import type { DeadlineItem } from './logic';
 import { useSummaries } from './useExtraction';
 
 type ScenarioScript = 'up_to_date' | 'new_gemini' | 'fallback_qwen';
@@ -35,6 +36,8 @@ interface ScenarioState {
   keyPoints: KeyPoint[];
   smartItems: SmartItem[];
   unresolvedIssues: string[];
+  /** Tasks with deadlines the AI found in the summarized messages. */
+  deadlines: DeadlineItem[];
 }
 
 const COMMON_CHIPS: Record<string, SmartItem> = {
@@ -110,6 +113,48 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
       'Monitor Discord Gateway crawl rate limits when processing message backlogs (>200 msgs).',
       'Resolve duplicate BibTeX citation warnings in PA0 Overleaf draft before final PDF export.',
     ],
+    deadlines: [
+      {
+        id: 'up-1',
+        title: 'Add Development View 1 diagram to SAD section 3.2.1',
+        assigneeId: 'u_phat',
+        dueDate: '2026-10-17',
+        confirmed: true,
+        memberReady: false,
+      },
+      {
+        id: 'up-2',
+        title: 'Run SQL Server schema migrations on the Tailscale host',
+        assigneeId: 'u_hau',
+        dueDate: '2026-10-18',
+        confirmed: false,
+        memberReady: false,
+      },
+      {
+        id: 'up-3',
+        title: 'Check Zustand drag-and-drop on tablet widths',
+        assigneeId: 'u_anh',
+        dueDate: '2026-10-18',
+        confirmed: false,
+        memberReady: false,
+      },
+      {
+        id: 'up-4',
+        title: 'Fix duplicate BibTeX warnings in the PA0 draft',
+        assigneeId: 'u_chuong',
+        dueDate: '2026-10-20',
+        confirmed: true,
+        memberReady: false,
+      },
+      {
+        id: 'up-5',
+        title: 'Watch Discord crawl rate limits on backlogs over 200 messages',
+        assigneeId: 'u_tam',
+        dueDate: null,
+        confirmed: false,
+        memberReady: false,
+      },
+    ],
   },
   new_gemini: {
     model: 'Gemini 1.5 Flash',
@@ -151,6 +196,24 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
       '14 unread messages arrived since checkpoint awaiting incremental synthesis.',
       'Tuan Anh requested a 3-hour extension on prototype HTML review.',
     ],
+    deadlines: [
+      {
+        id: 'ng-1',
+        title: 'Review interactive prototype HTML draft',
+        assigneeId: 'u_anh',
+        dueDate: '2026-10-17',
+        confirmed: false,
+        memberReady: false,
+      },
+      {
+        id: 'ng-2',
+        title: 'Write the Discord crawler cursor pagination spec',
+        assigneeId: 'u_tam',
+        dueDate: '2026-10-19',
+        confirmed: true,
+        memberReady: false,
+      },
+    ],
   },
   fallback_qwen: {
     model: 'Gemini 1.5 Flash',
@@ -190,6 +253,24 @@ const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
       'High traffic load: Google Gemini API quota threshold reached (HTTP 429).',
       '22 delta messages pending synthesis via secondary local LLM adapter.',
     ],
+    deadlines: [
+      {
+        id: 'fq-1',
+        title: 'Switch summaries to local Qwen while Gemini is over quota',
+        assigneeId: 'u_tam',
+        dueDate: '2026-10-17',
+        confirmed: false,
+        memberReady: false,
+      },
+      {
+        id: 'fq-2',
+        title: 'Check GPU memory headroom for Qwen2.5-7B',
+        assigneeId: 'u_anh',
+        dueDate: null,
+        confirmed: false,
+        memberReady: false,
+      },
+    ],
   },
 };
 
@@ -220,6 +301,48 @@ const AFTER_SUMMARY: Record<Exclude<ScenarioScript, 'up_to_date'>, ScenarioState
     smartItems: [COMMON_CHIPS.devView1, COMMON_CHIPS.taskRework, COMMON_CHIPS.docPA0],
     unresolvedIssues: [
       'Monitor Discord bot webhook connection stability across network reconnects.',
+    ],
+    deadlines: [
+      {
+        id: 'ng-a1',
+        title: 'Finish prototype review (3-hour extension granted)',
+        assigneeId: 'u_anh',
+        dueDate: '2026-10-17',
+        confirmed: true,
+        memberReady: false,
+      },
+      {
+        id: 'ng-a2',
+        title: 'Close TASK-102-R1 interview rework',
+        assigneeId: 'u_phat',
+        dueDate: '2026-10-17',
+        confirmed: true,
+        memberReady: true,
+      },
+      {
+        id: 'ng-a3',
+        title: 'Ship crawler cursor pagination with backoff',
+        assigneeId: 'u_tam',
+        dueDate: '2026-10-18',
+        confirmed: true,
+        memberReady: false,
+      },
+      {
+        id: 'ng-a4',
+        title: 'Test the Discord bot webhook across network reconnects',
+        assigneeId: 'u_hau',
+        dueDate: '2026-10-21',
+        confirmed: false,
+        memberReady: false,
+      },
+      {
+        id: 'ng-a5',
+        title: 'Lock Sprint 1 scope on the task board',
+        assigneeId: 'u_chuong',
+        dueDate: null,
+        confirmed: false,
+        memberReady: false,
+      },
     ],
   },
   // Scenario 5 Alt: primary LLM rate limit, fallback to local Qwen 7B
@@ -262,6 +385,40 @@ const AFTER_SUMMARY: Record<Exclude<ScenarioScript, 'up_to_date'>, ScenarioState
     unresolvedIssues: [
       'Renew Colab ngrok tunnel token before scheduled nightly automated sync.',
       'Monitor host workstation GPU temperature during continuous local batch inference.',
+    ],
+    deadlines: [
+      {
+        id: 'fq-a1',
+        title: 'Renew the Colab ngrok tunnel token before the nightly sync',
+        assigneeId: 'u_tam',
+        dueDate: '2026-10-17',
+        confirmed: false,
+        memberReady: false,
+      },
+      {
+        id: 'fq-a2',
+        title: 'Fix PA1 Overleaf compile warnings and BibTeX authors',
+        assigneeId: 'u_chuong',
+        dueDate: '2026-10-18',
+        confirmed: true,
+        memberReady: false,
+      },
+      {
+        id: 'fq-a3',
+        title: 'Verify Docker Compose ports for FastAPI and SQL Server',
+        assigneeId: 'u_hau',
+        dueDate: '2026-10-20',
+        confirmed: false,
+        memberReady: false,
+      },
+      {
+        id: 'fq-a4',
+        title: 'Watch GPU temperature during local batch inference',
+        assigneeId: 'u_anh',
+        dueDate: null,
+        confirmed: false,
+        memberReady: false,
+      },
     ],
   },
 };
@@ -461,7 +618,7 @@ export function SummaryCard() {
             )}
           </div>
 
-          <DeadlineRail />
+          <DeadlineRail items={scenarioState.deadlines} />
         </div>
       </Panel>
 
