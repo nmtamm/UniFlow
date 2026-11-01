@@ -18,6 +18,11 @@ docker cp path-to-your-root-folder\backend\.env mycontainer:/app/.env
 ```
 
 ## Test database connection:
+For Windows, run:
 ```bash
 Invoke-RestMethod -Method Get -Uri "http://localhost:8000/api/test-database"  
+```
+For macOS/Linux, run:
+```bash
+curl "http://localhost:8000/api/test-database"  
 ```
