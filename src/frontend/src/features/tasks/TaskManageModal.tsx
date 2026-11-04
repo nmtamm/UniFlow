@@ -16,8 +16,8 @@ export function TaskManageModal({ taskId, focusFeedbackId, onClose }: TaskManage
       onClose={onClose}
       icon="fileText"
       maxWidth={880}
-      title={data?.task.title ?? 'Task Details'}
-      subtitle={data ? `Task details & confirmation (${data.task.id})` : undefined}
+      title="Task details"
+      subtitle={data ? `${data.task.id} in ${data.task.projectId}` : undefined}
     >
       <ManageTask taskId={taskId} focusFeedbackId={focusFeedbackId ?? null} onClose={onClose} />
     </Modal>

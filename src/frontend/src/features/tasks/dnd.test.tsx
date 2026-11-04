@@ -4,15 +4,17 @@ import { describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/renderApp';
 
 describe('Kanban Drag-and-Drop and Action Interactions', () => {
-  it('renders all four droppable columns with drag handles on cards', async () => {
+  it('renders all five droppable columns with drag handles on cards', async () => {
     renderApp('/tasks', 'manager');
 
-    // Verify all four columns are present as accessible droppable regions
-    const todoCol = await screen.findByRole('region', { name: 'To do column' });
-    const inProgressCol = await screen.findByRole('region', { name: 'In progress column' });
-    const inReviewCol = await screen.findByRole('region', { name: 'In review column' });
-    const doneCol = await screen.findByRole('region', { name: 'Done column' });
+    // Verify all five columns are present as accessible droppable regions
+    const pendingCol = await screen.findByRole('region', { name: 'Pending column' });
+    const todoCol = screen.getByRole('region', { name: 'To do column' });
+    const inProgressCol = screen.getByRole('region', { name: 'In progress column' });
+    const inReviewCol = screen.getByRole('region', { name: 'In review column' });
+    const doneCol = screen.getByRole('region', { name: 'Done column' });
 
+    expect(pendingCol).toBeInTheDocument();
     expect(todoCol).toBeInTheDocument();
     expect(inProgressCol).toBeInTheDocument();
     expect(inReviewCol).toBeInTheDocument();

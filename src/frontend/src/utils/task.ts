@@ -1,12 +1,6 @@
 import type { Task, TaskStatus, Tone } from '@/types';
 
-export const TASK_STATUSES: TaskStatus[] = [
-  'pending',
-  'todo',
-  'in_progress',
-  'in_review',
-  'done',
-];
+export const TASK_STATUSES: TaskStatus[] = ['pending', 'todo', 'in_progress', 'in_review', 'done'];
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   pending: 'Pending',
