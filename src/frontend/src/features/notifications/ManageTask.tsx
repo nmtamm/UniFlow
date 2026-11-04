@@ -157,6 +157,7 @@ export function ManageTask({
             currentDue={task.dueDate}
             hasOpen={hasOpen}
             canAccept={!task.memberReady && (task.status === null || task.status === 'pending')}
+            onClose={onClose}
           />
         )}
 
@@ -192,11 +193,13 @@ function FeedbackComposer({
   currentDue,
   hasOpen,
   canAccept,
+  onClose,
 }: {
   taskId: string;
   currentDue: string | null;
   hasOpen: boolean;
   canAccept: boolean;
+  onClose?: () => void;
 }) {
   const { sendFeedback, accept } = useInboxActions();
   const showToast = useToast();
@@ -233,7 +236,10 @@ function FeedbackComposer({
             disabled={accept.isPending}
             onClick={() =>
               accept.mutate(taskId, {
-                onSuccess: () => showToast('Task accepted.', 'success'),
+                onSuccess: () => {
+                  showToast('Task accepted.', 'success');
+                  onClose?.();
+                },
               })
             }
           >
