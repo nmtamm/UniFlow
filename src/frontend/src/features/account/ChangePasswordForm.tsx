@@ -1,0 +1,107 @@
+import { useState, type FormEvent } from 'react';
+import { Button, Icon, Panel, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
+import { useRole } from '@/hooks/useRole';
+import { validateNewPassword } from '@/utils/account';
+import { useChangePassword } from './useAccount';
+
+const EMPTY = { current: '', next: '', confirm: '' };
+
+export function ChangePasswordForm() {
+  const { member } = useRole();
+  const change = useChangePassword();
+  const [fields, setFields] = useState(EMPTY);
+  const [error, setError] = useState<string | null>(null);
+
+  const set = (key: keyof typeof EMPTY) => (value: string) => {
+    setFields((f) => ({ ...f, [key]: value }));
+    setError(null);
+    change.reset();
+  };
+
+  const mismatch = fields.confirm.length > 0 && fields.confirm !== fields.next;
+  const ready = !!fields.current && !!fields.next && !!fields.confirm;
+
+  const onSubmit = (event: FormEvent) => {
+    event.preventDefault();
+    const problem = !fields.current
+      ? 'Enter your current password.'
+      : (validateNewPassword(fields.next) ??
+        (fields.next !== fields.confirm ? 'The new passwords do not match.' : null));
+    setError(problem);
+    if (problem) return;
+    change.mutate(
+      { userId: member.id, currentPassword: fields.current, newPassword: fields.next },
+      { onSuccess: () => setFields(EMPTY) },
+    );
+  };
+
+  const message = error ?? change.error?.message;
+
+  return (
+    <Panel
+      className="account-panel"
+      title={
+        <>
+          <Icon name="key" size={16} /> Password
+        </>
+      }
+      aside={
+        change.isSuccess ? (
+          <span className="account-saved">
+            <Icon name="checkCircle2" size={13} /> Updated
+          </span>
+        ) : undefined
+      }
+    >
+      <form className="stack" onSubmit={onSubmit} noValidate>
+        {message && (
+          <div className="form-error" role="alert">
+            {message}
+          </div>
+        )}
+        <div>
+          <label className="field-label" htmlFor="pw-current">
+            Current password
+          </label>
+          <PasswordInput
+            id="pw-current"
+            autoComplete="current-password"
+            value={fields.current}
+            onChange={(e) => set('current')(e.target.value)}
+          />
+        </div>
+        <div>
+          <label className="field-label" htmlFor="pw-new">
+            New password
+          </label>
+          <PasswordInput
+            id="pw-new"
+            autoComplete="new-password"
+            value={fields.next}
+            onChange={(e) => set('next')(e.target.value)}
+            aria-describedby="pw-new-meter"
+          />
+          {fields.next && <PasswordStrengthMeter id="pw-new-meter" password={fields.next} />}
+        </div>
+        <div>
+          <label className="field-label" htmlFor="pw-confirm">
+            Confirm new password
+          </label>
+          <PasswordInput
+            id="pw-confirm"
+            autoComplete="new-password"
+            value={fields.confirm}
+            onChange={(e) => set('confirm')(e.target.value)}
+            aria-invalid={mismatch || undefined}
+          />
+          {mismatch && <p className="field-hint field-hint-error">Passwords do not match yet.</p>}
+        </div>
+        <div className="account-actions">
+          <Button type="submit" variant="dark" disabled={!ready || change.isPending}>
+            {change.isPending ? 'Updating…' : 'Update password'}
+          </Button>
+        </div>
+      </form>
+    </Panel>
+  );
+}

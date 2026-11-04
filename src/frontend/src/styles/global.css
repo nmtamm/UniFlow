@@ -198,3 +198,25 @@ input[type='radio'] {
     grid-template-columns: 1fr;
   }
 }
+
+.field-hint {
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 5px;
+  line-height: 1.45;
+}
+.field-hint code {
+  font-family: var(--mono);
+  font-size: 10.5px;
+  background: var(--surface2);
+  padding: 1px 5px;
+  border-radius: 5px;
+  color: var(--ink-secondary);
+}
+.field-hint-error {
+  color: var(--red);
+  font-weight: 600;
+}
+input[aria-invalid='true'] {
+  border-color: var(--red);
+}

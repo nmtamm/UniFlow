@@ -82,6 +82,7 @@ export interface NewTaskInput {
   sprint?: string | null;
   parentId?: string | null;
   resources?: string[];
+  actorId?: string;
 }
 
 export interface AssigneeCandidate {
@@ -222,7 +223,7 @@ export interface ManagedTask {
   description: string;
   assigneeId: string | null;
   dueDate: string | null;
-  source: 'extraction' | 'board';
+  source: 'extraction' | 'board' | 'pending';
   /** Board tasks only. */
   status: TaskStatus | null;
   /** Extracted tasks only: the assignee has accepted it. */

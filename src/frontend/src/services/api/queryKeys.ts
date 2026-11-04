@@ -1,5 +1,6 @@
 // TanStack Query keys, shared so a mutation in one feature refreshes the views of another.
 export const queryKeys = {
+  account: (userId: string) => ['account', userId] as const,
   members: ['members'] as const,
   projects: ['projects'] as const,
   projectMembers: ['projects', 'members'] as const,

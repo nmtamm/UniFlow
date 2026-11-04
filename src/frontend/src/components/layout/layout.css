@@ -276,3 +276,12 @@
     padding: 16px;
   }
 }
+.user-row-link {
+  text-decoration: none;
+  color: inherit;
+  border-radius: var(--radius-md);
+  transition: background 0.15s ease;
+}
+.user-row-link:hover {
+  background: var(--primary-tint);
+}

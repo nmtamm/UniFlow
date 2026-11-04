@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Outlet, useNavigate } from 'react-router-dom';
+import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useExtractionBadge } from '@/features/extraction';
@@ -51,7 +51,12 @@ function ShellLayout() {
           <>
             <GestureMonitorCard />
             <div className="sidebar-footer">
-              <div className="user-row">
+              <Link
+                to="/account"
+                className="user-row user-row-link"
+                onClick={closeMenu}
+                title="Account settings"
+              >
                 <Avatar member={member} size="md" />
                 <div style={{ flex: 1, minWidth: 0 }}>
                   <div className="user-name">{member.name}</div>
@@ -60,7 +65,7 @@ function ShellLayout() {
                   </div>
                 </div>
                 <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
-              </div>
+              </Link>
               <Button
                 variant="red"
                 icon="logout"
@@ -83,6 +88,7 @@ function ShellLayout() {
           badge={inboxBadge}
           onNavigate={closeMenu}
         />
+        <NavLinkItem to="/account" icon="user" label="Account" onNavigate={closeMenu} />
         <NavGroupLabel>Project execution</NavGroupLabel>
         <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
         <NavLinkItem to="/reports" icon="chart" label="Reports" onNavigate={closeMenu} />

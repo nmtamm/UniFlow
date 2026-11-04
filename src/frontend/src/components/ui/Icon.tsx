@@ -15,10 +15,13 @@ import {
   ChevronUp,
   CircleDashed,
   Clock,
+  Copy,
   ExternalLink,
   Eye,
+  EyeOff,
   FileText,
   Info,
+  KeyRound,
   Layers,
   SlidersHorizontal,
   LayoutGrid,
@@ -34,10 +37,12 @@ import {
   RefreshCw,
   RotateCcw,
   ShieldAlert,
+  ShieldCheck,
   Sparkles,
   Star,
   Trash2,
   UserCheck,
+  UserRound,
   X,
 } from 'lucide-react';
 
@@ -128,6 +133,11 @@ const ICON_MAP = {
   sliders: SlidersHorizontal,
   shieldAlert: ShieldAlert,
   trash: Trash2,
+  eyeOff: EyeOff,
+  copy: Copy,
+  key: KeyRound,
+  shieldCheck: ShieldCheck,
+  user: UserRound,
 } as const satisfies Record<string, React.ComponentType<LucideProps>>;
 
 export type IconName = keyof typeof ICON_MAP;

@@ -84,7 +84,9 @@ export function ManageTask({
           {task.isRework && <Tag tone="purple">Rework</Tag>}
         </div>
         <h2 className="manage-title">{task.title}</h2>
-        {task.description && <p className="manage-desc">{task.description}</p>}
+        {task.description && (
+          <p className="manage-desc whitespace-pre-line break-words">{task.description}</p>
+        )}
 
         <div className={cn('manage-deadline', dueSoon && 'is-soon')}>
           <Icon name="calendar" size={18} />
@@ -121,10 +123,10 @@ export function ManageTask({
               <dd>{task.purpose}</dd>
             </div>
           )}
-          {task.source === 'board' && (
+          {task.sprint && (
             <div>
               <dt>Sprint</dt>
-              <dd>{task.sprint ?? 'Not in a sprint'}</dd>
+              <dd>{task.sprint}</dd>
             </div>
           )}
         </dl>
@@ -152,7 +154,7 @@ export function ManageTask({
             taskId={task.id}
             currentDue={task.dueDate}
             hasOpen={hasOpen}
-            canAccept={task.source === 'extraction' && !task.memberReady}
+            canAccept={!task.memberReady && task.status === null}
           />
         )}
 

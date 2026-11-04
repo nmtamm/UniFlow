@@ -28,6 +28,7 @@ export {
   DropdownMenuGroup,
 } from './dropdown-menu';
 export { EmptyState, Panel, PullQuote } from './Panel';
+export { PasswordInput, PasswordStrengthMeter } from './PasswordInput';
 export { RichText } from './RichText';
 export { Segmented } from './Segmented';
 export { StatTile, type StatTone } from './StatTile';

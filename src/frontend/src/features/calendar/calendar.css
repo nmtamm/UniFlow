@@ -234,6 +234,8 @@
   background: var(--clay-surface);
   padding: 8px 12px;
   border-radius: var(--radius-sm);
+  white-space: pre-line;
+  word-break: break-word;
 }
 
 @media (max-width: 780px) {

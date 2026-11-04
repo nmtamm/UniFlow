@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/renderApp';
@@ -277,5 +277,55 @@ describe('Redesigned Manual Task Creation & Assignment UI (UC 2.7 & 2.8)', () =>
     expect(
       screen.getByTitle('Resource: https://github.com/hcmus/personal-eval'),
     ).toBeInTheDocument();
+  });
+
+  it('does not create task on board immediately when assigned to employee, but sends to notifications for acceptance', async () => {
+    // 1. Manager signs in and assigns a task to Tuan Anh (u_anh)
+    renderApp('/tasks', 'manager');
+
+    const openBtn = await screen.findByRole('button', { name: /New project task/i });
+    await userEvent.click(openBtn);
+
+    const titleInput = screen.getByLabelText(/Task Title/i);
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'Implement OAuth2 refresh token rotation');
+
+    // Select Tuan Anh as Assignee
+    const assigneeSelect = screen.getByLabelText(/^Assignee/i);
+    await userEvent.selectOptions(assigneeSelect, 'u_anh');
+
+    // Submit task
+    const submitBtn = screen.getByRole('button', { name: /Create & Assign Task/i });
+    await userEvent.click(submitBtn);
+
+    // Verify info toast indicating confirmation is required
+    expect(
+      await screen.findByText(
+        /Sent to their Notifications for confirmation before appearing on board/i,
+      ),
+    ).toBeInTheDocument();
+
+    // Verify the task is NOT on the board yet
+    expect(screen.queryByText('Implement OAuth2 refresh token rotation')).not.toBeInTheDocument();
+
+    // 2. Member (Tuan Anh) views notifications and accepts the task
+    cleanup();
+    renderApp('/notifications', 'member');
+
+    const notifItem = await screen.findByRole('button', {
+      name: /Implement OAuth2 refresh token rotation/i,
+    });
+    expect(notifItem).toBeInTheDocument();
+    await userEvent.click(notifItem);
+
+    // On manage task page, member accepts
+    const acceptBtn = await screen.findByRole('button', { name: /Accept task/i });
+    await userEvent.click(acceptBtn);
+    expect(await screen.findByText('Task accepted.')).toBeInTheDocument();
+
+    // 3. Now the task is on the Task Board
+    cleanup();
+    renderApp('/tasks', 'member');
+    expect(await screen.findByText('Implement OAuth2 refresh token rotation')).toBeInTheDocument();
   });
 });

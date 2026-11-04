@@ -65,7 +65,9 @@ export function TaskDetailModal({
         </div>
 
         {task.description && (
-          <p className="m-0 text-[14px] leading-relaxed text-ink-secondary">{task.description}</p>
+          <p className="m-0 text-[14px] leading-relaxed text-ink-secondary whitespace-pre-line break-words">
+            {task.description}
+          </p>
         )}
 
         <div

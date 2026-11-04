@@ -571,3 +571,113 @@ label.check-item {
   opacity: 0;
   pointer-events: none;
 }
+
+/* Password field with show/hide toggle and strength meter */
+.password-input {
+  position: relative;
+  display: flex;
+}
+.password-input input {
+  width: 100%;
+  padding-right: 36px !important;
+}
+.password-toggle {
+  position: absolute;
+  right: 4px;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 28px;
+  height: 28px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: none;
+  background: none;
+  color: var(--muted);
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+}
+.password-toggle:hover {
+  color: var(--primary);
+  background: var(--primary-tint);
+}
+.pw-meter {
+  margin-top: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pw-meter-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.pw-meter-bars {
+  flex: 1;
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 4px;
+}
+.pw-meter-bar {
+  height: 5px;
+  border-radius: 99px;
+  background: var(--surface2);
+  transition: background 0.2s ease;
+}
+.pw-meter[data-strength='1'] .pw-meter-bar.on {
+  background: var(--red);
+}
+.pw-meter[data-strength='2'] .pw-meter-bar.on {
+  background: var(--amber);
+}
+.pw-meter[data-strength='3'] .pw-meter-bar.on {
+  background: var(--primary);
+}
+.pw-meter[data-strength='4'] .pw-meter-bar.on {
+  background: var(--green);
+}
+.pw-meter-label {
+  min-width: 62px;
+  text-align: right;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--muted);
+}
+.pw-meter[data-strength='1'] .pw-meter-label {
+  color: var(--red);
+}
+.pw-meter[data-strength='2'] .pw-meter-label {
+  color: var(--amber-ink);
+}
+.pw-meter[data-strength='3'] .pw-meter-label {
+  color: var(--primary);
+}
+.pw-meter[data-strength='4'] .pw-meter-label {
+  color: var(--green);
+}
+.pw-rules {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px 12px;
+}
+.pw-rules li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+}
+.pw-rules li.met {
+  color: var(--ink-secondary);
+}
+.pw-rules li.met svg {
+  color: var(--green);
+}
+@media (max-width: 420px) {
+  .pw-rules {
+    grid-template-columns: 1fr;
+  }
+}

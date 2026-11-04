@@ -176,14 +176,22 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
         sprint: mode === 'project' && sprint !== 'NONE' ? sprint : null,
         parentId: mode === 'project' && parentId !== 'NONE' ? parentId : null,
         resources,
+        actorId: member.id,
       },
       {
-        onSuccess: ({ task, autoAssigned }) => {
+        onSuccess: ({ task, autoAssigned, requiresConfirmation }) => {
           const assigneeName = memberOf(task.assigneeId)?.name ?? 'the team';
           if (mode === 'personal') {
             showToast(
               `Created personal task "${task.title}" (excluded from official project metrics).`,
               'success',
+            );
+          } else if (requiresConfirmation) {
+            showToast(
+              autoAssigned
+                ? `AI auto-assigned "${task.title}" to ${assigneeName}. Sent to their Notifications for confirmation before appearing on board.`
+                : `Created & assigned project task "${task.title}" for ${assigneeName}. Sent to their Notifications for confirmation before appearing on board.`,
+              'info',
             );
           } else {
             showToast(
