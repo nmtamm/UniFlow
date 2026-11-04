@@ -1,0 +1,112 @@
+.switcher-btn {
+  width: 100%;
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 11px 13px;
+  box-shadow: var(--shadow-card-sm);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.16s ease;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--primary);
+}
+.switcher-btn:hover {
+  border-color: var(--primary-border-strong);
+}
+.wordmark {
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: -0.3px;
+  color: var(--primary);
+  line-height: 1.1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.wordmark-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 2px 6px rgba(67, 97, 238, 0.4);
+}
+.wordmark-sub {
+  font-size: 11.5px;
+  color: var(--ink-secondary);
+  margin-top: 3px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.project-menu {
+  position: absolute;
+  top: calc(100% - 4px);
+  left: 16px;
+  right: 16px;
+  background: var(--clay-card);
+  border-radius: var(--radius-lg);
+  padding: 8px;
+  box-shadow: var(--shadow-popover);
+  border: 1px solid var(--border);
+  z-index: 100;
+  animation: clayFadeIn 0.18s ease;
+}
+.project-menu-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 6px 10px 4px;
+}
+.project-option {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 12px;
+  border: none;
+  background: transparent;
+  border-radius: 10px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: left;
+  transition: all 0.14s ease;
+}
+.project-option:hover {
+  background: var(--clay-surface);
+}
+.project-option[aria-checked='true'] {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+.project-option.add {
+  color: var(--primary);
+}
+.project-menu-divider {
+  margin-top: 6px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border2);
+}
+.participant-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 14px;
+  background: var(--clay-card);
+  border-radius: 14px;
+  box-shadow: var(--shadow-card-sm);
+  flex-wrap: wrap;
+}
+.participant-name {
+  font-weight: 800;
+  font-size: 13px;
+}

@@ -1,0 +1,171 @@
+import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { Avatar, EmptyState, Icon, type IconName, Panel, Tag } from '@/components/ui';
+import { useProjectScope } from '@/hooks/useProjectScope';
+import { useMemberLookup } from '@/hooks/useWorkspace';
+import type { InboxEntry, InboxItem, Member, TaskFeedback } from '@/types';
+import { cn } from '@/utils/cn';
+import { diffDays, formatShort, today } from '@/utils/date';
+import { groupInboxByDay, inboxTime, type InboxFilter, REASON_LABEL } from './logic';
+import { useInbox, useInboxActions, useTaskFeedbackList } from './useInbox';
+
+/** The Notifications screen: task cards for everyone, feedback cards for project managers. */
+export function NotificationList() {
+  const [filter, setFilter] = useState<InboxFilter>('all');
+  const { items: all, managesAny, isLoading } = useInbox();
+  const items = all.filter((item) => filter === 'all' || item.kind === filter);
+  const { data: feedback = [] } = useTaskFeedbackList();
+  const memberOf = useMemberLookup();
+
+  const count = (kind: InboxItem['kind']) => all.filter((item) => item.kind === kind).length;
+  const tabs: Array<{ value: InboxFilter; label: string; icon: IconName; count: number }> = [
+    { value: 'all', label: 'All', icon: 'bell', count: all.length },
+    { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
+    ...(managesAny
+      ? [
+          {
+            value: 'feedback' as const,
+            label: 'Feedback',
+            icon: 'chat' as IconName,
+            count: count('feedback'),
+          },
+        ]
+      : []),
+  ];
+
+  return (
+    <Panel className="inbox-card">
+      <div className="inbox-toolbar">
+        <div className="inbox-tabs" role="group" aria-label="Show">
+          {tabs.map((tab) => (
+            <button
+              key={tab.value}
+              type="button"
+              className={cn('inbox-tab', `is-${tab.value}`)}
+              aria-pressed={filter === tab.value}
+              aria-label={`${tab.label} ${tab.count}`}
+              onClick={() => setFilter(tab.value)}
+            >
+              <Icon name={tab.icon} size={15} />
+              <span>{tab.label}</span>
+              <span className="inbox-tab-count">{tab.count}</span>
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {!isLoading && items.length === 0 && (
+        <EmptyState title="You're all caught up">
+          {filter === 'feedback'
+            ? 'No feedback from your members right now.'
+            : 'New tasks and updates will show up here.'}
+        </EmptyState>
+      )}
+
+      {groupInboxByDay(items).map((group) => (
+        <section key={group.day} className="inbox-day" aria-labelledby={`inbox-${group.day}`}>
+          <h3 id={`inbox-${group.day}`} className="inbox-day-title">
+            {group.day}
+          </h3>
+          <ul className="inbox-list">
+            {group.items.map((item) => (
+              <InboxCard
+                key={item.id}
+                item={item}
+                feedback={
+                  item.kind === 'feedback'
+                    ? feedback.find((f) => f.id === item.feedbackId)
+                    : undefined
+                }
+                memberOf={memberOf}
+              />
+            ))}
+          </ul>
+        </section>
+      ))}
+    </Panel>
+  );
+}
+
+const TASK_EVENT: Record<
+  Extract<InboxItem, { kind: 'task' }>['event'],
+  { icon: IconName; tone: string; text: string }
+> = {
+  assigned: { icon: 'fileText', tone: 'is-task', text: 'assigned you a task' },
+  resent: { icon: 'refresh', tone: 'is-resent', text: 'updated your task after your feedback' },
+  feedback_rejected: { icon: 'close', tone: 'is-rejected', text: 'kept your task as it was' },
+};
+
+function dueLabel(dueDate: string): { label: string; tone: 'red' | 'amber' | 'ghost' } {
+  const days = diffDays(today(), dueDate);
+  if (days < 0) return { label: `Overdue since ${formatShort(dueDate)}`, tone: 'red' };
+  if (days === 0) return { label: 'Due today', tone: 'red' };
+  if (days === 1) return { label: 'Due tomorrow', tone: 'amber' };
+  return { label: `Due ${formatShort(dueDate)}`, tone: 'ghost' };
+}
+
+function InboxCard({
+  item,
+  feedback,
+  memberOf,
+}: {
+  item: InboxEntry;
+  feedback: TaskFeedback | undefined;
+  memberOf: (id: string | null | undefined) => Member | undefined;
+}) {
+  const navigate = useNavigate();
+  const { isAll, projects } = useProjectScope();
+  const { markRead } = useInboxActions();
+
+  const isFeedback = item.kind === 'feedback';
+  const person = memberOf(isFeedback ? feedback?.fromId : item.actorId);
+  const isSelf = person?.id === item.recipientId;
+  const look = isFeedback
+    ? { icon: 'chat' as IconName, tone: 'is-feedback', text: 'sent feedback on a task' }
+    : TASK_EVENT[item.event];
+  const detail = isFeedback ? feedback?.message : item.note;
+  const due = item.dueDate ? dueLabel(item.dueDate) : null;
+
+  const open = () => {
+    if (item.unread) markRead.mutate([item.id]);
+    navigate(`/tasks?taskId=${item.taskId}${isFeedback ? `&feedback=${item.feedbackId}` : ''}`);
+  };
+
+  return (
+    <li>
+      <button type="button" className={cn('inbox-item', item.unread && 'is-unread')} onClick={open}>
+        <span className={cn('inbox-icon', look.tone)} aria-hidden="true">
+          <Icon name={look.icon} size={18} />
+        </span>
+        <span className="inbox-main">
+          <span className="inbox-headline">
+            <Avatar member={person} />
+            <span>
+              <strong>{isSelf ? 'You' : (person?.name ?? 'Someone')}</strong>{' '}
+              {isSelf && item.kind === 'task' && item.event === 'assigned'
+                ? 'assigned yourself a task'
+                : look.text}
+            </span>
+            {isFeedback && feedback && <Tag tone="amber">{REASON_LABEL[feedback.reason]}</Tag>}
+          </span>
+          <span className="inbox-task">{item.taskTitle}</span>
+          {detail && <span className="inbox-detail">{detail}</span>}
+          {(due || isAll) && (
+            <span className="inbox-meta">
+              {due && <Tag tone={due.tone}>{due.label}</Tag>}
+              {isAll && (
+                <Tag tone="ghost">
+                  {projects.find((p) => p.id === item.projectId)?.name ?? item.projectId}
+                </Tag>
+              )}
+            </span>
+          )}
+        </span>
+        <span className="inbox-side">
+          <span className="inbox-time">{inboxTime(item.createdAt)}</span>
+          {item.unread && <span className="inbox-unread" aria-label="Unread" />}
+        </span>
+      </button>
+    </li>
+  );
+}

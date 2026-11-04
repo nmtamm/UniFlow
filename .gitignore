@@ -1,3 +1,9 @@
 .venv/
 .env
 draft/
+
+# Local agent skills and instructions
+.agents/
+.claude/
+skills-lock.json
+CLAUDE.md
