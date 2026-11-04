@@ -54,6 +54,7 @@ function findTask(taskId: string): Found | null {
   if (pending) return { source: 'pending', task: pending };
   const boardId = db.promotedTasks[taskId] ?? taskId;
   const task = db.tasks.find((t) => t.id === boardId);
+  if (task && task.status === 'pending') return { source: 'pending', task };
   return task ? { source: 'board', task } : null;
 }
 
@@ -86,7 +87,7 @@ function toManaged(found: Found): ManagedTask {
       assigneeId: task.assigneeId,
       dueDate: task.dueDate,
       source: 'pending',
-      status: null,
+      status: task.status ?? 'pending',
       memberReady: false,
       purpose: task.purpose,
       sprint: task.sprint,
@@ -281,8 +282,18 @@ export function acceptTask(taskId: string): Promise<Task | ExtractedTask> {
     const task = db.pendingTasks[pendingIdx];
     db.pendingTasks.splice(pendingIdx, 1);
     task.status = 'todo';
-    db.tasks.unshift(task);
+    const inTasks = db.tasks.find((t) => t.id === taskId);
+    if (!inTasks) {
+      db.tasks.unshift(task);
+    } else {
+      inTasks.status = 'todo';
+    }
     return respond(task);
+  }
+  const inTasks = db.tasks.find((t) => t.id === taskId);
+  if (inTasks) {
+    inTasks.status = 'todo';
+    return respond(inTasks);
   }
   const ext = db.extractedTasks.find((t) => t.id === taskId);
   if (ext) {

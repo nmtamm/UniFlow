@@ -7,4 +7,4 @@ export { NotificationsDrawer } from './NotificationsDrawer';
 export { MarkInboxReadButton } from './InboxActions';
 export { ManageTask } from './ManageTask';
 export { NotificationList } from './NotificationList';
-export { useInboxUnreadCount } from './useInbox';
+export { useInboxUnreadCount, useTaskDetail } from './useInbox';

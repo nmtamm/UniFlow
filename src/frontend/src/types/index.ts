@@ -48,7 +48,7 @@ export interface Session {
   role: Role;
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'in_review' | 'done';
+export type TaskStatus = 'pending' | 'todo' | 'in_progress' | 'in_review' | 'done';
 
 export interface Task {
   id: string;

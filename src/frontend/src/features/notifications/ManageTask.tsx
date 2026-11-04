@@ -35,9 +35,11 @@ function relativeDue(dueDate: string): string {
 export function ManageTask({
   taskId,
   focusFeedbackId,
+  onClose,
 }: {
   taskId: string;
   focusFeedbackId: string | null;
+  onClose?: () => void;
 }) {
   const { session } = useSession();
   const memberId = session?.member.id ?? '';
@@ -73,7 +75,7 @@ export function ManageTask({
     <div className="manage-layout">
       <Panel className="manage-task">
         <div className="manage-tags">
-          {task.status ? (
+          {task.status && task.status !== 'pending' ? (
             <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
           ) : (
             <Tag tone={task.memberReady ? 'green' : 'amber'}>
@@ -154,7 +156,7 @@ export function ManageTask({
             taskId={task.id}
             currentDue={task.dueDate}
             hasOpen={hasOpen}
-            canAccept={!task.memberReady && task.status === null}
+            canAccept={!task.memberReady && (task.status === null || task.status === 'pending')}
           />
         )}
 

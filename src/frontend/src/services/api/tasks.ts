@@ -120,6 +120,8 @@ export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
   const requiresConfirmation = !input.isPersonal && !isSelfAssignment;
 
   if (requiresConfirmation) {
+    task.status = 'pending';
+    db.tasks.unshift(task);
     if (!db.pendingTasks) db.pendingTasks = [];
     db.pendingTasks.unshift(task);
 
@@ -142,7 +144,7 @@ export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
       type: 'info',
       title: `New task assigned: ${task.id}`,
       body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}). Awaiting confirmation.`,
-      action: { kind: 'navigate', label: 'Review in Notifications', to: `/manage/${task.id}` },
+      action: { kind: 'navigate', label: 'Review on Board', to: `/tasks?taskId=${task.id}` },
     });
   } else {
     db.tasks.unshift(task);
