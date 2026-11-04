@@ -131,6 +131,37 @@ export function setExtractedDueDate(id: string, dueDate: string | null): Promise
   return respond(task);
 }
 
+export interface UpdateExtractedTaskInput {
+  id: string;
+  title?: string;
+  description?: string;
+  assigneeId?: string | null;
+  dueDate?: string | null;
+}
+
+export function updateExtractedTask(
+  id: string,
+  updates: Partial<Pick<ExtractedTask, 'title' | 'description' | 'assigneeId' | 'dueDate'>>,
+): Promise<ExtractedTask> {
+  const task = findTask(id);
+  if (!task) return fail('Extracted task not found.');
+  if (updates.title !== undefined) {
+    const trimmed = updates.title.trim();
+    if (!trimmed) return fail('Task title cannot be empty.');
+    task.title = trimmed;
+  }
+  if (updates.description !== undefined) {
+    task.description = updates.description.trim();
+  }
+  if (updates.assigneeId !== undefined) {
+    task.assigneeId = updates.assigneeId;
+  }
+  if (updates.dueDate !== undefined) {
+    task.dueDate = updates.dueDate;
+  }
+  return respond(task);
+}
+
 export function discardExtractedTask(id: string): Promise<void> {
   const idx = db.extractedTasks.findIndex((t) => t.id === id);
   if (idx !== -1) {

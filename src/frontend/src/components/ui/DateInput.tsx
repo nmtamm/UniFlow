@@ -12,6 +12,7 @@ interface DateInputProps {
   placeholder?: string;
   id?: string;
   className?: string;
+  disabled?: boolean;
 }
 
 /**
@@ -25,10 +26,12 @@ export function DateInput({
   placeholder = 'Set a date',
   id,
   className,
+  disabled = false,
 }: DateInputProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   const openPicker = () => {
+    if (disabled) return;
     const input = inputRef.current;
     if (!input) return;
     try {
@@ -43,6 +46,7 @@ export function DateInput({
       <button
         id={id}
         type="button"
+        disabled={disabled}
         className={cn('date-field-btn', className)}
         aria-label={label}
         onClick={openPicker}
@@ -55,6 +59,7 @@ export function DateInput({
       <input
         ref={inputRef}
         type="date"
+        disabled={disabled}
         className="date-field-native"
         tabIndex={-1}
         aria-hidden="true"

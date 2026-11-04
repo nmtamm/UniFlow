@@ -47,6 +47,15 @@ export function useExtractionMutation<TInput, TResult>(fn: (input: TInput) => Pr
 
 export function useExtractedTaskActions() {
   return {
+    updateTask: useExtractionMutation(
+      (v: {
+        id: string;
+        title?: string;
+        description?: string;
+        assigneeId?: string | null;
+        dueDate?: string | null;
+      }) => api.extraction.updateExtractedTask(v.id, v),
+    ),
     setAssignee: useExtractionMutation((v: { id: string; assigneeId: string | null }) =>
       api.extraction.setExtractedAssignee(v.id, v.assigneeId),
     ),
