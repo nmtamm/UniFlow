@@ -6,6 +6,7 @@ import { useProjectScope } from '@/hooks/useProjectScope';
 import { useToast } from '@/hooks/useToast';
 import { api, queryKeys } from '@/services/api';
 import type { CrawlRequest, CrawlResult, Platform, ProjectId, Role } from '@/types';
+import { discordLogin} from '@/services/api/projects';
 
 interface AddProjectModalProps {
   onClose: () => void;
@@ -81,10 +82,25 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
     },
   });
 
-  const onPrimary = () => {
-    if (result) finish.mutate(result);
-    else crawlMutation.mutate(request);
-  };
+  async function onPrimary() {
+    console.log('onPrimary called');
+
+    try {
+      const returned_url = await discordLogin('discord');
+
+      console.log('Returned URL:', returned_url);
+
+      if (returned_url) {
+        // open in the curent tab
+        window.location.href = returned_url;
+      } else {
+        console.error('No URL returned from discordLogin');
+      }
+    }
+    catch (error) {
+      console.error('Error during discordLogin:', error);
+    }
+  }
 
   const platformButton = (platform: Platform, label: string) => (
     <Button
@@ -139,51 +155,6 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
               {platformButton('Discord', 'Discord server channel')}
               {platformButton('Telegram', 'Telegram group chat')}
             </div>
-          </div>
-          <div className="form-grid-2">
-            <div>
-              <label className="field-label" htmlFor="new-proj-name">
-                Project name
-              </label>
-              <input
-                id="new-proj-name"
-                type="text"
-                className="w-full"
-                value={request.name}
-                onChange={(e) => setRequest((r) => ({ ...r, name: e.target.value }))}
-              />
-            </div>
-            <div>
-              <label className="field-label" htmlFor="new-proj-channel">
-                Channel / group invite or ID
-              </label>
-              <input
-                id="new-proj-channel"
-                type="text"
-                className="w-full"
-                value={request.channel}
-                onChange={(e) => setRequest((r) => ({ ...r, channel: e.target.value }))}
-              />
-            </div>
-          </div>
-          <div>
-            <label className="field-label" htmlFor="new-proj-window">
-              Initial message crawl window
-            </label>
-            <select
-              id="new-proj-window"
-              className="w-full"
-              value={request.window}
-              onChange={(e) =>
-                setRequest((r) => ({ ...r, window: e.target.value as CrawlRequest['window'] }))
-              }
-            >
-              {WINDOWS.map((w) => (
-                <option key={w.value} value={w.value}>
-                  {w.label}
-                </option>
-              ))}
-            </select>
           </div>
         </div>
       )}

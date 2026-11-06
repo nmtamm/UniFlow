@@ -10,6 +10,9 @@ import type {
 } from '@/types';
 import { fail, respond } from './client';
 import { pushNotification } from './notifications';
+import axios from 'axios';
+import type { ProjectMember } from '@/types';
+const API_URL = 'http://localhost:8000/api';
 
 const CRAWL_COUNTS: Record<CrawlRequest['window'], number> = { '7d': 148, '24h': 36, all: 412 };
 
@@ -48,6 +51,96 @@ export function crawlChannel(request: CrawlRequest): Promise<CrawlResult> {
   });
 }
 
+export async function discordLogin(
+  type: string
+): Promise<string | undefined> {
+  if (type === 'discord') {
+    try {
+      const response = await axios.post(`${API_URL}/discord/login`);
+
+      console.log('discordLogin response:', response.data);
+      console.log('Discord URL:', response.data.url);
+
+      return response.data.url;
+    } catch (error) {
+      console.error('Discord login error:', error);
+      return undefined;
+    }
+  }
+
+  return undefined;
+}
+
+export async function discordServers(type: string): Promise<any> {
+  if (type === 'discord') {
+    const response = await axios.get(`${API_URL}/discord/servers`);
+    console.log('discordServers response:', response.data);
+    return response.data.servers;
+  }
+}
+
+export async function addDiscordBot(type: string, serverId: string): Promise<any> {
+  if (type === 'discord') {
+    const response = await axios.post(`${API_URL}/discord/servers/${serverId}`);
+    console.log('discordMembers response:', response.data);
+    return response.data.url
+  }
+  return undefined;
+}
+export async function discordMembers(type: string, serverId: string): Promise<any> {
+  if (type === 'discord') {
+    console.log('Fetching members for server:', serverId);
+    const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
+    console.log('discordMembers response:', response.data);
+    return response.data.members;
+  }
+}
+export async function queryUsername(username: string): Promise<any> {
+  try {
+    const response = await axios.post(
+      `${API_URL}/query-username`,
+      null, // body
+      {
+        params: {
+          query: username,
+        }
+      }
+    );
+    console.log('queryUsername response:', response.data);
+    return response.data;
+  }
+  catch (error) {
+    console.error('queryUsername error:', error);
+    return undefined;
+  }
+}
+
+export async function addProject(
+  server_id: string,
+  name: string,
+  platform: string,
+  members: ProjectMember[]
+): Promise<any> {
+  try {
+    const response = await axios.post(
+      `${API_URL}/add-project`,
+      { members },
+      {
+        params: {
+          name,
+          server_id,
+          platform,
+        },
+      }
+    );
+
+    console.log('addProject response:', response.data);
+    return response.data;
+  } catch (error) {
+    console.error('addProject error:', error);
+    return undefined;
+  }
+}
 /** Detected participants of an existing project, for re-confirming roles after a crawl. */
 export function getProjectParticipants(projectId: ProjectId): Promise<CrawlResult> {
   const project = db.projects.find((p) => p.id === projectId);
