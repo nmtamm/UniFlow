@@ -1245,20 +1245,17 @@ flowchart TB
 ```mermaid
 classDiagram
     %% ================= PORTS (INTERFACES) =================
-    class IAuthService {
-        <<interface>>
-        +get_authorization_url() str
-        +authenticate_user(payload: dict) UserProfileDTO
-    }
-
     class ITaskRepository {
         <<interface>>
         +save_task(task: TaskEntity) TaskEntity
-        +save_personal_task(task: TaskEntity) TaskEntity
         +get_tasks_by_project(project_id: str) List~TaskEntity~
         +get_personal_tasks(user_id: str, project_id: str) List~TaskEntity~
         +update_task_status(task_id: str, new_status: str) TaskEntity
         +delete_task(task_id: str) bool
+        +save_resource(task_id: str, link: str) ResourceEntity
+        +get_project_by_id(project_id: str) Optional~ProjectEntity~
+        +create_project(project: ProjectEntity) ProjectEntity
+        +save_sprints(project_id: str, sprints: List~SprintEntity~) bool
     }
 
     class IUserRepository {
@@ -1267,6 +1264,8 @@ classDiagram
         +create_user(user: UserEntity) UserEntity
         +get_by_id(user_id: str) Optional~UserEntity~
         +update_password(username: str, hashed_password: str) bool
+        +get_project_members(project_id: str) List~ProjectMemberEntity~
+        +add_project_member(member: ProjectMemberEntity) bool
     }
 
     class IChatSource {
@@ -1278,40 +1277,33 @@ classDiagram
     class ILLMService {
         <<interface>>
         +extract_tasks(messages_text: str) List~ExtractedTaskDTO~
+        +summarize_conversation(messages_text: str, previous_summary: Optional~str~) str
+        +partition_sprints(tasks: List~TaskEntity~, sprint_constraints: dict) List~SprintDTO~
         +test_connection() bool
     }
 
     class IStorageService {
         <<interface>>
-        +upload_file(file_bytes: bytes, file_name: str) str
+        +upload_file(file_bytes: bytes, file_name: str, content_type: str) str
+        +download_file(file_key: str) bytes
         +get_file_url(file_key: str) str
+        +generate_presigned_download_url(file_key: str, expiration: int) str
+        +generate_presigned_upload_url(file_key: str, expiration: int) str
+        +delete_file(file_key: str) bool
     }
 
     %% ================= ADAPTERS (IMPLEMENTATIONS) =================
-    class DiscordOAuth2Adapter {
-        -client_id: str
-        -client_secret: str
-        -redirect_uri: str
-        +get_authorization_url() str
-        +authenticate_user(payload: dict) UserProfileDTO
-        -exchange_code_for_token(code: str) str
-    }
-
-    class TelegramAuthAdapter {
-        -bot_token: str
-        +get_authorization_url() str
-        +authenticate_user(payload: dict) UserProfileDTO
-        -verify_telegram_hash(auth_data: dict) bool
-    }
-
     class SQLServerTaskRepository {
         -db_session: Session
         +save_task(task: TaskEntity) TaskEntity
-        +save_personal_task(task: TaskEntity) TaskEntity
         +get_tasks_by_project(project_id: str) List~TaskEntity~
         +get_personal_tasks(user_id: str, project_id: str) List~TaskEntity~
         +update_task_status(task_id: str, new_status: str) TaskEntity
         +delete_task(task_id: str) bool
+        +save_resource(task_id: str, link: str) ResourceEntity
+        +get_project_by_id(project_id: str) Optional~ProjectEntity~
+        +create_project(project: ProjectEntity) ProjectEntity
+        +save_sprints(project_id: str, sprints: List~SprintEntity~) bool
     }
 
     class SQLServerUserRepository {
@@ -1320,9 +1312,17 @@ classDiagram
         +create_user(user: UserEntity) UserEntity
         +get_by_id(user_id: str) Optional~UserEntity~
         +update_password(username: str, hashed_password: str) bool
+        +get_project_members(project_id: str) List~ProjectMemberEntity~
+        +add_project_member(member: ProjectMemberEntity) bool
     }
 
     class DiscordBotAdapter {
+        -bot_token: str
+        +fetch_channel_messages(channel_id: str, limit: int) List~MessageDTO~
+        +verify_channel_access(channel_id: str) bool
+    }
+
+    class TelegramAdapter {
         -bot_token: str
         +fetch_channel_messages(channel_id: str, limit: int) List~MessageDTO~
         +verify_channel_access(channel_id: str) bool
@@ -1332,6 +1332,8 @@ classDiagram
         -api_key: str
         -model_name: str
         +extract_tasks(messages_text: str) List~ExtractedTaskDTO~
+        +summarize_conversation(messages_text: str, previous_summary: Optional~str~) str
+        +partition_sprints(tasks: List~TaskEntity~, sprint_constraints: dict) List~SprintDTO~
         +test_connection() bool
     }
 
@@ -1340,21 +1342,39 @@ classDiagram
         -api_key: str
         -model_name: str
         +extract_tasks(messages_text: str) List~ExtractedTaskDTO~
+        +summarize_conversation(messages_text: str, previous_summary: Optional~str~) str
+        +partition_sprints(tasks: List~TaskEntity~, sprint_constraints: dict) List~SprintDTO~
         +test_connection() bool
     }
 
     class QwenLocalAdapter {
         -ollama_endpoint: str
         +extract_tasks(messages_text: str) List~ExtractedTaskDTO~
+        +summarize_conversation(messages_text: str, previous_summary: Optional~str~) str
+        +partition_sprints(tasks: List~TaskEntity~, sprint_constraints: dict) List~SprintDTO~
         +test_connection() bool
     }
 
+    class CloudflareR2Adapter {
+        -account_id: str
+        -access_key_id: str
+        -secret_access_key: str
+        -bucket_name: str
+        -s3_client: Any
+        +upload_file(file_bytes: bytes, file_name: str, content_type: str) str
+        +download_file(file_key: str) bytes
+        +get_file_url(file_key: str) str
+        +generate_presigned_download_url(file_key: str, expiration: int) str
+        +generate_presigned_upload_url(file_key: str, expiration: int) str
+        +delete_file(file_key: str) bool
+        -get_s3_client() Client
+    }
+
     %% Realization (Adapters implement Ports)
-    IAuthService <|.. DiscordOAuth2Adapter
-    IAuthService <|.. TelegramAuthAdapter
     ITaskRepository <|.. SQLServerTaskRepository
     IUserRepository <|.. SQLServerUserRepository
     IChatSource <|.. DiscordBotAdapter
+    IChatSource <|.. TelegramAdapter
     ILLMService <|.. GeminiAPIAdapter
     ILLMService <|.. CustomOpenAIAdapter
     ILLMService <|.. QwenLocalAdapter
@@ -1362,15 +1382,11 @@ classDiagram
 
     %% ================= DOMAIN SERVICES =================
     class AuthService {
-        -discord_auth: IAuthService
-        -telegram_auth: IAuthService
         -user_repo: IUserRepository
         +register_user(username: str, password: str) UserEntity
         +login_user(username: str, password: str) TokenResponseDTO
         +verify_user_exists(username: str) bool
         +reset_password(username: str, new_password: str) bool
-        +login_with_discord(code: str) AuthTokenDTO
-        +login_with_telegram(auth_data: dict) AuthTokenDTO
         +generate_jwt(user_id: str) str
     }
 
@@ -1386,8 +1402,9 @@ classDiagram
 
     class ProjectService {
         -task_repo: ITaskRepository
-        +initialize_project(name: str, platform: str, manager_id: str) ProjectDTO
-        +link_channel_to_project(pairing_code: str, channel_id: str, channel_name: str) ProjectDTO
+        -llm_service: ILLMService
+        -storage_service: IStorageService
+        +create_project(name: str, platform: str, server_id: str, manager_id: str) ProjectDTO
         +auto_partition_sprints(project_id: str) List~SprintDTO~
         +generate_progress_report(project_id: str, format: str) ReportDTO
     }
@@ -1403,6 +1420,7 @@ classDiagram
         -llm_factory: LLMFactory
         -task_repo: ITaskRepository
         +extract_from_channel(channel_id: str, user_id: str) List~TaskEntity~
+        +summarize_channel(channel_id: str, project_id: str) str
     }
 
     class LLMFactory {
@@ -1410,7 +1428,6 @@ classDiagram
     }
 
     %% Service Dependencies on Ports
-    AuthService --> IAuthService
     AuthService --> IUserRepository
     TaskService --> ITaskRepository
     ProjectService --> ITaskRepository
@@ -1427,24 +1444,51 @@ classDiagram
     class TaskEntity {
         +id: str
         +project_id: str
-        +parent_id: Optional~str~
-        +title: str
+        +user_id: Optional~str~
+        +parent_task_id: Optional~str~
+        +sprint_id: Optional~str~
+        +purpose_id: Optional~str~
         +description: str
-        +status: str
-        +priority: str
+        +assigned_time: datetime
         +due_date: datetime
-        +assignee_id: str
-        +created_by: str
-        +is_personal: bool
-        +source_message_id: Optional~str~
+        +complete_time: Optional~datetime~
+        +status: str
+        +personal: int
+    }
+
+    class ResourceEntity {
+        +id: str
+        +task_id: str
+        +link: str
+    }
+
+    class SprintEntity {
+        +id: str
+        +project_id: str
+        +name: str
+        +description: str
+        +start_date: datetime
+        +end_date: datetime
+    }
+
+    class PurposeEntity {
+        +id: str
+        +project_id: str
+        +description: str
     }
 
     class UserEntity {
         +id: str
-        +discord_id: Optional~str~
-        +telegram_id: Optional~str~
         +username: str
-        +avatar_url: str
+        +password_hash: str
+        +avatar_url: Optional~str~
+    }
+
+    class ProjectMemberEntity {
+        +project_id: str
+        +user_id: str
+        +messaging_account_id: str
+        +role: Optional~str~
     }
 
     class ProjectEntity {
@@ -1457,12 +1501,24 @@ classDiagram
         +latest_summary: Optional~str~
     }
 
+    %% Entity Relationships
+    TaskEntity "1" -- "*" ResourceEntity : has resources
+    TaskEntity "0..*" -- "0..1" TaskEntity : parent_task
+    SprintEntity "1" -- "*" TaskEntity : contains
+    PurposeEntity "1" -- "*" TaskEntity : aligns with
+    ProjectEntity "1" -- "*" TaskEntity : tracks
+    ProjectEntity "1" -- "*" ProjectMemberEntity : has members
+    UserEntity "1" -- "*" ProjectMemberEntity : participates as
+    ProjectEntity "1" -- "*" SprintEntity : divides into
+    ProjectEntity "1" -- "*" PurposeEntity : defines
+
     TaskService ..> TaskEntity
     ProjectService ..> ProjectEntity
     AIExtractionService ..> ProjectEntity
     SQLServerTaskRepository ..> TaskEntity
     SQLServerTaskRepository ..> ProjectEntity
     SQLServerUserRepository ..> UserEntity
+    SQLServerUserRepository ..> ProjectMemberEntity
     AuthService ..> UserEntity
 ```
 
