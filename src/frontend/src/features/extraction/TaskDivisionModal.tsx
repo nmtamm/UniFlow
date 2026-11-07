@@ -134,19 +134,19 @@ function AllocationView() {
             <div className="cap-name">
               <Avatar member={m} />
               <span>
-                {m.name} ({m.focus})
+                {m.name} {(m as any).focus ? `(${(m as any).focus})` : ''}
               </span>
-              <span className="cap-score">{m.skillFit}% match</span>
+              <span className="cap-score">{(m as any).skillFit ?? 100}% match</span>
             </div>
             <div className="row" style={{ gap: 4 }}>
-              {m.skills.map((skill) => (
+              {((m as any).skills ?? []).map((skill: string) => (
                 <span key={skill} className="cap-skill">
                   {skill}
                 </span>
               ))}
             </div>
             <div className="cap-velocity">
-              <span>Velocity: {m.velocity}%</span>
+              <span>Velocity: {(m as any).velocity ?? 100}%</span>
               <span style={{ color: 'var(--primary)' }}>{activeLoad(m.id)} active tasks</span>
             </div>
           </div>
@@ -232,7 +232,7 @@ function FeedbackView({
         {visible.length === 0 && <EmptyState>No feedback yet.</EmptyState>}
         {visible.map((item) => {
           const author = memberOf(item.memberId);
-          const label = `${author?.name ?? 'Member'} (${author?.focus ?? 'Member'})`;
+          const label = `${author?.name ?? 'Member'} ${(author as any)?.focus ? `(${(author as any).focus})` : ''}`;
           if (item.status === 'adjustment_requested') {
             return (
               <div

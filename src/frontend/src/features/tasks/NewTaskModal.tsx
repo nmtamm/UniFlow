@@ -434,7 +434,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
                   {mode === 'project' && isManagerOfTarget ? (
                     targetProjectMembers.map((m) => (
                       <option key={m.id} value={m.id}>
-                        {m.name} ({m.focus} · {m.defaultRole})
+                        {m.name} ({m.fullName})
                       </option>
                     ))
                   ) : (

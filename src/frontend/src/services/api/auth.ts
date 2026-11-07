@@ -1,32 +1,36 @@
-import { db, nextId } from '@/services/mock';
+import { db } from '@/services/mock';
 import type { Member, Role, Session } from '@/types';
-import { initialsFor, validateName, validateNewPassword } from '@/utils/account';
-import { fail, respond } from './client';
+import { validateNewPassword } from '@/utils/account';
+import { request, respond, fail } from './client';
+
+// =============================================================================
+// KHỐI 1: TYPES & INTERFACES
+// =============================================================================
 
 export interface LoginInput {
   username: string;
-  email?: string;
   password: string;
-  role?: Role;
 }
 
 export interface RegisterInput {
-  /** The User record's `name`; it is also what the person signs in with. */
   name: string;
   password: string;
-  email?: string;
-  role?: Role;
+  full_name: string;
 }
 
-/** The User record as the client sees it: the password never leaves the server. */
 export interface Account {
   id: string;
-  name: string;
+  full_name: string;
 }
 
 export interface UpdateProfileInput {
-  userId: string;
-  name: string;
+  id: string;
+  full_name: string;
+}
+
+export interface ResetPasswordInput {
+  username: string;
+  new_password: string;
 }
 
 export interface ChangePasswordInput {
@@ -40,101 +44,88 @@ export interface DeleteAccountInput {
   password: string;
 }
 
-const DEMO_MEMBER: Record<Role, string> = { manager: 'u_tam', member: 'u_anh' };
-
-function findMember(identifier: string): Member | undefined {
-  const id = identifier.trim().replace(/^@/, '').toLowerCase();
-  if (!id) return undefined;
-  return db.members.find(
-    (m) =>
-      m.handle.replace(/^@/, '').toLowerCase() === id ||
-      m.id.toLowerCase() === id ||
-      m.name.toLowerCase() === id ||
-      m.fullName.toLowerCase() === id ||
-      m.email.toLowerCase() === id ||
-      m.email.split('@')[0]?.toLowerCase() === id,
-  );
+// Phản hồi trực tiếp từ Backend FastAPI (/api/auth/login & /api/auth/register)
+interface AuthBackendResponse {
+  user: Member;
 }
 
-/** Names sign people in, so two accounts cannot share one. */
-function nameTaken(name: string, exceptId?: string): boolean {
-  const other = findMember(name);
-  return !!other && other.id !== exceptId;
+// =============================================================================
+// KHỐI 2: AUTHENTICATION APIs (Nối trực tiếp Backend FastAPI)
+// =============================================================================
+
+/** Đăng nhập tài khoản qua Backend */
+export async function login(input: LoginInput): Promise<Session> {
+  const data = await request<AuthBackendResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      username: input.username,
+      password: input.password,
+    }),
+  });
+
+  return {
+    member: data.user,
+    role: 'member',
+  };
 }
 
-function memberById(userId: string): Member | undefined {
-  return db.members.find((m) => m.id === userId);
+/** Đăng ký tài khoản mới qua Backend */
+export async function register(input: RegisterInput): Promise<Session> {
+  const data = await request<AuthBackendResponse>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: input.name,
+      password: input.password,
+      full_name: input.full_name,
+    }),
+  });
+
+  return {
+    member: data.user,
+    role: 'member',
+  };
 }
 
-export function login(input: LoginInput): Promise<Session> {
-  const member = findMember(input.username || input.email || '');
-  if (!member) return fail('No UniFlow account uses this name.');
-  if (!input.password) return fail('Enter your password.');
-  if (db.passwords[member.id] !== input.password) return fail('That password is not correct.');
-  const role = input.role ?? member.defaultRole ?? 'member';
-  return respond({ member, role });
-}
-
-/** One-click sign-in for the two demo personas. */
+/** Đăng nhập nhanh một chạm cho các tài khoản Demo trên giao diện */
 export function loginAsDemo(role: Role): Promise<Session> {
   const member = memberById(DEMO_MEMBER[role]);
   if (!member) return fail('This demo account was deleted. Reload the page to restore it.');
   return respond({ member, role });
 }
 
-export function register(input: RegisterInput): Promise<Session> {
-  const nameError = validateName(input.name);
-  if (nameError) return fail(nameError);
-  const passwordError = validateNewPassword(input.password);
-  if (passwordError) return fail(passwordError);
+/** Đặt lại mật khẩu khi quên qua Backend */
+export async function resetPassword(input: ResetPasswordInput): Promise<{ message: string }> {
+  const data = await request<{ message: string }>('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 
-  const name = input.name.trim();
-  if (nameTaken(name)) return fail('An account with this name already exists.');
-
-  const role: Role = input.role ?? 'member';
-  const slug = name.toLowerCase().replace(/[^a-z0-9]+/g, '_');
-  const member: Member = {
-    id: nextId('u_'),
-    name,
-    fullName: name,
-    email: input.email?.trim() || `${slug}@workspace.local`,
-    handle: `@${slug}`,
-    initials: initialsFor(name),
-    avatarColor: '#4361EE',
-    focus: role === 'manager' ? 'Manager' : 'Member',
-    skills: [],
-    strongPurposes: [],
-    velocity: 0,
-    skillFit: 0,
-    defaultRole: role,
-  };
-  db.members.push(member);
-  db.passwords[member.id] = input.password;
-  for (const ids of Object.values(db.projectMembers)) ids.push(member.id);
-  return respond({ member, role });
+  return data;
 }
+
+// =============================================================================
+// KHỐI 3: ACCOUNT MANAGEMENT APIs (Tạm thời giữ Mock)
+// =============================================================================
 
 export function getAccount(userId: string): Promise<Account> {
   const member = memberById(userId);
   if (!member) return fail('This account no longer exists.');
-  return respond({ id: member.id, name: member.name });
+  return respond({ id: member.id, full_name: member.fullName || member.name });
 }
 
-/** Renames the account; returns the updated member so the session can be refreshed. */
-export function updateProfile(input: UpdateProfileInput): Promise<Member> {
-  const member = memberById(input.userId);
-  if (!member) return fail('This account no longer exists.');
-  const nameError = validateName(input.name);
-  if (nameError) return fail(nameError);
-  const name = input.name.trim();
-  if (nameTaken(name, member.id)) return fail('Another account already uses this name.');
+/** Đổi họ và tên qua Backend */
+export async function updateProfile(input: UpdateProfileInput): Promise<Member> {
+  const updatedMember = await request<Member>(`/api/auth/profile/${input.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      full_name: input.full_name,
+    }),
+  });
 
-  member.name = name;
-  member.fullName = name;
-  member.initials = initialsFor(name);
-  return respond(member);
+  return updatedMember;
 }
 
+/** Đổi mật khẩu */
 export function changePassword(input: ChangePasswordInput): Promise<{ changed: true }> {
   if (!memberById(input.userId)) return fail('This account no longer exists.');
   if (db.passwords[input.userId] !== input.currentPassword) {
@@ -149,10 +140,7 @@ export function changePassword(input: ChangePasswordInput): Promise<{ changed: t
   return respond({ changed: true });
 }
 
-/**
- * Removes the account and its project memberships. Tasks stay on the board; reassigning them
- * is left to the backend's data-access rules.
- */
+/** Xóa tài khoản */
 export function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
   if (!memberById(input.userId)) return fail('This account no longer exists.');
   if (db.passwords[input.userId] !== input.password) {
@@ -166,3 +154,17 @@ export function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: tru
   delete db.passwords[input.userId];
   return respond({ deleted: true });
 }
+
+// =============================================================================
+// KHỐI 4: MOCK HELPER FUNCTIONS (Phục vụ tạm thời cho Khối 3)
+// =============================================================================
+
+const DEMO_MEMBER: Record<Role, string> = { manager: 'u_tam', member: 'u_anh' };
+
+function memberById(userId: string): Member | undefined {
+  return db.members.find((m) => m.id === userId);
+}
+
+
+
+

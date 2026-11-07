@@ -1,6 +1,7 @@
 .venv/
 .env
 draft/
+__pycache__/
 
 # Local agent skills and instructions
 .agents/

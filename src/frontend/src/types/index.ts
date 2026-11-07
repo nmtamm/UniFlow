@@ -28,19 +28,8 @@ export interface Member {
   id: string;
   name: string;
   fullName: string;
-  email: string;
-  handle: string;
   initials: string;
-  /** Avatar background; part of the member's profile data. */
   avatarColor: string;
-  /** Short focus label, e.g. "HCI" or "QA". */
-  focus: string;
-  skills: string[];
-  /** Purposes this member is the best fit for; used by AI auto-assign. */
-  strongPurposes: string[];
-  velocity: number;
-  skillFit: number;
-  defaultRole: Role;
 }
 
 export interface Session {

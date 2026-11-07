@@ -34,7 +34,7 @@ export function listProjectRoles(): Promise<Record<ProjectId, Record<string, Rol
 function participants(): DetectedParticipant[] {
   return db.crawlParticipants.map(({ memberId, note }) => {
     const member = db.members.find((m) => m.id === memberId)!;
-    return { member, detectedNote: note, suggestedRole: member.defaultRole };
+    return { member, detectedNote: note, suggestedRole: (member as any).defaultRole ?? 'member' };
   });
 }
 

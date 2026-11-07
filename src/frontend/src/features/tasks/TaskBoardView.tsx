@@ -91,7 +91,7 @@ export function TaskBoardView() {
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
-                    {m.defaultRole === 'manager' ? ' (Manager)' : ''}
+                    {(m as any).defaultRole === 'manager' ? ' (Manager)' : ''}
                   </option>
                 ))}
               </>

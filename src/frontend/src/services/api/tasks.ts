@@ -88,9 +88,9 @@ export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
   if (assigneeId === 'AUTO') {
     const projectMemberIds = db.projectMembers[input.projectId] ?? [];
     const best = db.members.find(
-      (m) => projectMemberIds.includes(m.id) && m.strongPurposes.includes(input.purpose),
+      (m) => projectMemberIds.includes(m.id) && (m as any).strongPurposes?.includes(input.purpose),
     );
-    assigneeId = best?.id ?? db.members.find((m) => m.defaultRole === 'manager')!.id;
+    assigneeId = best?.id ?? (db.members.find((m) => (m as any).defaultRole === 'manager') ?? db.members[0]).id;
   }
   const task: Task = {
     id: nextId(input.isPersonal ? 'SELF-' : 'TASK-'),
@@ -114,7 +114,7 @@ export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
   const creatorId =
     input.actorId ??
     projectManagers[0] ??
-    db.members.find((m) => m.defaultRole === 'manager')?.id ??
+    db.members.find((m) => (m as any).defaultRole === 'manager')?.id ??
     'u_tam';
   const isSelfAssignment = assigneeId === creatorId;
   const requiresConfirmation = !input.isPersonal && !isSelfAssignment;

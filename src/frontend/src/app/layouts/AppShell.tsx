@@ -7,6 +7,7 @@ import { GestureMonitorCard, useInboxUnreadCount } from '@/features/notification
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
+import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
 import { ModalsProvider } from '../providers/ModalsProvider';
 import { ProjectScopeProvider } from '../providers/ProjectScopeProvider';
@@ -24,6 +25,7 @@ export function AppShell() {
 
 function ShellLayout() {
   const { isManager, member } = useRole();
+  const { signOut } = useSession();
   const { label } = useProjectScope();
   const showToast = useToast();
   const navigate = useNavigate();
@@ -32,12 +34,9 @@ function ShellLayout() {
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 
-  // The logout page ends the session, so the protected routes don't redirect first.
   const logOut = () => {
-    navigate('/logged-out', {
-      replace: true,
-      state: { name: member.name, role: isManager ? 'Manager' : 'Member', project: label },
-    });
+    signOut();
+    navigate('/login', { replace: true });
     showToast('You have been logged out safely.', 'info');
   };
 

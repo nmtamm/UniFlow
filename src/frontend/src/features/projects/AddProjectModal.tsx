@@ -212,7 +212,7 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
                     <div className="participant-name">
                       {member.fullName}{' '}
                       <span className="text-muted" style={{ fontSize: 11 }}>
-                        ({member.handle})
+                        (@{member.name})
                       </span>
                     </div>
                     <div className="text-muted" style={{ fontSize: 11 }}>

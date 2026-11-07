@@ -11,7 +11,7 @@ export function ProfileCard() {
   const { data: account } = useAccount(member.id);
   const update = useUpdateProfile();
   const showToast = useToast();
-  const savedName = account?.name ?? member.name;
+  const savedName = account?.full_name ?? member.fullName ?? member.name;
   const [name, setName] = useState(savedName);
   const [error, setError] = useState<string | null>(null);
   const [lastSaved, setLastSaved] = useState(savedName);
@@ -29,7 +29,7 @@ export function ProfileCard() {
     event.preventDefault();
     const problem = validateName(name);
     setError(problem);
-    if (!problem) update.mutate({ userId, name: name.trim() });
+    if (!problem) update.mutate({ id: userId, full_name: name.trim() });
   };
 
   const copyId = async () => {
