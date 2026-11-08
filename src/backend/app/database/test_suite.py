@@ -5,8 +5,8 @@ from .database_connection import get_db_connection
 class DatabaseTestSuite:
     """
     Comprehensive test suite for UniFlowDB:
-    - Verifies schema existence for all 10 ERD tables.
-    - Tests positive operational flows (User, Project, Sprint, Purpose, Task, Subtasks, Notifications, Reminders).
+    - Verifies schema existence for all 12 ERD tables.
+    - Tests positive operational flows (User, Role, Project, Sprint, Purpose, Task, AssignmentFeedback, Notifications, Reminders).
     - Tests negative constraint enforcement (Foreign Keys, CHECK constraints, NOT NULL, PK uniqueness, deletion blocks).
     - Every test uses transaction rollback so the database remains unchanged.
     """
@@ -45,20 +45,20 @@ class DatabaseTestSuite:
             self.test_valid_user_insert(conn)
             self.test_valid_project_and_membership(conn)
             self.test_valid_sprint_and_purpose(conn)
-            self.test_valid_task_with_subtask(conn)
+            self.test_valid_task_with_subtask_and_feedback(conn)
             self.test_valid_task_statuses(conn)
             self.test_valid_notification_and_reminder(conn)
 
             # Group 3: Negative Tests (Database Must Enforce Constraints)
             print("\n--- 3. Negative Tests (Database Must Enforce Constraints) ---")
-            self.test_fail_foreign_key_project_manager(conn)
+            self.test_fail_foreign_key_project_member_role(conn)
             self.test_fail_foreign_key_task_user(conn)
             self.test_fail_invalid_task_status(conn)
             self.test_fail_invalid_notification_status(conn)
             self.test_fail_invalid_reminder_response(conn)
             self.test_fail_null_constraint_user(conn)
             self.test_fail_duplicate_project_member_key(conn)
-            self.test_fail_delete_user_with_referenced_project(conn)
+            self.test_fail_delete_role_in_use(conn)
 
         finally:
             conn.close()
@@ -75,6 +75,7 @@ class DatabaseTestSuite:
     def test_tables_exist(self, conn):
         expected_tables = {
             "User",
+            "Role",
             "Project",
             "Project_Member",
             "Sprint",
@@ -84,6 +85,7 @@ class DatabaseTestSuite:
             "Notification",
             "Notification_User",
             "Reminder",
+            "AssignmentFeedback",
         }
         cursor = conn.cursor()
         cursor.execute("""
@@ -94,7 +96,7 @@ class DatabaseTestSuite:
         actual_tables = {row[0] for row in cursor.fetchall()}
         missing = expected_tables - actual_tables
         self.assert_test(
-            "All 10 ERD tables exist in database",
+            "All 12 ERD tables exist in database",
             len(missing) == 0,
             f"Missing tables: {missing}",
         )
@@ -107,8 +109,8 @@ class DatabaseTestSuite:
         try:
             cursor = conn.cursor()
             cursor.execute("""
-                INSERT INTO [User] ([name], [password]) 
-                VALUES ('Test User A', 'secure_hash_123');
+                INSERT INTO [User] ([user_name], [password], [fullname]) 
+                VALUES ('test_user_a', 'secure_hash_123', 'Test User A');
             """)
             cursor.execute("SELECT @@IDENTITY;")
             user_id = cursor.fetchone()[0]
@@ -124,28 +126,33 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Mgr User', 'pw');")
+            # Insert standard Role if not present or create test role
+            cursor.execute("INSERT INTO [Role] ([name]) VALUES ('manager_test');")
+            cursor.execute("SELECT @@IDENTITY;")
+            role_id = cursor.fetchone()[0]
+
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('mgr_user', 'pw', 'Manager User');")
             cursor.execute("SELECT @@IDENTITY;")
             mgr_id = cursor.fetchone()[0]
 
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Member User', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('member_user', 'pw', 'Member User');")
             cursor.execute("SELECT @@IDENTITY;")
             member_id = cursor.fetchone()[0]
 
-            cursor.execute(f"""
-                INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) 
-                VALUES ('Project Alpha', 'srv_123', 'Discord', {mgr_id});
+            cursor.execute("""
+                INSERT INTO [Project] ([name], [server_id], [platform]) 
+                VALUES ('Project Alpha', 'srv_123', 'Discord');
             """)
             cursor.execute("SELECT @@IDENTITY;")
             proj_id = cursor.fetchone()[0]
 
             cursor.execute(f"""
-                INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id]) 
-                VALUES ({proj_id}, {member_id}, 'discord_member_acc');
+                INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id]) 
+                VALUES ({proj_id}, {member_id}, 'discord_member_acc', {role_id});
             """)
-            self.assert_test("Valid Project and Project_Member insertion", True)
+            self.assert_test("Valid Project and Project_Member insertion with Role", True)
         except Exception as e:
-            self.assert_test("Valid Project and Project_Member insertion", False, str(e))
+            self.assert_test("Valid Project and Project_Member insertion with Role", False, str(e))
         finally:
             conn.rollback()
             conn.autocommit = True
@@ -154,15 +161,15 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('U1', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('u1', 'pw', 'User One');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P1', 's1', 'Telegram', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P1', 's1', 'Telegram');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Sprint] ([name], [project_id]) VALUES ('Sprint 1', {p_id});")
+            cursor.execute(f"INSERT INTO [Sprint] ([name], [start_date], [end_date], [project_id]) VALUES ('Sprint 1', GETDATE(), DATEADD(day, 7, GETDATE()), {p_id});")
             cursor.execute(f"INSERT INTO [Purpose] ([description], [project_id]) VALUES ('Frontend', {p_id});")
             self.assert_test("Valid Sprint and Purpose foreign key linking", True)
         except Exception as e:
@@ -171,37 +178,43 @@ class DatabaseTestSuite:
             conn.rollback()
             conn.autocommit = True
 
-    def test_valid_task_with_subtask(self, conn):
+    def test_valid_task_with_subtask_and_feedback(self, conn):
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Dev', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('dev_u', 'pw', 'Dev User');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
             # Parent task
             cursor.execute(f"""
-                INSERT INTO [Task] ([description], [status], [user_id], [project_id])
-                VALUES ('Parent Task', 'on-going', {u_id}, {p_id});
+                INSERT INTO [Task] ([description], [assigned_time], [due_date], [status], [user_id], [project_id])
+                VALUES ('Parent Task', GETDATE(), DATEADD(day, 3, GETDATE()), 'on-going', {u_id}, {p_id});
             """)
             cursor.execute("SELECT @@IDENTITY;")
             parent_task_id = cursor.fetchone()[0]
 
             # Subtask linking to parent task
             cursor.execute(f"""
-                INSERT INTO [Task] ([description], [status], [parent_task_id], [user_id], [project_id])
-                VALUES ('Child Subtask', 'to-do', {parent_task_id}, {u_id}, {p_id});
+                INSERT INTO [Task] ([description], [assigned_time], [due_date], [status], [parent_task_id], [user_id], [project_id])
+                VALUES ('Child Subtask', GETDATE(), DATEADD(day, 2, GETDATE()), 'to-do', {parent_task_id}, {u_id}, {p_id});
             """)
             cursor.execute("SELECT @@IDENTITY;")
             subtask_id = cursor.fetchone()[0]
 
-            self.assert_test("Self-referencing Task (parent_task_id -> Task.id)", subtask_id is not None)
+            # Assignment Feedback
+            cursor.execute(f"""
+                INSERT INTO [AssignmentFeedback] ([task_id], [member_feedback], [manager_response])
+                VALUES ({parent_task_id}, 'Working on architecture', 'Proceed with caution');
+            """)
+
+            self.assert_test("Self-referencing Task & AssignmentFeedback insertion", subtask_id is not None)
         except Exception as e:
-            self.assert_test("Self-referencing Task (parent_task_id -> Task.id)", False, str(e))
+            self.assert_test("Self-referencing Task & AssignmentFeedback insertion", False, str(e))
         finally:
             conn.rollback()
             conn.autocommit = True
@@ -210,22 +223,22 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Dev', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('status_usr', 'pw', 'Status User');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
-            for status in ['to-do', 'on-going', 'in-review', 'done']:
+            for status in ['pending-accept', 'to-do', 'on-going', 'in-review', 'done']:
                 cursor.execute(f"""
-                    INSERT INTO [Task] ([description], [status], [user_id], [project_id])
-                    VALUES ('Task for {status}', '{status}', {u_id}, {p_id});
+                    INSERT INTO [Task] ([description], [assigned_time], [due_date], [status], [user_id], [project_id])
+                    VALUES ('Task for {status}', GETDATE(), DATEADD(day, 5, GETDATE()), '{status}', {u_id}, {p_id});
                 """)
-            self.assert_test("All 4 valid Task status values ('to-do', 'on-going', 'in-review', 'done')", True)
+            self.assert_test("All 5 valid Task status values ('pending-accept', 'to-do', 'on-going', 'in-review', 'done')", True)
         except Exception as e:
-            self.assert_test("All 4 valid Task status values", False, str(e))
+            self.assert_test("All 5 valid Task status values", False, str(e))
         finally:
             conn.rollback()
             conn.autocommit = True
@@ -234,27 +247,27 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Dev', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('notif_usr', 'pw', 'Notif User');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Task] ([description], [user_id], [project_id]) VALUES ('Task 1', {u_id}, {p_id});")
+            cursor.execute(f"INSERT INTO [Task] ([description], [assigned_time], [due_date], [user_id], [project_id]) VALUES ('Task 1', GETDATE(), DATEADD(day, 2, GETDATE()), {u_id}, {p_id});")
             cursor.execute("SELECT @@IDENTITY;")
             t_id = cursor.fetchone()[0]
 
             # Notification and Notification_User
-            cursor.execute(f"INSERT INTO [Notification] ([content], [project_id], [task_id]) VALUES ('Notice', {p_id}, {t_id});")
+            cursor.execute(f"INSERT INTO [Notification] ([content], [date], [project_id], [task_id]) VALUES ('Notice', GETDATE(), {p_id}, {t_id});")
             cursor.execute("SELECT @@IDENTITY;")
             n_id = cursor.fetchone()[0]
 
             cursor.execute(f"INSERT INTO [Notification_User] ([notification_id], [user_id], [status]) VALUES ({n_id}, {u_id}, 'unread');")
 
             # Reminder with valid response ('Yes')
-            cursor.execute(f"INSERT INTO [Reminder] ([content], [response], [user_id], [task_id]) VALUES ('Remind', 'Yes', {u_id}, {t_id});")
+            cursor.execute(f"INSERT INTO [Reminder] ([content], [date], [response], [user_id], [task_id]) VALUES ('Remind', GETDATE(), 'Yes', {u_id}, {t_id});")
 
             self.assert_test("Valid Notification_User and Reminder with allowed enum values", True)
         except Exception as e:
@@ -266,17 +279,25 @@ class DatabaseTestSuite:
     # -------------------------------------------------------------------------
     # Group 3: Negative Tests (Expect Errors)
     # -------------------------------------------------------------------------
-    def test_fail_foreign_key_project_manager(self, conn):
+    def test_fail_foreign_key_project_member_role(self, conn):
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("""
-                INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) 
-                VALUES ('Ghost Project', 'srv_err', 'Discord', 999999);
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('u_err', 'pw', 'Err User');")
+            cursor.execute("SELECT @@IDENTITY;")
+            u_id = cursor.fetchone()[0]
+
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('Ghost Project', 'srv_err', 'Discord');")
+            cursor.execute("SELECT @@IDENTITY;")
+            p_id = cursor.fetchone()[0]
+
+            cursor.execute(f"""
+                INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id]) 
+                VALUES ({p_id}, {u_id}, 'acc_1', 999999);
             """)
-            self.assert_test("Reject Project with non-existent manager_id (FK violation)", False, "Should have failed FK constraint!")
+            self.assert_test("Reject Project_Member with non-existent role_id (FK violation)", False, "Should have failed FK constraint!")
         except (pyodbc.IntegrityError, pyodbc.ProgrammingError):
-            self.assert_test("Reject Project with non-existent manager_id (FK violation)", True)
+            self.assert_test("Reject Project_Member with non-existent role_id (FK violation)", True)
         finally:
             conn.rollback()
             conn.autocommit = True
@@ -285,17 +306,13 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Valid User', 'pw');")
-            cursor.execute("SELECT @@IDENTITY;")
-            u_id = cursor.fetchone()[0]
-
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
             cursor.execute(f"""
-                INSERT INTO [Task] ([description], [user_id], [project_id]) 
-                VALUES ('Invalid Task', 999999, {p_id});
+                INSERT INTO [Task] ([description], [assigned_time], [due_date], [status], [user_id], [project_id]) 
+                VALUES ('Invalid Task', GETDATE(), DATEADD(day, 1, GETDATE()), 'to-do', 999999, {p_id});
             """)
             self.assert_test("Reject Task with non-existent user_id (FK violation)", False, "Should have failed FK constraint!")
         except (pyodbc.IntegrityError, pyodbc.ProgrammingError):
@@ -308,17 +325,17 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Dev', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('dev_s', 'pw', 'Dev Status');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
             cursor.execute(f"""
-                INSERT INTO [Task] ([description], [status], [user_id], [project_id]) 
-                VALUES ('Bad Status Task', 'in-progress', {u_id}, {p_id});
+                INSERT INTO [Task] ([description], [assigned_time], [due_date], [status], [user_id], [project_id]) 
+                VALUES ('Bad Status Task', GETDATE(), DATEADD(day, 1, GETDATE()), 'in-progress', {u_id}, {p_id});
             """)
             self.assert_test("Reject invalid Task status 'in-progress' (CHECK constraint)", False, "Should have failed CHECK constraint!")
         except (pyodbc.IntegrityError, pyodbc.ProgrammingError):
@@ -331,15 +348,15 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Dev', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('notif_fail', 'pw', 'Notif Fail');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Notification] ([content], [project_id]) VALUES ('Notice', {p_id});")
+            cursor.execute(f"INSERT INTO [Notification] ([content], [date], [project_id]) VALUES ('Notice', GETDATE(), {p_id});")
             cursor.execute("SELECT @@IDENTITY;")
             n_id = cursor.fetchone()[0]
 
@@ -358,21 +375,21 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Dev', 'pw');")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('rem_fail', 'pw', 'Rem Fail');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Task] ([description], [user_id], [project_id]) VALUES ('Task', {u_id}, {p_id});")
+            cursor.execute(f"INSERT INTO [Task] ([description], [assigned_time], [due_date], [user_id], [project_id]) VALUES ('Task', GETDATE(), DATEADD(day, 1, GETDATE()), {u_id}, {p_id});")
             cursor.execute("SELECT @@IDENTITY;")
             t_id = cursor.fetchone()[0]
 
             cursor.execute(f"""
-                INSERT INTO [Reminder] ([content], [response], [user_id], [task_id]) 
-                VALUES ('Check', 'Maybe', {u_id}, {t_id});
+                INSERT INTO [Reminder] ([content], [date], [response], [user_id], [task_id]) 
+                VALUES ('Check', GETDATE(), 'Maybe', {u_id}, {t_id});
             """)
             self.assert_test("Reject invalid Reminder response 'Maybe' (CHECK constraint)", False, "Should have failed CHECK constraint!")
         except (pyodbc.IntegrityError, pyodbc.ProgrammingError):
@@ -385,10 +402,10 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES (NULL, 'some_pw');")
-            self.assert_test("Reject User with NULL name (NOT NULL constraint)", False, "Should have failed NOT NULL constraint!")
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES (NULL, 'some_pw', 'Null Name');")
+            self.assert_test("Reject User with NULL user_name (NOT NULL constraint)", False, "Should have failed NOT NULL constraint!")
         except (pyodbc.IntegrityError, pyodbc.ProgrammingError):
-            self.assert_test("Reject User with NULL name (NOT NULL constraint)", True)
+            self.assert_test("Reject User with NULL user_name (NOT NULL constraint)", True)
         finally:
             conn.rollback()
             conn.autocommit = True
@@ -397,16 +414,20 @@ class DatabaseTestSuite:
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Dev', 'pw');")
+            cursor.execute("INSERT INTO [Role] ([name]) VALUES ('member_test');")
+            cursor.execute("SELECT @@IDENTITY;")
+            role_id = cursor.fetchone()[0]
+
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('dup_usr', 'pw', 'Dup User');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('P', 's', 'Discord', {u_id});")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('P', 's', 'Discord');")
             cursor.execute("SELECT @@IDENTITY;")
             p_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id]) VALUES ({p_id}, {u_id}, 'acc_1');")
-            cursor.execute(f"INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id]) VALUES ({p_id}, {u_id}, 'acc_2');")
+            cursor.execute(f"INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id]) VALUES ({p_id}, {u_id}, 'acc_1', {role_id});")
+            cursor.execute(f"INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id]) VALUES ({p_id}, {u_id}, 'acc_2', {role_id});")
             self.assert_test("Reject duplicate primary key in Project_Member (PK violation)", False, "Should have failed PK uniqueness!")
         except (pyodbc.IntegrityError, pyodbc.ProgrammingError):
             self.assert_test("Reject duplicate primary key in Project_Member (PK violation)", True)
@@ -414,19 +435,28 @@ class DatabaseTestSuite:
             conn.rollback()
             conn.autocommit = True
 
-    def test_fail_delete_user_with_referenced_project(self, conn):
+    def test_fail_delete_role_in_use(self, conn):
         conn.autocommit = False
         try:
             cursor = conn.cursor()
-            cursor.execute("INSERT INTO [User] ([name], [password]) VALUES ('Manager User', 'pw');")
+            cursor.execute("INSERT INTO [Role] ([name]) VALUES ('protected_role');")
+            cursor.execute("SELECT @@IDENTITY;")
+            role_id = cursor.fetchone()[0]
+
+            cursor.execute("INSERT INTO [User] ([user_name], [password], [fullname]) VALUES ('role_usr', 'pw', 'Role User');")
             cursor.execute("SELECT @@IDENTITY;")
             u_id = cursor.fetchone()[0]
 
-            cursor.execute(f"INSERT INTO [Project] ([name], [server_id], [platform], [manager_id]) VALUES ('Protected Project', 's', 'Discord', {u_id});")
-            cursor.execute(f"DELETE FROM [User] WHERE [id] = {u_id};")
-            self.assert_test("Block deleting User when referenced as Project manager (FK conflict)", False, "Should have failed FK deletion conflict!")
+            cursor.execute("INSERT INTO [Project] ([name], [server_id], [platform]) VALUES ('Project Role', 's', 'Discord');")
+            cursor.execute("SELECT @@IDENTITY;")
+            p_id = cursor.fetchone()[0]
+
+            cursor.execute(f"INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id]) VALUES ({p_id}, {u_id}, 'acc', {role_id});")
+
+            cursor.execute(f"DELETE FROM [Role] WHERE [id] = {role_id};")
+            self.assert_test("Block deleting Role when referenced in Project_Member (FK conflict)", False, "Should have failed FK deletion conflict!")
         except (pyodbc.IntegrityError, pyodbc.ProgrammingError):
-            self.assert_test("Block deleting User when referenced as Project manager (FK conflict)", True)
+            self.assert_test("Block deleting Role when referenced in Project_Member (FK conflict)", True)
         finally:
             conn.rollback()
             conn.autocommit = True

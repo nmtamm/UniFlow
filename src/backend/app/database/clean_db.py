@@ -7,10 +7,10 @@ load_dotenv()
 
 def _get_connection():
     """Establishes connection to the target database."""
-    server = os.getenv("SERVER")
+    server = os.getenv("SERVER", "100.108.72.65,1433")
     database = os.getenv("DATABASE", "UniFlowDB")
-    uid = os.getenv("UID")
-    pwd = os.getenv("PWD")
+    uid = os.getenv("UID", "sa")
+    pwd = os.getenv("PWD", "Minhtam01@")
 
     if not all([server, uid, pwd]):
         raise ValueError("Missing database connection credentials in environment.")
@@ -28,7 +28,7 @@ def _get_connection():
 
 def clean_database(reseed_identities: bool = True):
     """
-    Deletes all records from all 10 tables in reverse dependency order,
+    Deletes all records from all 12 UniFlow tables in reverse dependency order,
     preserving table structures and optionally resetting auto-increment IDs to 1.
     """
     db_name = os.getenv("DATABASE", "UniFlowDB")
@@ -41,8 +41,9 @@ def clean_database(reseed_identities: bool = True):
         # Step 1: Break self-referencing foreign keys on Task
         cursor.execute("UPDATE [Task] SET [parent_task_id] = NULL;")
 
-        # Step 2: Delete data in proper dependency order
+        # Step 2: Delete data in proper dependency order across all 12 tables
         deletion_order = [
+            "AssignmentFeedback",
             "Reminder",
             "Notification_User",
             "Notification",
@@ -52,6 +53,7 @@ def clean_database(reseed_identities: bool = True):
             "Sprint",
             "Project_Member",
             "Project",
+            "Role",
             "User",
         ]
 
@@ -59,10 +61,11 @@ def clean_database(reseed_identities: bool = True):
             cursor.execute(f"DELETE FROM [{table}];")
             print(f"  [x] Cleared table: {table}")
 
-        # Step 3: Reseed auto-increment IDENTITY columns back to start
+        # Step 3: Reseed auto-increment IDENTITY columns back to start (tables with IDENTITY)
         if reseed_identities:
             identity_tables = [
                 "User",
+                "Role",
                 "Project",
                 "Sprint",
                 "Purpose",
@@ -70,6 +73,7 @@ def clean_database(reseed_identities: bool = True):
                 "Resource",
                 "Notification",
                 "Reminder",
+                "AssignmentFeedback",
             ]
             for table in identity_tables:
                 try:
