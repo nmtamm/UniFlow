@@ -28,7 +28,7 @@ export const PURPOSES = [
   'DevOps & Infrastructure',
 ];
 
-export const members: Member[] = [
+export const members: (Member & Record<string, any>)[] = [
   {
     id: 'u_tam',
     name: 'Minh Tam',

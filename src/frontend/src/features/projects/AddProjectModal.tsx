@@ -1,12 +1,8 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Modal } from '@/components/modals';
 import { Avatar, Button } from '@/components/ui';
-import { useProjectScope } from '@/hooks/useProjectScope';
-import { useToast } from '@/hooks/useToast';
-import { api, queryKeys } from '@/services/api';
 import type { CrawlRequest, CrawlResult, Platform, ProjectId, Role } from '@/types';
-import { discordLogin} from '@/services/api/projects';
+import { serverLogin } from '@/services/api/projects';
 
 interface AddProjectModalProps {
   onClose: () => void;
@@ -14,91 +10,37 @@ interface AddProjectModalProps {
   confirmRolesFor?: ProjectId;
 }
 
-const WINDOWS: Array<{ value: CrawlRequest['window']; label: string }> = [
-  { value: '7d', label: 'Last 7 days (148 messages detected)' },
-  { value: '24h', label: 'Last 24 hours (36 messages detected)' },
-  { value: 'all', label: 'Since channel creation' },
-];
-
 /** Connect a Discord or Telegram channel, crawl it, then confirm the detected roles. */
 export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalProps) {
-  const queryClient = useQueryClient();
-  const showToast = useToast();
-  const { setScope } = useProjectScope();
   const [request, setRequest] = useState<CrawlRequest>({
     platform: 'Discord',
     name: 'CS300_Sprint2_Mobile',
     channel: '#sprint-2-planning',
     window: '7d',
   });
-  const [crawl, setCrawl] = useState<CrawlResult | null>(null);
-  const [roles, setRoles] = useState<Record<string, Role>>({});
-
-  const existing = useQuery({
-    queryKey: ['projects', 'participants', confirmRolesFor],
-    queryFn: () => api.projects.getProjectParticipants(confirmRolesFor!),
-    enabled: Boolean(confirmRolesFor),
-  });
-  const result = confirmRolesFor ? existing.data : crawl;
-
-  const initRoles = (data: CrawlResult) =>
-    setRoles(Object.fromEntries(data.participants.map((p) => [p.member.id, p.suggestedRole])));
-
-  const crawlMutation = useMutation({
-    mutationFn: api.projects.crawlChannel,
-    onSuccess: (data) => {
-      setCrawl(data);
-      initRoles(data);
-      showToast('Messages crawled! Please confirm user roles for detected members.', 'info');
-    },
-  });
-
-  const effectiveRoles = (data: CrawlResult) =>
-    Object.keys(roles).length > 0
-      ? roles
-      : Object.fromEntries(data.participants.map((p) => [p.member.id, p.suggestedRole]));
-
-  const finish = useMutation({
-    mutationFn: async (data: CrawlResult) => {
-      const finalRoles = effectiveRoles(data);
-      if (confirmRolesFor) {
-        await api.projects.confirmRoles(confirmRolesFor, finalRoles);
-        return { roles: finalRoles, projectId: confirmRolesFor };
-      }
-      const project = await api.projects.createProject(request, finalRoles);
-      return { roles: finalRoles, projectId: project.id };
-    },
-    onSuccess: ({ roles: finalRoles, projectId }) => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-      const managers = Object.values(finalRoles).filter((r) => r === 'manager').length;
-      const membersCount = Object.values(finalRoles).length - managers;
-      showToast(
-        `User roles confirmed! Project synced with ${managers} Manager${managers === 1 ? '' : 's'} & ${membersCount} Members.`,
-        'success',
-      );
-      if (!confirmRolesFor) setScope(projectId);
-      onClose();
-    },
-  });
 
   async function onPrimary() {
-    console.log('onPrimary called');
+    console.log('Selected platform:', request.platform);
 
     try {
-      const returned_url = await discordLogin('discord');
+      let returned_url: string | undefined;
+
+      if (request.platform === 'Discord') {
+        returned_url = await serverLogin('discord');
+      }
+      // else if (request.platform === 'Telegram') {
+      //   returned_url = await telegramLogin('telegram');
+      // }
 
       console.log('Returned URL:', returned_url);
 
       if (returned_url) {
-        // open in the curent tab
         window.location.href = returned_url;
       } else {
-        console.error('No URL returned from discordLogin');
+        console.error(`No URL returned from ${request.platform} login`);
       }
-    }
-    catch (error) {
-      console.error('Error during discordLogin:', error);
+    } catch (error) {
+      console.error(`Error during ${request.platform} login:`, error);
     }
   }
 
@@ -127,83 +69,22 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
           <Button
             variant="dark"
             onClick={onPrimary}
-            disabled={
-              crawlMutation.isPending ||
-              finish.isPending ||
-              (confirmRolesFor !== undefined && !result)
-            }
+
           >
-            {result
-              ? confirmRolesFor
-                ? 'Confirm user roles & open project'
-                : 'Confirm user roles & finish →'
-              : crawlMutation.isPending
-                ? 'Crawling…'
-                : 'Crawl messages & detect roles'}
+            Connect Discord / Telegram →
           </Button>
         </>
       }
     >
-      {crawlMutation.error && <div className="form-error">{crawlMutation.error.message}</div>}
-      {finish.error && <div className="form-error">{finish.error.message}</div>}
-
-      {!result && !confirmRolesFor && (
-        <div className="stack">
-          <div>
-            <span className="field-label">Source messaging platform</span>
-            <div className="row">
-              {platformButton('Discord', 'Discord server channel')}
-              {platformButton('Telegram', 'Telegram group chat')}
-            </div>
+      <div className="stack">
+        <div>
+          <span className="field-label">Source messaging platform</span>
+          <div className="row">
+            {platformButton('Discord', 'Discord Server')}
+            {platformButton('Telegram', 'Telegram Group')}
           </div>
         </div>
-      )}
-
-      {confirmRolesFor && !result && <div className="text-muted">Loading participants…</div>}
-
-      {result && (
-        <div className="stack">
-          <div className="check-item done">
-            <span className="check-bullet">✓</span>
-            <div>
-              <strong>Crawl successful!</strong> {result.messageCount} messages analyzed from{' '}
-              {result.channel}.
-              <div className="text-sm" style={{ color: 'var(--ink-secondary)', marginTop: 2 }}>
-                Please confirm the project roles for the {result.participants.length} detected
-                participants before finalizing project setup:
-              </div>
-            </div>
-          </div>
-          <div className="stack-sm">
-            {result.participants.map(({ member, detectedNote, suggestedRole }) => (
-              <div key={member.id} className="participant-row">
-                <div className="row" style={{ gap: 10 }}>
-                  <Avatar member={member} />
-                  <div>
-                    <div className="participant-name">
-                      {member.fullName}{' '}
-                      <span className="text-muted" style={{ fontSize: 11 }}>
-                        ({member.handle})
-                      </span>
-                    </div>
-                    <div className="text-muted" style={{ fontSize: 11 }}>
-                      Detected: {detectedNote}
-                    </div>
-                  </div>
-                </div>
-                <select
-                  aria-label={`Role for ${member.fullName}`}
-                  value={roles[member.id] ?? suggestedRole}
-                  onChange={(e) => setRoles((r) => ({ ...r, [member.id]: e.target.value as Role }))}
-                >
-                  <option value="manager">Manager (Project lead)</option>
-                  <option value="member">Member</option>
-                </select>
-              </div>
-            ))}
-          </div>
-        </div>
-      )}
+      </div>
     </Modal>
   );
 }

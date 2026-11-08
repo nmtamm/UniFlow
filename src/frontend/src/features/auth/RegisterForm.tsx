@@ -8,6 +8,7 @@ import { useSignIn } from './useSignIn';
 export function RegisterForm() {
   const navigate = useNavigate();
   const [name, setName] = useState('');
+  const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [retypePassword, setRetypePassword] = useState('');
   const [localError, setLocalError] = useState<string | null>(null);
@@ -18,10 +19,17 @@ export function RegisterForm() {
     event.preventDefault();
     const error =
       validateName(name) ??
+      (!fullName.trim() ? 'Enter your full name.' : null) ??
       validateNewPassword(password) ??
       (password !== retypePassword ? 'Passwords do not match.' : null);
     setLocalError(error);
-    if (!error) register.mutate({ name: name.trim(), password });
+    if (!error) {
+      register.mutate({
+        name: name.trim(),
+        full_name: fullName.trim(),
+        password,
+      });
+    }
   };
 
   const clearError = () => setLocalError(null);
@@ -54,6 +62,22 @@ export function RegisterForm() {
         <p id="reg-name-hint" className="field-hint">
           You sign in with this name, so it must be unique.
         </p>
+      </div>
+      <div>
+        <label className="field-label" htmlFor="reg-fullname">
+          Full name
+        </label>
+        <input
+          id="reg-fullname"
+          type="text"
+          value={fullName}
+          onChange={(e) => {
+            setFullName(e.target.value);
+            clearError();
+          }}
+          placeholder="e.g. Phan Minh Tâm"
+          required
+        />
       </div>
       <div>
         <label className="field-label" htmlFor="reg-password">

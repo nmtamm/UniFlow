@@ -12,16 +12,8 @@ const mockMember: Member = {
   id: 'm1',
   name: 'Test Member',
   fullName: 'Test Member Full',
-  email: 'test@example.com',
-  handle: '@test',
   initials: 'TM',
   avatarColor: '#123456',
-  focus: 'Dev',
-  skills: ['TypeScript'],
-  strongPurposes: [],
-  velocity: 90,
-  skillFit: 95,
-  defaultRole: 'member',
 };
 
 const mockSession: Session = {

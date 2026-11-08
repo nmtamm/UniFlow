@@ -37,7 +37,7 @@ export function listProjectRoles(): Promise<Record<ProjectId, Record<string, Rol
 function participants(): DetectedParticipant[] {
   return db.crawlParticipants.map(({ memberId, note }) => {
     const member = db.members.find((m) => m.id === memberId)!;
-    return { member, detectedNote: note, suggestedRole: member.defaultRole };
+    return { member, detectedNote: note, suggestedRole: (member as any).defaultRole ?? 'member' };
   });
 }
 
@@ -51,10 +51,10 @@ export function crawlChannel(request: CrawlRequest): Promise<CrawlResult> {
   });
 }
 
-export async function discordLogin(
-  type: string
+export async function serverLogin(
+  platform: string
 ): Promise<string | undefined> {
-  if (type === 'discord') {
+  if (platform === 'discord') {
     try {
       const response = await axios.post(`${API_URL}/discord/login`);
 
@@ -183,4 +183,16 @@ export function confirmRoles(projectId: ProjectId, roles: Record<string, Role>):
     (n) => !(n.action.kind === 'confirm-roles' && n.action.projectId === projectId),
   );
   return respond(undefined);
+}
+
+export async function getRoles(): Promise<any> {
+  try {
+    const response = await axios.get(`${API_URL}/roles`);
+    console.log('getRoles response:', response.data);
+    return respond(response.data.roles);
+  }
+  catch (error) {
+    console.error('getRoles error:', error);
+    return fail('Failed to retrieve roles.');
+  }
 }

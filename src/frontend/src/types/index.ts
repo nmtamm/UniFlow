@@ -1,4 +1,5 @@
 // Shared domain types. Dates are ISO strings: 'YYYY-MM-DD' for due dates.
+export * from './project';
 
 export type Role = 'manager' | 'member';
 
@@ -28,19 +29,8 @@ export interface Member {
   id: string;
   name: string;
   fullName: string;
-  email: string;
-  handle: string;
   initials: string;
-  /** Avatar background; part of the member's profile data. */
   avatarColor: string;
-  /** Short focus label, e.g. "HCI" or "QA". */
-  focus: string;
-  skills: string[];
-  /** Purposes this member is the best fit for; used by AI auto-assign. */
-  strongPurposes: string[];
-  velocity: number;
-  skillFit: number;
-  defaultRole: Role;
 }
 
 export interface Session {
@@ -292,19 +282,3 @@ export interface SalaryProfile {
   justification: string;
 }
 
-export interface SocialAccount {
-  id: string;
-  name?: string;
-  roles?: string[];
-}
-
-export interface Server {
-  id: string;
-  name?: string;
-}
-
-export interface ProjectMember {
-  user_name: string;
-  messaging_account_id: string;
-  role: string;
-}

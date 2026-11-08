@@ -1,15 +1,15 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, PasswordInput } from '@/components/ui';
-import { useToast } from '@/hooks/useToast';
 import { api, type LoginInput } from '@/services/api';
+import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { useSignIn } from './useSignIn';
 
 export function LoginForm() {
   const navigate = useNavigate();
-  const showToast = useToast();
   const [username, setUsername] = useState('minhtam_lead');
   const [password, setPassword] = useState('demo-password');
+  const [forgotOpen, setForgotOpen] = useState(false);
   const signIn = useSignIn((input: LoginInput) => api.auth.login(input));
 
   const onSubmit = (event: FormEvent) => {
@@ -56,7 +56,7 @@ export function LoginForm() {
         <button
           type="button"
           className="auth-link"
-          onClick={() => showToast('Password reset link sent to your student email.', 'info')}
+          onClick={() => setForgotOpen(true)}
         >
           Forgot password?
         </button>
@@ -67,6 +67,8 @@ export function LoginForm() {
       <Button type="submit" variant="green" size="md" block disabled={signIn.isPending}>
         {signIn.isPending ? 'Logging in…' : 'Log in'}
       </Button>
+
+      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
     </form>
   );
 }

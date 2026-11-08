@@ -1,15 +1,15 @@
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import type { Role, SocialAccount, ProjectMember } from '@/types';
+import type { Role, SocialAccount, ProjectMember, BackendRole } from '@/types';
 import { addProject } from '@/services/api/projects';
 
-interface DiscordRoleReviewModalProps {
+interface RoleReviewModalProps {
     serverName?: string;
     serverID: string;
     platform: string;
     members: SocialAccount[];
     usernames: Record<string, string>;
-    roles: Record<string, Role>;
+    roles: Record<string, BackendRole>;
     onBack: () => void;
     onConfirm: () => void;
     onComplete: () => void;
@@ -31,7 +31,7 @@ async function confirmAssignments(serverName: string, serverID: string, platform
     }
 }
 
-export function DiscordRoleReviewModal({
+export function RoleReviewModal({
     serverName,
     serverID,
     platform,
@@ -41,7 +41,7 @@ export function DiscordRoleReviewModal({
     onBack,
     onConfirm,
     onComplete,
-}: DiscordRoleReviewModalProps) {
+}: RoleReviewModalProps) {
     return (
         <Modal
             open
@@ -59,7 +59,7 @@ export function DiscordRoleReviewModal({
 
                     <Button
                         variant="dark"
-                        onClick={confirmAssignments.bind(null, serverName ?? 'Unknown Server', serverID, platform, members.map(member => ({ user_name: usernames[member.id], messaging_account_id: member.id, role: roles[member.id] })), onComplete)}
+                        onClick={confirmAssignments.bind(null, serverName ?? 'Unknown Server', serverID, platform, members.map(member => ({ user_name: usernames[member.id], messaging_account_id: member.id, role: roles[member.id].id })), onComplete)}
                     >
                         Confirm assignments →
                     </Button>
@@ -103,9 +103,7 @@ export function DiscordRoleReviewModal({
                                 </div>
 
                                 <span className="role-badge">
-                                    {roles[member.id] === 'manager'
-                                        ? 'Manager'
-                                        : 'Member'}
+                                    {roles[member.id].name}
                                 </span>
                             </div>
                         );

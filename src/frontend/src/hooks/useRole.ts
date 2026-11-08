@@ -31,12 +31,12 @@ export function useRole(): RoleInfo {
   let role: Role;
 
   if (scope !== 'ALL') {
-    role = projectRoles[scope]?.[memberId] ?? session.member.defaultRole ?? session.role;
+    role = projectRoles[scope]?.[memberId] ?? session.role;
   } else {
     const isManagerInAny = Object.values(projectRoles).some(
       (roles) => roles[memberId] === 'manager',
     );
-    role = isManagerInAny ? 'manager' : (session.member.defaultRole ?? session.role);
+    role = isManagerInAny ? 'manager' : session.role;
   }
 
   return {

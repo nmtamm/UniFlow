@@ -5,8 +5,8 @@ import { AlertsButton } from '@/features/notifications';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useEffect, useState } from 'react';
-import { DiscordServerModal } from '@/features/projects/DiscordServerModal';
-import { DiscordRoleModal } from '@/features/projects/DiscordRoleModal';
+import { ServerModal } from '@/features/projects/ServerModal';
+import { RoleModal } from '@/features/projects/RoleModal';
 
 export function DashboardPage() {
   const { isManager, member } = useRole();
@@ -23,8 +23,10 @@ export function DashboardPage() {
     const serverId = params.get('server_id');
 
     if (status === 'success' && serverId) {
+      const serverName = sessionStorage.getItem('serverName');
       setDiscordServer({
         id: serverId,
+        name: serverName || 'Unknown Server',
       });
 
       // Clean up the URL.
@@ -59,9 +61,9 @@ export function DashboardPage() {
   return (
     <>
       {discordServer && (
-        <DiscordRoleModal
+        <RoleModal
           serverId={discordServer.id}
-          serverName={discordServer.name}
+          serverName={discordServer.name || 'Unknown Server'}
           platform={"discord"}
           onClose={() => setDiscordServer(null)}
           onConfirm={(members, roles, usernames) => {
@@ -74,7 +76,7 @@ export function DashboardPage() {
         />
       )}
       {showDiscordServerModal && (
-        <DiscordServerModal
+        <ServerModal
           onClose={() => setShowDiscordServerModal(false)}
           onSelect={(server) => {
             console.log('Selected Discord server:', server);

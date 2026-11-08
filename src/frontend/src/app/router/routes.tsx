@@ -1,7 +1,6 @@
 import { Navigate, type RouteObject } from 'react-router-dom';
 import { AccountPage } from '@/pages/Account/AccountPage';
 import { AuthPage } from '@/pages/Auth/AuthPage';
-import { LogoutPage } from '@/pages/Auth/LogoutPage';
 import { DashboardPage } from '@/pages/Dashboard/DashboardPage';
 import { ExtractionPage } from '@/pages/Extraction/ExtractionPage';
 import { ManageTaskPage } from '@/pages/ManageTask/ManageTaskPage';
@@ -17,7 +16,6 @@ export const routes: RouteObject[] = [
   { path: '/', element: <Navigate to="/dashboard" replace /> },
   { path: '/login', element: <AuthPage mode="login" /> },
   { path: '/register', element: <AuthPage mode="register" /> },
-  { path: '/logged-out', element: <LogoutPage /> },
   {
     element: (
       <RequireAuth>

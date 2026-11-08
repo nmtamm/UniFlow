@@ -17,6 +17,7 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 from .routers import test_database_router
 from .routers import discord_router
 from .routers import database_router
+from .routers import auth_router
 
 # Import services
 from .services.discord_services import client, start_discord_client
@@ -57,6 +58,7 @@ app.add_middleware(
 app.include_router(test_database_router.router, prefix="/api")
 app.include_router(discord_router.router, prefix="/api")
 app.include_router(database_router.router, prefix="/api")
+app.include_router(auth_router.router, prefix="/api")
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

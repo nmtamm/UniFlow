@@ -2,32 +2,31 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import { discordMembers } from '@/services/api/projects';
-import type { Role, SocialAccount } from '@/types';
+import { discordMembers, getRoles } from '@/services/api/projects';
+import type { Role, SocialAccount, BackendRole } from '@/types';
 import { UsernameSearch } from './UsernameSearch';
-import { DiscordRoleReviewModal } from './DiscordRoleReviewModal';
+import { RoleReviewModal } from './RoleReviewModal';
 
-
-interface DiscordRoleModalProps {
+interface RoleModalProps {
     serverId: string;
     serverName?: string;
     platform: string;
     onClose: () => void;
     onConfirm: (
         members: SocialAccount[],
-        roles: Record<string, Role>,
+        roles: Record<string, BackendRole>,
         usernames: Record<string, string>,
     ) => void;
 }
 
-export function DiscordRoleModal({
+export function RoleModal({
     serverId,
     serverName,
     platform,
     onClose,
     onConfirm,
-}: DiscordRoleModalProps) {
-    const [roles, setRoles] = useState<Record<string, Role>>({});
+}: RoleModalProps) {
+    const [roles, setRoles] = useState<Record<string, BackendRole>>({});
     const [showReview, setShowReview] = useState(false);
     const membersQuery = useQuery({
         queryKey: ['discord', 'members', serverId],
@@ -44,23 +43,41 @@ export function DiscordRoleModal({
             [memberId]: username,
         }));
     }
-    // Wait until the user pauses typing before querying the backend.
+    const {
+        data: availableRoles = [],
+        isLoading: isLoadingRoles,
+        error: rolesError,
+    } = useQuery<BackendRole[]>({
+        queryKey: ['roles'],
+        queryFn: getRoles,
+    });
 
-    // Initialize every member with the default Member role.
+    // Print BackendRole[]
+    for (const role of availableRoles) {
+        console.log(`Role ID: ${role.id}, Role Name: ${role.name}`);
+    }
     useEffect(() => {
-        if (membersQuery.data) {
-            setRoles(
-                Object.fromEntries(
-                    membersQuery.data.map((member: SocialAccount) => [
-                        member.id,
-                        'member',
-                    ])
-                )
-            );
-        }
-    }, [membersQuery.data]);
+        if (availableRoles.length === 0 || members.length === 0) return;
 
-    function updateRole(memberId: string, role: Role) {
+        const defaultRole =
+            availableRoles.find(
+                role => role.name.toLowerCase() === 'member'
+            ) ?? availableRoles[0];
+
+        setRoles(previous => {
+            const updated = { ...previous };
+
+            members.forEach(member => {
+                if (!updated[member.id]) {
+                    updated[member.id] = defaultRole;
+                }
+            });
+
+            return updated;
+        });
+    }, [availableRoles, members]);
+
+    function updateRole(memberId: string, role: BackendRole) {
         setRoles((previous) => ({
             ...previous,
             [memberId]: role,
@@ -76,7 +93,7 @@ export function DiscordRoleModal({
 
     // Check whether more than one member has the admin role.
     const adminCount = Object.values(roles).filter(
-        (role) => role === 'manager'
+        (role) => role?.name?.toLowerCase() === 'manager'
     ).length;
 
     const hasMultipleAdmins = adminCount > 1;
@@ -96,7 +113,7 @@ export function DiscordRoleModal({
         hasMultipleAdmins;
     if (showReview) {
         return (
-            <DiscordRoleReviewModal
+            <RoleReviewModal
                 serverName={serverName}
                 serverID={serverId}
                 platform={platform}
@@ -115,7 +132,7 @@ export function DiscordRoleModal({
             onClose={onClose}
             icon="users"
             iconStyle="solid"
-            title="Confirm Discord member roles"
+            title="Confirm member roles"
             subtitle={`Assign project roles to members of ${serverName ?? 'your Discord server'}.`}
             maxWidth={680}
             footer={
@@ -210,20 +227,20 @@ export function DiscordRoleModal({
                                         <UsernameSearch memberId={member.id} value={usernames[member.id] ?? ''} onChange={(username) => updateUsername(member.id, username)} />
                                         <select
                                             aria-label={`Role for ${name}`}
-                                            value={roles[member.id] ?? 'member'}
-                                            onChange={(e) =>
-                                                updateRole(
-                                                    member.id,
-                                                    e.target.value as Role
-                                                )
-                                            }
+                                            value={availableRoles.find(role => role.id === roles[member.id]?.id)?.name ?? ''}
+                                            onChange={(e) => {
+                                                const selectedRole = availableRoles.find(role => role.name === e.target.value);
+                                                if (selectedRole) {
+                                                    updateRole(member.id, selectedRole);
+                                                }
+                                            }}
                                         >
-                                            <option value="manager">
-                                                Manager (Project lead)
-                                            </option>
-                                            <option value="member">
-                                                Member
-                                            </option>
+                                            <option value="" disabled>Select role</option>
+                                            {availableRoles.map((role) => (
+                                                <option key={role.id} value={role.name}>
+                                                    {role.name.charAt(0).toUpperCase() + role.name.slice(1)}
+                                                </option>
+                                            ))}
                                         </select>
                                     </div>
                                 </div>

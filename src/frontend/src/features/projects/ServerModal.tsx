@@ -5,7 +5,7 @@ import { Button } from '@/components/ui';
 import { discordServers, addDiscordBot } from '@/services/api/projects';
 import type { Server } from '@/types';
 
-interface DiscordServerModalProps {
+interface ServerModalProps {
     onClose: () => void;
     onSelect: (server: Server) => void;
 }
@@ -24,23 +24,24 @@ async function addBot(selectedServerId: string) {
     }
 }
 
-export function DiscordServerModal({
+export function ServerModal({
     onClose,
-    onSelect,
-}: DiscordServerModalProps) {
+    onSelect
+}: ServerModalProps) {
     const [selectedServer, setSelectedServer] = useState<Server | null>(null);
     const serversQuery = useQuery({
         queryKey: ['discord', 'servers'],
         queryFn: () => discordServers('discord'),
     });
+    console.log('Selected Server', selectedServer?.id, selectedServer?.name)
     return (
         <Modal
             open
             onClose={onClose}
             icon="server"
             iconStyle="solid"
-            title="Select a Discord server"
-            subtitle="Choose the Discord server you want to connect to your project."
+            title="Select a server/group"
+            subtitle="Choose the server/group you want to connect to your project."
             maxWidth={560}
             footer={
                 <>
@@ -50,6 +51,8 @@ export function DiscordServerModal({
                         disabled={!selectedServer}
                         onClick={() => {
                             if (selectedServer) {
+                                sessionStorage.setItem('serverName', selectedServer.name ?? 'Unknown Server');
+                                sessionStorage.setItem('serverID', selectedServer.id);
                                 addBot(selectedServer.id);
                             }
                         }}
