@@ -78,6 +78,7 @@ input[type='radio'] {
     opacity: 0;
     transform: scale(0.96) translateY(8px);
   }
+
   to {
     opacity: 1;
     transform: scale(1) translateY(0);
@@ -88,6 +89,7 @@ input[type='radio'] {
   from {
     transform: rotate(0deg);
   }
+
   to {
     transform: rotate(360deg);
   }
@@ -101,9 +103,11 @@ input[type='radio'] {
   width: 6px;
   height: 6px;
 }
+
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
 ::-webkit-scrollbar-thumb {
   background: rgba(165, 180, 205, 0.45);
   border-radius: 9999px;
@@ -205,6 +209,7 @@ input[type='radio'] {
   margin-top: 5px;
   line-height: 1.45;
 }
+
 .field-hint code {
   font-family: var(--mono);
   font-size: 10.5px;
@@ -213,10 +218,58 @@ input[type='radio'] {
   border-radius: 5px;
   color: var(--ink-secondary);
 }
+
 .field-hint-error {
   color: var(--red);
   font-weight: 600;
 }
+
 input[aria-invalid='true'] {
   border-color: var(--red);
+}
+
+.username-search {
+  position: relative;
+  width: 40%;
+}
+
+.username-search input {
+  width: 100%;
+}
+
+.username-dropdown {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 1000;
+  max-height: 200px;
+  overflow-y: auto;
+  background: white;
+  border: 1px solid #ddd;
+  border-radius: 6px;
+  box-shadow: 0 4px 10px rgba(0, 0, 0, 0.1);
+}
+
+.username-dropdown-item {
+  display: block;
+  width: 100%;
+  padding: 10px 12px;
+  text-align: left;
+  border: none;
+  background: transparent;
+  cursor: pointer;
+  font-size: 13px;
+}
+
+.username-dropdown-item:hover {
+  background: #f3f4f6;
+}
+
+.username-dropdown-item.text-muted {
+  cursor: default;
+}
+
+.username-dropdown-item.form-error {
+  cursor: default;
 }

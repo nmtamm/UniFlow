@@ -6,3 +6,4 @@ python-telegram-bot
 discord
 pyodbc
 pandas
+requests

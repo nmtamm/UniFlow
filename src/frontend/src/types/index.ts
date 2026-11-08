@@ -1,4 +1,5 @@
 // Shared domain types. Dates are ISO strings: 'YYYY-MM-DD' for due dates.
+export * from './project';
 
 export type Role = 'manager' | 'member';
 
@@ -280,3 +281,4 @@ export interface SalaryProfile {
   competencies: string;
   justification: string;
 }
+
