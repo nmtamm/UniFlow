@@ -19,6 +19,7 @@ from config import (
     DISCORD_LOGIN_CALLBACK,
     DISCORD_ADD_BOT_CALLBACK,
 )
+from .database_services import add_temp_discord_servers, get_temp_discord_servers
 
 load_dotenv()
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
@@ -88,10 +89,8 @@ def discord_callback(request: Request):
     try:
         servers = get_discord_servers(code)
 
-        print("Manageable servers:", servers)
-
-        with open("servers.json", "w") as f:
-            json.dump(servers, f)
+        logging.info(f"Retrieved Discord servers: {servers}")
+        add_temp_discord_servers(servers)
 
         return HTMLResponse(f"""
         <!DOCTYPE html>
@@ -218,8 +217,8 @@ async def get_members(code: str):
 
 def return_servers():
     try:
-        with open("servers.json", "r") as f:
-            servers = json.load(f)
+        servers = get_temp_discord_servers()
+        logging.info(f"Retrieved temporary Discord servers: {servers}")
         return servers
     except FileNotFoundError:
         return []

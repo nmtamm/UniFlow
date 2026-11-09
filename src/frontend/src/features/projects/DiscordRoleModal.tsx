@@ -7,7 +7,7 @@ import type { Role, SocialAccount, BackendRole } from '@/types';
 import { UsernameSearch } from './UsernameSearch';
 import { RoleReviewModal } from './RoleReviewModal';
 
-interface RoleModalProps {
+interface DiscordRoleModalProps {
     serverId: string;
     serverName?: string;
     platform: string;
@@ -19,13 +19,13 @@ interface RoleModalProps {
     ) => void;
 }
 
-export function RoleModal({
+export function DiscordRoleModal({
     serverId,
     serverName,
     platform,
     onClose,
     onConfirm,
-}: RoleModalProps) {
+}: DiscordRoleModalProps) {
     const [roles, setRoles] = useState<Record<string, BackendRole>>({});
     const [showReview, setShowReview] = useState(false);
     const membersQuery = useQuery({

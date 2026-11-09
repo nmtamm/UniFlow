@@ -42,6 +42,7 @@ export function RoleReviewModal({
     onConfirm,
     onComplete,
 }: RoleReviewModalProps) {
+    const refined_serverID = serverID.toString();
     return (
         <Modal
             open
@@ -59,7 +60,7 @@ export function RoleReviewModal({
 
                     <Button
                         variant="dark"
-                        onClick={confirmAssignments.bind(null, serverName ?? 'Unknown Server', serverID, platform, members.map(member => ({ user_name: usernames[member.id], messaging_account_id: member.id, role: roles[member.id].id })), onComplete)}
+                        onClick={confirmAssignments.bind(null, serverName ?? 'Unknown Server', refined_serverID, platform, members.map(member => ({ user_name: usernames[member.id].toString(), messaging_account_id: member.id.toString(), role: roles[member.id].id })), onComplete)}
                     >
                         Confirm assignments →
                     </Button>
