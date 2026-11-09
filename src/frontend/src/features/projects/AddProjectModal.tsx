@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Modal } from '@/components/modals';
 import { Avatar, Button } from '@/components/ui';
 import type { CrawlRequest, CrawlResult, Platform, ProjectId, Role } from '@/types';
-import { serverLogin } from '@/services/api/projects';
+import { serverLogin, addTelegramBot } from '@/services/api/projects';
 
 interface AddProjectModalProps {
   onClose: () => void;
@@ -27,18 +27,35 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
 
       if (request.platform === 'Discord') {
         returned_url = await serverLogin('discord');
+        if (returned_url) {
+          window.location.href = returned_url;
+        }
+        else {
+          console.error('No URL returned from Discord login');
+        }
       }
-      // else if (request.platform === 'Telegram') {
-      //   returned_url = await telegramLogin('telegram');
-      // }
+      else if (request.platform === 'Telegram') {
+        returned_url = await addTelegramBot();
 
-      console.log('Returned URL:', returned_url);
+        // Add token_payload to the returned URL for Telegram
+        if (returned_url) {
+          // Randomly generate a token payload of text every time the user clicks the "Connect Telegram" button
+          const token_payload = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
+          returned_url += `${token_payload}`;
+          sessionStorage.setItem('telegram_token_payload', token_payload);
+          console.log('Generated Telegram token payload:', token_payload);
+          if (returned_url) {
+            window.open(returned_url, '_blank');
+          }
+          else {
+            console.error('No URL returned from Telegram login');
+          }
 
-      if (returned_url) {
-        window.location.href = returned_url;
-      } else {
-        console.error(`No URL returned from ${request.platform} login`);
+          // Close the modal after opening the Telegram URL
+          onClose();
+        }
       }
+
     } catch (error) {
       console.error(`Error during ${request.platform} login:`, error);
     }

@@ -1,30 +1,42 @@
 # CS300_Project
 
-# Create an `.env` file
-Follow the structure in `.env.sample` file
+To run this project, you have to run through these steps, one by one
 
-# Add Discord Bot to your channel:
-```cmd
-python discord_authentication.py
-```
+## Set Up and Guidelines:
 
-# Fetch all Discord message (even those sent before the bot is added)
-```cmd
-python discord_crawl_message.py
-```
+### Step 1: Run Telegram Bot Server
+Read and follow guidelines in ```/src/telegram_server/README.md```
 
-# Fetch Discord message continuously from all channels your bot is added
-**Note that this only able to fetch message after the time the bot is added.**
-```cmd
-python discord_synchronize.py
-```
+### Step 2: Run backend
+Read and follow guidelines in  ```/src/backend/README.md```
 
-# Add Telegram Bot to your channel
-1. On Telegram Web, you have to send this [link](https://t.me/uniflow1_bot?startgroup=true) in a message
-2. Click on the link to choose your channel
+### Step 3: Run frontend
+Read and follow guidelines in ```/src/frontend/README.md```
 
-# Fetch Telegram message continuously from all channels your bot is added
-**Note that this only able to fetch message after the time the bot is added.**
-```cmd
-python telegram_synchronize.py
+## Database
+Beside the already running schema, I add three new schema for **Telegram Message Tracking, Temporarily Stored Discord Servers** and **Temporarily Stored Telegram Group**
+
+```bash
+create table Telegram_Message (
+    id bigint identity(1,1) primary key,
+    chat_id bigint,
+    sender_id bigint,
+    content nvarchar(255),
+    timestamp nvarchar(30)
+)
+
+create table Temp_Discord_Server (
+    id int identity(1,1) primary key,
+    server_id nvarchar(30),
+    server_name nvarchar(30)
+)
+
+create table Temp_Telegram_Group(
+    id bigint identity(1,1) primary key,
+    chat_id bigint,
+    chat_name nvarchar(50),
+    user_id bigint,
+    user_name nvarchar(30),
+    role nvarchar(30)
+)
 ```
