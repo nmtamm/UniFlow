@@ -1,167 +1,399 @@
-import { Button, EmptyState, Icon, Tag } from '@/components/ui';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Avatar, Button, DateInput, EmptyState, Icon, Panel, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { useMemberLookup, useScopeMembers } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
-import { dueTag } from './logic';
+import { DateBadge } from './DateBadge';
+import { byDueDate } from './logic';
 import { useExtractedTaskActions, useVisibleExtractedTasks } from './useExtraction';
 
-/** The review list: manager confirms and reassigns, member confirms readiness. */
+/**
+ * The review list. Managers check each AI candidate and confirm it one by one; the assignee then
+ * accepts it (or asks for an adjustment) before it moves to the task board.
+ */
 export function ExtractedTaskList() {
   const { isManager, member } = useRole();
   const { tasks, isLoading } = useVisibleExtractedTasks();
 
-  const pending = isManager
-    ? tasks.filter((t) => !t.confirmed).length
-    : tasks.filter((t) => !t.memberReady).length;
-  const done = tasks.length - pending;
+  const sorted = [...tasks].sort(byDueDate);
+  const waitingOnMe = sorted.filter((t) => (isManager ? !t.confirmed : !t.memberReady));
+  const done = sorted.filter((t) => (isManager ? t.confirmed : t.memberReady));
 
   return (
-    <section>
-      <div className="row-between" style={{ marginBottom: 10 }}>
-        <span className="section-label">
-          {isManager
-            ? 'Extracted project tasks (review & auto-assign)'
-            : `My extracted tasks (${member.name})`}
-        </span>
-        <span className="text-muted" style={{ fontSize: 12, fontWeight: 600 }}>
-          {isManager
-            ? `${pending} pending, ${done} confirmed`
-            : `${pending} awaiting your confirmation, ${done} ready`}
-        </span>
-      </div>
+    <Panel className="extracted-task-card">
+      <header className="ext-head">
+        <h2 className="ext-heading">
+          {isManager ? 'Review the tasks the AI found' : `My extracted tasks (${member.name})`}
+        </h2>
+      </header>
+
       {isLoading && <div className="text-muted">Loading…</div>}
       {!isLoading && tasks.length === 0 && (
-        <EmptyState title="No extracted tasks">
+        <EmptyState title="No tasks found">
           {isManager
-            ? 'Fetch messages and run an AI summary to extract tasks from this project.'
+            ? 'No tasks were found in the messages since the last extraction.'
             : 'No extracted tasks are assigned to you in this view.'}
         </EmptyState>
       )}
-      {tasks.map((task) =>
-        isManager ? (
-          <ManagerRow key={task.id} task={task} />
-        ) : (
-          <MemberRow key={task.id} task={task} />
-        ),
+
+      {waitingOnMe.length > 0 && (
+        <TaskGroup
+          title={isManager ? 'Needs your review' : 'Waiting for you'}
+          count={waitingOnMe.length}
+        >
+          {waitingOnMe.map((task) =>
+            isManager ? (
+              <ManagerCard key={task.id} task={task} />
+            ) : (
+              <MemberCard key={task.id} task={task} />
+            ),
+          )}
+        </TaskGroup>
       )}
+
+      {done.length > 0 && (
+        <TaskGroup title={isManager ? 'Waiting for the assignee' : 'Accepted'} count={done.length}>
+          {done.map((task) =>
+            isManager ? (
+              <ManagerCard key={task.id} task={task} />
+            ) : (
+              <MemberCard key={task.id} task={task} />
+            ),
+          )}
+        </TaskGroup>
+      )}
+    </Panel>
+  );
+}
+
+function TaskGroup({
+  title,
+  count,
+  children,
+}: {
+  title: string;
+  count: number;
+  children: ReactNode;
+}) {
+  return (
+    <section className="ext-group">
+      <div className="summary-section-head">
+        <h3>{title}</h3>
+        <span className="summary-section-count">
+          {count} {count === 1 ? 'task' : 'tasks'}
+        </span>
+      </div>
+      <ul className="ext-list">{children}</ul>
     </section>
   );
 }
 
-function ManagerRow({ task }: { task: ExtractedTask }) {
+function ManagerCard({ task }: { task: ExtractedTask }) {
   const members = useScopeMembers();
   const memberOf = useMemberLookup();
-  const { setAssignee, setConfirmed } = useExtractedTaskActions();
+  const { setConfirmed, discardTask, updateTask } = useExtractedTaskActions();
   const showToast = useToast();
-  const due = dueTag(task.dueDate);
   const recommended = memberOf(task.recommendedAssigneeId);
 
-  const reassign = (value: string) => {
-    const assigneeId = value || null;
-    setAssignee.mutate(
-      { id: task.id, assigneeId },
+  const [isEditing, setIsEditing] = useState(false);
+  const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(task.description);
+  const [assigneeId, setAssigneeId] = useState<string | null>(task.assigneeId);
+  const [dueDate, setDueDate] = useState<string | null>(task.dueDate);
+
+  useEffect(() => {
+    if (!isEditing) {
+      setTitle(task.title);
+      setDescription(task.description);
+      setAssigneeId(task.assigneeId);
+      setDueDate(task.dueDate);
+    }
+  }, [task.title, task.description, task.assigneeId, task.dueDate, isEditing]);
+
+  const currentAssigneeId = isEditing ? assigneeId : task.assigneeId;
+  const currentDueDate = isEditing ? dueDate : task.dueDate;
+  const currentAssignee = memberOf(currentAssigneeId);
+
+  const cancelEdit = () => {
+    setTitle(task.title);
+    setDescription(task.description);
+    setAssigneeId(task.assigneeId);
+    setDueDate(task.dueDate);
+    setIsEditing(false);
+  };
+
+  const saveEdit = () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      showToast('Task title cannot be empty.', 'warn');
+      return;
+    }
+    updateTask.mutate(
       {
-        onSuccess: () =>
-          showToast(
-            assigneeId
-              ? `Reassigned "${task.title}" to ${memberOf(assigneeId)?.name}.`
-              : `"${task.title}" is now unassigned.`,
-            'info',
-          ),
+        id: task.id,
+        title: trimmedTitle,
+        description: description.trim(),
+        assigneeId,
+        dueDate,
+      },
+      {
+        onSuccess: () => {
+          showToast(`Saved changes to "${trimmedTitle}".`, 'success');
+          setIsEditing(false);
+        },
+        onError: () => {
+          showToast('Failed to update task details.', 'warn');
+        },
       },
     );
   };
 
+  const confirm = () => {
+    if (!task.assigneeId) {
+      showToast('Please select an assignee before confirming this task.', 'warn');
+      return;
+    }
+    setConfirmed.mutate(task, {
+      onSuccess: () =>
+        showToast(`Confirmed "${task.title}". It now waits for the assignee to accept.`, 'success'),
+    });
+  };
+
+  const discard = () =>
+    discardTask.mutate(task.id, {
+      onSuccess: () => showToast(`Discarded candidate task "${task.title}".`, 'info'),
+    });
+
   return (
-    <div className={cn('ext-row', task.confirmed && 'is-confirmed')}>
-      <button
-        type="button"
-        className="ext-check"
-        aria-pressed={task.confirmed}
-        aria-label={task.confirmed ? `Unconfirm ${task.title}` : `Confirm ${task.title}`}
-        title="Confirm task to project board"
-        onClick={() => setConfirmed.mutate(task)}
-      >
-        <Icon name="check" size={13} strokeWidth={3} />
-      </button>
-      <div className="ext-main">
-        <div className="row">
-          <span className="ext-title">{task.title}</span>
-          <Tag tone="green">
-            AI match: {task.fitScore}% ({recommended?.name ?? 'n/a'})
-          </Tag>
+    <li className={cn('ext-card', task.confirmed && 'is-confirmed', isEditing && 'is-editing')}>
+      <div className="ext-card-body">
+        <DateBadge dueDate={currentDueDate} />
+        <div className="ext-main">
+          {isEditing ? (
+            <div className="ext-edit-form">
+              <label className="ext-field">
+                <span>Task Title</span>
+                <input
+                  type="text"
+                  className="ext-input ext-edit-input"
+                  aria-label={`Edit title for ${task.title}`}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Task title"
+                />
+              </label>
+              <label className="ext-field">
+                <span>Task Description</span>
+                <textarea
+                  rows={3}
+                  className="ext-input ext-edit-textarea"
+                  aria-label={`Edit description for ${task.title}`}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Task description"
+                />
+              </label>
+            </div>
+          ) : (
+            <>
+              <span className="ext-title">{task.title}</span>
+              <p className="ext-desc">{task.description}</p>
+              {recommended && !task.confirmed && currentAssigneeId !== recommended.id && (
+                <p className="ext-why">
+                  <Icon name="sparkles" size={13} />
+                  <span>AI suggested {recommended.name}</span>
+                </p>
+              )}
+            </>
+          )}
         </div>
-        <div className="ext-desc">{task.description}</div>
       </div>
-      <div className="ext-side">
-        <select
-          className={cn('assignee-select', !task.assigneeId && 'unassigned')}
-          aria-label={`Assignee for ${task.title}`}
-          value={task.assigneeId ?? ''}
-          onChange={(e) => reassign(e.target.value)}
-        >
-          <option value="">Unassigned</option>
-          {members.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.name}
-            </option>
-          ))}
-        </select>
-        <Tag tone={due.tone}>{due.label}</Tag>
-      </div>
-    </div>
+
+      {task.confirmed ? (
+        <div className="ext-card-foot">
+          <span className="ext-status is-waiting">
+            <Avatar member={currentAssignee} />
+            Waiting for {currentAssignee?.name ?? 'the assignee'} to accept
+            <Icon name="clock" size={13} />
+          </span>
+          <div className="ext-actions">
+            {isEditing ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="check"
+                  disabled={!title.trim() || updateTask.isPending}
+                  onClick={saveEdit}
+                >
+                  Save
+                </Button>
+              </>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="edit"
+                aria-label={`Edit ${task.title}`}
+                onClick={() => setIsEditing(true)}
+              >
+                Edit
+              </Button>
+            )}
+          </div>
+        </div>
+      ) : (
+        <div className="ext-card-foot">
+          <div className="ext-fields">
+            <label className={cn('ext-field', !currentAssigneeId && 'is-missing')}>
+              <span>Assignee</span>
+              <select
+                className="ext-input"
+                aria-label={`Assignee for ${task.title}`}
+                disabled={!isEditing}
+                value={currentAssigneeId ?? ''}
+                onChange={(e) => setAssigneeId(e.target.value || null)}
+              >
+                <option value="">Choose a member</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.name}
+                  </option>
+                ))}
+              </select>
+              {!currentAssigneeId && <em>No assignee in the chat</em>}
+            </label>
+            <div className={cn('ext-field', !currentDueDate && 'is-missing')}>
+              <span>Deadline</span>
+              <DateInput
+                className="ext-input"
+                disabled={!isEditing}
+                value={currentDueDate}
+                label={`Due date for ${task.title}`}
+                placeholder="Set a deadline"
+                onChange={(val) => setDueDate(val || null)}
+              />
+              {!currentDueDate && <em>No deadline in the chat</em>}
+            </div>
+          </div>
+          <div className="ext-actions">
+            {isEditing ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="check"
+                  disabled={!title.trim() || updateTask.isPending}
+                  onClick={saveEdit}
+                >
+                  Save
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="edit"
+                  aria-label={`Edit ${task.title}`}
+                  onClick={() => setIsEditing(true)}
+                >
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Discard ${task.title}`}
+                  onClick={discard}
+                >
+                  Discard
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="check"
+                  aria-label={`Confirm ${task.title}`}
+                  title={task.assigneeId ? undefined : 'Choose an assignee first'}
+                  disabled={!task.assigneeId}
+                  onClick={confirm}
+                >
+                  Confirm
+                </Button>
+              </>
+            )}
+          </div>
+        </div>
+      )}
+    </li>
   );
 }
 
-function MemberRow({ task }: { task: ExtractedTask }) {
+function MemberCard({ task }: { task: ExtractedTask }) {
   const { setReady } = useExtractedTaskActions();
   const { openModal } = useModals();
   const showToast = useToast();
-  const due = dueTag(task.dueDate);
+
+  const accept = () =>
+    setReady.mutate(task, {
+      onSuccess: () =>
+        showToast(
+          task.memberReady
+            ? `Moved "${task.title}" back to waiting.`
+            : task.confirmed
+              ? 'Task accepted by both manager and assignee! Moved to the Task Board (To do).'
+              : `Accepted "${task.title}". It moves to the board once your manager confirms it.`,
+          'success',
+        ),
+    });
 
   return (
-    <div className={cn('ext-row', task.memberReady ? 'ready' : 'pending')}>
-      <div className="ext-main">
-        <div className="row">
+    <li className={cn('ext-card', task.memberReady && 'is-confirmed')}>
+      <div className="ext-card-body">
+        <DateBadge dueDate={task.dueDate} />
+        <div className="ext-main">
           <span className="ext-title">{task.title}</span>
-          <Tag tone="klein">AI fit: {task.fitScore}%</Tag>
-          <Tag tone={due.tone}>{due.label}</Tag>
+          <p className="ext-desc">{task.description}</p>
         </div>
-        <div className="ext-desc">{task.description}</div>
       </div>
-      <div className="ext-side">
-        <Button
-          size="xs"
-          variant={task.memberReady ? 'green' : 'primary'}
-          onClick={() =>
-            setReady.mutate(task, {
-              onSuccess: () =>
-                showToast(
-                  task.memberReady
-                    ? `Marked "${task.title}" as pending review.`
-                    : `Confirmed readiness for "${task.title}"!`,
-                  'success',
-                ),
-            })
-          }
-        >
-          {task.memberReady ? '✓ Ready confirmed' : 'Confirm readiness'}
-        </Button>
-        <Button
-          size="xs"
-          onClick={() =>
-            openModal({
-              id: 'taskDivision',
-              feedbackNote: `Requesting deadline/scope adjustment on "${task.title}": `,
-            })
-          }
-        >
-          Request adjustment
-        </Button>
+      <div className="ext-card-foot">
+        <span className="ext-status">
+          {task.confirmed && <Tag tone="green">Confirmed by your manager</Tag>}
+        </span>
+        <div className="ext-actions">
+          {task.memberReady ? (
+            <Button size="sm" variant="ghost" onClick={accept}>
+              Undo accept
+            </Button>
+          ) : (
+            <>
+              <Button
+                size="sm"
+                variant="ghost"
+                onClick={() =>
+                  openModal({
+                    id: 'taskDivision',
+                    feedbackNote: `Requesting deadline/scope adjustment on "${task.title}": `,
+                  })
+                }
+              >
+                Ask for a change
+              </Button>
+              <Button size="sm" variant="primary" icon="check" onClick={accept}>
+                Accept task
+              </Button>
+            </>
+          )}
+        </div>
       </div>
-    </div>
+    </li>
   );
 }

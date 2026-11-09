@@ -102,7 +102,7 @@ export function CheckInModal({ onClose }: { onClose: () => void }) {
               <Tag tone="red">{pending.dueLabel}</Tag>
             </div>
             <div className="checkin-task-title">{pending.task.title}</div>
-            <div className="text-muted" style={{ fontSize: 12 }}>
+            <div className="text-muted whitespace-pre-line break-words" style={{ fontSize: 12 }}>
               {pending.task.description}
             </div>
           </div>

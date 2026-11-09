@@ -36,8 +36,8 @@ export function AutoOrderSprintButton() {
 
   return (
     <Button
-      variant="primary"
-      icon="star"
+      variant="ghost"
+      icon="layers"
       onClick={run}
       disabled={autoOrderSprints.isPending}
       title="First run creates sprints; later runs only assign new tasks"
@@ -52,8 +52,8 @@ export function NewTaskButton() {
   const [open, setOpen] = useState(false);
   return (
     <>
-      <Button variant="dark" onClick={() => setOpen(true)}>
-        {isManager ? '+ New project task' : '+ New personal task'}
+      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>
+        {isManager ? 'New project task' : 'New personal task'}
       </Button>
       {open && <NewTaskModal onClose={() => setOpen(false)} />}
     </>

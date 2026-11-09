@@ -1,18 +1,9 @@
-import type { ProjectId, Role, Task, TaskStatus } from '@/types';
+import type { ProjectId, Role, Task } from '@/types';
 import { TIME_GROUPS, timeGroupOf } from '@/utils/date';
 import { isRelatedToMember } from '@/utils/task';
+import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskBoardStore';
 
-export type GroupBy = 'none' | 'time' | 'purpose';
-
-export interface BoardFilters {
-  /** Member id, or 'ALL'. Ignored for members, who only see their own work. */
-  assigneeId: string;
-  status: TaskStatus | 'ALL';
-  /** Sprint name, 'ALL', or 'NONE' for unsprinted tasks. */
-  sprint: string;
-}
-
-export const DEFAULT_FILTERS: BoardFilters = { assigneeId: 'ALL', status: 'ALL', sprint: 'ALL' };
+export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
 
 export interface BoardViewer {
   role: Role;

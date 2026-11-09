@@ -1,0 +1,67 @@
+import type { FeedbackReason, InboxItem, ProjectId, Role, TaskFeedbackStatus, Tone } from '@/types';
+import { diffDays, formatShort, today } from '@/utils/date';
+
+export type InboxFilter = 'all' | 'task' | 'feedback';
+export type InboxDay = 'Today' | 'Yesterday' | 'Earlier';
+
+type ProjectRoles = Record<ProjectId, Record<string, Role>>;
+
+export function isManagerOf(roles: ProjectRoles, projectId: ProjectId, memberId: string): boolean {
+  return roles[projectId]?.[memberId] === 'manager';
+}
+
+/**
+ * Cards for the current project scope. Feedback cards only show in projects the person manages,
+ * so a member never sees them even if one was addressed to them earlier.
+ */
+export function visibleInbox<T extends InboxItem>(
+  items: T[],
+  viewer: { memberId: string; projectIds: ProjectId[]; roles: ProjectRoles },
+  filter: InboxFilter = 'all',
+): T[] {
+  return items.filter(
+    (item) =>
+      item.recipientId === viewer.memberId &&
+      viewer.projectIds.includes(item.projectId) &&
+      (item.kind === 'task' || isManagerOf(viewer.roles, item.projectId, viewer.memberId)) &&
+      (filter === 'all' || item.kind === filter),
+  );
+}
+
+export function inboxDay(createdAt: string, now: string = today()): InboxDay {
+  const days = diffDays(createdAt.slice(0, 10), now);
+  if (days <= 0) return 'Today';
+  if (days === 1) return 'Yesterday';
+  return 'Earlier';
+}
+
+/** "14:30" for today and yesterday, "Oct 15" for anything older. */
+export function inboxTime(createdAt: string, now: string = today()): string {
+  return inboxDay(createdAt, now) === 'Earlier'
+    ? formatShort(createdAt.slice(0, 10))
+    : createdAt.slice(11, 16);
+}
+
+/** Groups items (already newest first) under Today, Yesterday and Earlier, skipping empty days. */
+export function groupInboxByDay<T extends { createdAt: string }>(
+  items: T[],
+  now: string = today(),
+): Array<{ day: InboxDay; items: T[] }> {
+  const days: InboxDay[] = ['Today', 'Yesterday', 'Earlier'];
+  return days
+    .map((day) => ({ day, items: items.filter((item) => inboxDay(item.createdAt, now) === day) }))
+    .filter((group) => group.items.length > 0);
+}
+
+export const REASON_LABEL: Record<FeedbackReason, string> = {
+  deadline: 'Deadline',
+  scope: 'Scope',
+  assignee: 'Assignee',
+  other: 'Other',
+};
+
+export const FEEDBACK_STATUS: Record<TaskFeedbackStatus, { label: string; tone: Tone }> = {
+  open: { label: 'Waiting for manager', tone: 'amber' },
+  resent: { label: 'Resent', tone: 'green' },
+  rejected: { label: 'Rejected', tone: 'red' },
+};

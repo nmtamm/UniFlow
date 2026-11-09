@@ -1,14 +1,24 @@
-import { Button } from '@/components/ui';
+import { useQueryClient } from '@tanstack/react-query';
+import { useState } from 'react';
+import { Button, type ButtonSize, type ButtonVariant } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
-import { useAutoAssign, useConfirmAll } from './useExtractionCommands';
-import { useVisibleExtractedTasks } from './useExtraction';
+import { useToast } from '@/hooks/useToast';
+import { queryKeys } from '@/services/api';
 
-export function AiSummaryButton() {
+export function AiSummaryButton({
+  size = 'sm',
+  variant = 'ghost',
+}: {
+  size?: ButtonSize;
+  variant?: ButtonVariant;
+} = {}) {
   const { openModal } = useModals();
   return (
     <Button
-      icon="star"
+      size={size}
+      variant={variant}
+      icon="clayDocSummary"
       onClick={() => openModal({ id: 'aiSummary' })}
       title="Configure scope and AI model (consumes tokens)"
     >
@@ -17,49 +27,37 @@ export function AiSummaryButton() {
   );
 }
 
-export function AutoAssignButton() {
-  const { run, isPending } = useAutoAssign();
-  return (
-    <Button
-      icon="userCheck"
-      onClick={run}
-      disabled={isPending}
-      title="Assign extracted tasks to the members with the highest skill match"
-    >
-      Auto-assign tasks
-    </Button>
-  );
-}
-
-/** Opens the AI task division dialog; `compact` is the plain ghost style used on the board. */
-export function TaskDivisionButton({ label, compact }: { label?: string; compact?: boolean }) {
+/** Top-bar action on the Task extraction screen: managers extract again, members refresh. */
+export function ExtractTasksButton() {
   const { isManager } = useRole();
-  const { openModal } = useModals();
+  const queryClient = useQueryClient();
+  const showToast = useToast();
+  const [isExtracting, setIsExtracting] = useState(false);
+
+  const run = () => {
+    setIsExtracting(true);
+    setTimeout(() => {
+      setIsExtracting(false);
+      queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
+      showToast(
+        isManager
+          ? 'AI Task Extraction completed! Staged new candidate tasks for review.'
+          : 'Your extracted tasks are up to date.',
+        isManager ? 'success' : 'info',
+      );
+    }, 600);
+  };
+
   return (
     <Button
-      variant={isManager && !compact ? 'primary' : 'ghost'}
-      icon={!isManager ? 'chat' : compact ? 'userCheck' : 'star'}
-      onClick={() => openModal({ id: 'taskDivision' })}
+      size="sm"
+      variant={isManager ? 'primary' : 'ghost'}
+      icon={isManager ? 'sparkles' : 'refresh'}
+      spinning={isExtracting}
+      disabled={isExtracting}
+      onClick={run}
     >
-      {label ?? (isManager ? 'AI task division' : 'My task feedback (Mode 2)')}
-    </Button>
-  );
-}
-
-export function ConfirmAllButton() {
-  const { tasks } = useVisibleExtractedTasks();
-  const confirmAll = useConfirmAll();
-  const remaining = tasks.filter((t) => !t.confirmed).length;
-  if (tasks.length > 0 && remaining === 0) {
-    return (
-      <Button variant="green" disabled>
-        All confirmed ✓
-      </Button>
-    );
-  }
-  return (
-    <Button variant="dark" onClick={() => confirmAll()} disabled={remaining === 0}>
-      Confirm all ({remaining})
+      {isManager ? (isExtracting ? 'Extracting…' : 'Extract new tasks') : 'Refresh'}
     </Button>
   );
 }

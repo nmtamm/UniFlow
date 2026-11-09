@@ -1,27 +1,16 @@
-import { useCallback, useMemo, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import { AiSummaryModal, TaskDivisionModal } from '@/features/extraction';
 import { CheckInModal, NotificationsDrawer } from '@/features/notifications';
 import { AddProjectModal } from '@/features/projects';
-import { ModalsContext, type ModalRequest } from '@/hooks/useModals';
+import { useModalsStore } from '@/stores/modalsStore';
 
-/** Holds the app-wide dialogs and renders whichever is open. Used inside the signed-in shell. */
+/** Holds the app-wide dialogs and renders whichever is open (powered by Zustand useModalsStore). */
 export function ModalsProvider({ children }: { children: ReactNode }) {
-  const [modal, setModal] = useState<ModalRequest | null>(null);
-  const [drawerOpen, setDrawerOpen] = useState(false);
-
-  const openModal = useCallback((request: ModalRequest) => {
-    setDrawerOpen(false);
-    setModal(request);
-  }, []);
-  const closeModal = useCallback(() => setModal(null), []);
-
-  const value = useMemo(
-    () => ({ modal, openModal, closeModal, drawerOpen, setDrawerOpen }),
-    [modal, openModal, closeModal, drawerOpen],
-  );
+  const modal = useModalsStore((s) => s.modal);
+  const closeModal = useModalsStore((s) => s.closeModal);
 
   return (
-    <ModalsContext.Provider value={value}>
+    <>
       {children}
       <NotificationsDrawer />
       {modal?.id === 'aiSummary' && <AiSummaryModal onClose={closeModal} />}
@@ -32,6 +21,6 @@ export function ModalsProvider({ children }: { children: ReactNode }) {
       {modal?.id === 'addProject' && (
         <AddProjectModal onClose={closeModal} confirmRolesFor={modal.confirmRolesFor} />
       )}
-    </ModalsContext.Provider>
+    </>
   );
 }

@@ -10,9 +10,16 @@ import type {
   Project,
   ProjectId,
   ReportSnapshot,
+  Role,
   SalaryProfile,
+  InboxItem,
+  SummarySettings,
   Task,
+  TaskFeedback,
 } from '@/types';
+
+/** Every sample account signs in with this password until it is changed. */
+export const DEMO_PASSWORD = 'demo-password';
 
 export const PURPOSES = [
   'AI & LLM Pipeline',
@@ -21,7 +28,7 @@ export const PURPOSES = [
   'DevOps & Infrastructure',
 ];
 
-export const members: Member[] = [
+export const members: (Member & Record<string, any>)[] = [
   {
     id: 'u_tam',
     name: 'Minh Tam',
@@ -126,6 +133,21 @@ export const projects: Project[] = [
 export const projectMembers: Record<ProjectId, string[]> = {
   CS300_Project: ['u_tam', 'u_anh', 'u_phat', 'u_chuong', 'u_hau'],
   AI_Research_Lab: ['u_tam', 'u_anh'],
+};
+
+/** Member roles per project. Tam is manager in CS300_Project and member in AI_Research_Lab. */
+export const projectRoles: Record<ProjectId, Record<string, Role>> = {
+  CS300_Project: {
+    u_tam: 'manager',
+    u_anh: 'member',
+    u_phat: 'member',
+    u_chuong: 'member',
+    u_hau: 'member',
+  },
+  AI_Research_Lab: {
+    u_tam: 'member',
+    u_anh: 'manager',
+  },
 };
 
 function task(
@@ -294,7 +316,7 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_tam', fit: 76 },
     ],
     confirmed: false,
-    memberReady: true,
+    memberReady: false,
   },
   {
     id: 'ext-2',
@@ -330,7 +352,7 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_tam', fit: 91 },
     ],
     confirmed: false,
-    memberReady: true,
+    memberReady: false,
   },
   {
     id: 'ext-4',
@@ -348,7 +370,7 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_chuong', fit: 80 },
     ],
     confirmed: true,
-    memberReady: true,
+    memberReady: false,
   },
   {
     id: 'ext-5',
@@ -365,24 +387,87 @@ export const extractedTasks: ExtractedTask[] = [
       { memberId: 'u_anh', fit: 85 },
     ],
     confirmed: true,
-    memberReady: true,
+    memberReady: false,
+  },
+  {
+    id: 'ext-lab-1',
+    projectId: 'AI_Research_Lab',
+    title: 'Curate Vietnamese dialogue dataset for fine-tuning',
+    description: 'Clean and tokenize 2,500 group chat threads from Telegram for LLM evaluation.',
+    assigneeId: 'u_tam',
+    recommendedAssigneeId: 'u_tam',
+    fitScore: 97,
+    dueDate: '2026-10-18',
+    rationale: 'Tam leads data curation and tokenization benchmarks in AI Research Lab.',
+    candidates: [
+      { memberId: 'u_tam', fit: 97 },
+      { memberId: 'u_anh', fit: 84 },
+    ],
+    confirmed: true,
+    memberReady: false,
+  },
+  {
+    id: 'ext-lab-2',
+    projectId: 'AI_Research_Lab',
+    title: 'Benchmark Colab ngrok tunnel latency for local Qwen inference',
+    description:
+      'Profile response times and request queue drops across 50 concurrent JSON extractions.',
+    assigneeId: 'u_tam',
+    recommendedAssigneeId: 'u_tam',
+    fitScore: 94,
+    dueDate: '2026-10-22',
+    rationale: 'Experienced with local endpoint tunnel setup and latency testing.',
+    candidates: [{ memberId: 'u_tam', fit: 94 }],
+    confirmed: true,
+    memberReady: false,
   },
 ];
+
+export const summarySettings: Record<ProjectId, SummarySettings> = {
+  CS300_Project: { cooldownMinutes: 30, minNewMessages: 10 },
+  AI_Research_Lab: { cooldownMinutes: 60, minNewMessages: 5 },
+};
 
 export const summaries: Record<ProjectId, ConversationSummary> = {
   CS300_Project: {
     model: 'Gemini 1.5 Flash',
-    tokensUsed: 1240,
-    text: 'Selected **Gemini 1.5 Flash** (with **Qwen2.5-7B** fallback) for extraction, initialized the PA0 Overleaf report, and queued UI review and sprint board setup.',
+    tokensUsed: 1860,
+    text: 'Incremental synthesis from Discord **#general** (28 messages analyzed): The engineering team held an end-to-end technical review for **UniFlow**. **Tam** and **Phat** finalized the system architecture specification, formally adopting the updated **Development View 1** diagram for Section 3.2.1 to cleanly isolate FastAPI domain services from Discord and Telegram adapter layers. **Trung Hau** verified the Docker Compose local cluster and validated SQL Server relational schema migrations over the Tailscale VPN. **Chuong** demonstrated the React 18 Kanban board with Zustand-powered drag-and-drop state animations across all 4 column lifecycles. All 5 active contributors confirmed readiness for the Sprint 1 milestone submission.',
     bufferedMessages: 28,
     channel: '#general',
+    latestSummarizationTime: '2026-10-21 14:30',
+    keyDecisions: [
+      "Adopted Tam's simplified Development View 1 diagram for Section 3.2.1 modular documentation.",
+      'Configured Gemini 1.5 Flash as primary extraction engine with Qwen2.5-7B (Colab/ngrok) as resilient fallback.',
+      'Standardized relational persistence on Microsoft SQL Server via ODBC Driver 18 with Cloudflare R2 object storage.',
+      'Implemented Zustand-based state store for seamless Kanban drag-and-drop task progression.',
+      'Established 2-hour gesture responsiveness tracking SLA with automatic manager check-in prompts.',
+    ],
+    unresolvedIssues: [
+      'Monitor Discord Gateway crawl rate limits when processing historical backlogs exceeding 200 messages.',
+      'Check GPU VRAM headroom and ngrok tunnel persistence for secondary local Qwen2.5-7B instance.',
+      'Resolve duplicate BibTeX citation warnings in PA0 Overleaf draft before final PDF export.',
+    ],
+    isNew: false,
   },
   AI_Research_Lab: {
     model: 'Qwen2.5-7B',
-    tokensUsed: 860,
-    text: 'Agreed to clean the **Telegram dialogue dataset** before fine-tuning and to compare **r=8 vs r=16** LoRA adapters next week.',
-    bufferedMessages: 12,
+    tokensUsed: 1420,
+    text: 'Incremental synthesis from Telegram **AI Lab group** (18 messages analyzed): The research subgroup concluded data preparation for domain adaptation fine-tuning. **Tam** completed text sanitation and deduplication across 12,400 bilingual dialogue pairs, while **Tuan Anh** benchmarked LoRA hyperparameter grids (rank $r \\in \\{8, 16, 32\\}$) with bfloat16 mixed precision on an RTX 4090 host. The team selected $r=16$, $\\alpha=32$ with a target learning rate of $2 \\times 10^{-4}$ for the upcoming overnight training run.',
+    bufferedMessages: 18,
     channel: 'AI Lab group',
+    latestSummarizationTime: '2026-10-22 09:15',
+    keyDecisions: [
+      'Curated and deduplicated Telegram dialogue dataset (12.4k bilingual conversational turns).',
+      'Selected LoRA rank r=16, alpha=32 with bfloat16 mixed precision for Qwen2.5-7B fine-tuning.',
+      'Configured gradient accumulation steps to 4 to stay within 24GB VRAM ceiling.',
+      'Scheduled checkpoint export to Cloudflare R2 bucket upon training completion.',
+    ],
+    unresolvedIssues: [
+      'Verify host workstation thermal stability during continuous 12-hour training run.',
+      'Prepare automated BLEU/ROUGE evaluation harness for fine-tuned checkpoints.',
+    ],
+    isNew: false,
   },
 };
 
@@ -443,6 +528,94 @@ export const notifications: AppNotification[] = [
     body: '5 tasks extracted with concise descriptions from CS300_Project.',
     time: '1 hour ago',
     action: { kind: 'navigate', label: 'Review tasks', to: '/extraction' },
+  },
+];
+
+// Task notifications come from Task extraction: the assignee gets one when the manager confirms.
+export const taskFeedback: TaskFeedback[] = [
+  {
+    id: 'tfb-1',
+    taskId: 'ext-4',
+    projectId: 'CS300_Project',
+    fromId: 'u_hau',
+    reason: 'scope',
+    message:
+      'I need admin access to the GitHub repository to add the bot token secrets. Without it I can only set up the board.',
+    proposedDueDate: null,
+    status: 'open',
+    createdAt: '2026-10-17T10:05',
+    reply: null,
+  },
+  {
+    id: 'tfb-2',
+    taskId: 'ext-lab-1',
+    projectId: 'AI_Research_Lab',
+    fromId: 'u_tam',
+    reason: 'deadline',
+    message: 'Cleaning 2,500 threads takes longer than expected. Two more days would be enough.',
+    proposedDueDate: '2026-10-20',
+    status: 'open',
+    createdAt: '2026-10-17T08:30',
+    reply: null,
+  },
+];
+
+export const inbox: InboxItem[] = [
+  {
+    id: 'in-1',
+    kind: 'feedback',
+    recipientId: 'u_tam',
+    projectId: 'CS300_Project',
+    taskId: 'ext-4',
+    feedbackId: 'tfb-1',
+    createdAt: '2026-10-17T10:05',
+    unread: true,
+  },
+  {
+    id: 'in-2',
+    kind: 'feedback',
+    recipientId: 'u_anh',
+    projectId: 'AI_Research_Lab',
+    taskId: 'ext-lab-1',
+    feedbackId: 'tfb-2',
+    createdAt: '2026-10-17T08:30',
+    unread: true,
+  },
+  {
+    id: 'in-3',
+    kind: 'task',
+    recipientId: 'u_tam',
+    projectId: 'AI_Research_Lab',
+    taskId: 'ext-lab-1',
+    event: 'assigned',
+    actorId: 'u_anh',
+    note: null,
+    createdAt: '2026-10-16T17:20',
+    unread: false,
+  },
+  {
+    id: 'in-4',
+    kind: 'task',
+    recipientId: 'u_tam',
+    projectId: 'AI_Research_Lab',
+    taskId: 'ext-lab-2',
+    event: 'assigned',
+    actorId: 'u_anh',
+    note: null,
+    createdAt: '2026-10-16T17:21',
+    unread: true,
+  },
+  {
+    id: 'in-5',
+    kind: 'task',
+    recipientId: 'u_hau',
+    projectId: 'CS300_Project',
+    taskId: 'ext-4',
+    event: 'assigned',
+    actorId: 'u_tam',
+    note: null,
+    createdAt: '2026-10-16T15:00',
+    unread: false,
   },
 ];
 

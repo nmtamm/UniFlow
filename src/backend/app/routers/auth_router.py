@@ -122,7 +122,7 @@ def get_initials(name: str) -> str:
 def create_member_response(
     user_id: str, username: str, full_name: Optional[str] = None
 ) -> MemberResponse:
-    """Bọc thông tin từ DB thành MemberResponse hoàn chỉnh cho Client."""
+    """Hàm nghiệp vụ: Bọc thông tin thô từ DB thành MemberResponse hoàn chỉnh."""
     display_name = full_name if full_name else username
     return MemberResponse(
         id=user_id,
@@ -134,7 +134,8 @@ def create_member_response(
 
 
 # =============================================================================
-# KHỐI 3: ROUTER & CONTROLLER ENDPOINTS (Database-backed với Bcrypt)
+# KHỐI 3: ROUTER & CONTROLLER ENDPOINTS
+# (Tiếp nhận HTTP request, điều phối nghiệp vụ và trả về response)
 # =============================================================================
 
 router = APIRouter(prefix="/auth", tags=["Auth"])

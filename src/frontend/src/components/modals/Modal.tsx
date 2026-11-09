@@ -9,7 +9,7 @@ interface ModalProps {
   title: ReactNode;
   subtitle?: ReactNode;
   icon?: IconName;
-  iconStyle?: 'soft' | 'solid' | 'amber';
+  iconStyle?: 'soft' | 'solid' | 'amber' | 'red';
   /** Shown next to the title, e.g. a role tag. */
   badge?: ReactNode;
   maxWidth?: number;
