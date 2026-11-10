@@ -8,3 +8,4 @@ pyodbc
 pandas
 bcrypt
 requests
+boto3

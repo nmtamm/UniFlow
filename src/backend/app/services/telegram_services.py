@@ -7,6 +7,8 @@ from dotenv import load_dotenv
 from config import (
     TELEGRAM_BOT_URL,
 )
+from .database_services import get_telegram_message, get_telegram_attachment
+from .backblaze_services import get_backblaze_url
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -17,4 +19,26 @@ def add_bot():
         return {"url": url}
     except Exception as e:
         logger.error(f"Error generating Telegram bot URL: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
+def get_message(chat_id: int):
+    try:
+        messages = get_telegram_message(chat_id)
+        if messages is None:
+            logger.info(f"No message found for chat_id: {chat_id}")
+            raise HTTPException(status_code=404, detail="Message not found")
+        for message in messages:
+            attachments = get_telegram_attachment(message["id"])
+            if attachments:
+                refined_attachments = []
+                for attachment in attachments:
+                    backblaze_url = get_backblaze_url(attachment)
+                    refined_attachments.append(backblaze_url)
+                message["attachments"] = refined_attachments
+            else:
+                message["attachments"] = None
+        logger.info(f"Retrieved messages for chat_id {chat_id}: {messages}")
+        return messages
+    except Exception as e:
+        logger.error(f"Error retrieving message for chat_id {chat_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")

@@ -88,7 +88,7 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
             <span>All Projects (Unified)</span>
             <Tag tone="green">{projects.length} Active</Tag>
           </button>
-          {isManager && (
+          {(
             <div className="project-menu-divider">
               <button
                 type="button"
