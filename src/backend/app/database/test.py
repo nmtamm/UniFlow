@@ -8,7 +8,7 @@ def test_database_connection():
     if conn:
         try:
             cursor = conn.cursor()
-            cursor.execute("Select * from Student")
+            cursor.execute("Select * from [User]")
             columns = [column[0] for column in cursor.description]
             data = cursor.fetchall()
 
@@ -19,6 +19,7 @@ def test_database_connection():
             print(f"Error executing query: {e}")
         finally:
             conn.close()
+
 
 def add_user():
     conn = get_db_connection()

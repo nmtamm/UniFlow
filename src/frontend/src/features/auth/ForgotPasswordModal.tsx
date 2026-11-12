@@ -1,24 +1,24 @@
 import { useState, type FormEvent } from 'react';
 import { Modal } from '@/components/modals';
-import { Button, PasswordInput } from '@/components/ui';
+import { Button, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api } from '@/services/api';
 
 interface ForgotPasswordModalProps {
   open: boolean;
   onClose: () => void;
+  username: string;
+  onComplete: () => void;
 }
 
-export function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps) {
+export function ForgotPasswordModal({ open, onClose, username, onComplete }: ForgotPasswordModalProps) {
   const showToast = useToast();
-  const [username, setUsername] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-
+  const mismatch = confirmPassword.length > 0 && confirmPassword !== newPassword;
   const resetForm = () => {
-    setUsername('');
     setNewPassword('');
     setConfirmPassword('');
     setError(null);
@@ -34,10 +34,6 @@ export function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps)
     setError(null);
 
     const cleanUsername = username.trim();
-    if (!cleanUsername) {
-      setError('Please enter your username.');
-      return;
-    }
 
     if (newPassword.length < 8) {
       setError('New password must be at least 8 characters.');
@@ -57,6 +53,7 @@ export function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps)
       });
       showToast(res.message || 'Password reset successfully!', 'success');
       handleClose();
+      onComplete();
     } catch (err: any) {
       setError(err.message || 'Failed to reset password.');
     } finally {
@@ -69,7 +66,7 @@ export function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps)
       open={open}
       onClose={handleClose}
       title="Reset your password"
-      subtitle="Enter your username and choose a new password."
+      subtitle="Choose a new password."
       icon="key"
       maxWidth={460}
       footer={
@@ -97,20 +94,6 @@ export function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps)
           </div>
         )}
         <div>
-          <label className="field-label" htmlFor="reset-username">
-            Username
-          </label>
-          <input
-            id="reset-username"
-            type="text"
-            value={username}
-            onChange={(e) => setUsername(e.target.value)}
-            placeholder="e.g. minhtam_lead"
-            required
-            autoComplete="username"
-          />
-        </div>
-        <div>
           <label className="field-label" htmlFor="reset-new-password">
             New password
           </label>
@@ -121,6 +104,7 @@ export function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps)
             autoComplete="new-password"
             required
           />
+          {newPassword && <PasswordStrengthMeter id="reg-password-meter" password={newPassword} />}
         </div>
         <div>
           <label className="field-label" htmlFor="reset-confirm-password">
@@ -131,8 +115,10 @@ export function ForgotPasswordModal({ open, onClose }: ForgotPasswordModalProps)
             value={confirmPassword}
             onChange={(e) => setConfirmPassword(e.target.value)}
             autoComplete="new-password"
+            aria-invalid={mismatch || undefined}
             required
           />
+          {mismatch && <p className="field-hint field-hint-error">Passwords do not match yet.</p>}
         </div>
       </form>
     </Modal>

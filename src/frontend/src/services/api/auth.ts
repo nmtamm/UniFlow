@@ -2,6 +2,8 @@ import { db } from '@/services/mock';
 import type { Member, Role, Session } from '@/types';
 import { validateNewPassword } from '@/utils/account';
 import { request, respond, fail } from './client';
+const API_URL = 'http://localhost:8000/api/auth';
+import axios from 'axios';
 
 // =============================================================================
 // KHỐI 1: TYPES & INTERFACES
@@ -155,7 +157,21 @@ export function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: tru
   return respond({ deleted: true });
 }
 
-// =============================================================================
+export async function checkUsernameExist(username: string): Promise<boolean> {
+  try {
+    const response = await axios.get(`${API_URL}/check-username`, {
+      params: { username },
+    });
+    return response.data;
+  } catch (err: any) {
+    // Extract FastAPI's "detail" string and throw a standard Error
+    const message = err.response?.data?.detail || err.message || 'Lỗi kiểm tra tài khoản';
+    throw new Error(message);
+  }
+}
+
+
+// ==========================================================================
 // KHỐI 4: MOCK HELPER FUNCTIONS (Phục vụ tạm thời cho Khối 3)
 // =============================================================================
 

@@ -4,6 +4,7 @@ import { Button, PasswordInput } from '@/components/ui';
 import { api, type LoginInput } from '@/services/api';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { useSignIn } from './useSignIn';
+import { CheckUsernameModal } from './CheckUsernameModal';
 
 export function LoginForm() {
   const navigate = useNavigate();
@@ -68,7 +69,7 @@ export function LoginForm() {
         {signIn.isPending ? 'Logging in…' : 'Log in'}
       </Button>
 
-      <ForgotPasswordModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
+      <CheckUsernameModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
     </form>
   );
 }
