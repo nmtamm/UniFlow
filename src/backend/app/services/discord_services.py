@@ -58,12 +58,13 @@ async def start_discord_client():
             break
 
 
-def discord_login():
+def discord_login(user_id: str):
     params = {
         "client_id": DISCORD_CLIENT_ID,
         "response_type": "code",
         "redirect_uri": DISCORD_LOGIN_CALLBACK,
         "scope": "identify guilds",
+        "state": user_id,
     }
     url = DISCORD_AUTHORIZE_ENDPOINT + "?" + urllib.parse.urlencode(params)
     return {"url": url}
@@ -72,7 +73,7 @@ def discord_login():
 def discord_callback(request: Request):
 
     code = request.query_params.get("code")
-
+    user_id = request.query_params.get("state")
     logger.info(f"Checkpoint")
     if not code:
         return HTMLResponse("""
@@ -88,9 +89,10 @@ def discord_callback(request: Request):
 
     try:
         servers = get_discord_servers(code)
-
-        logging.info(f"Retrieved Discord servers: {servers}")
-        add_temp_discord_servers(servers)
+        
+        logger.info(f"Retrieved Discord servers: {servers}")
+        logger.info(f"Adding temporary Discord servers for user_id: {user_id}")
+        add_temp_discord_servers(servers, user_id)
 
         return HTMLResponse(f"""
         <!DOCTYPE html>
@@ -164,6 +166,7 @@ def add_bot_to_server(server_id: str):
         "guild_id": server_id,
         "redirect_uri": DISCORD_ADD_BOT_CALLBACK,
         "response_type": "code",
+
     }
     # 2. Encode parameters into a URL string
     url_params = urllib.parse.urlencode(params)
@@ -215,9 +218,9 @@ async def get_members(code: str):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-def return_servers():
+def return_servers(user_id: str):
     try:
-        servers = get_temp_discord_servers()
+        servers = get_temp_discord_servers(user_id)
         logging.info(f"Retrieved temporary Discord servers: {servers}")
         return servers
     except FileNotFoundError:

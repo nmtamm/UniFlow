@@ -2,8 +2,9 @@ import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import { discordServers, addDiscordBot } from '@/services/api/projects';
+import { discordServers, addDiscordBot, clearTempDiscordServers } from '@/services/api/projects';
 import type { Server } from '@/types';
+import { useSession } from '@/hooks/useSession';
 
 interface ServerModalProps {
     onClose: () => void;
@@ -29,15 +30,26 @@ export function ServerModal({
     onSelect
 }: ServerModalProps) {
     const [selectedServer, setSelectedServer] = useState<Server | null>(null);
+    const session = useSession();
+    console.log('Session in ServerModal:', session);
+    const user_id = session?.session?.member.id;
+    const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+
     const serversQuery = useQuery({
         queryKey: ['discord', 'servers'],
-        queryFn: () => discordServers('discord'),
+        queryFn: () => discordServers(clean_user_id || ''),
     });
     console.log('Selected Server', selectedServer?.id, selectedServer?.name)
+    async function handleClose() {
+        onClose();
+        setSelectedServer(null);
+        await clearTempDiscordServers(clean_user_id || '');
+    }
+
     return (
         <Modal
             open
-            onClose={onClose}
+            onClose={handleClose}
             icon="server"
             iconStyle="solid"
             title="Select a server/group"
@@ -45,7 +57,7 @@ export function ServerModal({
             maxWidth={560}
             footer={
                 <>
-                    <Button onClick={onClose}>Cancel</Button>
+                    <Button onClick={handleClose}>Cancel</Button>
                     <Button
                         variant="dark"
                         disabled={!selectedServer}

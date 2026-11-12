@@ -27,8 +27,11 @@ create table Telegram_Message (
 
 create table Temp_Discord_Server (
     id int identity(1,1) primary key,
+    user_id int,
     server_id nvarchar(30),
     server_name nvarchar(30)
+
+    forein key (user_id) references [User](id)
 )
 
 create table Temp_Telegram_Group(
@@ -38,5 +41,12 @@ create table Temp_Telegram_Group(
     user_id bigint,
     user_name nvarchar(30),
     role nvarchar(30)
+)
+
+create table Telegram_Attachments(
+    id int identity(1,1) primary key,
+    message_id bigint,
+    url nvarchar(255),
+    foreign key (message_id) Telegram_Message(id)
 )
 ```

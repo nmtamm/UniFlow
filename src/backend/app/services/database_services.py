@@ -91,7 +91,16 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
 
             # Delete temporary Discord servers after adding the project
             if platform == "Discord":
-                cursor.execute("DELETE FROM Temp_Discord_Server")
+                # Get manager id
+                manager_id = None
+                for member in refined_members:
+                    if member["role"] == 1:
+                        manager_id = member["user_id"]
+                        break
+                if manager_id is None:
+                    raise ValueError("No manager found in the project members.")
+
+                cursor.execute("DELETE FROM Temp_Discord_Server where user_id = ?", manager_id)
                 conn.commit()
                 logger.info("Temporary Discord servers deleted successfully.")
 
@@ -175,16 +184,18 @@ def get_telegram_chat(payload_token: str):
             conn.close()
 
 
-def add_temp_discord_servers(servers: list[dict]):
+def add_temp_discord_servers(servers: list[dict], user_id: str):
     conn = get_db_connection()
 
     if conn:
         try:
+            logger.info(f"Adding temporary Discord servers for user_id: {user_id}")
+            user_id = int(user_id)
             cursor = conn.cursor()
             for server in servers:
                 cursor.execute(
-                    "INSERT INTO Temp_Discord_Server (server_id, server_name) VALUES (?, ?)",
-                    (server["id"], server["name"]),
+                    "INSERT INTO Temp_Discord_Server (user_id, server_id, server_name) VALUES (?, ?, ?)",
+                    (user_id, server["id"], server["name"]),
                 )
             conn.commit()
             logger.info(f"Temporary Discord servers added successfully: {servers}")
@@ -195,13 +206,15 @@ def add_temp_discord_servers(servers: list[dict]):
             conn.close()
 
 
-def get_temp_discord_servers():
+def get_temp_discord_servers(user_id: str):
     conn = get_db_connection()
 
     if conn:
         try:
+            logger.info(f"Retrieving temporary Discord servers for user_id: {user_id}")
+            user_id = int(user_id)
             cursor = conn.cursor()
-            cursor.execute("SELECT server_id, server_name FROM Temp_Discord_Server")
+            cursor.execute("SELECT server_id, server_name FROM Temp_Discord_Server where user_id = ?", (user_id,))
             servers = [{"id": row[0], "name": row[1]} for row in cursor.fetchall()]
             logger.info(f"Temporary Discord servers retrieved successfully: {servers}")
             return servers
@@ -264,5 +277,22 @@ def get_telegram_attachment(message_id: int):
             logger.error(
                 f"Error retrieving Telegram attachments for message_id {message_id}: {e}"
             )
+        finally:
+            conn.close()
+
+def delete_temp_discord_servers(user_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Clearing temporary Discord servers for user_id: {user_id}")
+            user_id = int(user_id)
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM Temp_Discord_Server WHERE user_id = ?", (user_id,))
+            conn.commit()
+            logger.info(f"Temporary Discord servers cleared successfully for user_id: {user_id}")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error clearing temporary Discord servers: {e}")
         finally:
             conn.close()

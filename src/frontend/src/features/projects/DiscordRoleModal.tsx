@@ -2,10 +2,11 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import { discordMembers, getRoles } from '@/services/api/projects';
+import { discordMembers, getRoles, clearTempDiscordServers } from '@/services/api/projects';
 import type { Role, SocialAccount, BackendRole } from '@/types';
 import { UsernameSearch } from './UsernameSearch';
 import { RoleReviewModal } from './RoleReviewModal';
+import { useSession } from '@/hooks/useSession';
 
 interface DiscordRoleModalProps {
     serverId: string;
@@ -33,6 +34,10 @@ export function DiscordRoleModal({
         queryFn: () => discordMembers('discord', serverId),
         enabled: Boolean(serverId),
     });
+    const session = useSession();
+    console.log('Session in DiscordRoleModal:', session);
+    const user_id = session?.session?.member.id;
+    const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
 
     const members: SocialAccount[] = membersQuery.data ?? [];
     const [usernames, setUsernames] = useState<Record<string, string>>({});
@@ -111,6 +116,14 @@ export function DiscordRoleModal({
         hasEmptyUsernames ||
         hasNoAdmins ||
         hasMultipleAdmins;
+
+    async function handleClose() {
+        onClose();
+        setShowReview(false);
+        setUsernames({});
+        setRoles({});
+        await clearTempDiscordServers(clean_user_id || '');
+    }
     if (showReview) {
         return (
             <RoleReviewModal
@@ -129,7 +142,7 @@ export function DiscordRoleModal({
     return (
         <Modal
             open
-            onClose={onClose}
+            onClose={handleClose}
             icon="users"
             iconStyle="solid"
             title="Confirm member roles"
@@ -137,7 +150,7 @@ export function DiscordRoleModal({
             maxWidth={680}
             footer={
                 <>
-                    <Button onClick={onClose}>
+                    <Button onClick={handleClose}>
                         Cancel
                     </Button>
 

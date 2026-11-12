@@ -8,8 +8,8 @@ import { CheckUsernameModal } from './CheckUsernameModal';
 
 export function LoginForm() {
   const navigate = useNavigate();
-  const [username, setUsername] = useState('minhtam_lead');
-  const [password, setPassword] = useState('demo-password');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
   const [forgotOpen, setForgotOpen] = useState(false);
   const signIn = useSignIn((input: LoginInput) => api.auth.login(input));
 
@@ -35,6 +35,7 @@ export function LoginForm() {
           autoComplete="username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
+          placeholder="Enter your username"
           required
         />
       </div>
@@ -44,6 +45,7 @@ export function LoginForm() {
         </label>
         <PasswordInput
           id="login-password"
+          placeholder="Enter your password"
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
@@ -51,9 +53,6 @@ export function LoginForm() {
         />
       </div>
       <div className="row-between" style={{ fontSize: 12 }}>
-        <span className="field-hint" style={{ margin: 0 }}>
-          Demo accounts use <code>demo-password</code>
-        </span>
         <button
           type="button"
           className="auth-link"

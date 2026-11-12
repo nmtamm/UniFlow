@@ -81,7 +81,7 @@ export function CheckUsernameModal({ open, onClose }: CheckUsernameModalProps) {
                         size="sm"
                         disabled={loading}
                     >
-                        {loading ? 'Resetting…' : 'Reset password'}
+                        {loading ? 'Verifying...' : 'Verify'}
                     </Button>
                 </>
             }

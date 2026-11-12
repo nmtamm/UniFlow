@@ -2,7 +2,8 @@ import { useState } from 'react';
 import { Modal } from '@/components/modals';
 import { Avatar, Button } from '@/components/ui';
 import type { CrawlRequest, CrawlResult, Platform, ProjectId, Role } from '@/types';
-import { serverLogin, addTelegramBot } from '@/services/api/projects';
+import { discordLogin, addTelegramBot } from '@/services/api/projects';
+import { useSession } from "@/hooks/useSession";
 
 interface AddProjectModalProps {
   onClose: () => void;
@@ -18,15 +19,23 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
     channel: '#sprint-2-planning',
     window: '7d',
   });
+  const session = useSession();
+  console.log('Session in AddProjectModal:', session);
 
   async function onPrimary() {
     console.log('Selected platform:', request.platform);
+    const user_id = session?.session?.member.id;
+    const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
 
     try {
       let returned_url: string | undefined;
 
       if (request.platform === 'Discord') {
-        returned_url = await serverLogin('discord');
+
+
+        // Remove the "u_" prefix from the user_id if it exists
+
+        returned_url = await discordLogin(clean_user_id || '');
         if (returned_url) {
           window.location.href = returned_url;
         }
@@ -35,11 +44,9 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
         }
       }
       else if (request.platform === 'Telegram') {
-        returned_url = await addTelegramBot();
+        returned_url = await addTelegramBot(clean_user_id || '');
 
-        // Add token_payload to the returned URL for Telegram
         if (returned_url) {
-          // Randomly generate a token payload of text every time the user clicks the "Connect Telegram" button
           const token_payload = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
           returned_url += `${token_payload}`;
           sessionStorage.setItem('telegram_token_payload', token_payload);
@@ -51,7 +58,6 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
             console.error('No URL returned from Telegram login');
           }
 
-          // Close the modal after opening the Telegram URL
           onClose();
         }
       }
