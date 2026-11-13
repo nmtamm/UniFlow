@@ -12,7 +12,7 @@ from ..schemas.discord import LoginRequest
 from ..services.database_services import delete_temp_discord_servers
 
 logger = logging.getLogger(__name__)
-router = APIRouter(prefix="/discord")
+router = APIRouter(prefix="/discord", tags=["Discord"])
 
 @router.post("/login")
 def login(request: LoginRequest):

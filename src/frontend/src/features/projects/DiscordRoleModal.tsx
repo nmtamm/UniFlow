@@ -206,7 +206,7 @@ export function DiscordRoleModal({
                     <div className="check-item done">
                         <span className="check-bullet">✓</span>
                         <div>
-                            <strong>Discord bot connected!</strong>
+                            <strong>UniFlow bot connected!</strong>
                             <div className="text-sm text-muted">
                                 {members.length} members retrieved.
                                 Please assign their project roles.

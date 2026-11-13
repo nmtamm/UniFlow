@@ -1,0 +1,39 @@
+@startuml
+!include <C4/C4_Context>
+
+' Vẽ hình dáng đầu và vai cho Person thay vì hộp chữ nhật
+SHOW_PERSON_OUTLINE()
+
+' Tùy chỉnh style: nền trắng, viền đậm, bo góc giống Structurizr
+UpdateElementStyle("person", $bgColor="#FFFFFF", $fontColor="#1A7300", $borderColor="#1A7300", $shape=RoundedBoxShape())
+UpdateElementStyle("system", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC", $shape=RoundedBoxShape())
+
+' Tạo Tag riêng cho hệ thống màu đỏ và màu cam
+AddElementTag("aws_red", $bgColor="#FFFFFF", $fontColor="#C00000", $borderColor="#C00000", $shape=RoundedBoxShape())
+AddElementTag("core_orange", $bgColor="#FFFFFF", $fontColor="#E67E00", $borderColor="#E67E00", $shape=RoundedBoxShape())
+
+' Đổi mũi tên sang nét đứt (dashed)
+AddRelTag("dashed_line", $lineStyle = DashedLine(), $lineColor="#444444", $textColor="#222222")
+
+' 1. Khai báo các khối
+Person(member, "Team Member", "")
+Person(manager, "Team Manager", "")
+
+System(uniflow, "Uniflow System", "Task management platform that extracts tasks, summarizes chat conversations, and synchronizes team progress.")
+
+System_Ext(message, "Messaging Platforms", "External chat platforms (Discord API, Telegram Bot API).", $tags="core_orange")
+System_Ext(llm, "LLM Providers", "Managed Cloud (FIT AI, Google AI), Self-Hosted Local LLM, and User Custom LLMs (BYOK).", $tags="core_orange")
+System_Ext(sqlserver, "SQL Server (Relational DB)", $tags="aws_red")
+System_Ext(backblaze, "Backblaze B2 (Object Storage).", $tags="aws_red")
+
+' 2. Khai báo mũi tên tương tác (Đã bổ sung các luồng nghiệp vụ mới)
+Rel_D(member, uniflow, "Tracks progress, triggers AI summaries,\nand sends feedback/modification requests on assigned tasks", "HTTPS", $tags="dashed_line")
+Rel_D(manager, uniflow, "Assigns tasks, accepts/rejects member feedback,\nand configures bots & AI cooldowns/limits", "HTTPS", $tags="dashed_line")
+
+' Mũi tên 2 chiều (BiRel) giữa Uniflow và Messaging Platforms
+BiRel_R(uniflow, message, "Receives chat events/commands and sends bot notifications", "WSS / Webhook / REST", $tags="dashed_line")
+
+Rel_D(uniflow, llm, "Sends prompts for conversation summarization and task extraction", "HTTPS / REST / SSE", $tags="dashed_line")
+Rel_D(uniflow, sqlserver, "Queries/persists project data", "TCP/IP (TDS)", $tags="dashed_line")
+Rel_D(uniflow, backblaze, "Uploads/fetches files", "S3 REST API", $tags="dashed_line")
+@enduml

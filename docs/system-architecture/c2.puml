@@ -1,0 +1,45 @@
+@startuml C2_Container_Diagram
+!include <C4/C4_Container>
+
+LAYOUT_TOP_DOWN()
+SHOW_PERSON_OUTLINE()
+
+skinparam nodesep 55
+skinparam ranksep 65
+
+UpdateElementStyle("person", $bgColor="#FFFFFF", $fontColor="#1A7300", $borderColor="#1A7300", $shape=RoundedBoxShape())
+UpdateElementStyle("container", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC", $shape=RoundedBoxShape())
+UpdateElementStyle("external_system", $bgColor="#FFFFFF", $fontColor="#E67E00", $borderColor="#E67E00", $shape=RoundedBoxShape())
+UpdateBoundaryStyle("system", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC")
+
+AddRelTag("dashed_line", $lineStyle=DashedLine(), $lineColor="#444444", $textColor="#222222")
+
+Person(member, "Team Member","")
+Person(manager, "Team Manager","")
+
+System_Boundary(uniflow_boundary, "Uniflow System") {
+    Container(spa, "Single-Page Application (SPA)", "React 18, Vite, TypeScript", "Tailwind CSS, Radix UI, Zustand, TanStack Query. Interactive Kanban board, AI staging modals, workspace switcher, and analytics views.")
+    
+    Container(backend, "Backend Web API Application", "Python 3.11, FastAPI, Uvicorn", "Layered architecture with Ports & Adapters. Exposes REST endpoints, validates DTOs, orchestrates business logic, and drives infrastructure adapters.")
+    
+    ContainerDb(db, "SQL Server (Relational DB)", "Microsoft SQL Server", "Persists users, projects, tasks, sprints, summaries, and triggers notifications.")
+    
+    ContainerDb(storage, "Backblaze B2 (Object Storage)", "Backblaze B2", "S3-compatible object storage for task attachments and compiled progress reports.")
+}
+
+System_Ext(message, "Messaging Platforms", "External chat platforms (Discord API, Telegram Bot API).")
+System_Ext(llm, "LLM Providers", "Managed Cloud (FIT AI, Google AI), Self-Hosted Local LLM, and User Custom LLMs (BYOK).")
+
+Rel_D(member, spa, "Uses web browser", "HTTPS", $tags="dashed_line")
+Rel_D(manager, spa, "Uses web browser", "HTTPS", $tags="dashed_line")
+
+Rel_L(spa, backend, "REST API calls\nwith Bearer JWT", "JSON / HTTPS", $tags="dashed_line")
+
+Rel_D(backend, db, "Queries/persists\nproject data", "TCP/IP (TDS)", $tags="dashed_line")
+Rel_D(backend, storage, "Uploads/fetches\nfiles", "S3 REST API", $tags="dashed_line")
+
+BiRel_R(backend, message, "Receives chat events/commands\nand sends bot notifications", "WSS / Webhook / REST", $tags="dashed_line")
+Rel_R(backend, llm, "Sends prompts for summarization\nand task extraction", "HTTPS / REST / SSE", $tags="dashed_line")
+
+Lay_D(message, llm)
+@enduml

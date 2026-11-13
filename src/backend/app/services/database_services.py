@@ -296,3 +296,20 @@ def delete_temp_discord_servers(user_id: str):
             logger.error(f"Error clearing temporary Discord servers: {e}")
         finally:
             conn.close()
+
+def delete_temp_telegram_groups(chat_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Clearing temporary Telegram groups for chat_id: {chat_id}")
+            chat_id = int(chat_id)
+            cursor = conn.cursor()
+            cursor.execute("DELETE FROM Temp_Telegram_Group WHERE chat_id = ?", (chat_id,))
+            conn.commit()
+            logger.info(f"Temporary Telegram groups cleared successfully for chat_id: {chat_id}")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error clearing temporary Telegram groups: {e}")
+        finally:
+            conn.close()

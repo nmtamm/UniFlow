@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import { telegramGroup, getRoles } from '@/services/api/projects';
-import type { Role, SocialAccount, BackendRole } from '@/types';
+import { getRoles, clearTempTelegramGroups } from '@/services/api/projects';
+import type { SocialAccount, BackendRole } from '@/types';
 import { UsernameSearch } from './UsernameSearch';
 import { RoleReviewModal } from './RoleReviewModal';
 
@@ -106,6 +106,12 @@ export function TelegramRoleModal({
         hasEmptyUsernames ||
         hasNoAdmins ||
         hasMultipleAdmins;
+
+    async function handleClose() {
+        onClose();
+        await clearTempTelegramGroups(serverId);
+    }
+
     if (showReview) {
         return (
             <RoleReviewModal
@@ -124,7 +130,7 @@ export function TelegramRoleModal({
     return (
         <Modal
             open
-            onClose={onClose}
+            onClose={handleClose}
             icon="users"
             iconStyle="solid"
             title="Confirm member roles"
@@ -132,7 +138,7 @@ export function TelegramRoleModal({
             maxWidth={680}
             footer={
                 <>
-                    <Button onClick={onClose}>
+                    <Button onClick={handleClose}>
                         Cancel
                     </Button>
 
@@ -171,7 +177,7 @@ export function TelegramRoleModal({
                     <div className="check-item done">
                         <span className="check-bullet">✓</span>
                         <div>
-                            <strong>Discord bot connected!</strong>
+                            <strong>UniFlow bot connected!</strong>
                             <div className="text-sm text-muted">
                                 {members.length} members retrieved.
                                 Please assign their project roles.

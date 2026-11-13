@@ -189,3 +189,14 @@ export async function clearTempDiscordServers(user_id: string): Promise<any> {
     return undefined;
   }
 }
+
+export async function clearTempTelegramGroups(chat_id: string): Promise<any> {
+  try {
+    const response = await axios.delete(`${API_URL}/telegram/messages`, { params: { chat_id: chat_id } });
+    console.log('clearTempTelegramGroups response:', response.data);
+    return response.data;
+  } catch (error) {
+    console.error('clearTempTelegramGroups error:', error);
+    return undefined;
+  }
+}
