@@ -6,6 +6,12 @@ The API contract, integration interfaces, and test instructions are documented i
 [`docs/api-contract/summary-api-contract.md`](../../docs/api-contract/summary-api-contract.md).
 Message ingestion and AI inference are separate integrations.
 
+## Extract Task REST API
+
+`POST /api/extract` returns task candidates for manager review. See the
+[extraction API contract](../../docs/api-contract/extraction-api-contract.md)
+for request/response schemas, the integration boundary, and test instructions.
+
 ## Build Docker Image
 ```bash
 docker build -t backend .
