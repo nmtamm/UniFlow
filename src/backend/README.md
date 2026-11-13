@@ -1,5 +1,11 @@
 # UniFlow Backend Setup and Guidelines
 
+## AI Summary REST API
+
+The API contract, integration interfaces, and test instructions are documented in
+[`docs/api-contract/summary-api-contract.md`](../../docs/api-contract/summary-api-contract.md).
+Message ingestion and AI inference are separate integrations.
+
 ## Build Docker Image
 ```bash
 docker build -t backend .
