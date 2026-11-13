@@ -8,10 +8,13 @@ load_dotenv()
 
 def _get_connection():
     """Establishes connection to the target database."""
-    server = os.getenv("SERVER", "100.108.72.65,1433")
-    database = os.getenv("DATABASE", "UniFlowDB")
-    uid = os.getenv("UID", "sa")
-    pwd = os.getenv("PWD", "Minhtam01@")
+    server = os.getenv("SERVER")
+    database = os.getenv("DATABASE")
+    uid = os.getenv("UID")
+    pwd = os.getenv("PWD")
+
+    if not all([server, database, uid, pwd]):
+        raise ValueError("Missing database connection credentials in environment.")
 
     conn_str = (
         "Driver={ODBC Driver 18 for SQL Server};"

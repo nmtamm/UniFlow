@@ -9,9 +9,9 @@ load_dotenv()
 
 def _get_connection(db_name: str):
     """Creates a direct pyodbc connection for database administration."""
-    server = os.getenv("SERVER", "100.108.72.65,1433")
-    uid = os.getenv("UID", "sa")
-    pwd = os.getenv("PWD", "Minhtam01@")
+    server = os.getenv("SERVER")
+    uid = os.getenv("UID")
+    pwd = os.getenv("PWD")
 
     if not all([server, uid, pwd]):
         raise ValueError("Missing database connection credentials in environment.")
