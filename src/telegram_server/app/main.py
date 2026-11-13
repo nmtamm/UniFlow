@@ -1,0 +1,48 @@
+from telegram import Update
+from telegram.ext import (
+    ApplicationBuilder,
+    ChatMemberHandler,
+    MessageHandler,
+    filters,
+    ContextTypes,
+)
+import os
+from dotenv import load_dotenv
+import uvicorn
+import logging
+
+load_dotenv()
+logger = logging.getLogger(__name__)
+logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
+
+BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
+
+from .services.auth_services import track_bot_added
+from .services.message_services import handle_group_message
+
+app = (
+    ApplicationBuilder()
+    .token(BOT_TOKEN)
+    .build()
+)
+
+app.add_handler(
+    ChatMemberHandler(
+        track_bot_added,
+        ChatMemberHandler.MY_CHAT_MEMBER
+    )
+)
+
+app.add_handler(
+    MessageHandler(
+        filters.ChatType.GROUPS,
+        handle_group_message,
+    )
+)
+
+app.run_polling(
+    allowed_updates=Update.ALL_TYPES
+)
+
+if __name__ == "__main__":
+    uvicorn.run(app, host="0.0.0.0", port=9000)

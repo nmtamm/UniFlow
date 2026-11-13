@@ -18,6 +18,7 @@ function useBoardMutation<TInput, TResult>(fn: (input: TInput) => Promise<TResul
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
     },
   });
 }
@@ -47,6 +48,7 @@ export function useTaskActions() {
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
     },
   });
 

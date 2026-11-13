@@ -1,4 +1,5 @@
 import { useMemo } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Icon, Segmented, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
@@ -8,6 +9,7 @@ import type { TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
 import { filterBoardTasks, groupTasks, sprintNames, type GroupBy } from './logic';
+import { TaskManageModal } from './TaskManageModal';
 import { useSprintState, useTasks } from './useBoard';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
@@ -27,6 +29,19 @@ export function TaskBoardView() {
   const setFilters = useTaskBoardStore((s) => s.setFilters);
   const groupBy = useTaskBoardStore((s) => s.groupBy);
   const setGroupBy = useTaskBoardStore((s) => s.setGroupBy);
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const manageTaskId = searchParams.get('taskId');
+  const focusFeedbackId = searchParams.get('feedback');
+
+  const closeManageModal = () => {
+    setSearchParams((prev) => {
+      const next = new URLSearchParams(prev);
+      next.delete('taskId');
+      next.delete('feedback');
+      return next;
+    });
+  };
 
   const visible = useMemo(
     () => filterBoardTasks(allTasks, { role, memberId: member.id, projectIds }, filters),
@@ -76,7 +91,7 @@ export function TaskBoardView() {
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
                     {m.name}
-                    {m.defaultRole === 'manager' ? ' (Manager)' : ''}
+                    {(m as any).defaultRole === 'manager' ? ' (Manager)' : ''}
                   </option>
                 ))}
               </>
@@ -130,8 +145,8 @@ export function TaskBoardView() {
             className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink cursor-help transition-colors py-1 px-2 rounded-md hover:bg-clay-card border border-transparent hover:border-border"
             title={
               isManager
-                ? 'Workflow: 4-stage flow (To do → In progress → In review → Done). Manager: drag cards or use action buttons · approve reviews & request rework.'
-                : 'Workflow: 4-stage flow (To do → In progress → In review → Done). Member: drag cards or start tasks, submit to review & track personal tasks.'
+                ? 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Manager: drag cards or use action buttons · approve reviews & request rework.'
+                : 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Member: accept pending tasks, drag cards or start tasks, submit to review & track personal tasks.'
             }
           >
             <Icon name="info" size={13} className="text-muted" />
@@ -179,6 +194,14 @@ export function TaskBoardView() {
             })
           ))}
       </div>
+
+      {manageTaskId && (
+        <TaskManageModal
+          taskId={manageTaskId}
+          focusFeedbackId={focusFeedbackId}
+          onClose={closeManageModal}
+        />
+      )}
     </>
   );
 }

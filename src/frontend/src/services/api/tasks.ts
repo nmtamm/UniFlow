@@ -69,9 +69,17 @@ export function requestRework(taskId: string): Promise<Task> {
   return respond(child);
 }
 
+function now(): string {
+  const d = new Date();
+  const hh = String(d.getHours()).padStart(2, '0');
+  const mm = String(d.getMinutes()).padStart(2, '0');
+  return `${today()}T${hh}:${mm}`;
+}
+
 export interface CreateTaskResult {
   task: Task;
   autoAssigned: boolean;
+  requiresConfirmation: boolean;
 }
 
 export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
@@ -80,9 +88,9 @@ export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
   if (assigneeId === 'AUTO') {
     const projectMemberIds = db.projectMembers[input.projectId] ?? [];
     const best = db.members.find(
-      (m) => projectMemberIds.includes(m.id) && m.strongPurposes.includes(input.purpose),
+      (m) => projectMemberIds.includes(m.id) && (m as any).strongPurposes?.includes(input.purpose),
     );
-    assigneeId = best?.id ?? db.members.find((m) => m.defaultRole === 'manager')!.id;
+    assigneeId = best?.id ?? (db.members.find((m) => (m as any).defaultRole === 'manager') ?? db.members[0]).id;
   }
   const task: Task = {
     id: nextId(input.isPersonal ? 'SELF-' : 'TASK-'),
@@ -99,22 +107,60 @@ export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
     childId: null,
     resources: input.resources ?? [],
   };
-  db.tasks.unshift(task);
 
-  // Automated DB Triggers (Scenario 7 / UC 2.7):
-  // When a project task is created and assigned, a trigger inserts a Notification record
-  // and dispatches real-time event to the assigned member.
-  if (!input.isPersonal) {
+  const projectManagers = Object.keys(db.projectRoles[input.projectId] ?? {}).filter(
+    (id) => db.projectRoles[input.projectId][id] === 'manager',
+  );
+  const creatorId =
+    input.actorId ??
+    projectManagers[0] ??
+    db.members.find((m) => (m as any).defaultRole === 'manager')?.id ??
+    'u_tam';
+  const isSelfAssignment = assigneeId === creatorId;
+  const requiresConfirmation = !input.isPersonal && !isSelfAssignment;
+
+  if (requiresConfirmation) {
+    task.status = 'pending';
+    db.tasks.unshift(task);
+    if (!db.pendingTasks) db.pendingTasks = [];
+    db.pendingTasks.unshift(task);
+
+    // Dispatch inbox item for the assigned employee
+    db.inbox.unshift({
+      id: nextId('in-'),
+      kind: 'task',
+      recipientId: assigneeId,
+      projectId: task.projectId,
+      taskId: task.id,
+      event: 'assigned',
+      actorId: creatorId,
+      note: null,
+      createdAt: now(),
+      unread: true,
+    });
+
     const assignee = db.members.find((m) => m.id === assigneeId);
     pushNotification({
       type: 'info',
       title: `New task assigned: ${task.id}`,
-      body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}).`,
-      action: { kind: 'navigate', label: 'View on board', to: '/tasks' },
+      body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}). Awaiting confirmation.`,
+      action: { kind: 'navigate', label: 'Review on Board', to: `/tasks?taskId=${task.id}` },
     });
+  } else {
+    db.tasks.unshift(task);
+
+    if (!input.isPersonal) {
+      const assignee = db.members.find((m) => m.id === assigneeId);
+      pushNotification({
+        type: 'info',
+        title: `New task assigned: ${task.id}`,
+        body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}).`,
+        action: { kind: 'navigate', label: 'View on board', to: '/tasks' },
+      });
+    }
   }
 
-  return respond({ task, autoAssigned });
+  return respond({ task, autoAssigned, requiresConfirmation });
 }
 
 /**

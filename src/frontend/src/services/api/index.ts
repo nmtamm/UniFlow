@@ -20,7 +20,14 @@ export const api = { auth, projects, tasks, extraction, inbox, notifications, re
 
 export { ApiError } from './client';
 export { mutationKeys, queryKeys } from './queryKeys';
-export type { LoginInput, RegisterInput } from './auth';
-export type { FetchResult, Scenario6Key } from './extraction';
+export type {
+  Account,
+  ChangePasswordInput,
+  DeleteAccountInput,
+  LoginInput,
+  RegisterInput,
+  UpdateProfileInput,
+} from './auth';
+export type { FetchResult, Scenario6Key, UpdateExtractedTaskInput } from './extraction';
 export type { SendFeedbackInput, TaskDetail } from './inbox';
 export type { CreateTaskResult, StatusChangeResult } from './tasks';

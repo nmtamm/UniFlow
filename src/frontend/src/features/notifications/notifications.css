@@ -260,6 +260,8 @@
   font-size: 14px;
   line-height: 1.6;
   color: var(--ink-secondary);
+  white-space: pre-line;
+  word-break: break-word;
 }
 .manage-deadline {
   display: flex;

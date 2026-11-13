@@ -6,3 +6,6 @@ python-telegram-bot
 discord
 pyodbc
 pandas
+bcrypt
+requests
+boto3

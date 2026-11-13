@@ -1,4 +1,4 @@
-import { act, screen, within } from '@testing-library/react';
+import { act, cleanup, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it } from 'vitest';
 import { renderApp } from '@/test/renderApp';
@@ -276,6 +276,70 @@ describe('Redesigned Manual Task Creation & Assignment UI (UC 2.7 & 2.8)', () =>
     expect(await screen.findByText('Manager personal draft notes')).toBeInTheDocument();
     expect(
       screen.getByTitle('Resource: https://github.com/hcmus/personal-eval'),
+    ).toBeInTheDocument();
+  });
+
+  it('creates task as Pending on board when assigned to employee, navigates from notifications to board popup for acceptance, and moves to To do', async () => {
+    // 1. Manager signs in and assigns a task to Tuan Anh (u_anh)
+    renderApp('/tasks', 'manager');
+
+    const openBtn = await screen.findByRole('button', { name: /New project task/i });
+    await userEvent.click(openBtn);
+
+    const titleInput = screen.getByLabelText(/Task Title/i);
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'Implement OAuth2 refresh token rotation');
+
+    // Select Tuan Anh as Assignee
+    const assigneeSelect = screen.getByLabelText(/^Assignee/i);
+    await userEvent.selectOptions(assigneeSelect, 'u_anh');
+
+    // Submit task
+    const submitBtn = screen.getByRole('button', { name: /Create & Assign Task/i });
+    await userEvent.click(submitBtn);
+
+    // Verify info toast indicating confirmation is required
+    expect(
+      await screen.findByText(
+        /Sent to their Notifications for confirmation before appearing on board/i,
+      ),
+    ).toBeInTheDocument();
+
+    // Verify the task is in the Pending column, NOT in To do column yet
+    const pendingCol = screen.getByRole('region', { name: 'Pending column' });
+    expect(
+      within(pendingCol).getByText('Implement OAuth2 refresh token rotation'),
+    ).toBeInTheDocument();
+    const todoCol = screen.getByRole('region', { name: 'To do column' });
+    expect(
+      within(todoCol).queryByText('Implement OAuth2 refresh token rotation'),
+    ).not.toBeInTheDocument();
+
+    // 2. Member (Tuan Anh) views notifications and clicks the task notification
+    cleanup();
+    renderApp('/notifications', 'member');
+
+    const notifItem = await screen.findByRole('button', {
+      name: /Implement OAuth2 refresh token rotation/i,
+    });
+    expect(notifItem).toBeInTheDocument();
+    await userEvent.click(notifItem);
+
+    // Clicking navigates to Task Board and pops up task information modal
+    const acceptBtn = await screen.findByRole('button', { name: /Accept task/i });
+    expect(acceptBtn).toBeInTheDocument();
+    expect(
+      screen.getAllByRole('heading', { name: 'Implement OAuth2 refresh token rotation' }).length,
+    ).toBeGreaterThanOrEqual(1);
+
+    // Member accepts the task
+    await userEvent.click(acceptBtn);
+    expect(await screen.findByText('Task accepted.')).toBeInTheDocument();
+
+    // 3. Now the task is in the To do column on the Task Board
+    const memberTodoCol = await screen.findByRole('region', { name: 'To do column' });
+    expect(
+      within(memberTodoCol).getByText('Implement OAuth2 refresh token rotation'),
     ).toBeInTheDocument();
   });
 });

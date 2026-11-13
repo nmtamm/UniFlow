@@ -1,0 +1,45 @@
+@startuml C2_Container_Diagram
+!include <C4/C4_Container>
+
+LAYOUT_TOP_DOWN()
+SHOW_PERSON_OUTLINE()
+
+skinparam nodesep 55
+skinparam ranksep 65
+
+UpdateElementStyle("person", $bgColor="#FFFFFF", $fontColor="#1A7300", $borderColor="#1A7300", $shape=RoundedBoxShape())
+UpdateElementStyle("container", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC", $shape=RoundedBoxShape())
+UpdateElementStyle("external_system", $bgColor="#FFFFFF", $fontColor="#E67E00", $borderColor="#E67E00", $shape=RoundedBoxShape())
+UpdateBoundaryStyle("system", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC")
+
+AddRelTag("dashed_line", $lineStyle=DashedLine(), $lineColor="#444444", $textColor="#222222")
+
+Person(member, "Team Member", "")
+Person(manager, "Team Manager", "")
+
+System_Boundary(uniflow_boundary, "Uniflow System") {
+    Container(spa, "Single-Page Application", "React, TypeScript", "")
+    
+    Container(backend, "Backend Web API", "Python, FastAPI", "")
+    
+    ContainerDb(db, "Relational Database", "Microsoft SQL Server", "")
+    
+    ContainerDb(storage, "Object Storage", "Backblaze B2", "")
+}
+
+System_Ext(message, "Messaging Platforms", "Discord, Telegram.")
+System_Ext(llm, "LLM Providers", "Cloud and local AI models")
+
+Rel_D(member, spa, "Uses", "HTTPS", $tags="dashed_line")
+Rel_D(manager, spa, "Uses", "HTTPS", $tags="dashed_line")
+
+Rel_L(spa, backend, "Makes API calls to", "JSON / HTTPS", $tags="dashed_line")
+
+Rel_D(backend, db, "Reads from and writes to", "TDS / TCP", $tags="dashed_line")
+Rel_D(backend, storage, "Uploads and fetches files", "S3 API / HTTPS", $tags="dashed_line")
+
+BiRel_R(backend, message, "Receives chat events and sends notifications", "WSS / HTTPS", $tags="dashed_line")
+Rel_R(backend, llm, "Sends prompts for AI processing", "HTTPS", $tags="dashed_line")
+
+Lay_D(message, llm)
+@enduml

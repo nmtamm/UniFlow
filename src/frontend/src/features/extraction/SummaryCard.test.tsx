@@ -75,12 +75,8 @@ describe('SummaryCard', () => {
 
     // "Still open" section
     expect(screen.getByRole('heading', { name: 'Still open' })).toBeInTheDocument();
-    expect(
-      screen.getByText(/Monitor Discord Gateway crawl rate limits/),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/Resolve duplicate BibTeX citation warnings/),
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Monitor Discord Gateway crawl rate limits/)).toBeInTheDocument();
+    expect(screen.getByText(/Resolve duplicate BibTeX citation warnings/)).toBeInTheDocument();
 
     // Deadlines rail must NOT be rendered
     expect(screen.queryByText(/Deadlines from the chat/i)).not.toBeInTheDocument();
@@ -112,9 +108,7 @@ describe('SummaryCard', () => {
     });
     render(<SummaryCard screen={screenState} />);
 
-    expect(
-      screen.getByText('14 new messages since the last summary'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('14 new messages since the last summary')).toBeInTheDocument();
   });
 
   it('renders the Gemini quota warning when quota is exceeded', () => {
@@ -237,9 +231,7 @@ describe('SummarizeButton', () => {
     });
     render(<SummarizeButton screen={screenState} />);
 
-    expect(
-      screen.getByRole('button', { name: 'Summarize 14 new messages' }),
-    ).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Summarize 14 new messages' })).toBeInTheDocument();
   });
 
   it('is disabled when isSummarizing is true', () => {

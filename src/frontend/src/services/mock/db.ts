@@ -30,6 +30,7 @@ export interface MockDb {
   projectMembers: Record<ProjectId, string[]>;
   projectRoles: Record<ProjectId, Record<string, Role>>;
   tasks: Task[];
+  pendingTasks: Task[];
   extractedTasks: ExtractedTask[];
   summaries: Record<ProjectId, ConversationSummary>;
   summarySettings: Record<ProjectId, SummarySettings>;
@@ -46,6 +47,11 @@ export interface MockDb {
   salaryProfiles: SalaryProfile[];
   sprint: { initialized: boolean; nextNumber: number };
   sequence: number;
+  /**
+   * User id to password (the User table's password column). Plain text only because this is
+   * sample data; the backend stores a hash and never sends it to the client.
+   */
+  passwords: Record<string, string>;
 }
 
 function createDb(): MockDb {
@@ -55,6 +61,7 @@ function createDb(): MockDb {
     projectMembers: seed.projectMembers,
     projectRoles: seed.projectRoles,
     tasks: seed.tasks,
+    pendingTasks: [],
     extractedTasks: seed.extractedTasks,
     summaries: seed.summaries,
     summarySettings: seed.summarySettings,
@@ -70,6 +77,7 @@ function createDb(): MockDb {
     salaryProfiles: seed.salaryProfiles,
     sprint: { initialized: false, nextNumber: 3 },
     sequence: 300,
+    passwords: Object.fromEntries(seed.members.map((m) => [m.id, seed.DEMO_PASSWORD])),
   });
 }
 

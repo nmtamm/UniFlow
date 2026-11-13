@@ -41,14 +41,20 @@ function managersOf(projectId: ProjectId): string[] {
   return Object.keys(roles).filter((id) => roles[id] === 'manager');
 }
 
-type Found = { source: 'extraction'; ext: ExtractedTask } | { source: 'board'; task: Task };
+type Found =
+  | { source: 'extraction'; ext: ExtractedTask }
+  | { source: 'pending'; task: Task }
+  | { source: 'board'; task: Task };
 
-/** An extracted task, or the board task it was promoted to once both sides confirmed. */
+/** An extracted task, a manual pending task, or the board task it was promoted to once both sides confirmed. */
 function findTask(taskId: string): Found | null {
   const ext = db.extractedTasks.find((t) => t.id === taskId);
   if (ext) return { source: 'extraction', ext };
+  const pending = db.pendingTasks?.find((t) => t.id === taskId);
+  if (pending) return { source: 'pending', task: pending };
   const boardId = db.promotedTasks[taskId] ?? taskId;
   const task = db.tasks.find((t) => t.id === boardId);
+  if (task && task.status === 'pending') return { source: 'pending', task };
   return task ? { source: 'board', task } : null;
 }
 
@@ -69,6 +75,24 @@ function toManaged(found: Found): ManagedTask {
       sprint: null,
       resources: [],
       isRework: false,
+    };
+  }
+  if (found.source === 'pending') {
+    const { task } = found;
+    return {
+      id: task.id,
+      projectId: task.projectId,
+      title: task.title,
+      description: task.description,
+      assigneeId: task.assigneeId,
+      dueDate: task.dueDate,
+      source: 'pending',
+      status: task.status ?? 'pending',
+      memberReady: false,
+      purpose: task.purpose,
+      sprint: task.sprint,
+      resources: task.resources ?? [],
+      isRework: task.parentId !== null,
     };
   }
   const { task } = found;
@@ -249,4 +273,54 @@ export function rejectFeedback(
   feedback.reply = note.trim() || null;
   pushTaskItem(feedback.fromId, task, 'feedback_rejected', managerId, feedback.reply);
   return respond(feedback);
+}
+
+/** The assignee accepts an assigned task; it moves to the board. */
+export function acceptTask(taskId: string): Promise<Task | ExtractedTask> {
+  const pendingIdx = db.pendingTasks?.findIndex((t) => t.id === taskId);
+  if (pendingIdx !== undefined && pendingIdx !== -1) {
+    const task = db.pendingTasks[pendingIdx];
+    db.pendingTasks.splice(pendingIdx, 1);
+    task.status = 'todo';
+    const inTasks = db.tasks.find((t) => t.id === taskId);
+    if (!inTasks) {
+      db.tasks.unshift(task);
+    } else {
+      inTasks.status = 'todo';
+    }
+    return respond(task);
+  }
+  const inTasks = db.tasks.find((t) => t.id === taskId);
+  if (inTasks) {
+    inTasks.status = 'todo';
+    return respond(inTasks);
+  }
+  const ext = db.extractedTasks.find((t) => t.id === taskId);
+  if (ext) {
+    ext.memberReady = true;
+    if (ext.confirmed) {
+      const idx = db.extractedTasks.findIndex((t) => t.id === taskId);
+      if (idx !== -1) {
+        const newTask: Task = {
+          id: `TASK-${Date.now().toString().slice(-4)}`,
+          projectId: ext.projectId,
+          title: ext.title,
+          description: ext.description,
+          assigneeId: ext.assigneeId ?? 'u_tam',
+          status: 'todo',
+          dueDate: ext.dueDate ?? '2026-10-25',
+          purpose: 'Extracted task',
+          sprint: 'Sprint 2',
+          isPersonal: false,
+          parentId: null,
+          childId: null,
+        };
+        db.tasks.unshift(newTask);
+        notifyTaskPromoted(ext.id, newTask.id);
+        db.extractedTasks.splice(idx, 1);
+      }
+    }
+    return respond(ext);
+  }
+  return fail('This task no longer exists.');
 }

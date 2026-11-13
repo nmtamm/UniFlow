@@ -1,99 +1,186 @@
-import { db, nextId } from '@/services/mock';
+import { db } from '@/services/mock';
 import type { Member, Role, Session } from '@/types';
-import { fail, respond } from './client';
+import { validateNewPassword } from '@/utils/account';
+import { request, respond, fail } from './client';
+const API_URL = 'http://localhost:8000/api/auth';
+import axios from 'axios';
+
+// =============================================================================
+// KHỐI 1: TYPES & INTERFACES
+// =============================================================================
 
 export interface LoginInput {
   username: string;
-  email?: string;
   password: string;
-  role?: Role;
 }
 
 export interface RegisterInput {
-  username: string;
+  name: string;
   password: string;
-  fullName?: string;
-  handle?: string;
-  email?: string;
-  role?: Role;
+  full_name: string;
 }
+
+export interface Account {
+  id: string;
+  full_name: string;
+}
+
+export interface UpdateProfileInput {
+  id: string;
+  full_name: string;
+}
+
+export interface ResetPasswordInput {
+  username: string;
+  new_password: string;
+}
+
+export interface ChangePasswordInput {
+  userId: string;
+  currentPassword: string;
+  newPassword: string;
+}
+
+export interface DeleteAccountInput {
+  userId: string;
+  password: string;
+}
+
+// Phản hồi trực tiếp từ Backend FastAPI (/api/auth/login & /api/auth/register)
+interface AuthBackendResponse {
+  user: Member;
+}
+
+// =============================================================================
+// KHỐI 2: AUTHENTICATION APIs (Nối trực tiếp Backend FastAPI)
+// =============================================================================
+
+/** Đăng nhập tài khoản qua Backend */
+export async function login(input: LoginInput): Promise<Session> {
+  const data = await request<AuthBackendResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      username: input.username,
+      password: input.password,
+    }),
+  });
+
+  return {
+    member: data.user,
+    role: 'member',
+  };
+}
+
+/** Đăng ký tài khoản mới qua Backend */
+export async function register(input: RegisterInput): Promise<Session> {
+  const data = await request<AuthBackendResponse>('/api/auth/register', {
+    method: 'POST',
+    body: JSON.stringify({
+      name: input.name,
+      password: input.password,
+      full_name: input.full_name,
+    }),
+  });
+
+  return {
+    member: data.user,
+    role: 'member',
+  };
+}
+
+/** Đăng nhập nhanh một chạm cho các tài khoản Demo trên giao diện */
+export function loginAsDemo(role: Role): Promise<Session> {
+  const member = memberById(DEMO_MEMBER[role]);
+  if (!member) return fail('This demo account was deleted. Reload the page to restore it.');
+  return respond({ member, role });
+}
+
+/** Đặt lại mật khẩu khi quên qua Backend */
+export async function resetPassword(input: ResetPasswordInput): Promise<{ message: string }> {
+  const data = await request<{ message: string }>('/api/auth/reset-password', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+
+  return data;
+}
+
+// =============================================================================
+// KHỐI 3: ACCOUNT MANAGEMENT APIs (Tạm thời giữ Mock)
+// =============================================================================
+
+export function getAccount(userId: string): Promise<Account> {
+  const member = memberById(userId);
+  if (!member) return fail('This account no longer exists.');
+  return respond({ id: member.id, full_name: member.fullName || member.name });
+}
+
+/** Đổi họ và tên qua Backend */
+export async function updateProfile(input: UpdateProfileInput): Promise<Member> {
+  const updatedMember = await request<Member>(`/api/auth/profile/${input.id}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      full_name: input.full_name,
+    }),
+  });
+
+  return updatedMember;
+}
+
+/** Đổi mật khẩu */
+export function changePassword(input: ChangePasswordInput): Promise<{ changed: true }> {
+  if (!memberById(input.userId)) return fail('This account no longer exists.');
+  if (db.passwords[input.userId] !== input.currentPassword) {
+    return fail('Your current password is not correct.');
+  }
+  const passwordError = validateNewPassword(input.newPassword);
+  if (passwordError) return fail(passwordError);
+  if (input.newPassword === input.currentPassword) {
+    return fail('Choose a password you are not using now.');
+  }
+  db.passwords[input.userId] = input.newPassword;
+  return respond({ changed: true });
+}
+
+/** Xóa tài khoản */
+export function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
+  if (!memberById(input.userId)) return fail('This account no longer exists.');
+  if (db.passwords[input.userId] !== input.password) {
+    return fail('That password is not correct.');
+  }
+  db.members = db.members.filter((m) => m.id !== input.userId);
+  for (const [projectId, ids] of Object.entries(db.projectMembers)) {
+    db.projectMembers[projectId] = ids.filter((id) => id !== input.userId);
+  }
+  for (const roles of Object.values(db.projectRoles)) delete roles[input.userId];
+  delete db.passwords[input.userId];
+  return respond({ deleted: true });
+}
+
+export async function checkUsernameExist(username: string): Promise<boolean> {
+  try {
+    const response = await axios.get(`${API_URL}/check-username`, {
+      params: { username },
+    });
+    return response.data;
+  } catch (err: any) {
+    // Extract FastAPI's "detail" string and throw a standard Error
+    const message = err.response?.data?.detail || err.message || 'Lỗi kiểm tra tài khoản';
+    throw new Error(message);
+  }
+}
+
+
+// ==========================================================================
+// KHỐI 4: MOCK HELPER FUNCTIONS (Phục vụ tạm thời cho Khối 3)
+// =============================================================================
 
 const DEMO_MEMBER: Record<Role, string> = { manager: 'u_tam', member: 'u_anh' };
 
-export function login(input: LoginInput): Promise<Session> {
-  const identifier = (input.username || input.email || '').trim().toLowerCase();
-  const member = db.members.find((m) => {
-    const handleClean = m.handle.replace(/^@/, '').toLowerCase();
-    const handleRaw = m.handle.toLowerCase();
-    const emailClean = m.email.toLowerCase();
-    const emailUser = m.email.split('@')[0]?.toLowerCase();
-    return (
-      handleClean === identifier ||
-      handleRaw === identifier ||
-      m.id.toLowerCase() === identifier ||
-      m.name.toLowerCase() === identifier ||
-      m.fullName.toLowerCase() === identifier ||
-      emailClean === identifier ||
-      emailUser === identifier
-    );
-  });
-  if (!member) return fail('No UniFlow account uses this username.');
-  if (!input.password) return fail('Enter your password.');
-  const role = input.role ?? member.defaultRole ?? 'member';
-  return respond({ member, role });
+function memberById(userId: string): Member | undefined {
+  return db.members.find((m) => m.id === userId);
 }
 
-/** One-click sign-in for the two demo personas. */
-export function loginAsDemo(role: Role): Promise<Session> {
-  const member = db.members.find((m) => m.id === DEMO_MEMBER[role])!;
-  return respond({ member, role });
-}
 
-export function register(input: RegisterInput): Promise<Session> {
-  const username = input.username.trim();
-  if (!username) return fail('Enter your username.');
-  if (!input.password) return fail('Enter your password.');
 
-  const cleanUsername = username.replace(/^@/, '').toLowerCase();
-  const exists = db.members.some((m) => {
-    const handleClean = m.handle.replace(/^@/, '').toLowerCase();
-    return (
-      handleClean === cleanUsername ||
-      m.id.toLowerCase() === cleanUsername ||
-      (m.email && m.email.split('@')[0]?.toLowerCase() === cleanUsername)
-    );
-  });
-  if (exists) {
-    return fail('An account with this username already exists.');
-  }
 
-  const role: Role = input.role ?? 'member';
-  const handle = username.startsWith('@') ? username : `@${username}`;
-  const fullName = input.fullName?.trim() || username;
-  const words = fullName.split(/\s+/);
-  const name = words.slice(-2).join(' ') || username;
-  const initials =
-    words
-      .slice(-2)
-      .map((w) => w[0]?.toUpperCase() ?? '')
-      .join('') || username.slice(0, 2).toUpperCase();
-
-  const member: Member = {
-    id: nextId('u_'),
-    name,
-    fullName,
-    email: input.email?.trim() || `${cleanUsername}@workspace.local`,
-    handle,
-    initials,
-    avatarColor: '#4361EE',
-    focus: role === 'manager' ? 'Manager' : 'Member',
-    skills: [],
-    strongPurposes: [],
-    velocity: 0,
-    skillFit: 0,
-    defaultRole: role,
-  };
-  db.members.push(member);
-  for (const ids of Object.values(db.projectMembers)) ids.push(member.id);
-  return respond({ member, role });
-}

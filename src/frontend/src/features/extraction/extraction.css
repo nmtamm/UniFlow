@@ -495,6 +495,8 @@
   font-size: 13px;
   line-height: 1.5;
   color: var(--ink-secondary);
+  white-space: pre-line;
+  word-break: break-word;
 }
 .ext-why {
   display: flex;
@@ -551,6 +553,31 @@
 .ext-field.is-missing .ext-input {
   background: var(--amber-light);
   border-color: var(--amber);
+}
+.ext-input:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+  background: var(--clay-surface);
+}
+.ext-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+.ext-edit-input {
+  width: 100%;
+  font-size: 14px;
+  font-weight: 700;
+  padding: 6px 10px;
+}
+.ext-edit-textarea {
+  width: 100%;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+  padding: 6px 10px;
+  resize: vertical;
 }
 .ext-actions {
   display: flex;

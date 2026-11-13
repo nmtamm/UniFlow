@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { Avatar, Button, DateInput, EmptyState, Icon, Panel, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
@@ -94,39 +94,59 @@ function TaskGroup({
 function ManagerCard({ task }: { task: ExtractedTask }) {
   const members = useScopeMembers();
   const memberOf = useMemberLookup();
-  const { setAssignee, setConfirmed, setDueDate, discardTask } = useExtractedTaskActions();
+  const { setConfirmed, discardTask, updateTask } = useExtractedTaskActions();
   const showToast = useToast();
   const recommended = memberOf(task.recommendedAssigneeId);
-  const assignee = memberOf(task.assigneeId);
 
-  const reassign = (value: string) => {
-    const assigneeId = value || null;
-    setAssignee.mutate(
-      { id: task.id, assigneeId },
-      {
-        onSuccess: () =>
-          showToast(
-            assigneeId
-              ? `Reassigned "${task.title}" to ${memberOf(assigneeId)?.name}.`
-              : `"${task.title}" is now unassigned.`,
-            'info',
-          ),
-      },
-    );
+  const [isEditing, setIsEditing] = useState(false);
+  const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(task.description);
+  const [assigneeId, setAssigneeId] = useState<string | null>(task.assigneeId);
+  const [dueDate, setDueDate] = useState<string | null>(task.dueDate);
+
+  useEffect(() => {
+    if (!isEditing) {
+      setTitle(task.title);
+      setDescription(task.description);
+      setAssigneeId(task.assigneeId);
+      setDueDate(task.dueDate);
+    }
+  }, [task.title, task.description, task.assigneeId, task.dueDate, isEditing]);
+
+  const currentAssigneeId = isEditing ? assigneeId : task.assigneeId;
+  const currentDueDate = isEditing ? dueDate : task.dueDate;
+  const currentAssignee = memberOf(currentAssigneeId);
+
+  const cancelEdit = () => {
+    setTitle(task.title);
+    setDescription(task.description);
+    setAssigneeId(task.assigneeId);
+    setDueDate(task.dueDate);
+    setIsEditing(false);
   };
 
-  const changeDueDate = (value: string) => {
-    const dueDate = value || null;
-    setDueDate.mutate(
-      { id: task.id, dueDate },
+  const saveEdit = () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      showToast('Task title cannot be empty.', 'warn');
+      return;
+    }
+    updateTask.mutate(
       {
-        onSuccess: () =>
-          showToast(
-            dueDate
-              ? `Updated deadline for "${task.title}" to ${dueDate}.`
-              : `Cleared deadline for "${task.title}".`,
-            'info',
-          ),
+        id: task.id,
+        title: trimmedTitle,
+        description: description.trim(),
+        assigneeId,
+        dueDate,
+      },
+      {
+        onSuccess: () => {
+          showToast(`Saved changes to "${trimmedTitle}".`, 'success');
+          setIsEditing(false);
+        },
+        onError: () => {
+          showToast('Failed to update task details.', 'warn');
+        },
       },
     );
   };
@@ -148,17 +168,46 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
     });
 
   return (
-    <li className={cn('ext-card', task.confirmed && 'is-confirmed')}>
+    <li className={cn('ext-card', task.confirmed && 'is-confirmed', isEditing && 'is-editing')}>
       <div className="ext-card-body">
-        <DateBadge dueDate={task.dueDate} />
+        <DateBadge dueDate={currentDueDate} />
         <div className="ext-main">
-          <span className="ext-title">{task.title}</span>
-          <p className="ext-desc">{task.description}</p>
-          {recommended && !task.confirmed && task.assigneeId !== recommended.id && (
-            <p className="ext-why">
-              <Icon name="sparkles" size={13} />
-              <span>AI suggested {recommended.name}</span>
-            </p>
+          {isEditing ? (
+            <div className="ext-edit-form">
+              <label className="ext-field">
+                <span>Task Title</span>
+                <input
+                  type="text"
+                  className="ext-input ext-edit-input"
+                  aria-label={`Edit title for ${task.title}`}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Task title"
+                />
+              </label>
+              <label className="ext-field">
+                <span>Task Description</span>
+                <textarea
+                  rows={3}
+                  className="ext-input ext-edit-textarea"
+                  aria-label={`Edit description for ${task.title}`}
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Task description"
+                />
+              </label>
+            </div>
+          ) : (
+            <>
+              <span className="ext-title">{task.title}</span>
+              <p className="ext-desc">{task.description}</p>
+              {recommended && !task.confirmed && currentAssigneeId !== recommended.id && (
+                <p className="ext-why">
+                  <Icon name="sparkles" size={13} />
+                  <span>AI suggested {recommended.name}</span>
+                </p>
+              )}
+            </>
           )}
         </div>
       </div>
@@ -166,21 +215,50 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
       {task.confirmed ? (
         <div className="ext-card-foot">
           <span className="ext-status is-waiting">
-            <Avatar member={assignee} />
-            Waiting for {assignee?.name ?? 'the assignee'} to accept
+            <Avatar member={currentAssignee} />
+            Waiting for {currentAssignee?.name ?? 'the assignee'} to accept
             <Icon name="clock" size={13} />
           </span>
+          <div className="ext-actions">
+            {isEditing ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="check"
+                  disabled={!title.trim() || updateTask.isPending}
+                  onClick={saveEdit}
+                >
+                  Save
+                </Button>
+              </>
+            ) : (
+              <Button
+                size="sm"
+                variant="ghost"
+                icon="edit"
+                aria-label={`Edit ${task.title}`}
+                onClick={() => setIsEditing(true)}
+              >
+                Edit
+              </Button>
+            )}
+          </div>
         </div>
       ) : (
         <div className="ext-card-foot">
           <div className="ext-fields">
-            <label className={cn('ext-field', !task.assigneeId && 'is-missing')}>
+            <label className={cn('ext-field', !currentAssigneeId && 'is-missing')}>
               <span>Assignee</span>
               <select
                 className="ext-input"
                 aria-label={`Assignee for ${task.title}`}
-                value={task.assigneeId ?? ''}
-                onChange={(e) => reassign(e.target.value)}
+                disabled={!isEditing}
+                value={currentAssigneeId ?? ''}
+                onChange={(e) => setAssigneeId(e.target.value || null)}
               >
                 <option value="">Choose a member</option>
                 {members.map((m) => (
@@ -189,40 +267,69 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   </option>
                 ))}
               </select>
-              {!task.assigneeId && <em>No assignee in the chat</em>}
+              {!currentAssigneeId && <em>No assignee in the chat</em>}
             </label>
-            <div className={cn('ext-field', !task.dueDate && 'is-missing')}>
+            <div className={cn('ext-field', !currentDueDate && 'is-missing')}>
               <span>Deadline</span>
               <DateInput
                 className="ext-input"
-                value={task.dueDate}
+                disabled={!isEditing}
+                value={currentDueDate}
                 label={`Due date for ${task.title}`}
                 placeholder="Set a deadline"
-                onChange={changeDueDate}
+                onChange={(val) => setDueDate(val || null)}
               />
-              {!task.dueDate && <em>No deadline in the chat</em>}
+              {!currentDueDate && <em>No deadline in the chat</em>}
             </div>
           </div>
           <div className="ext-actions">
-            <Button
-              size="sm"
-              variant="ghost"
-              aria-label={`Discard ${task.title}`}
-              onClick={discard}
-            >
-              Discard
-            </Button>
-            <Button
-              size="sm"
-              variant="primary"
-              icon="check"
-              aria-label={`Confirm ${task.title}`}
-              title={task.assigneeId ? undefined : 'Choose an assignee first'}
-              disabled={!task.assigneeId}
-              onClick={confirm}
-            >
-              Confirm
-            </Button>
+            {isEditing ? (
+              <>
+                <Button size="sm" variant="ghost" onClick={cancelEdit}>
+                  Cancel
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="check"
+                  disabled={!title.trim() || updateTask.isPending}
+                  onClick={saveEdit}
+                >
+                  Save
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  icon="edit"
+                  aria-label={`Edit ${task.title}`}
+                  onClick={() => setIsEditing(true)}
+                >
+                  Edit
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Discard ${task.title}`}
+                  onClick={discard}
+                >
+                  Discard
+                </Button>
+                <Button
+                  size="sm"
+                  variant="primary"
+                  icon="check"
+                  aria-label={`Confirm ${task.title}`}
+                  title={task.assigneeId ? undefined : 'Choose an assignee first'}
+                  disabled={!task.assigneeId}
+                  onClick={confirm}
+                >
+                  Confirm
+                </Button>
+              </>
+            )}
           </div>
         </div>
       )}

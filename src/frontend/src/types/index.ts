@@ -1,4 +1,5 @@
 // Shared domain types. Dates are ISO strings: 'YYYY-MM-DD' for due dates.
+export * from './project';
 
 export type Role = 'manager' | 'member';
 
@@ -28,19 +29,8 @@ export interface Member {
   id: string;
   name: string;
   fullName: string;
-  email: string;
-  handle: string;
   initials: string;
-  /** Avatar background; part of the member's profile data. */
   avatarColor: string;
-  /** Short focus label, e.g. "HCI" or "QA". */
-  focus: string;
-  skills: string[];
-  /** Purposes this member is the best fit for; used by AI auto-assign. */
-  strongPurposes: string[];
-  velocity: number;
-  skillFit: number;
-  defaultRole: Role;
 }
 
 export interface Session {
@@ -48,7 +38,7 @@ export interface Session {
   role: Role;
 }
 
-export type TaskStatus = 'todo' | 'in_progress' | 'in_review' | 'done';
+export type TaskStatus = 'pending' | 'todo' | 'in_progress' | 'in_review' | 'done';
 
 export interface Task {
   id: string;
@@ -82,6 +72,7 @@ export interface NewTaskInput {
   sprint?: string | null;
   parentId?: string | null;
   resources?: string[];
+  actorId?: string;
 }
 
 export interface AssigneeCandidate {
@@ -222,7 +213,7 @@ export interface ManagedTask {
   description: string;
   assigneeId: string | null;
   dueDate: string | null;
-  source: 'extraction' | 'board';
+  source: 'extraction' | 'board' | 'pending';
   /** Board tasks only. */
   status: TaskStatus | null;
   /** Extracted tasks only: the assignee has accepted it. */
@@ -290,3 +281,4 @@ export interface SalaryProfile {
   competencies: string;
   justification: string;
 }
+

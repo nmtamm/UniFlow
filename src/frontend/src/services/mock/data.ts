@@ -18,6 +18,9 @@ import type {
   TaskFeedback,
 } from '@/types';
 
+/** Every sample account signs in with this password until it is changed. */
+export const DEMO_PASSWORD = 'demo-password';
+
 export const PURPOSES = [
   'AI & LLM Pipeline',
   'UI/UX & Frontend',
@@ -25,7 +28,7 @@ export const PURPOSES = [
   'DevOps & Infrastructure',
 ];
 
-export const members: Member[] = [
+export const members: (Member & Record<string, any>)[] = [
   {
     id: 'u_tam',
     name: 'Minh Tam',

@@ -1,0 +1,7 @@
+python-telegram-bot
+dotenv
+pyodbc
+telegram
+uvicorn
+pandas
+boto3

@@ -35,9 +35,11 @@ function relativeDue(dueDate: string): string {
 export function ManageTask({
   taskId,
   focusFeedbackId,
+  onClose,
 }: {
   taskId: string;
   focusFeedbackId: string | null;
+  onClose?: () => void;
 }) {
   const { session } = useSession();
   const memberId = session?.member.id ?? '';
@@ -73,7 +75,7 @@ export function ManageTask({
     <div className="manage-layout">
       <Panel className="manage-task">
         <div className="manage-tags">
-          {task.status ? (
+          {task.status && task.status !== 'pending' ? (
             <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
           ) : (
             <Tag tone={task.memberReady ? 'green' : 'amber'}>
@@ -84,7 +86,9 @@ export function ManageTask({
           {task.isRework && <Tag tone="purple">Rework</Tag>}
         </div>
         <h2 className="manage-title">{task.title}</h2>
-        {task.description && <p className="manage-desc">{task.description}</p>}
+        {task.description && (
+          <p className="manage-desc whitespace-pre-line break-words">{task.description}</p>
+        )}
 
         <div className={cn('manage-deadline', dueSoon && 'is-soon')}>
           <Icon name="calendar" size={18} />
@@ -121,10 +125,10 @@ export function ManageTask({
               <dd>{task.purpose}</dd>
             </div>
           )}
-          {task.source === 'board' && (
+          {task.sprint && (
             <div>
               <dt>Sprint</dt>
-              <dd>{task.sprint ?? 'Not in a sprint'}</dd>
+              <dd>{task.sprint}</dd>
             </div>
           )}
         </dl>
@@ -152,7 +156,8 @@ export function ManageTask({
             taskId={task.id}
             currentDue={task.dueDate}
             hasOpen={hasOpen}
-            canAccept={task.source === 'extraction' && !task.memberReady}
+            canAccept={!task.memberReady && (task.status === null || task.status === 'pending')}
+            onClose={onClose}
           />
         )}
 
@@ -188,11 +193,13 @@ function FeedbackComposer({
   currentDue,
   hasOpen,
   canAccept,
+  onClose,
 }: {
   taskId: string;
   currentDue: string | null;
   hasOpen: boolean;
   canAccept: boolean;
+  onClose?: () => void;
 }) {
   const { sendFeedback, accept } = useInboxActions();
   const showToast = useToast();
@@ -229,7 +236,10 @@ function FeedbackComposer({
             disabled={accept.isPending}
             onClick={() =>
               accept.mutate(taskId, {
-                onSuccess: () => showToast('Task accepted.', 'success'),
+                onSuccess: () => {
+                  showToast('Task accepted.', 'success');
+                  onClose?.();
+                },
               })
             }
           >

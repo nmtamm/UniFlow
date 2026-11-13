@@ -1,15 +1,16 @@
 import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button } from '@/components/ui';
-import { useToast } from '@/hooks/useToast';
+import { Button, PasswordInput } from '@/components/ui';
 import { api, type LoginInput } from '@/services/api';
+import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { useSignIn } from './useSignIn';
+import { CheckUsernameModal } from './CheckUsernameModal';
 
 export function LoginForm() {
   const navigate = useNavigate();
-  const showToast = useToast();
-  const [username, setUsername] = useState('minhtam_lead');
-  const [password, setPassword] = useState('demo-password');
+  const [username, setUsername] = useState('');
+  const [password, setPassword] = useState('');
+  const [forgotOpen, setForgotOpen] = useState(false);
   const signIn = useSignIn((input: LoginInput) => api.auth.login(input));
 
   const onSubmit = (event: FormEvent) => {
@@ -19,10 +20,14 @@ export function LoginForm() {
 
   return (
     <form className="stack" onSubmit={onSubmit}>
-      {signIn.error && <div className="form-error">{signIn.error.message}</div>}
+      {signIn.error && (
+        <div className="form-error" role="alert">
+          {signIn.error.message}
+        </div>
+      )}
       <div>
         <label className="field-label" htmlFor="login-username">
-          Username
+          Name
         </label>
         <input
           id="login-username"
@@ -30,6 +35,7 @@ export function LoginForm() {
           autoComplete="username"
           value={username}
           onChange={(e) => setUsername(e.target.value)}
+          placeholder="Enter your username"
           required
         />
       </div>
@@ -37,36 +43,32 @@ export function LoginForm() {
         <label className="field-label" htmlFor="login-password">
           Password
         </label>
-        <input
+        <PasswordInput
           id="login-password"
-          type="password"
+          placeholder="Enter your password"
           autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           required
         />
       </div>
-      <div style={{ display: 'flex', justifyContent: 'flex-end', fontSize: 12 }}>
+      <div className="row-between" style={{ fontSize: 12 }}>
         <button
           type="button"
           className="auth-link"
-          onClick={() => showToast('Password reset link sent to your student email.', 'info')}
+          onClick={() => setForgotOpen(true)}
         >
           Forgot password?
         </button>
       </div>
-      <Button
-        type="button"
-        variant="outline"
-        size="md"
-        block
-        onClick={() => navigate('/register')}
-      >
+      <Button type="button" variant="outline" size="md" block onClick={() => navigate('/register')}>
         Don't have an account? Sign up
       </Button>
       <Button type="submit" variant="green" size="md" block disabled={signIn.isPending}>
         {signIn.isPending ? 'Logging in…' : 'Log in'}
       </Button>
+
+      <CheckUsernameModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
     </form>
   );
 }

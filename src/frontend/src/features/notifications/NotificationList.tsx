@@ -128,7 +128,7 @@ function InboxCard({
 
   const open = () => {
     if (item.unread) markRead.mutate([item.id]);
-    navigate(`/manage/${item.taskId}${isFeedback ? `?feedback=${item.feedbackId}` : ''}`);
+    navigate(`/tasks?taskId=${item.taskId}${isFeedback ? `&feedback=${item.feedbackId}` : ''}`);
   };
 
   return (

@@ -1,5 +1,6 @@
 import type { DraggableProvided } from '@hello-pangea/dnd';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { GripVertical } from 'lucide-react';
 import { Avatar, Icon, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
@@ -28,6 +29,7 @@ interface TaskCardProps {
 export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps) {
   const { projects } = useProjectScope();
   const memberOf = useMemberLookup();
+  const [, setSearchParams] = useSearchParams();
   const [detailOpen, setDetailOpen] = useState(false);
   const child = task.childId ? allTasks.find((t) => t.id === task.childId) : undefined;
   const childPending = child !== undefined && child.status !== 'done';
@@ -37,6 +39,18 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
   const daysDiff = diffDays(today(), task.dueDate);
   const isOverdue = task.status !== 'done' && daysDiff < 0;
   const isToday = task.status !== 'done' && daysDiff === 0;
+
+  const openTaskInfo = () => {
+    if (task.status === 'pending') {
+      setSearchParams((prev) => {
+        const next = new URLSearchParams(prev);
+        next.set('taskId', task.id);
+        return next;
+      });
+    } else {
+      setDetailOpen(true);
+    }
+  };
 
   return (
     <>
@@ -49,10 +63,10 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
         onClick={(e) => {
           // Buttons and links on the card do their own thing.
           if ((e.target as HTMLElement).closest('button, a')) return;
-          setDetailOpen(true);
+          openTaskInfo();
         }}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' && e.target === e.currentTarget) setDetailOpen(true);
+          if (e.key === 'Enter' && e.target === e.currentTarget) openTaskInfo();
         }}
         className={cn(
           'cursor-pointer',
@@ -191,7 +205,14 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
             <span>{formatDue(task.dueDate)}</span>
           </div>
 
-          <TaskStatusActions task={task} childPending={childPending} />
+          {task.status === 'pending' ? (
+            <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
+              <Icon name="clock" size={12} />
+              Waiting for acceptance
+            </span>
+          ) : (
+            <TaskStatusActions task={task} childPending={childPending} />
+          )}
         </div>
       </article>
       {/* Outside the card so clicks in the dialog don't bubble to the card and reopen it */}

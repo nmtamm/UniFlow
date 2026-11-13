@@ -11,6 +11,7 @@ import { TaskCard } from './TaskCard';
 import { useTaskActions } from './useBoard';
 
 const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
+  pending: 'text-amber',
   todo: 'text-ink-secondary',
   in_progress: 'text-primary',
   in_review: 'text-amber',
@@ -18,6 +19,7 @@ const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
 };
 
 const STATUS_ICONS: Record<TaskStatus, IconName> = {
+  pending: 'clock',
   todo: 'circleDashed',
   in_progress: 'clock',
   in_review: 'eye',
@@ -60,6 +62,15 @@ export function KanbanColumns({
 
     const task = allTasks.find((t) => t.id === draggableId);
     if (!task) return;
+
+    if (source.droppableId === 'pending') {
+      showToast('Pending tasks must be accepted by the assignee before moving to To do.', 'warn');
+      return;
+    }
+    if (targetStatus === 'pending') {
+      showToast('Tasks cannot be moved back to Pending.', 'warn');
+      return;
+    }
 
     // Check rework dependencies: cannot finish parent if rework child is pending
     const child = task.childId ? allTasks.find((t) => t.id === task.childId) : undefined;
@@ -112,7 +123,7 @@ export function KanbanColumns({
 
   return (
     <DragDropContext onDragEnd={handleDragEnd}>
-      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 items-start">
+      <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
         {TASK_STATUSES.map((status) => {
           const column = displayTasks.filter((t) => t.status === status);
           const label = TASK_STATUS_LABEL[status];
