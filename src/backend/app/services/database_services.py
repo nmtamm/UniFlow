@@ -530,8 +530,8 @@ def get_project_tasks(project_id: int, status: Optional[str] = None) -> List[Dic
         conn.close()
 
 # =============================================================================
-# AI SUMMARY DATABASE SERVICES
-# (Thao tác Database phục vụ quy trình trích những tóm tắt tạo bởi AI/LLM)
+# MESAGE DATABASE SERVICES
+# (Thao tác Database phục vụ quy trình trích những tin nhắn trong các nền tảng)
 # =============================================================================
 
 
