@@ -1,7 +1,10 @@
 from ..database.database_connection import get_db_connection
 import pandas as pd
 import logging
-from ..database.schema import ProjectMember
+from datetime import datetime, timedelta
+from typing import Optional, List, Dict, Any, Union
+from ..database.schema import ProjectMember, ExtractedTaskItem
+from .extraction_repository import ExtractionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -227,6 +230,97 @@ def get_temp_discord_servers(user_id: str):
             logger.error(f"Error retrieving temporary Discord servers: {e}")
         finally:
             conn.close()
+
+
+# =============================================================================
+# TASK EXTRACTION DATABASE SERVICES
+# (Thao tác Database phục vụ quy trình trích xuất và phân công công việc)
+# =============================================================================
+
+_extraction_repo = ExtractionRepository()
+
+
+def get_project_members_for_extraction(project_id: int) -> List[Dict[str, Any]]:
+    """
+    Truy vấn danh sách thành viên trong dự án để phục vụ mapping khi trích xuất công việc.
+    Bảng: [Project_Member] JOIN [User]
+    
+    :param project_id: ID của Project
+    :return: Danh sách thành viên gồm user_id, user_name, fullname, messaging_account_id
+    """
+    try:
+        with _extraction_repo.connection() as conn:
+            return _extraction_repo.get_project_members(conn, project_id)
+    except Exception as e:
+        logger.error(f"Lỗi khi lấy danh sách thành viên dự án {project_id}: {e}")
+        return []
+
+
+def save_extracted_tasks(
+    project_id: int,
+    tasks: List[Union[ExtractedTaskItem, Dict[str, Any]]],
+    default_status: str = "pending-accept",
+) -> List[Dict[str, Any]]:
+    """
+    Lưu danh sách công việc đã được trích xuất và phê duyệt vào Database.
+    Sử dụng Transaction nguyên tử để đảm bảo toàn vẹn.
+    
+    Bảng tác động:
+    - [Task]: Lưu task mới với status 'pending-accept' (hoặc giá trị truyền vào)
+    - [Resource]: Lưu các đường link/tài liệu đính kèm liên quan đến task
+    
+    :param project_id: ID của Project
+    :param tasks: Danh sách các task (mỗi task chứa title, description, user_id hoặc user_name, due_date, resources)
+    :param default_status: Trạng thái khởi tạo của task (mặc định 'pending-accept' theo quy trình 2 vòng duyệt)
+    :return: Danh sách các task đã tạo kèm task_id
+    """
+    if not tasks:
+        return []
+
+    with _extraction_repo.connection() as conn:
+        conn.autocommit = False
+        try:
+            created = _extraction_repo.save_extracted_tasks(conn, project_id, tasks, default_status)
+            conn.commit()
+            return created
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Lỗi khi lưu batch tasks cho project {project_id}: {e}")
+            raise e
+
+
+def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
+    """
+    Thành viên xác nhận nhận task (Phê duyệt Vòng 2):
+    Chuyển trạng thái từ 'pending-accept' thành 'to-do' để task chính thức lên bảng Kanban.
+    
+    :param task_id: ID của Task cần chấp nhận
+    :param user_id: ID của User (tùy chọn để kiểm tra bảo mật đúng người nhận việc)
+    :return: True nếu cập nhật thành công
+    """
+    with _extraction_repo.connection() as conn:
+        return _extraction_repo.accept_extracted_task(conn, task_id, user_id)
+
+
+def get_project_tasks(project_id: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    """
+    Lấy danh sách các Task của một Project từ Database (kèm thông tin user và resource).
+    
+    :param project_id: ID của Project
+    :param status: Lọc theo trạng thái task (tùy chọn, ví dụ: 'to-do', 'pending-accept')
+    :return: Danh sách task chi tiết
+    """
+    try:
+        with _extraction_repo.connection() as conn:
+            return _extraction_repo.get_project_tasks(conn, project_id, status)
+    except Exception as e:
+        logger.error(f"Lỗi khi truy vấn tasks cho project {project_id}: {e}")
+        return []
+
+# =============================================================================
+# MESAGE DATABASE SERVICES
+# (Thao tác Database phục vụ quy trình trích những tin nhắn trong các nền tảng)
+# =============================================================================
 
 
 def get_telegram_message(chat_id: int):
