@@ -100,7 +100,9 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
                 if manager_id is None:
                     raise ValueError("No manager found in the project members.")
 
-                cursor.execute("DELETE FROM Temp_Discord_Server where user_id = ?", manager_id)
+                cursor.execute(
+                    "DELETE FROM Temp_Discord_Server where user_id = ?", manager_id
+                )
                 conn.commit()
                 logger.info("Temporary Discord servers deleted successfully.")
 
@@ -214,7 +216,10 @@ def get_temp_discord_servers(user_id: str):
             logger.info(f"Retrieving temporary Discord servers for user_id: {user_id}")
             user_id = int(user_id)
             cursor = conn.cursor()
-            cursor.execute("SELECT server_id, server_name FROM Temp_Discord_Server where user_id = ?", (user_id,))
+            cursor.execute(
+                "SELECT server_id, server_name FROM Temp_Discord_Server where user_id = ?",
+                (user_id,),
+            )
             servers = [{"id": row[0], "name": row[1]} for row in cursor.fetchall()]
             logger.info(f"Temporary Discord servers retrieved successfully: {servers}")
             return servers
@@ -237,7 +242,7 @@ def get_telegram_message(chat_id: int):
             messages = [
                 {
                     "id": row[0],
-                    "sender_id": row[1],
+                    "sender_id": str(row[1]),
                     "content": row[2],
                     "timestamp": row[3],
                 }
@@ -262,7 +267,7 @@ def get_telegram_attachment(message_id: int):
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT url FROM Telegram_Attachments WHERE message_id = ?",
+                "SELECT url FROM Temp_Telegram_Resource WHERE message_id = ?",
                 (message_id,),
             )
             attachments = [row[0] for row in cursor.fetchall()]
@@ -280,6 +285,7 @@ def get_telegram_attachment(message_id: int):
         finally:
             conn.close()
 
+
 def delete_temp_discord_servers(user_id: str):
     conn = get_db_connection()
 
@@ -288,14 +294,19 @@ def delete_temp_discord_servers(user_id: str):
             logger.info(f"Clearing temporary Discord servers for user_id: {user_id}")
             user_id = int(user_id)
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM Temp_Discord_Server WHERE user_id = ?", (user_id,))
+            cursor.execute(
+                "DELETE FROM Temp_Discord_Server WHERE user_id = ?", (user_id,)
+            )
             conn.commit()
-            logger.info(f"Temporary Discord servers cleared successfully for user_id: {user_id}")
+            logger.info(
+                f"Temporary Discord servers cleared successfully for user_id: {user_id}"
+            )
         except Exception as e:
             conn.rollback()
             logger.error(f"Error clearing temporary Discord servers: {e}")
         finally:
             conn.close()
+
 
 def delete_temp_telegram_groups(chat_id: str):
     conn = get_db_connection()
@@ -305,11 +316,189 @@ def delete_temp_telegram_groups(chat_id: str):
             logger.info(f"Clearing temporary Telegram groups for chat_id: {chat_id}")
             chat_id = int(chat_id)
             cursor = conn.cursor()
-            cursor.execute("DELETE FROM Temp_Telegram_Group WHERE chat_id = ?", (chat_id,))
+            cursor.execute(
+                "DELETE FROM Temp_Telegram_Group WHERE chat_id = ?", (chat_id,)
+            )
             conn.commit()
-            logger.info(f"Temporary Telegram groups cleared successfully for chat_id: {chat_id}")
+            logger.info(
+                f"Temporary Telegram groups cleared successfully for chat_id: {chat_id}"
+            )
         except Exception as e:
             conn.rollback()
             logger.error(f"Error clearing temporary Telegram groups: {e}")
+        finally:
+            conn.close()
+
+
+def update_latest_extraction_time(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Updating latest extraction time for server_id: {server_id}")
+            # convert latest_extraction_time to datetime object
+            latest_extraction_time = pd.Timestamp.now()
+            cursor = conn.cursor()
+            cursor.execute(
+                "UPDATE Project SET latest_extraction_time = ? WHERE server_id = ?",
+                (latest_extraction_time, server_id),
+            )
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error updating latest extraction time: {e}")
+        finally:
+            conn.close()
+
+
+def get_latest_extraction_time(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving latest extraction time for server_id: {server_id}")
+            cursor = conn.cursor()
+            logger.info(
+                f"Executing query to get latest extraction time for server_id: {server_id}"
+            )
+            cursor.execute(
+                "SELECT latest_extraction_time FROM Project WHERE server_id = ?",
+                (server_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(
+                    f"No latest extraction time found for server_id: {server_id}"
+                )
+                return None
+            logger.info("row: " + str(row))
+
+            latest_extraction_time = row[0]
+            logger.info(
+                f"Latest extraction time retrieved successfully for server_id {server_id}: {latest_extraction_time}"
+            )
+            # Turn into string before return
+            return (
+                latest_extraction_time.isoformat() if latest_extraction_time else None
+            )
+        except Exception as e:
+            logger.error(
+                f"Error retrieving latest extraction time for server_id {server_id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def get_server_platform(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving platform for server_id: {server_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT platform FROM Project WHERE server_id = ?",
+                (server_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No platform found for server_id: {server_id}")
+                return None
+            platform = row[0]
+            logger.info(
+                f"Platform retrieved successfully for server_id {server_id}: {platform}"
+            )
+            return platform
+        except Exception as e:
+            logger.error(f"Error retrieving platform for server_id {server_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_project_sprints(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving sprints for server_id: {server_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id from Project where server_id = ?",
+                (server_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No project found for server_id: {server_id}")
+                return None
+
+            project_id = row[0]
+            cursor.execute(
+                "SELECT name FROM Sprint WHERE project_id = ?",
+                (project_id,),
+            )
+            sprints = [row[0] for row in cursor.fetchall()]
+            logger.info(
+                f"Sprints retrieved successfully for server_id {server_id}: {sprints}"
+            )
+            return sprints
+        except Exception as e:
+            logger.error(f"Error retrieving sprints for server_id {server_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_project_purposes(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving purposes for server_id: {server_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id from Project where server_id = ?",
+                (server_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No project found for server_id: {server_id}")
+                return None
+
+            project_id = row[0]
+            cursor.execute(
+                "SELECT description FROM Purpose WHERE project_id = ?",
+                (project_id,),
+            )
+            purposes = [row[0] for row in cursor.fetchall()]
+            logger.info(
+                f"Purposes retrieved successfully for server_id {server_id}: {purposes}"
+            )
+            return purposes
+        except Exception as e:
+            logger.error(f"Error retrieving purposes for server_id {server_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_server_id(project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving server_id for project_id: {project_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT server_id FROM Project WHERE id = ?",
+                (project_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No server_id found for project_id: {project_id}")
+                return None
+            server_id = row[0]
+            logger.info(
+                f"server_id retrieved successfully for project_id {project_id}: {server_id}"
+            )
+            return server_id
+        except Exception as e:
+            logger.error(f"Error retrieving server_id for project_id {project_id}: {e}")
         finally:
             conn.close()

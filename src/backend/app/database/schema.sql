@@ -31,10 +31,11 @@ BEGIN
     CREATE TABLE [Project] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [name] NVARCHAR(100) NOT NULL,
-        [server_id] NVARCHAR(100) NOT NULL,
+        [server_id] NVARCHAR(100) NOT NULL UNIQUE,
         [platform] NVARCHAR(50) NOT NULL,
         [latest_summarization_time] DATETIME NULL,
         [latest_summary] NVARCHAR(MAX) NULL,
+        [latest_extraction_time] DATETIME NULL,
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram'))
     );
 END;
@@ -184,3 +185,50 @@ BEGIN
     );
 END;
 GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Telegram_Message')
+BEGIN
+    CREATE TABLE [Telegram_Message](
+        [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
+        [message_id] BIGINT NOT NULL,
+        [chat_id] BIGINT NOT NULL,
+        [sender_id] BIGINT NOT NULL,
+        [content] NVARCHAR(255) NOT NULL,
+        [timestamp] NVARCHAR(30) NOT NULL,
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Group')
+BEGIN
+    CREATE TABLE [Temp_Telegram_Group](
+        [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
+        [chat_id] BIGINT NOT NULL,
+        [chat_name] NVARCHAR(50) NOT NULL,
+        [user_id] BIGINT NOT NULL,
+        [user_name] NVARCHAR(30) NOT NULL,
+        [role] NVARCHAR(30) NOT NULL, 
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Discord_Server')
+BEGIN
+    CREATE TABLE [Temp_Discord_Server](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [user_id] INT,
+        [server_id] NVARCHAR(30) NOT NULL,
+        [server_name] NVARCHAR(30) NOT NULL,
+
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id])        
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Resource')
+BEGIN
+    CREATE TABLE [Temp_Telegram_Resource](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [message_id] BIGINT NOT NULL,
+        [url] NVARCHAR(255),
+        FOREIGN KEY ([message_id]) REFERENCES [Telegram_Message]([id])
+    );
+END;

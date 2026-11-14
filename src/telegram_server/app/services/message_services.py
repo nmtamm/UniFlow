@@ -23,6 +23,7 @@ if os.path.exists("telegram_messages.json"):
     with open("telegram_messages.json", "r", encoding="utf-8") as f:
         saved_messages = json.load(f)
 
+
 async def handle_group_message(
     update: Update,
     context: ContextTypes.DEFAULT_TYPE,
@@ -59,19 +60,18 @@ async def handle_group_message(
                 "file_id": attachment.file_id,
                 "file_unique_id": attachment.file_unique_id,
                 "file_type": attachment.__class__.__name__,
-                "file_name": (
-                    getattr(attachment, "file_name", None)
-                    or f"{chat.title}_{message.message_id}_{message.date:%Y%m%d}"
-                ),
+                "file_name": (f"{chat.id}_{message.message_id}_{index}"),
             }
-            for attachment in attachments
+            for index, attachment in enumerate(attachments)
         ],
     }
 
     saved_messages.append(record)
 
     for message in saved_messages:
-        logger.info(f"Saved message: {message['text']} from user_id: {message['user_id']} in chat_id: {message['chat_id']} at {message['date']}")
+        logger.info(
+            f"Saved message: {message['text']} from user_id: {message['user_id']} in chat_id: {message['chat_id']} at {message['date']}"
+        )
         save_message(
             message_id=message["message_id"],
             chat_id=message["chat_id"],
@@ -100,5 +100,7 @@ async def handle_group_message(
 
         backblaze_url = backblaze_upload(file_path)
         print(f"Uploaded to Backblaze: {backblaze_url}")
-        logger.info(f"Saved attachment for message_id: {message['message_id']} with URL: {backblaze_url}")
-        save_attachment(message["message_id"],backblaze_url)        
+        logger.info(
+            f"Saved attachment for message_id: {message['message_id']} with URL: {backblaze_url}"
+        )
+        save_attachment(message["message_id"], backblaze_url)

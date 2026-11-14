@@ -1,0 +1,204 @@
+@startuml
+' ================= CẤU HÌNH GIAO DIỆN & CĂN CHỈNH =================
+' Ẩn toàn bộ nhãn <<BlueNode>>, <<PinkNode>>...
+hide stereotype
+
+' skinparam packageStyle Frame
+skinparam componentStyle rectangle
+skinparam linetype ortho
+skinparam shadowing false
+skinparam roundCorner 8
+skinparam defaultFontSize 12
+
+' Tinh chỉnh khoảng cách để chứa 5 cột và nhãn giao thức không bị đè chữ
+skinparam nodesep 45
+skinparam ranksep 75
+skinparam Padding 10
+
+' Cấu hình khung Package
+skinparam package {
+    FontSize 13
+    BackgroundColor #FFFFFF
+}
+
+' Cấu hình bảng màu cho các Component theo từng Tier
+skinparam component {
+    FontStyle bold
+    BorderThickness 1.2
+    
+    ' Tầng Web Client & Presentation: Xanh dương (Blue)
+    BackgroundColor<<BlueNode>> #ffffff
+    BorderColor<<BlueNode>> #0066CC
+    FontColor<<BlueNode>> #0066CC
+    
+    ' Tầng Business / Application: Hồng đậm (Pink)
+    BackgroundColor<<PinkNode>> #FFFFFF
+    BorderColor<<PinkNode>> #EC4899
+    FontColor<<PinkNode>> #EC4899
+    
+    ' Các cổng Outbound Ports: Tím hồng đậm
+    BackgroundColor<<PortNode>> #FFFFFF
+    BorderColor<<PortNode>> #BE185D
+    FontColor<<PortNode>> #BE185D
+    
+    ' Tầng Infrastructure: Cam (Orange)
+    BackgroundColor<<OrangeNode>> #FFFFFF
+    BorderColor<<OrangeNode>> #E67E00
+    FontColor<<OrangeNode>> #E67E00
+
+    ' Tầng External Systems: Xám đậm (Slate)
+    BackgroundColor<<GreenNode>> #FFFFFF
+    BorderColor<<GreenNode>> #1A7300
+    FontColor<<GreenNode>> #1A7300
+
+    BackgroundColor<<RedNode>> #FFFFFF
+    BorderColor<<RedNode>> #CB181D
+    FontColor<<RedNode>> #CB181D
+
+    BackgroundColor<<BrownNode>> #FFFFFF
+    BorderColor<<BrownNode>> #895737
+    FontColor<<BrownNode>> #895737
+}
+
+skinparam arrow {
+    Color #895737
+    FontColor #895737
+    FontSize 11
+    Thickness 1.2
+}
+
+skinparam package {
+    FontStyle bold
+    FontSize 13
+    BackgroundColor #FFFFFF
+    LineDashed true
+
+    ' Blue Package (Web Client & Presentation)
+    BorderColor<<BlueNode>> #0066CC
+    FontColor<<BlueNode>> #0066CC
+
+    ' Pink Package (Application / Business Core)
+    BorderColor<<PinkNode>> #EC4899
+    FontColor<<PinkNode>> #EC4899
+
+    ' Orange Package (Infrastructure)
+    BorderColor<<OrangeNode>> #E67E00
+    FontColor<<OrangeNode>> #E67E00
+
+    ' Green Package (External Infrastructure / DB)
+    BorderColor<<GreenNode>> #1A7300
+    FontColor<<GreenNode>> #1A7300
+
+    ' Red Dashed Package (External Systems)
+    BorderColor<<RedNode>> #CB181D
+    FontColor<<RedNode>> #CB181D
+
+    BorderColor<<BrownNode>> #895737
+    FontColor<<BrownNode>> #895737
+}
+
+
+package "UniFlow System" as UniflowSystem <<BrownNode>> {
+    package "Web Client (React + Vite)" as WebClient <<BlueNode>> {
+        [Views & UI Components] as UI <<BlueNode>>
+        [Client State\n(Zustand)] as UI_client_state <<BlueNode>>
+        [Server State\n(TanStack Query)] as UI_server_state <<BlueNode>>
+        [HTTP API Client\n(Axios, JWT Bearer)] as frontend_api <<BlueNode>>
+
+        UI -down-> UI_client_state : manages UI state
+        UI -down-> UI_server_state : fetches / mutates
+        UI_client_state -[hidden]right- UI_server_state
+        UI_server_state -down-> frontend_api : dispatches requests
+    }
+    together {
+        package "Telegram Bot Server (FastAPI)" as TelegramBotServer <<BrownNode>> {   
+            package "Application Layer (Business Core)" as ServerLayer <<PinkNode>> {
+                [Application Services\n(Core Business Logic & Orchestration)] as server_services <<PinkNode>>
+            }
+
+            package "Infrastructure Layer (Adapters, Clients & Repositories)" as InfraServerLayer <<OrangeNode>> {
+                [SQL Server Repositories] as sql_server_infra <<OrangeNode>>
+                [Backblaze B2 Client] as b2_server_infra <<OrangeNode>>
+            }
+        }
+    package "Backend Application (FastAPI)" as Backend <<BrownNode>> {
+
+        ' Tầng 1: Presentation Layer
+        package "Presentation Layer" as PresLayer <<BlueNode>> {
+            [API Routers / Controllers] as backend_api_routers <<BlueNode>>
+            [Request / Response Schemas\n(Pydantic v2 DTOs)] as api_dto_validation <<BlueNode>>
+            
+            backend_api_routers .right.> api_dto_validation : validates DTOs
+        }
+
+        ' Tầng 2: Application Layer
+        package "Application Layer (Business Core)" as AppLayer <<PinkNode>> {
+            [Application Services\n(Core Business Logic & Orchestration)] as app_services <<PinkNode>>
+            
+            package "Outbound Port (Ports & Adapters)" as PortsPkg <<PinkNode>> {
+                [«interface»\nILLMProviderPort] as llm_port <<PortNode>>
+            }
+
+            app_services -down-> llm_port : uses
+        }
+
+        ' Tầng 3: Infrastructure Layer
+        package "Infrastructure Layer (Adapters, Clients & Repositories)" as InfraLayer <<OrangeNode>> {
+            [LLM Gateway & Routing Adapters\n- Primary: FIT AI / Google AI\n- Fallback: Self-Hosted Local LLM\n- Custom: User BYOK Adapter] as llm_adapter <<OrangeNode>>
+            [Discord Bot Client] as discord_infra <<OrangeNode>>
+            [Telegram Bot Client] as telegram_infra <<OrangeNode>>
+            [SQL Server Repositories] as sql_infra <<OrangeNode>>
+            [Backblaze B2 Client] as b2_infra <<OrangeNode>>
+
+            ' Giữ thứ tự ngang cố định từ trái sang phải
+            llm_adapter -[hidden]right- discord_infra
+            discord_infra -[hidden]right- telegram_infra
+            telegram_infra -[hidden]right- sql_infra
+            sql_infra -[hidden]right- b2_infra
+        }
+
+        ' Luồng gọi từ Presentation xuống Application
+        backend_api_routers -down-> app_services : invokes use cases
+
+        ' 1. Nhánh LLM: Đảo ngược phụ thuộc (Dependency Inversion qua Port)
+        llm_adapter .up.|> llm_port : <<realizes>>
+
+        ' 2. Nhánh Messaging & Data: Nối thẳng từ Application Services xuống Infrastructure
+        app_services <-down-> discord_infra : dispatches events
+        app_services <-down-> telegram_infra : dispatches events
+        app_services -down-> sql_infra : queries / persists
+        app_services -down-> b2_infra : uploads / fetches
+    }
+
+    }
+    package "Database" as Database <<GreenNode>> {
+        [SQL Server\n(Relational DB)] as ext_sql <<GreenNode>>
+        [Backblaze B2\n(Object Storage)] as ext_b2 <<GreenNode>>
+   }    
+}
+package "External Systems" as ExtSys <<RedNode>> {
+    [LLM Providers\n- Managed Cloud (FIT AI, Google AI)\n- Self-Hosted Local LLM (Fallback)\n- User Custom LLMs (BYOK / URL)] as ext_llm <<RedNode>>
+    [Discord API] as ext_discord <<RedNode>>
+    [Telegram Bot API] as ext_telegram <<RedNode>>
+        
+    ext_llm -[hidden]down- ext_discord
+    ext_discord -[hidden]down- ext_telegram
+}
+
+
+
+' ================= GIAO TIẾP LIÊN HỆ THỐNG =================
+frontend_api .down.> backend_api_routers : <<RESTful API / HTTPS>>
+
+llm_adapter .down.> ext_llm : <<HTTPS / REST / SSE>>
+discord_infra <.down.> ext_discord : <<WSS Gateway /\nHTTPS REST>>
+telegram_infra <.down.> ext_telegram : <<HTTPS\n(Webhook / Long Polling)>>
+sql_infra .down.> ext_sql : <<TCP/IP (TDS)>>
+b2_infra .down.> ext_b2 : <<HTTPS (S3 REST API)>>
+sql_server_infra .down.> ext_sql : <<TCP/IP (TDS)>>
+b2_server_infra .down.> ext_b2 : <<HTTPS (S3 REST API)>>
+server_services -down.-> ext_telegram : <<HTTPS / Webhook>>
+ServerLayer -[hidden]down- InfraServerLayer
+server_services -down-> sql_server_infra : queries / persists
+server_services -down-> b2_server_infra : uploads / fetches
+@enduml

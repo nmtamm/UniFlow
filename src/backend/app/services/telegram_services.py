@@ -4,14 +4,16 @@ from fastapi.responses import HTMLResponse
 import requests
 import os
 from dotenv import load_dotenv
-from config import (
+from ..utils.config import (
     TELEGRAM_BOT_URL,
 )
 from .database_services import get_telegram_message, get_telegram_attachment
 from .backblaze_services import get_backblaze_url
+import json
 
 load_dotenv()
 logger = logging.getLogger(__name__)
+
 
 def add_bot():
     try:
@@ -21,7 +23,8 @@ def add_bot():
         logger.error(f"Error generating Telegram bot URL: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
-def get_message(chat_id: int):
+
+def get_messages(chat_id: int):
     try:
         messages = get_telegram_message(chat_id)
         if messages is None:

@@ -9,3 +9,5 @@ pandas
 bcrypt
 requests
 boto3
+google-genai
+asyncio

@@ -5,6 +5,7 @@ from ..services.discord_services import (
     discord_callback,
     addbot_callback,
     get_members,
+    get_messages,
 )
 from fastapi import APIRouter, Request, HTTPException
 import logging
@@ -57,3 +58,12 @@ def delete_temp_servers(user_id: str):
     except Exception as e:
         logging.error(f"Error deleting temporary Discord servers: {e}")
         raise HTTPException(status_code=500, detail="Failed to delete temporary Discord servers.")
+
+@router.get("/messages/{server_id}")
+async def get_server_messages(server_id: str):
+    try:
+        messages = await get_messages(server_id)
+        return {"messages": messages}
+    except Exception as e:
+        logging.error(f"Error fetching messages for server {server_id}: {e}")
+        raise HTTPException(status_code=400, detail=str(e))
