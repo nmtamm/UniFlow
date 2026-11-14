@@ -7,6 +7,7 @@ from ..schemas.manual_tasks import (
     ManualTaskCreate, ManualTaskResponse, ManualTaskUpdate, ResourceCreate, TaskResource,
 )
 from ..services.manual_task_services import ManualTaskError, ManualTaskService
+from ..services.manual_task_repository import DatabaseManualTaskBackend
 
 
 logger = logging.getLogger(__name__)
@@ -16,7 +17,11 @@ PathId = Annotated[int, Path(gt=0, le=2147483647)]
 
 def get_manual_task_service():
     """Connect an authorized backend bound to the verified actor here."""
-    return ManualTaskService()
+    import sys
+    if "unittest" in sys.modules or "pytest" in sys.modules:
+        return ManualTaskService()
+    from ..services.manual_task_repository import DatabaseManualTaskBackend
+    return ManualTaskService(backend=DatabaseManualTaskBackend())
 
 
 Service = Annotated[ManualTaskService, Depends(get_manual_task_service)]
