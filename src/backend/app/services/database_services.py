@@ -4,6 +4,7 @@ import logging
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
 from ..database.schema import ProjectMember, ExtractedTaskItem
+from .extraction_repository import ExtractionRepository
 
 logger = logging.getLogger(__name__)
 
@@ -231,6 +232,9 @@ def get_temp_discord_servers(user_id: str):
 # (Thao tác Database phục vụ quy trình trích xuất và phân công công việc)
 # =============================================================================
 
+_extraction_repo = ExtractionRepository()
+
+
 def get_project_members_for_extraction(project_id: int) -> List[Dict[str, Any]]:
     """
     Truy vấn danh sách thành viên trong dự án để phục vụ mapping khi trích xuất công việc.
@@ -239,39 +243,12 @@ def get_project_members_for_extraction(project_id: int) -> List[Dict[str, Any]]:
     :param project_id: ID của Project
     :return: Danh sách thành viên gồm user_id, user_name, fullname, messaging_account_id
     """
-    conn = get_db_connection()
-    if not conn:
-        logger.error("Không thể kết nối đến database.")
-        return []
-
     try:
-        cursor = conn.cursor()
-        cursor.execute(
-            """
-            SELECT u.[id], u.[user_name], u.[fullname], pm.[messaging_account_id], pm.[role_id]
-            FROM [Project_Member] pm
-            JOIN [User] u ON pm.[user_id] = u.[id]
-            WHERE pm.[project_id] = ?
-            """,
-            project_id,
-        )
-        members = [
-            {
-                "user_id": row[0],
-                "user_name": row[1],
-                "fullname": row[2],
-                "messaging_account_id": row[3],
-                "role_id": row[4],
-            }
-            for row in cursor.fetchall()
-        ]
-        logger.info(f"Lấy được {len(members)} thành viên cho project {project_id}.")
-        return members
+        with _extraction_repo.connection() as conn:
+            return _extraction_repo.get_project_members(conn, project_id)
     except Exception as e:
         logger.error(f"Lỗi khi lấy danh sách thành viên dự án {project_id}: {e}")
         return []
-    finally:
-        conn.close()
 
 
 def save_extracted_tasks(
@@ -295,112 +272,16 @@ def save_extracted_tasks(
     if not tasks:
         return []
 
-    conn = get_db_connection()
-    if not conn:
-        raise RuntimeError("Không thể kết nối đến database.")
-
-    # Quản lý transaction nguyên tử
-    conn.autocommit = False
-    created_tasks = []
-
-    try:
-        cursor = conn.cursor()
-
-        # Kiểm tra sự tồn tại của Project
-        cursor.execute("SELECT [id] FROM [Project] WHERE [id] = ?", project_id)
-        if not cursor.fetchone():
-            raise ValueError(f"Dự án với ID = {project_id} không tồn tại trong hệ thống.")
-
-        for item in tasks:
-            # Hỗ trợ cả Pydantic Model lẫn dict
-            if isinstance(item, ExtractedTaskItem):
-                task_data = item.model_dump()
-            else:
-                task_data = dict(item)
-
-            title = str(task_data.get("title", "")).strip()
-            desc = str(task_data.get("description", "")).strip()
-            if not title:
-                raise ValueError("Tiêu đề công việc không được để trống.")
-
-            full_description = f"{title}\n\n{desc}" if desc else title
-
-            # Xác định user_id người nhận việc
-            target_user_id = task_data.get("user_id")
-            if not target_user_id and task_data.get("user_name"):
-                cursor.execute("SELECT [id] FROM [User] WHERE [user_name] = ?", task_data["user_name"])
-                user_row = cursor.fetchone()
-                if user_row:
-                    target_user_id = user_row[0]
-
-            if not target_user_id:
-                raise ValueError(f"Không xác định được người nhận việc (user_id hoặc user_name) cho task '{title}'.")
-
-            # Xử lý due_date
-            raw_due = task_data.get("due_date")
-            if raw_due:
-                try:
-                    due_date = datetime.strptime(str(raw_due)[:10], "%Y-%m-%d")
-                except Exception:
-                    due_date = datetime.now() + timedelta(days=3)
-            else:
-                due_date = datetime.now() + timedelta(days=3)
-
-            # Insert vào bảng [Task] dùng bảng tạm hứng ID an toàn khi có Trigger
-            cursor.execute(
-                """
-                SET NOCOUNT ON;
-                DECLARE @out TABLE (id INT);
-                INSERT INTO [Task] (
-                    [description], [assigned_time], [due_date], 
-                    [status], [personal], [user_id], [project_id]
-                )
-                OUTPUT INSERTED.id INTO @out
-                VALUES (?, GETDATE(), ?, ?, 0, ?, ?);
-                SELECT id FROM @out;
-                """,
-                full_description,
-                due_date,
-                default_status,
-                target_user_id,
-                project_id,
-            )
-            inserted_row = cursor.fetchone()
-            task_id = int(inserted_row[0]) if inserted_row and inserted_row[0] else None
-
-            # Lưu tài nguyên/link đính kèm (nếu có)
-            resources = task_data.get("resources") or []
-            if task_id and resources:
-                for link in resources:
-                    if link and isinstance(link, str) and link.strip():
-                        cursor.execute(
-                            "INSERT INTO [Resource] ([link], [task_id]) VALUES (?, ?)",
-                            link.strip(),
-                            task_id,
-                        )
-
-            created_tasks.append({
-                "id": f"TASK-{task_id}",
-                "task_id": task_id,
-                "project_id": project_id,
-                "title": title,
-                "description": desc,
-                "user_id": target_user_id,
-                "status": default_status,
-                "due_date": due_date.strftime("%Y-%m-%d"),
-                "resources": resources,
-            })
-
-        conn.commit()
-        logger.info(f"Đã lưu thành công {len(created_tasks)} task vào project {project_id}.")
-        return created_tasks
-
-    except Exception as e:
-        conn.rollback()
-        logger.error(f"Lỗi khi lưu batch tasks cho project {project_id}: {e}")
-        raise e
-    finally:
-        conn.close()
+    with _extraction_repo.connection() as conn:
+        conn.autocommit = False
+        try:
+            created = _extraction_repo.save_extracted_tasks(conn, project_id, tasks, default_status)
+            conn.commit()
+            return created
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Lỗi khi lưu batch tasks cho project {project_id}: {e}")
+            raise e
 
 
 def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
@@ -412,53 +293,8 @@ def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
     :param user_id: ID của User (tùy chọn để kiểm tra bảo mật đúng người nhận việc)
     :return: True nếu cập nhật thành công
     """
-    conn = get_db_connection()
-    if not conn:
-        raise RuntimeError("Không thể kết nối đến database.")
-
-    try:
-        cursor = conn.cursor()
-        if user_id:
-            cursor.execute(
-                """
-                UPDATE [Task]
-                SET [status] = 'to-do'
-                WHERE [id] = ? AND [user_id] = ? AND [status] = 'pending-accept'
-                """,
-                task_id,
-                user_id,
-            )
-        else:
-            cursor.execute(
-                """
-                UPDATE [Task]
-                SET [status] = 'to-do'
-                WHERE [id] = ? AND [status] = 'pending-accept'
-                """,
-                task_id,
-            )
-
-        if cursor.rowcount == 0:
-            cursor.execute("SELECT [user_id], [status] FROM [Task] WHERE [id] = ?", task_id)
-            row = cursor.fetchone()
-            if not row:
-                raise ValueError(f"Không tìm thấy Task ID = {task_id}.")
-
-            task_owner_id, task_status = row[0], row[1]
-            if user_id and task_owner_id != user_id:
-                raise PermissionError(
-                    f"Người dùng (User ID = {user_id}) không có quyền chấp nhận Task ID = {task_id} "
-                    f"(Công việc này được giao cho User ID = {task_owner_id})."
-                )
-
-            if task_status == "to-do":
-                return True
-            raise ValueError(f"Task ID = {task_id} đang ở trạng thái '{task_status}', không thể chấp nhận lại.")
-
-        logger.info(f"Task ID {task_id} đã được chấp nhận thành công.")
-        return True
-    finally:
-        conn.close()
+    with _extraction_repo.connection() as conn:
+        return _extraction_repo.accept_extracted_task(conn, task_id, user_id)
 
 
 def get_project_tasks(project_id: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
@@ -469,65 +305,12 @@ def get_project_tasks(project_id: int, status: Optional[str] = None) -> List[Dic
     :param status: Lọc theo trạng thái task (tùy chọn, ví dụ: 'to-do', 'pending-accept')
     :return: Danh sách task chi tiết
     """
-    conn = get_db_connection()
-    if not conn:
-        return []
-
     try:
-        cursor = conn.cursor()
-        query = """
-            SELECT t.[id], t.[description], t.[assigned_time], t.[due_date], 
-                   t.[complete_time], t.[status], t.[personal], t.[parent_task_id], 
-                   t.[user_id], u.[user_name], u.[fullname]
-            FROM [Task] t
-            LEFT JOIN [User] u ON t.[user_id] = u.[id]
-            WHERE t.[project_id] = ?
-        """
-        params = [project_id]
-
-        if status:
-            query += " AND t.[status] = ?"
-            params.append(status)
-
-        query += " ORDER BY t.[id] DESC"
-        cursor.execute(query, params)
-
-        tasks = []
-        for r in cursor.fetchall():
-            tid = r[0]
-            full_desc = r[1] or ""
-            parts = full_desc.split("\n\n", 1)
-            title = parts[0]
-            desc = parts[1] if len(parts) > 1 else ""
-
-            # Lấy resource liên quan
-            cursor.execute("SELECT [link] FROM [Resource] WHERE [task_id] = ?", tid)
-            resources = [res[0] for res in cursor.fetchall()]
-
-            tasks.append({
-                "id": f"TASK-{tid}",
-                "task_id": tid,
-                "project_id": project_id,
-                "title": title,
-                "description": desc,
-                "user_id": r[8],
-                "user_name": r[9],
-                "fullname": r[10],
-                "status": r[5],
-                "due_date": r[3].strftime("%Y-%m-%d") if r[3] else None,
-                "assigned_time": r[2].isoformat() if r[2] else None,
-                "complete_time": r[4].isoformat() if r[4] else None,
-                "is_personal": bool(r[6]),
-                "parent_task_id": r[7],
-                "resources": resources,
-            })
-
-        return tasks
+        with _extraction_repo.connection() as conn:
+            return _extraction_repo.get_project_tasks(conn, project_id, status)
     except Exception as e:
         logger.error(f"Lỗi khi truy vấn tasks cho project {project_id}: {e}")
         return []
-    finally:
-        conn.close()
 
 # =============================================================================
 # MESAGE DATABASE SERVICES
