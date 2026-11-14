@@ -1,0 +1,30 @@
+@startuml C1_System_Context
+!include <C4/C4_Context>
+
+LAYOUT_TOP_DOWN()
+SHOW_PERSON_OUTLINE()
+
+skinparam nodesep 60
+skinparam ranksep 65
+
+UpdateElementStyle("person", $bgColor="#FFFFFF", $fontColor="#1A7300", $borderColor="#1A7300", $shape=RoundedBoxShape())
+UpdateElementStyle("system", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC", $shape=RoundedBoxShape())
+UpdateElementStyle("external_system", $bgColor="#FFFFFF", $fontColor="#E67E00", $borderColor="#E67E00", $shape=RoundedBoxShape())
+
+AddRelTag("dashed_line", $lineStyle=DashedLine(), $lineColor="#444444", $textColor="#222222")
+
+Person(member, "Team Member", "")
+Person(manager, "Team Manager", "")
+
+System(uniflow, "Uniflow System", "Task management platform that extracts tasks, summarizes chat conversations, and synchronizes team progress.")
+
+System_Ext(message, "Messaging Platforms", "Discord, Telegram")
+System_Ext(llm, "LLM Providers", "Cloud and local AI models")
+
+Rel_D(member, uniflow, "Tracks progress, triggers AI summaries,\nand sends task feedback", "HTTPS", $tags="dashed_line")
+Rel_D(manager, uniflow, "Assigns tasks, reviews feedback,\nand configures bots & AI limits", "HTTPS", $tags="dashed_line")
+
+BiRel_D(uniflow, message, "Receives chat events and sends notifications", "WSS / HTTPS", $tags="dashed_line")
+Rel_D(uniflow, llm, "Sends prompts for AI processing", "HTTPS", $tags="dashed_line")
+
+@enduml

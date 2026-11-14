@@ -51,31 +51,30 @@ export function crawlChannel(request: CrawlRequest): Promise<CrawlResult> {
   });
 }
 
-export async function serverLogin(
-  platform: string
-): Promise<string | undefined> {
-  if (platform === 'discord') {
-    try {
-      const response = await axios.post(`${API_URL}/discord/login`);
+export async function discordLogin(user_id: string): Promise<string | undefined> {
+  try {
+    const response = await axios.post(`${API_URL}/discord/login`, {
+      user_id: user_id,
+    });
+    console.log('discordLogin response:', response.data);
+    console.log('Discord URL:', response.data.url);
 
-      console.log('discordLogin response:', response.data);
-      console.log('Discord URL:', response.data.url);
-
-      return response.data.url;
-    } catch (error) {
-      console.error('Discord login error:', error);
-      return undefined;
-    }
+    return response.data.url;
+  } catch (error) {
+    console.error('Discord login error:', error);
+    return undefined;
   }
-
-  return undefined;
 }
 
-export async function discordServers(type: string): Promise<any> {
-  if (type === 'discord') {
-    const response = await axios.get(`${API_URL}/discord/servers`);
+export async function discordServers(user_id: string): Promise<any> {
+  try {
+    const response = await axios.get(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
     console.log('discordServers response:', response.data);
     return response.data.servers;
+  }
+  catch (error) {
+    console.error('discordServers error:', error);
+    return undefined;
   }
 }
 
@@ -143,16 +142,6 @@ export async function addProject(
   }
 }
 
-
-export function confirmRoles(projectId: ProjectId, roles: Record<string, Role>): Promise<void> {
-  db.projectMembers[projectId] = Object.keys(roles);
-  db.projectRoles[projectId] = roles;
-  db.notifications = db.notifications.filter(
-    (n) => !(n.action.kind === 'confirm-roles' && n.action.projectId === projectId),
-  );
-  return respond(undefined);
-}
-
 export async function getRoles(): Promise<any> {
   try {
     const response = await axios.get(`${API_URL}/roles`);
@@ -165,9 +154,9 @@ export async function getRoles(): Promise<any> {
   }
 }
 
-export async function addTelegramBot(): Promise<any> {
+export async function addTelegramBot(user_id: string): Promise<any> {
   try {
-    const response = await axios.post(`${API_URL}/telegram/addbot`);
+    const response = await axios.post(`${API_URL}/telegram/addbot`, { id: user_id });
     console.log('addTelegramBot response:', response.data);
     return response.data.url;
   } catch (error) {
@@ -186,6 +175,28 @@ export async function telegramGroup(botToken: string): Promise<any> {
     return response.data.group;
   } catch (error) {
     console.error('group error:', error);
+    return undefined;
+  }
+}
+
+export async function clearTempDiscordServers(user_id: string): Promise<any> {
+  try {
+    const response = await axios.delete(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
+    console.log('clearTempDiscordServers response:', response.data);
+    return response.data;
+  } catch (error) {
+    console.error('clearTempDiscordServers error:', error);
+    return undefined;
+  }
+}
+
+export async function clearTempTelegramGroups(chat_id: string): Promise<any> {
+  try {
+    const response = await axios.delete(`${API_URL}/telegram/messages`, { params: { chat_id: chat_id } });
+    console.log('clearTempTelegramGroups response:', response.data);
+    return response.data;
+  } catch (error) {
+    console.error('clearTempTelegramGroups error:', error);
     return undefined;
   }
 }

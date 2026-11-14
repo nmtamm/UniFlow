@@ -19,6 +19,9 @@ from .routers import discord_router
 from .routers import database_router
 from .routers import auth_router
 from .routers import telegram_router
+from .routers import summary_router
+from .routers import extraction_router
+from .routers import manual_task_router
 
 # Import services
 from .services.discord_services import client, start_discord_client
@@ -61,6 +64,9 @@ app.include_router(discord_router.router, prefix="/api")
 app.include_router(database_router.router, prefix="/api")
 app.include_router(auth_router.router, prefix="/api")
 app.include_router(telegram_router.router, prefix="/api")
+app.include_router(summary_router.router, prefix="/api")
+app.include_router(extraction_router.router, prefix="/api")
+app.include_router(manual_task_router.router, prefix="/api")
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

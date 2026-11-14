@@ -8,39 +8,52 @@ from ..services.discord_services import (
 )
 from fastapi import APIRouter, Request, HTTPException
 import logging
+from ..schemas.discord import LoginRequest
+from ..services.database_services import delete_temp_discord_servers
 
 logger = logging.getLogger(__name__)
-router = APIRouter()
+router = APIRouter(prefix="/discord", tags=["Discord"])
+
+@router.post("/login")
+def login(request: LoginRequest):
+    logger.info(f"Received login request for user_id: {request.user_id}")
+    return discord_login(request.user_id)
 
 
-@router.post("/discord/login")
-def login():
-    return discord_login()
-
-
-@router.get("/discord/callback/login")
+@router.get("/callback/login")
 def callback(request: Request):
     return discord_callback(request)
 
 
-@router.post("/discord/servers/{server_id}")
+@router.post("/servers/{server_id}")
 def add_bot(server_id: str):
     return add_bot_to_server(server_id)
 
 
-@router.get("/discord/servers")
-def get_servers():
-    servers = return_servers()
+@router.get("/servers")
+def get_servers(user_id: str):
+    servers = return_servers(user_id=user_id)
     return {"servers": servers}
 
 
-@router.get("/discord/servers/{server_id}/members")
+@router.get("/servers/{server_id}/members")
 async def get_server_members(server_id: str):
     logging.info(f"Getting members for server: {server_id}")
     members = await get_members(server_id)
     return {"members": members}
 
 
-@router.get("/discord/callback/addbot")
+@router.get("/callback/addbot")
 def discord_addbot_callback(request: Request):
     return addbot_callback(request)
+
+@router.delete("/servers")
+def delete_temp_servers(user_id: str):
+    try:
+        # Call the service function to delete temporary servers for the user
+
+        delete_temp_discord_servers(user_id)
+        return {"message": "Temporary Discord servers deleted successfully."}
+    except Exception as e:
+        logging.error(f"Error deleting temporary Discord servers: {e}")
+        raise HTTPException(status_code=500, detail="Failed to delete temporary Discord servers.")

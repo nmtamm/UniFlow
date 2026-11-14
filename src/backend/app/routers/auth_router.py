@@ -4,13 +4,16 @@ from typing import Optional
 import pyodbc
 import bcrypt
 from ..database.database_connection import get_db_connection
+import logging
 
 # =============================================================================
 # KHỐI 1: SCHEMAS & DTOs (Data Transfer Objects)
 # =============================================================================
 
+logger = logging.getLogger(__name__)
 class MemberResponse(BaseModel):
     """Thông tin hồ sơ User gửi về cho Client."""
+
     id: str
     name: str
     fullName: str
@@ -20,17 +23,20 @@ class MemberResponse(BaseModel):
 
 class LoginRequest(BaseModel):
     """Dữ liệu Client gửi lên để đăng nhập."""
+
     username: str
     password: str
 
 
 class LoginResponse(BaseModel):
     """Kết quả trả về khi đăng nhập thành công."""
+
     user: MemberResponse
 
 
 class RegisterRequest(BaseModel):
     """Dữ liệu Client gửi lên để đăng ký tài khoản mới."""
+
     name: str
     password: str
     full_name: str
@@ -38,28 +44,33 @@ class RegisterRequest(BaseModel):
 
 class RegisterResponse(BaseModel):
     """Kết quả trả về khi đăng ký thành công."""
+
     user: MemberResponse
 
 
 class UpdateProfileRequest(BaseModel):
     """Dữ liệu Client gửi lên để cập nhật họ và tên."""
+
     full_name: str
 
 
 class ResetPasswordRequest(BaseModel):
     """Dữ liệu Client gửi lên để đặt lại mật khẩu khi quên."""
+
     username: str
     new_password: str
 
 
 class ResetPasswordResponse(BaseModel):
     """Kết quả phản hồi khi đặt lại mật khẩu thành công."""
+
     message: str
 
 
 # =============================================================================
 # KHỐI 2: DOMAIN LOGIC & HELPER SERVICES (Bcrypt Security & Formatting)
 # =============================================================================
+
 
 def hash_password(password: str) -> str:
     """Băm mật khẩu sử dụng bcrypt với salt ngẫu nhiên (12 rounds)."""
@@ -161,7 +172,12 @@ def login(data: LoginRequest):
         )
         user_row = cursor.fetchone()
 
-        if not user_row or not verify_password(cleaned_password, user_row.password):
+        if not user_row:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Tài khoản không tồn tại!",
+            )
+        if not verify_password(cleaned_password, user_row.password):
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="Tên đăng nhập hoặc mật khẩu không chính xác!",
@@ -186,7 +202,9 @@ def login(data: LoginRequest):
         conn.close()
 
 
-@router.post("/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/register", response_model=RegisterResponse, status_code=status.HTTP_201_CREATED
+)
 def register(data: RegisterRequest):
     cleaned_name = data.name.strip()
     cleaned_full_name = data.full_name.strip()
@@ -318,12 +336,6 @@ def reset_password(data: ResetPasswordRequest):
     cleaned_username = data.username.strip()
     cleaned_new_password = data.new_password.strip()
 
-    if not cleaned_username:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="Tên tài khoản không được để trống!",
-        )
-
     if len(cleaned_new_password) < 8:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -339,7 +351,9 @@ def reset_password(data: ResetPasswordRequest):
 
     try:
         cursor = conn.cursor()
-        cursor.execute("SELECT [id] FROM [User] WHERE [user_name] = ?", cleaned_username)
+        cursor.execute(
+            "SELECT [id] FROM [User] WHERE [user_name] = ?", cleaned_username
+        )
         if not cursor.fetchone():
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -358,5 +372,41 @@ def reset_password(data: ResetPasswordRequest):
         return ResetPasswordResponse(
             message="Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới."
         )
+    finally:
+        conn.close()
+
+@router.get("/check-username")
+def check_username_exist(username: str):
+    cleaned_username = username.strip()
+
+    logger.info(f"Checking if username exists: {cleaned_username}")
+
+    if not cleaned_username:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Tên tài khoản không được để trống!",
+        )
+
+    conn = get_db_connection()
+    if not conn:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Không thể kết nối cơ sở dữ liệu!",
+        )
+
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            "SELECT id FROM [User] WHERE user_name = ?", cleaned_username
+        )
+
+        exists = cursor.fetchone() is not None
+
+        if not exists:
+            raise HTTPException(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail="Không tìm thấy tài khoản này!",
+            )
+        return exists
     finally:
         conn.close()

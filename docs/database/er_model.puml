@@ -1,0 +1,38 @@
+@startchen
+skinparam backgroundColor white
+skinparam shadowing false
+
+entity USER {
+  ID <<key>>
+  Username
+  Password
+  Fullname
+}
+
+entity PROJECT {
+  ID <<key>>
+  Name
+  ServerID
+  LatestSummarizationTime
+  Platform
+  LatestSummary
+}
+
+relationship JOINS {
+  RoleID
+  MessagingAccountID
+}
+
+entity TASK {
+  ID <<key>>
+  Description
+  Assigned_time
+  Due_date
+  Complete_time
+  Status
+  Parent_task_ID
+}
+
+PROJECT -(1,N)- JOINS
+JOINS -(0,N)- USER
+@endchen

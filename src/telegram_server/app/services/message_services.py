@@ -9,7 +9,8 @@ from telegram.ext import (
 import os
 from dotenv import load_dotenv
 import json
-from .database_services import save_message
+from .database_services import save_message, save_attachment
+from .backblaze_services import backblaze_upload
 import logging
 
 logger = logging.getLogger(__name__)
@@ -69,6 +70,15 @@ async def handle_group_message(
 
     saved_messages.append(record)
 
+    for message in saved_messages:
+        logger.info(f"Saved message: {message['text']} from user_id: {message['user_id']} in chat_id: {message['chat_id']} at {message['date']}")
+        save_message(
+            message_id=message["message_id"],
+            chat_id=message["chat_id"],
+            sender_id=message["user_id"],
+            content=message["text"],
+            timestamp=message["date"],
+        )
     for attachment in saved_messages[-1]["attachments"]:
         print("file_id:", attachment["file_id"])
     for attachment in saved_messages[-1]["attachments"]:
@@ -84,15 +94,11 @@ async def handle_group_message(
 
         file_path = os.path.join("attachments", f"{attachment['file_name']}{extension}")
 
-        # await telegram_file.download_to_drive(file_path)
+        await telegram_file.download_to_drive(file_path)
 
         print(f"Downloaded: {file_path}")
 
-    for message in saved_messages:
-        save_message(
-            chat_id=message["chat_id"],
-            sender_id=message["user_id"],
-            content=message["text"],
-            timestamp=message["date"],
-        )
-        logger.info(f"Saved message: {message['text']} from user_id: {message['user_id']} in chat_id: {message['chat_id']} at {message['date']}")
+        backblaze_url = backblaze_upload(file_path)
+        print(f"Uploaded to Backblaze: {backblaze_url}")
+        logger.info(f"Saved attachment for message_id: {message['message_id']} with URL: {backblaze_url}")
+        save_attachment(message["message_id"],backblaze_url)        

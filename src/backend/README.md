@@ -26,3 +26,14 @@ For macOS/Linux, run:
 ```bash
 curl "http://localhost:8000/api/test-database"  
 ```
+
+## Test Backblaze B2 clickable link:
+For Windows, run:
+```bash
+Invoke-RestMethod -Method Get -Uri "http://localhost:8000/api/telegram/messages?chat_id=-5523802673"
+```
+
+For macOS/Linux, run:
+```bash
+curl "http://localhost:8000/api/telegram/messages?chat_id=-5523802673"
+```
