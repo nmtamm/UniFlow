@@ -55,7 +55,9 @@ function TaskLine({ task }: { task: Task }) {
 
 export function VelocityModule({ report }: { report: ReportState }) {
   const { isManager, member } = useRole();
-  const { label } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { label } = useProjectScope(clean_user_id || '');
   const projectTasks = useProjectTasks(report.tasks);
   const shown = isManager ? projectTasks : projectTasks.filter((t) => t.assigneeId === member.id);
   const c = countByStatus(shown);

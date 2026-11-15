@@ -65,6 +65,10 @@ app.include_router(discord_router.router, prefix="/api")
 app.include_router(database_router.router, prefix="/api")
 app.include_router(auth_router.router, prefix="/api")
 app.include_router(telegram_router.router, prefix="/api")
+app.include_router(summary_router.router, prefix="/api")
+app.include_router(extraction_router.router, prefix="/api")
+app.include_router(manual_task_router.router, prefix="/api")
+app.include_router(task_router.router, prefix="/api")
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

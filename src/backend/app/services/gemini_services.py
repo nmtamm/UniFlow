@@ -57,12 +57,11 @@ def extract_task(
 
         try:
             result = GeminiResponse.model_validate_json(temp_response.text)
-            result_dict = json.loads(temp_response.text)
-            logger.info(f"Gemini response: {result_dict}")
+            logger.info("Gemini response parsed successfully.")
         except Exception as e:
             logger.error(f"Error parsing Gemini response: {e}")
             raise ValueError("Failed to parse Gemini response")
-        return result_dict
+        return result
     except Exception as e:
         logger.error(f"Error during task extraction: {e}")
         raise ValueError("Task extraction failed")

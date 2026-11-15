@@ -5,6 +5,8 @@ import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { queryKeys } from '@/services/api';
+import { extractTaskRequest } from '@/services/api/extraction';
+import { useProjectScope } from "@/hooks/useProjectScope";
 
 export function AiSummaryButton({
   size = 'sm',
@@ -27,26 +29,56 @@ export function AiSummaryButton({
   );
 }
 
+
 /** Top-bar action on the Task extraction screen: managers extract again, members refresh. */
 export function ExtractTasksButton() {
-  const { isManager } = useRole();
+  const { isManager, member } = useRole();
   const queryClient = useQueryClient();
   const showToast = useToast();
   const [isExtracting, setIsExtracting] = useState(false);
 
-  const run = () => {
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_')
+    ? user_id.slice(2)
+    : user_id;
+
+  const { scope } = useProjectScope(clean_user_id || '');
+
+  async function handleExtractTasksClick(project_id: number) {
     setIsExtracting(true);
-    setTimeout(() => {
-      setIsExtracting(false);
-      queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
+
+    try {
+      const result = await extractTaskRequest(project_id);
+
+      // Refresh the extracted tasks query
+      await queryClient.invalidateQueries({
+        queryKey: queryKeys.extractedTasks,
+      });
+
+      if (result?.success === false) {
+        showToast(result.message, 'info');
+        return;
+      }
+
       showToast(
         isManager
           ? 'AI Task Extraction completed! Staged new candidate tasks for review.'
           : 'Your extracted tasks are up to date.',
         isManager ? 'success' : 'info',
       );
-    }, 600);
-  };
+
+    } catch (error) {
+      console.error('Task extraction failed:', error);
+
+      showToast(
+        'Failed to extract tasks. Please try again.',
+        'error',
+      );
+
+    } finally {
+      setIsExtracting(false);
+    }
+  }
 
   return (
     <Button
@@ -55,9 +87,11 @@ export function ExtractTasksButton() {
       icon={isManager ? 'sparkles' : 'refresh'}
       spinning={isExtracting}
       disabled={isExtracting}
-      onClick={run}
+      onClick={() => handleExtractTasksClick(Number(scope))}
     >
-      {isManager ? (isExtracting ? 'Extracting…' : 'Extract new tasks') : 'Refresh'}
+      {isManager
+        ? (isExtracting ? 'Extracting…' : 'Extract new tasks')
+        : 'Refresh'}
     </Button>
   );
 }

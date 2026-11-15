@@ -96,29 +96,25 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
   const memberOf = useMemberLookup();
   const { setConfirmed, discardTask, updateTask } = useExtractedTaskActions();
   const showToast = useToast();
-  const recommended = memberOf(task.recommendedAssigneeId);
 
   const [isEditing, setIsEditing] = useState(false);
-  const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
   const [assigneeId, setAssigneeId] = useState<string | null>(task.assigneeId);
   const [dueDate, setDueDate] = useState<string | null>(task.dueDate);
 
   useEffect(() => {
     if (!isEditing) {
-      setTitle(task.title);
       setDescription(task.description);
       setAssigneeId(task.assigneeId);
       setDueDate(task.dueDate);
     }
-  }, [task.title, task.description, task.assigneeId, task.dueDate, isEditing]);
+  }, [task.description, task.assigneeId, task.dueDate, isEditing]);
 
   const currentAssigneeId = isEditing ? assigneeId : task.assigneeId;
   const currentDueDate = isEditing ? dueDate : task.dueDate;
   const currentAssignee = memberOf(currentAssigneeId);
 
   const cancelEdit = () => {
-    setTitle(task.title);
     setDescription(task.description);
     setAssigneeId(task.assigneeId);
     setDueDate(task.dueDate);
@@ -126,22 +122,16 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
   };
 
   const saveEdit = () => {
-    const trimmedTitle = title.trim();
-    if (!trimmedTitle) {
-      showToast('Task title cannot be empty.', 'warn');
-      return;
-    }
     updateTask.mutate(
       {
         id: task.id,
-        title: trimmedTitle,
         description: description.trim(),
         assigneeId,
         dueDate,
       },
       {
         onSuccess: () => {
-          showToast(`Saved changes to "${trimmedTitle}".`, 'success');
+          showToast(`Updated task "${task.description}".`, 'success');
           setIsEditing(false);
         },
         onError: () => {
@@ -158,13 +148,13 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
     }
     setConfirmed.mutate(task, {
       onSuccess: () =>
-        showToast(`Confirmed "${task.title}". It now waits for the assignee to accept.`, 'success'),
+        showToast(`Confirmed "${task.description}". It now waits for the assignee to accept.`, 'success'),
     });
   };
 
   const discard = () =>
     discardTask.mutate(task.id, {
-      onSuccess: () => showToast(`Discarded candidate task "${task.title}".`, 'info'),
+      onSuccess: () => showToast(`Discarded candidate task "${task.description}".`, 'info'),
     });
 
   return (
@@ -175,22 +165,11 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
           {isEditing ? (
             <div className="ext-edit-form">
               <label className="ext-field">
-                <span>Task Title</span>
-                <input
-                  type="text"
-                  className="ext-input ext-edit-input"
-                  aria-label={`Edit title for ${task.title}`}
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Task title"
-                />
-              </label>
-              <label className="ext-field">
                 <span>Task Description</span>
                 <textarea
                   rows={3}
                   className="ext-input ext-edit-textarea"
-                  aria-label={`Edit description for ${task.title}`}
+                  aria-label={`Edit description for ${task.description}`}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Task description"
@@ -199,14 +178,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
             </div>
           ) : (
             <>
-              <span className="ext-title">{task.title}</span>
               <p className="ext-desc">{task.description}</p>
-              {recommended && !task.confirmed && currentAssigneeId !== recommended.id && (
-                <p className="ext-why">
-                  <Icon name="sparkles" size={13} />
-                  <span>AI suggested {recommended.name}</span>
-                </p>
-              )}
             </>
           )}
         </div>
@@ -229,7 +201,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="primary"
                   icon="check"
-                  disabled={!title.trim() || updateTask.isPending}
+                  disabled={updateTask.isPending}
                   onClick={saveEdit}
                 >
                   Save
@@ -240,7 +212,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                 size="sm"
                 variant="ghost"
                 icon="edit"
-                aria-label={`Edit ${task.title}`}
+                aria-label={`Edit ${task.description}`}
                 onClick={() => setIsEditing(true)}
               >
                 Edit
@@ -255,7 +227,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
               <span>Assignee</span>
               <select
                 className="ext-input"
-                aria-label={`Assignee for ${task.title}`}
+                aria-label={`Assignee for ${task.description}`}
                 disabled={!isEditing}
                 value={currentAssigneeId ?? ''}
                 onChange={(e) => setAssigneeId(e.target.value || null)}
@@ -275,7 +247,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                 className="ext-input"
                 disabled={!isEditing}
                 value={currentDueDate}
-                label={`Due date for ${task.title}`}
+                label={`Due date for ${task.description}`}
                 placeholder="Set a deadline"
                 onChange={(val) => setDueDate(val || null)}
               />
@@ -292,7 +264,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="primary"
                   icon="check"
-                  disabled={!title.trim() || updateTask.isPending}
+                  disabled={updateTask.isPending}
                   onClick={saveEdit}
                 >
                   Save
@@ -304,7 +276,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="ghost"
                   icon="edit"
-                  aria-label={`Edit ${task.title}`}
+                  aria-label={`Edit ${task.description}`}
                   onClick={() => setIsEditing(true)}
                 >
                   Edit
@@ -312,7 +284,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`Discard ${task.title}`}
+                  aria-label={`Discard ${task.description}`}
                   onClick={discard}
                 >
                   Discard
@@ -321,7 +293,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="primary"
                   icon="check"
-                  aria-label={`Confirm ${task.title}`}
+                  aria-label={`Confirm ${task.description}`}
                   title={task.assigneeId ? undefined : 'Choose an assignee first'}
                   disabled={!task.assigneeId}
                   onClick={confirm}
@@ -347,10 +319,10 @@ function MemberCard({ task }: { task: ExtractedTask }) {
       onSuccess: () =>
         showToast(
           task.memberReady
-            ? `Moved "${task.title}" back to waiting.`
+            ? `Moved "${task.description}" back to waiting.`
             : task.confirmed
               ? 'Task accepted by both manager and assignee! Moved to the Task Board (To do).'
-              : `Accepted "${task.title}". It moves to the board once your manager confirms it.`,
+              : `Accepted "${task.description}". It moves to the board once your manager confirms it.`,
           'success',
         ),
     });
@@ -360,7 +332,7 @@ function MemberCard({ task }: { task: ExtractedTask }) {
       <div className="ext-card-body">
         <DateBadge dueDate={task.dueDate} />
         <div className="ext-main">
-          <span className="ext-title">{task.title}</span>
+          <span className="ext-title">{task.description}</span>
           <p className="ext-desc">{task.description}</p>
         </div>
       </div>
@@ -381,7 +353,7 @@ function MemberCard({ task }: { task: ExtractedTask }) {
                 onClick={() =>
                   openModal({
                     id: 'taskDivision',
-                    feedbackNote: `Requesting deadline/scope adjustment on "${task.title}": `,
+                    feedbackNote: `Requesting deadline/scope adjustment on "${task.description}": `,
                   })
                 }
               >

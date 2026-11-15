@@ -7,7 +7,6 @@ export function ExtractionPage() {
       <Topbar title="Task extraction" actions={<ExtractTasksButton />} />
       <div className="page-body summary-page">
         <ExtractedTaskList />
-        <ExtractionDemoBar />
       </div>
     </div>
   );

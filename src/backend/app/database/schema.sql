@@ -232,3 +232,35 @@ BEGIN
         FOREIGN KEY ([message_id]) REFERENCES [Telegram_Message]([id])
     );
 END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task')
+BEGIN
+    CREATE TABLE [Temp_Extracted_Task](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [project_id] INT NOT NULL,
+        [task_description] NVARCHAR(MAX) NOT NULL,
+        [assigned_time] DATETIME NOT NULL,
+        [due_date] DATETIME NOT NULL,
+        [user_id] INT NOT NULL,
+        [sprint_id] INT NULL,
+        [purpose_id] INT NULL,
+
+        CONSTRAINT [CK_Temp_Extracted_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
+
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
+        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
+        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]),
+        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id])
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task_Resource')
+BEGIN
+    CREATE TABLE [Temp_Extracted_Task_Resource](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [extracted_task_id] INT NOT NULL,
+        [url] NVARCHAR(255) NOT NULL,
+
+        FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id])
+    );
+END;

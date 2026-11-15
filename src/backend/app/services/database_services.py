@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
 from ..database.schema import ProjectMember, ExtractedTaskItem
 from .extraction_repository import ExtractionRepository
+from ..schemas.task import Task, Message, GeminiResponse
 
 logger = logging.getLogger(__name__)
 
@@ -680,5 +681,192 @@ def get_role(user_id: int, project_id: int):
             logger.error(
                 f"Error retrieving role for user_id {user_id} in project_id {project_id}: {e}"
             )
+        finally:
+            conn.close()
+
+
+def save_extracted_task(task: Task, project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Saving extracted task: {task}")
+            purpose_id = None
+            sprint_id = None
+            cursor = conn.cursor()
+
+            if task.purpose:
+                # Get the purpose_id
+
+                cursor.execute(
+                    "SELECT id FROM Purpose WHERE project_id = ? AND description = ?",
+                    (project_id, task.purpose),
+                )
+                purpose_row = cursor.fetchone()
+                if purpose_row is None:
+                    raise ValueError(
+                        f"Purpose '{task.purpose}' not found for project_id {project_id}"
+                    )
+                purpose_id = purpose_row[0]
+            if task.sprint_id:
+                # Get the sprint_id
+                cursor.execute(
+                    "SELECT id FROM Sprint WHERE project_id = ? AND name = ?",
+                    (project_id, task.sprint_id),
+                )
+                sprint_row = cursor.fetchone()
+                if sprint_row is None:
+                    raise ValueError(
+                        f"Sprint '{task.sprint_id}' not found for project_id {project_id}"
+                    )
+                sprint_id = sprint_row[0]
+
+            # Get the user_id
+            cursor.execute(
+                "SELECT user_id FROM Project_Member WHERE project_id = ? AND messaging_account_id = ?",
+                (project_id, task.user_id),
+            )
+            id_row = cursor.fetchone()
+            if id_row is None:
+                logger.warning(
+                    f"User with messaging_account_id '{task.user_id}' not found in project_id {project_id}. Task will be saved without user assignment."
+                )
+                user_id = None
+            user_id = id_row[0]
+
+            # Convert assigned_time and due_date to datetime objects if they are strings
+            if isinstance(task.assigned_time, str):
+                task.assigned_time = datetime.fromisoformat(task.assigned_time)
+            if isinstance(task.due_date, str):
+                task.due_date = datetime.fromisoformat(task.due_date)
+
+            cursor.execute(
+                """
+                INSERT INTO Temp_Extracted_Task
+                (project_id, description, assigned_time, due_date, user_id, sprint_id, purpose_id)
+                OUTPUT INSERTED.id
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    project_id,
+                    task.description,
+                    task.assigned_time,
+                    task.due_date,
+                    user_id,
+                    sprint_id,
+                    purpose_id,
+                ),
+            )
+
+            # Get the newly inserted task_id
+            task_id = cursor.fetchone()[0]
+
+            conn.commit()
+
+            # Save the attachments for the task
+            save_extracted_task_resource(task_id, task.attachments)
+
+            logger.info(f"Extracted tasks saved successfully.")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error saving extracted tasks: {e}")
+            conn.close()
+
+
+def save_extracted_task_resource(task_id: int, resource_url: list[str]):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Saving extracted task resources for task_id: {task_id}")
+            cursor = conn.cursor()
+            for url in resource_url:
+                cursor.execute(
+                    "insert into Temp_Extracted_Task_Resource (extracted_task_id, url) values (?, ?)",
+                    (task_id, url),
+                )
+            conn.commit()
+            logger.info(
+                f"Extracted task resources saved successfully for task_id: {task_id}"
+            )
+        except Exception as e:
+            conn.rollback()
+            logger.error(
+                f"Error saving extracted task resources for task_id {task_id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def get_extracted_tasks(project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving extracted tasks for project_id: {project_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                select id, project_id, description, due_date, user_id, sprint_id, purpose_id
+                from Temp_Extracted_Task
+                where project_id = ?
+                """,
+                (project_id,),
+            )
+            tasks = []
+            for row in cursor.fetchall():
+                task = {
+                    "id": row[0],
+                    "project_id": row[1],
+                    "description": row[2],
+                    "due_date": row[3],
+                    "user_id": row[4],
+                    "sprint_id": row[5],
+                    "purpose_id": row[6],
+                }
+                tasks.append(task)
+
+            for task in tasks:
+                cursor.execute(
+                    "SELECT url FROM Temp_Extracted_Task_Resource WHERE extracted_task_id = ?",
+                    (task["id"],),
+                )
+                attachments = [row[0] for row in cursor.fetchall()]
+                task["attachments"] = attachments
+
+            logger.info(
+                f"Extracted tasks retrieved successfully for project_id {project_id}: {tasks}"
+            )
+            return tasks
+        except Exception as e:
+            logger.error(
+                f"Error retrieving extracted tasks for project_id {project_id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def get_project_id(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving project_id for server_id: {server_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id FROM Project WHERE server_id = ?",
+                (server_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No project_id found for server_id: {server_id}")
+                return None
+            project_id = row[0]
+            logger.info(
+                f"project_id retrieved successfully for server_id {server_id}: {project_id}"
+            )
+            return project_id
+        except Exception as e:
+            logger.error(f"Error retrieving project_id for server_id {server_id}: {e}")
         finally:
             conn.close()
