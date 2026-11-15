@@ -44,16 +44,21 @@ Both endpoints return the same JSON structure:
 
 `summary` and `latest_summarization_time` are null before the first summary.
 The timestamp is UTC. Existing SQL Server `DATETIME` checkpoints are interpreted
-as UTC. `new_messages_count` counts the messages considered by this request;
-it is not a live unread-message count. `model` and `tokens_used` describe the
-current generation only; a cache response uses null and zero respectively.
+as UTC. `model` and `tokens_used` describe the current generation only; a cached
+or non-generated response uses null and zero respectively.
 
-| `reason` | Meaning |
-| --- | --- |
-| `cached` | GET returned the persisted state. |
-| `up_to_date` | POST found no new substantive messages; no AI call or write. |
-| `insufficient_messages` | POST found fewer than the configured minimum; messages remain eligible next time. |
-| `generated` | POST generated and saved an updated summary and checkpoint. |
+`new_messages_count` represents the number of eligible new messages scanned by
+the backend during this request (always 0 for `GET /summary`). It is not a live
+unread-message badge from chat platforms.
+
+### Response Status (`reason`) by Endpoint
+
+| Endpoint | `reason` | AI Called? | DB Updated? | Description |
+| :--- | :--- | :---: | :---: | :--- |
+| `GET /summary` | `cached` | No | No | Returns the saved summary directly from the database. |
+| `POST /summarize` | `up_to_date` | No | No | No new messages found since the last checkpoint. |
+| `POST /summarize` | `insufficient_messages` | No | No | Found fewer messages than the configured minimum threshold; messages remain eligible next time. |
+| `POST /summarize` | `generated` | **Yes** | **Yes** | Successfully generated a new summary via AI and updated the saved checkpoint (`is_new: true`). |
 
 Only `generated` returns `is_new: true`. Other outcomes preserve both project
 fields and return the saved summary with HTTP `200`.
