@@ -244,7 +244,7 @@ def get_project_members_for_extraction(project_id: int) -> List[Dict[str, Any]]:
     """
     Truy vấn danh sách thành viên trong dự án để phục vụ mapping khi trích xuất công việc.
     Bảng: [Project_Member] JOIN [User]
-    
+
     :param project_id: ID của Project
     :return: Danh sách thành viên gồm user_id, user_name, fullname, messaging_account_id
     """
@@ -264,11 +264,11 @@ def save_extracted_tasks(
     """
     Lưu danh sách công việc đã được trích xuất và phê duyệt vào Database.
     Sử dụng Transaction nguyên tử để đảm bảo toàn vẹn.
-    
+
     Bảng tác động:
     - [Task]: Lưu task mới với status 'pending-accept' (hoặc giá trị truyền vào)
     - [Resource]: Lưu các đường link/tài liệu đính kèm liên quan đến task
-    
+
     :param project_id: ID của Project
     :param tasks: Danh sách các task (mỗi task chứa title, description, user_id hoặc user_name, due_date, resources)
     :param default_status: Trạng thái khởi tạo của task (mặc định 'pending-accept' theo quy trình 2 vòng duyệt)
@@ -280,7 +280,9 @@ def save_extracted_tasks(
     with _extraction_repo.connection() as conn:
         conn.autocommit = False
         try:
-            created = _extraction_repo.save_extracted_tasks(conn, project_id, tasks, default_status)
+            created = _extraction_repo.save_extracted_tasks(
+                conn, project_id, tasks, default_status
+            )
             conn.commit()
             return created
         except Exception as e:
@@ -293,7 +295,7 @@ def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
     """
     Thành viên xác nhận nhận task (Phê duyệt Vòng 2):
     Chuyển trạng thái từ 'pending-accept' thành 'to-do' để task chính thức lên bảng Kanban.
-    
+
     :param task_id: ID của Task cần chấp nhận
     :param user_id: ID của User (tùy chọn để kiểm tra bảo mật đúng người nhận việc)
     :return: True nếu cập nhật thành công
@@ -302,10 +304,12 @@ def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
         return _extraction_repo.accept_extracted_task(conn, task_id, user_id)
 
 
-def get_project_tasks(project_id: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
+def get_project_tasks(
+    project_id: int, status: Optional[str] = None
+) -> List[Dict[str, Any]]:
     """
     Lấy danh sách các Task của một Project từ Database (kèm thông tin user và resource).
-    
+
     :param project_id: ID của Project
     :param status: Lọc theo trạng thái task (tùy chọn, ví dụ: 'to-do', 'pending-accept')
     :return: Danh sách task chi tiết
@@ -316,6 +320,7 @@ def get_project_tasks(project_id: int, status: Optional[str] = None) -> List[Dic
     except Exception as e:
         logger.error(f"Lỗi khi truy vấn tasks cho project {project_id}: {e}")
         return []
+
 
 # =============================================================================
 # MESAGE DATABASE SERVICES
@@ -594,5 +599,86 @@ def get_server_id(project_id: int):
             return server_id
         except Exception as e:
             logger.error(f"Error retrieving server_id for project_id {project_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_projects(user_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving projects for user_id: {user_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT p.id, p.name, p.platform
+                FROM Project p
+                JOIN Project_Member pm ON p.id = pm.project_id
+                WHERE pm.user_id = ?
+                """,
+                (user_id,),
+            )
+            projects = [
+                {"id": row[0], "name": row[1], "platform": row[2]}
+                for row in cursor.fetchall()
+            ]
+            logger.info(
+                f"Projects retrieved successfully for user_id {user_id}: {projects}"
+            )
+            for project in projects:
+                project_id = project["id"]
+                cursor.execute(
+                    "SELECT name FROM Sprint WHERE project_id = ?", (project_id,)
+                )
+                sprints = [row[0] for row in cursor.fetchall()]
+                project["sprints"] = sprints
+
+                cursor.execute(
+                    "SELECT description FROM Purpose WHERE project_id = ?",
+                    (project_id,),
+                )
+                purposes = [row[0] for row in cursor.fetchall()]
+                project["purposes"] = purposes
+            return projects
+        except Exception as e:
+            logger.error(f"Error retrieving projects for user_id {user_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_role(user_id: int, project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(
+                f"Retrieving role for user_id: {user_id} in project_id: {project_id}"
+            )
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT r.name
+                FROM Role r
+                JOIN Project_Member pm ON r.id = pm.role_id
+                WHERE pm.user_id = ? AND pm.project_id = ?
+                """,
+                (user_id, project_id),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(
+                    f"No role found for user_id: {user_id} in project_id: {project_id}"
+                )
+                return None
+            role_name = row[0]
+            logger.info(
+                f"Role retrieved successfully for user_id {user_id} in project_id {project_id}: {role_name}"
+            )
+            return role_name
+        except Exception as e:
+            logger.error(
+                f"Error retrieving role for user_id {user_id} in project_id {project_id}: {e}"
+            )
         finally:
             conn.close()

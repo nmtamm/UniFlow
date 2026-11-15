@@ -7,7 +7,7 @@ import { cn } from '@/utils/cn';
 import { diffDays, formatLong, today } from '@/utils/date';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 import { TaskStatusActions } from './TaskStatusActions';
-
+import { useSession } from "@/hooks/useSession";
 function relativeDue(task: Task): string {
   if (task.status === 'done') return 'Completed';
   const days = diffDays(today(), task.dueDate);
@@ -27,7 +27,10 @@ export function TaskDetailModal({
   allTasks: Task[];
   onClose: () => void;
 }) {
-  const { projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projects } = useProjectScope(clean_user_id || '');
   const memberOf = useMemberLookup();
   const project = projects.find((p) => p.id === task.projectId);
   const assignee = memberOf(task.assigneeId);

@@ -8,7 +8,9 @@ import { pendingCount, visibleExtractedTasks } from './logic';
 
 export function useVisibleExtractedTasks() {
   const { role, member } = useRole();
-  const { projectIds } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds } = useProjectScope(clean_user_id || '');
   const query = useQuery({
     queryKey: queryKeys.extractedTasks,
     queryFn: api.extraction.listExtractedTasks,

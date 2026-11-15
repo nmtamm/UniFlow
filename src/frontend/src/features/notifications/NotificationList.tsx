@@ -8,6 +8,7 @@ import { cn } from '@/utils/cn';
 import { diffDays, formatShort, today } from '@/utils/date';
 import { groupInboxByDay, inboxTime, type InboxFilter, REASON_LABEL } from './logic';
 import { useInbox, useInboxActions, useTaskFeedbackList } from './useInbox';
+import { useSession } from "@/hooks/useSession";
 
 /** The Notifications screen: task cards for everyone, feedback cards for project managers. */
 export function NotificationList() {
@@ -23,13 +24,13 @@ export function NotificationList() {
     { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
     ...(managesAny
       ? [
-          {
-            value: 'feedback' as const,
-            label: 'Feedback',
-            icon: 'chat' as IconName,
-            count: count('feedback'),
-          },
-        ]
+        {
+          value: 'feedback' as const,
+          label: 'Feedback',
+          icon: 'chat' as IconName,
+          count: count('feedback'),
+        },
+      ]
       : []),
   ];
 
@@ -114,7 +115,10 @@ function InboxCard({
   memberOf: (id: string | null | undefined) => Member | undefined;
 }) {
   const navigate = useNavigate();
-  const { isAll, projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { isAll, projects } = useProjectScope(clean_user_id || '');
   const { markRead } = useInboxActions();
 
   const isFeedback = item.kind === 'feedback';

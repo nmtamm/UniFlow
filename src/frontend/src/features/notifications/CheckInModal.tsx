@@ -12,8 +12,11 @@ export function CheckInModal({ onClose }: { onClose: () => void }) {
   const { data: pending, isLoading } = usePendingCheckIn();
   const respond = useRespondToCheckIn();
   const memberOf = useMemberLookup();
-  const { projects } = useProjectScope();
-  const { isManager } = useRole();
+  const { isManager, member } = useRole();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projects } = useProjectScope(clean_user_id || '');
+
   const showToast = useToast();
 
   const answer = (response: CheckInResponse) => {

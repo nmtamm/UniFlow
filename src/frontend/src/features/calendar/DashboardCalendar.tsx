@@ -15,7 +15,9 @@ const MAX_CHIPS = 2;
 /** Month calendar of on-going and to-do tasks by due date. */
 export function DashboardCalendar() {
   const { isManager, member } = useRole();
-  const { isAll, projects } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { isAll, projects } = useProjectScope(clean_user_id || '');
   const navigate = useNavigate();
   const tasks = useCalendarTasks();
   const now = today();

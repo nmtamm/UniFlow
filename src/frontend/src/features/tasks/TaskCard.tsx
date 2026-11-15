@@ -10,7 +10,7 @@ import { cn } from '@/utils/cn';
 import { diffDays, formatDue, today } from '@/utils/date';
 import { TaskDetailModal } from './TaskDetailModal';
 import { TaskStatusActions } from './TaskStatusActions';
-
+import { useSession } from "@/hooks/useSession";
 const PROJECT_DOT_COLORS: Record<string, string> = {
   klein: 'bg-primary',
   purple: 'bg-purple',
@@ -27,7 +27,10 @@ interface TaskCardProps {
 }
 
 export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps) {
-  const { projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projects } = useProjectScope(clean_user_id || '');
   const memberOf = useMemberLookup();
   const [, setSearchParams] = useSearchParams();
   const [detailOpen, setDetailOpen] = useState(false);
@@ -74,7 +77,7 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
           task.parentId && 'border-l-[3px] border-l-red',
           task.isPersonal && 'border-l-[3px] border-l-purple',
           isDragging &&
-            'shadow-[0_14px_28px_-4px_rgba(0,0,0,0.22),0_8px_12px_-6px_rgba(0,0,0,0.12)] !cursor-grabbing opacity-[0.96] !border-primary',
+          'shadow-[0_14px_28px_-4px_rgba(0,0,0,0.22),0_8px_12px_-6px_rgba(0,0,0,0.12)] !cursor-grabbing opacity-[0.96] !border-primary',
         )}
       >
         {/* Tier 1: Top - Task ID pill + Project dot + Assignee Avatar */}

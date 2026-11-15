@@ -12,13 +12,16 @@ function useSignedInId(): string {
 }
 
 export function useProjectRoles() {
-  return useQuery({ queryKey: queryKeys.projectRoles, queryFn: api.projects.listProjectRoles });
+  return useQuery({ queryKey: queryKeys.projectRoles, queryFn: () => api.projects.listProjectRoles });
 }
 
 /** Cards for the signed-in person in the current project scope. */
 export function useInbox(filter: InboxFilter = 'all') {
   const memberId = useSignedInId();
-  const { projectIds } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds } = useProjectScope(clean_user_id || '');
   const { data: roles = {} } = useProjectRoles();
   const query = useQuery({
     queryKey: [...queryKeys.inbox, memberId],

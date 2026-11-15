@@ -21,7 +21,9 @@ const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
 /** Filter deck, compact workflow info and the 4-column board (optionally in swimlanes). */
 export function TaskBoardView() {
   const { role, isManager, member } = useRole();
-  const { projectIds, projects } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds, projects } = useProjectScope(clean_user_id || '');
   const members = useScopeMembers();
   const { data: allTasks = [], isLoading } = useTasks();
   const { data: sprintState } = useSprintState();

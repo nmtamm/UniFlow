@@ -13,7 +13,9 @@ import type { SocialAccount } from '@/types';
 
 export function DashboardPage() {
   const { isManager, member } = useRole();
-  const { label } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { label } = useProjectScope(clean_user_id || '');
   const [showDiscordServerModal, setShowDiscordServerModal] = useState(false);
   const [showTelegramRoleModal, setShowTelegramRoleModal] = useState(false);
   const [discordServer, setDiscordServer] = useState<{

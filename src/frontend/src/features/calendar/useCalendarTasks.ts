@@ -7,7 +7,9 @@ import { calendarTasks } from './logic';
 
 export function useCalendarTasks() {
   const { role, member } = useRole();
-  const { projectIds } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds } = useProjectScope(clean_user_id || '');
   const { data = [] } = useQuery({ queryKey: queryKeys.tasks, queryFn: api.tasks.listTasks });
   return useMemo(
     () => calendarTasks(data, { role, memberId: member.id, projectIds }),

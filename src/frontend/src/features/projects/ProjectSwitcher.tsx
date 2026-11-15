@@ -5,10 +5,15 @@ import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import type { ProjectScope } from '@/types';
+import { useSession } from "@/hooks/useSession";
 
 /** The UniFlow wordmark button that switches the active project or the unified view. */
 export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
-  const { scope, setScope, isAll, label, projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+
+  const { scope, setScope, isAll, label, projects } = useProjectScope(clean_user_id || '');
   const { isManager } = useRole();
   const { openModal } = useModals();
   const showToast = useToast();

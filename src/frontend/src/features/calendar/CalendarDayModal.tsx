@@ -6,6 +6,7 @@ import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { formatDue, formatLong, formatShort, today } from '@/utils/date';
+import { useSession } from "@/hooks/useSession";
 
 interface CalendarDayModalProps {
   date: string;
@@ -15,7 +16,10 @@ interface CalendarDayModalProps {
 
 /** Read-only list of the tasks due on one day. */
 export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps) {
-  const { label, projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { label, projects } = useProjectScope(clean_user_id || '');
   const memberOf = useMemberLookup();
   const navigate = useNavigate();
   const ongoing = tasks.filter((t) => t.status === 'in_progress').length;

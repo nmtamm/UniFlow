@@ -3,7 +3,7 @@ import { useMemo } from 'react';
 import { api, queryKeys } from '@/services/api';
 import type { Member } from '@/types';
 import { useProjectScope } from './useProjectScope';
-
+import { useSession } from './useSession';
 export function useMembers() {
   return useQuery({ queryKey: queryKeys.members, queryFn: api.projects.listMembers });
 }
@@ -19,7 +19,10 @@ export function useMemberLookup(): (id: string | null | undefined) => Member | u
 
 /** Members of the projects in the current view. */
 export function useScopeMembers(): Member[] {
-  const { projectIds } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds } = useProjectScope(clean_user_id || '');
   const { data: members = [] } = useMembers();
   const { data: projectMembers } = useQuery({
     queryKey: queryKeys.projectMembers,

@@ -26,7 +26,9 @@ export function AppShell() {
 function ShellLayout() {
   const { isManager, member } = useRole();
   const { signOut } = useSession();
-  const { label } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { label } = useProjectScope(clean_user_id || '');
   const showToast = useToast();
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();

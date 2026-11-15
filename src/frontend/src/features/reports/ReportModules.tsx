@@ -14,9 +14,13 @@ import {
 } from '@/utils/task';
 import type { SalaryRow } from './logic';
 import type { ReportState } from './useReports';
+import { useSession } from "@/hooks/useSession";
 
 function useProjectTasks(tasks: Task[]): Task[] {
-  const { projectIds } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds } = useProjectScope(clean_user_id || '');
   return tasks.filter((t) => !t.isPersonal && projectIds.includes(t.projectId));
 }
 
@@ -254,7 +258,9 @@ export function DigestModule() {
 
 export function SalaryModule({ report }: { report: ReportState }) {
   const { isManager, member } = useRole();
-  const { projects } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projects } = useProjectScope(clean_user_id || '');
   const evaluated = report.tasks.filter(
     (t) => !t.isPersonal && report.includedProjects.includes(t.projectId),
   );
@@ -266,8 +272,8 @@ export function SalaryModule({ report }: { report: ReportState }) {
     : '0.0';
   const avgIncrease = report.salaryRows.length
     ? (
-        report.salaryRows.reduce((s, r) => s + r.recommendedIncrease, 0) / report.salaryRows.length
-      ).toFixed(1)
+      report.salaryRows.reduce((s, r) => s + r.recommendedIncrease, 0) / report.salaryRows.length
+    ).toFixed(1)
     : '0.0';
 
   return (

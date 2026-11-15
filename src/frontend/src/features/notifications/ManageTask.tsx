@@ -45,7 +45,9 @@ export function ManageTask({
   const memberId = session?.member.id ?? '';
   const { data, isLoading, error } = useTaskDetail(taskId);
   const { data: roles = {} } = useProjectRoles();
-  const { projects } = useProjectScope();
+  const user_id = session?.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projects } = useProjectScope(clean_user_id || '');
   const memberOf = useMemberLookup();
 
   if (isLoading) return <div className="text-muted">Loading…</div>;

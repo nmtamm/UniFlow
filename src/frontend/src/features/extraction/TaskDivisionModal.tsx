@@ -91,7 +91,10 @@ export function TaskDivisionModal({ onClose, feedbackNote }: TaskDivisionModalPr
 function AllocationView() {
   const members = useScopeMembers();
   const memberOf = useMemberLookup();
-  const { projectIds } = useProjectScope();
+  const { member } = useRole();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds } = useProjectScope(clean_user_id || '');
   const { tasks } = useVisibleExtractedTasks();
   const { setAssignee } = useExtractedTaskActions();
   const autoAssign = useAutoAssign();
