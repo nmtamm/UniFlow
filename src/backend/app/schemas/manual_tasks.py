@@ -1,0 +1,113 @@
+"""Manual assignment DTOs aligned with UC 2.7 / architecture scenario 7."""
+
+from typing import Annotated, Literal, Optional
+
+from pydantic import (
+    AnyHttpUrl, AwareDatetime, BaseModel, ConfigDict, Field, StrictStr,
+    TypeAdapter, field_validator, model_validator,
+)
+
+
+DatabaseId = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
+Description = Annotated[StrictStr, Field(min_length=1)]
+HTTP_LINK = TypeAdapter(AnyHttpUrl)
+
+
+def validate_link(value):
+    if value != value.strip() or any(char.isspace() for char in value):
+        raise ValueError("Resource link must not contain whitespace")
+    HTTP_LINK.validate_python(value)
+    return value
+
+
+class ManualTaskCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: Description
+    due_date: AwareDatetime
+    user_id: DatabaseId
+    parent_task_id: Optional[DatabaseId] = None
+    sprint_id: Optional[DatabaseId] = None
+    purpose_id: Optional[DatabaseId] = None
+    resources: list[StrictStr] = Field(default_factory=list)
+
+    @field_validator("description")
+    @classmethod
+    def nonblank_description(cls, value):
+        if not value.strip():
+            raise ValueError("description must not be blank")
+        return value
+
+    @field_validator("resources")
+    @classmethod
+    def valid_resources(cls, values):
+        return [validate_link(value) for value in values]
+
+
+class ManualTaskUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    description: Optional[Description] = None
+    due_date: Optional[AwareDatetime] = None
+    user_id: Optional[DatabaseId] = None
+    parent_task_id: Optional[DatabaseId] = None
+    sprint_id: Optional[DatabaseId] = None
+    purpose_id: Optional[DatabaseId] = None
+
+    @model_validator(mode="after")
+    def valid_patch(self):
+        if not self.model_fields_set:
+            raise ValueError("At least one metadata field is required")
+        for field in ("description", "due_date", "user_id"):
+            if field in self.model_fields_set and getattr(self, field) is None:
+                raise ValueError(f"{field} cannot be null")
+        if self.description is not None and not self.description.strip():
+            raise ValueError("description must not be blank")
+        return self
+
+
+class ResourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    link: StrictStr
+
+    @field_validator("link")
+    @classmethod
+    def valid_link(cls, value):
+        return validate_link(value)
+
+
+class TaskResource(ResourceCreate):
+    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
+
+    id: DatabaseId
+    task_id: DatabaseId
+
+
+class ManualTaskResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
+
+    id: DatabaseId
+    project_id: DatabaseId
+    description: Description
+    assigned_time: AwareDatetime
+    due_date: AwareDatetime
+    user_id: DatabaseId
+    status: Literal["pending-accept", "to-do", "on-going", "in-review", "done"]
+    personal: Literal[False]
+    parent_task_id: Optional[DatabaseId]
+    sprint_id: Optional[DatabaseId]
+    purpose_id: Optional[DatabaseId]
+    resources: list[TaskResource]
+
+    @model_validator(mode="after")
+    def valid_task(self):
+        if not self.description.strip():
+            raise ValueError("description must not be blank")
+        if self.due_date < self.assigned_time:
+            raise ValueError("due_date cannot precede assigned_time")
+        if any(resource.task_id != self.id for resource in self.resources):
+            raise ValueError("Resources must belong to the returned task")
+        if self.parent_task_id == self.id:
+            raise ValueError("A task cannot be its own parent")
+        return self
