@@ -118,7 +118,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Resource')
 BEGIN
     CREATE TABLE [Resource] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [link] NVARCHAR(MAX) NOT NULL,
+        [url] NVARCHAR(MAX) NOT NULL,
         [task_id] INT NOT NULL,
         CONSTRAINT [FK_Resource_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
@@ -174,7 +174,7 @@ END;
 GO
 
 -- 12. AssignmentFeedback Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'AssignmentFeedback')
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Assignment_Feedback')
 BEGIN
     CREATE TABLE [AssignmentFeedback] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
