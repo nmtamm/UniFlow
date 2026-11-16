@@ -90,6 +90,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Task')
 BEGIN
     CREATE TABLE [Task] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [title] NVARCHAR(100) NOT NULL,
         [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NOT NULL,
         [due_date] DATETIME NOT NULL,
@@ -173,7 +174,7 @@ BEGIN
 END;
 GO
 
--- 12. AssignmentFeedback Table
+-- 12. Assignment_Feedback Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Assignment_Feedback')
 BEGIN
     CREATE TABLE [AssignmentFeedback] (
@@ -238,7 +239,8 @@ BEGIN
     CREATE TABLE [Temp_Extracted_Task](
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [project_id] INT NOT NULL,
-        [task_description] NVARCHAR(MAX) NOT NULL,
+        [title] NVARCHAR(100) NOT NULL,
+        [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NOT NULL,
         [due_date] DATETIME NOT NULL,
         [user_id] INT NOT NULL,
