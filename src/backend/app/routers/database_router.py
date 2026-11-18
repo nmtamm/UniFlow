@@ -4,8 +4,23 @@ from ..services.database_services import (
     get_roles,
     get_projects,
     get_role,
+    get_project_members,
+    edit_extracted_task,
+    get_project_sprints,
+    get_project_purposes,
+    get_notifications,
+    create_notification,
+    get_assignment_feedback,
+    mark_all_notifications_read,
+    reply_to_assignment_feedback,
 )
 from ..database.schema import AddProjectRequest
+from ..schemas.task import TaskResponse, ExtractedTaskResponse
+from ..schemas.notification import NotificationResponse
+from ..schemas.assignment_feedback import (
+    AssignmentFeedback,
+    ReplyAssignmentFeedbackRequest,
+)
 
 from fastapi import APIRouter, HTTPException
 import logging
@@ -49,23 +64,71 @@ def get_roles_router():
         raise HTTPException(status_code=500, detail="Failed to retrieve roles.")
 
 
-@router.get("/{user_id}/projects")
-def get_projects_router(user_id: int):
+@router.get("/{user_id}/notifications")
+def get_notifications_router(user_id: int):
     try:
-        projects = get_projects(user_id)
-        return projects
+        notifications = get_notifications(user_id)
+        return notifications
     except Exception as e:
-        logger.error(f"Error retrieving projects: {e}")
-        raise HTTPException(status_code=500, detail="Failed to retrieve projects.")
+        logger.error(f"Error retrieving notifications for user {user_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve notifications.")
 
 
-@router.get("/{user_id}/projects/{project_id}/role")
-def get_project_role(user_id: int, project_id: int):
+@router.post("/{user_id}/notifications")
+def create_notification_router(user_id: int, notification: NotificationResponse):
     try:
-        role = get_role(user_id, project_id)
-        return role
+        create_notification(notification)
+        return {"success": True, "message": "Notification created successfully."}
+    except Exception as e:
+        logger.error(f"Error creating notification for user {user_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to create notification.")
+
+
+@router.get("/{user_id}/feedbacks")
+def get_feedbacks_router(user_id: int):
+    try:
+        feedbacks = get_assignment_feedback()
+        return feedbacks
+    except Exception as e:
+        logger.error(f"Error retrieving feedbacks for user {user_id}: {e}")
+        raise HTTPException(status_code=500, detail="Failed to retrieve feedbacks.")
+
+
+@router.post("/{user_id}/projects/{project_id}/notifications/mark-all-read")
+def mark_all_notifications_read_router(user_id: int, project_id: int):
+    try:
+        mark_all_notifications_read(user_id, project_id)
+        return {"success": True, "message": "All notifications marked as read."}
     except Exception as e:
         logger.error(
-            f"Error retrieving role for user {user_id} in project {project_id}: {e}"
+            f"Error marking all notifications as read for user {user_id} and project {project_id}: {e}"
         )
-        raise HTTPException(status_code=500, detail="Failed to retrieve role.")
+        raise HTTPException(
+            status_code=500, detail="Failed to mark all notifications as read."
+        )
+
+
+@router.get(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks/{assignment_feedback_id}"
+)
+def get_feedback_by_id_router(
+    user_id: int, project_id: int, task_id: int, assignment_feedback_id: int
+):
+    try:
+        feedbacks = get_assignment_feedback()
+        feedback = next(
+            (
+                f
+                for f in feedbacks
+                if f.id == assignment_feedback_id and f.project_id == project_id
+            ),
+            None,
+        )
+        if feedback is None:
+            raise HTTPException(status_code=404, detail="Feedback not found.")
+        return feedback
+    except Exception as e:
+        logger.error(
+            f"Error retrieving feedback with ID {assignment_feedback_id} for user {user_id} and project {project_id}: {e}"
+        )
+        raise HTTPException(status_code=500, detail="Failed to retrieve feedback.")

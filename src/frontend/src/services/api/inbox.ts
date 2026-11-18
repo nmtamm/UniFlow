@@ -11,18 +11,18 @@ import type {
 } from '@/types';
 import { today } from '@/utils/date';
 import { fail, respond } from './client';
+const API_URL = 'http://localhost:8000/api';
+import axios from 'axios';
 
 export interface TaskDetail {
   task: ManagedTask;
   /** Every feedback on the task, newest first. The screen decides who may see which. */
   feedback: TaskFeedback[];
-  /** Who assigned the task, from its latest task notification; null when unknown. */
-  assignedById: string | null;
 }
 
 export interface SendFeedbackInput {
-  taskId: string;
-  fromId: string;
+  taskId: number;
+  fromId: number;
   reason: FeedbackReason;
   message: string;
   proposedDueDate: string | null;
@@ -36,9 +36,11 @@ function now(): string {
   return `${today()}T${hh}:${mm}`;
 }
 
-function managersOf(projectId: ProjectId): string[] {
+function managersOf(projectId: ProjectId): number[] {
   const roles = db.projectRoles[projectId] ?? {};
-  return Object.keys(roles).filter((id) => roles[id] === 'manager');
+  return Object.entries(roles)
+    .filter(([_, role]) => role === 'manager')
+    .map(([memberId]) => Number(memberId));
 }
 
 type Found =
@@ -47,15 +49,35 @@ type Found =
   | { source: 'board'; task: Task };
 
 /** An extracted task, a manual pending task, or the board task it was promoted to once both sides confirmed. */
-function findTask(taskId: string): Found | null {
-  const ext = db.extractedTasks.find((t) => t.id === taskId);
-  if (ext) return { source: 'extraction', ext };
-  const pending = db.pendingTasks?.find((t) => t.id === taskId);
-  if (pending) return { source: 'pending', task: pending };
-  const boardId = db.promotedTasks[taskId] ?? taskId;
-  const task = db.tasks.find((t) => t.id === boardId);
-  if (task && task.status === 'pending') return { source: 'pending', task };
-  return task ? { source: 'board', task } : null;
+async function findTask(user_id: number, project_id: number, taskId: number): Promise<Found | null> {
+  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/tasks/${taskId}`);
+  if (response.data) {
+    const task = {
+      id: response.data.id,
+      title: response.data.title,
+      projectId: response.data.project_id,
+      description: response.data.description,
+      assigneeId: response.data.user_id,
+      status: response.data.status,
+      dueDate: response.data.due_date,
+      purpose: null,
+      sprint: null,
+      isPersonal: response.data.personal,
+      purpose_id: response.data.purpose_id,
+      sprint_id: response.data.sprint_id,
+      resources: response.data.attachments ?? [],
+      parentId: null,
+      childId: null
+    }
+    if (response.data.status === 'pending-accept') {
+      return {
+        source: 'pending', task: task
+      };
+    }
+    else
+      return { source: 'board', task: task };
+  }
+  return null;
 }
 
 function toManaged(found: Found): ManagedTask {
@@ -75,6 +97,8 @@ function toManaged(found: Found): ManagedTask {
       sprint: null,
       resources: [],
       isRework: false,
+      purpose_id: ext.purpose_id,
+      sprint_id: ext.sprint_id,
     };
   }
   if (found.source === 'pending') {
@@ -93,6 +117,8 @@ function toManaged(found: Found): ManagedTask {
       sprint: task.sprint,
       resources: task.resources ?? [],
       isRework: task.parentId !== null,
+      purpose_id: task.purpose_id,
+      sprint_id: task.sprint_id,
     };
   }
   const { task } = found;
@@ -110,28 +136,27 @@ function toManaged(found: Found): ManagedTask {
     sprint: task.sprint,
     resources: task.resources ?? [],
     isRework: task.parentId !== null,
+    purpose_id: task.purpose_id,
+    sprint_id: task.sprint_id,
   };
 }
 
-function pushTaskItem(
-  recipientId: string,
-  task: { id: string; projectId: ProjectId },
+async function pushTaskItem(
+  recipientId: number,
+  task: { id: number; projectId: ProjectId },
   event: TaskInboxEvent,
-  actorId: string,
+  actorId: number,
   note: string | null,
-): void {
-  db.inbox.unshift({
-    id: nextId('in-'),
-    kind: 'task',
-    recipientId,
-    projectId: task.projectId,
-    taskId: task.id,
-    event,
-    actorId,
-    note,
-    createdAt: now(),
-    unread: true,
+): Promise<any> {
+  const response = await axios.post(`${API_URL}/${recipientId}/notifications`, {
+    content: note ? note : `You have a new task notification for task #${task.id}`,
+    date: new Date().toISOString(),
+    project_id: task.projectId,
+    task_id: task.id,
+    event: event,
   });
+  console.log('pushTaskItem response:', response.data);
+  return response.data;
 }
 
 /**
@@ -147,56 +172,116 @@ export function notifyTaskConfirmed(ext: ExtractedTask): void {
 }
 
 /** Keeps cards pointing at a task when it moves from Task extraction to the board. */
-export function notifyTaskPromoted(extId: string, boardId: string): void {
-  db.promotedTasks[extId] = boardId;
+export function notifyTaskPromoted(extId: number, boardId: number): void {
+
 }
 
 /** The signed-in person's task and feedback cards, newest first, with each task's title. */
-export function listInbox(memberId: string): Promise<InboxEntry[]> {
-  const mine = db.inbox
-    .filter((item) => item.recipientId === memberId)
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))
-    .flatMap((item) => {
-      const found = findTask(item.taskId);
-      if (!found) return [];
-      const task = toManaged(found);
-      return [{ ...item, taskTitle: task.title, dueDate: task.dueDate }];
-    });
-  return respond(mine);
-}
-
-export function listTaskFeedback(): Promise<TaskFeedback[]> {
-  return respond(db.taskFeedback);
-}
-
-export function markInboxRead(ids: string[]): Promise<void> {
-  db.inbox.forEach((item) => {
-    if (ids.includes(item.id)) item.unread = false;
-  });
-  return respond(undefined);
-}
-
-export function getTaskDetail(taskId: string): Promise<TaskDetail> {
-  const found = findTask(taskId);
-  if (!found) return fail('This task no longer exists.');
-  const task = toManaged(found);
-  const ids = [taskId, task.id];
-  const feedback = db.taskFeedback
-    .filter((f) => ids.includes(f.taskId))
-    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
-  const assigned = db.inbox.find(
-    (item) => item.kind === 'task' && ids.includes(item.taskId) && item.event === 'assigned',
+export async function listInbox(userId: number): Promise<InboxEntry[]> {
+  const response = await axios.get(
+    `${API_URL}/${userId}/notifications`
   );
-  return respond({
-    task,
-    feedback,
-    assignedById: assigned && assigned.kind === 'task' ? assigned.actorId : null,
-  });
+  console.log('listInbox response:', response.data);
+  const notifications = await Promise.all(
+    response.data.map(async (item: any): Promise<InboxEntry | null> => {
+      const found = await findTask(
+        userId,
+        item.project_id,
+        item.task_id
+      );
+
+      if (!found) return null;
+
+      // Handle the three possible task sources
+      let taskTitle: string;
+      let dueDate: string | null;
+
+      switch (found.source) {
+        case 'extraction':
+          taskTitle = found.ext.title;
+          dueDate = found.ext.dueDate;
+          break;
+
+        case 'pending':
+        case 'board':
+          taskTitle = found.task.title;
+          dueDate = found.task.dueDate;
+          break;
+      }
+
+      const base = {
+        id: item.id,
+        recipientId: item.user_id,
+        projectId: item.project_id,
+        taskId: item.task_id,
+        createdAt: item.created_at,
+        unread: item.unread,
+        taskTitle,
+        dueDate,
+      };
+
+      if (item.kind === 'task') {
+        return {
+          ...base,
+          kind: 'task',
+          event: item.event,
+          actorId: item.actor_id,
+          note: item.note,
+        };
+      }
+
+      return {
+        ...base,
+        kind: 'feedback',
+        feedbackId: item.feedback_id,
+      };
+    })
+  );
+
+  return notifications
+    .filter((item): item is InboxEntry => item !== null)
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt));
+}
+
+export async function listTaskFeedback(user_id: number): Promise<TaskFeedback[]> {
+  const response = await axios.get(`${API_URL}/${user_id}/feedbacks`);
+  const feedbacks: TaskFeedback[] = response.data.map((f: any) => ({
+    id: f.id,
+    taskId: f.task_id,
+    projectId: f.project_id,
+    fromId: f.requester_id,
+    reason: f.reason,
+    message: f.member_feedback,
+    proposedDueDate: f.requested_due_date,
+    status: f.status,
+    reply: f.manager_response,
+  }));
+  return feedbacks;
+}
+
+export async function markInboxRead(user_id: number, project_id: number, ids: number[]): Promise<any> {
+  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/notifications/mark-all-read`)
+
+  if (response.data.success === false) {
+    throw new Error(response.data.message);
+  }
+
+}
+
+export async function getTaskDetail(user_id: number, project_id: number, taskId: number): Promise<TaskDetail> {
+  const found = await findTask(user_id, project_id, taskId);
+  if (!found) {
+    throw new Error('This task no longer exists.');
+  }
+  const task = toManaged(found);
+  const feedbacks = await listTaskFeedback(user_id);
+  const taskFeedbacks = feedbacks.filter((f) => f.taskId === task.id);
+  return { task, feedback: taskFeedbacks };
 }
 
 /** The assignee reports a problem; every manager of the project gets a feedback card. */
-export function sendTaskFeedback(input: SendFeedbackInput): Promise<TaskFeedback> {
-  const found = findTask(input.taskId);
+export async function sendTaskFeedback(user_id: number, project_id: number, input: SendFeedbackInput): Promise<void> {
+  const found = await findTask(user_id, project_id, input.taskId);
   if (!found) return fail('This task no longer exists.');
   const task = toManaged(found);
   if (task.assigneeId !== input.fromId) return fail('Only the assignee can send feedback.');
@@ -204,123 +289,185 @@ export function sendTaskFeedback(input: SendFeedbackInput): Promise<TaskFeedback
     return fail('Managers change their own tasks directly instead of sending feedback.');
   if (!input.message.trim()) return fail('Write what is wrong before sending.');
 
-  const feedback: TaskFeedback = {
-    id: nextId('tfb-'),
-    taskId: task.id,
-    projectId: task.projectId,
-    fromId: input.fromId,
+  await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}/feedbacks`, {
+    task_id: task.id,
+    project_id: task.projectId,
+    requester_id: input.fromId,
     reason: input.reason,
-    message: input.message.trim(),
-    proposedDueDate: input.reason === 'deadline' ? input.proposedDueDate : null,
+    member_feedback: input.message.trim(),
+    requested_due_date: input.reason === 'deadline' ? input.proposedDueDate : null,
     status: 'open',
-    createdAt: now(),
-    reply: null,
-  };
-  db.taskFeedback.unshift(feedback);
-  for (const managerId of managersOf(task.projectId)) {
-    db.inbox.unshift({
-      id: nextId('in-'),
-      kind: 'feedback',
-      recipientId: managerId,
-      projectId: task.projectId,
-      taskId: task.id,
-      feedbackId: feedback.id,
-      createdAt: feedback.createdAt,
-      unread: true,
-    });
-  }
-  return respond(feedback);
+    manager_response: null,
+    id: null,
+  });
 }
 
-function openFeedback(feedbackId: string, managerId: string) {
-  const feedback = db.taskFeedback.find((f) => f.id === feedbackId);
-  const found = feedback ? findTask(feedback.taskId) : null;
-  if (!feedback || !found) return { error: 'This feedback no longer exists.' } as const;
-  const task = toManaged(found);
-  if (!managersOf(task.projectId).includes(managerId))
-    return { error: 'Only a manager of this project can answer feedback.' } as const;
-  if (feedback.status !== 'open') return { error: 'This feedback was already answered.' } as const;
-  return { feedback, task, found } as const;
+async function openFeedback(project_id: number, task_id: number, feedbackId: number, user_id: number) {
+  // Check if the feedback exists and is open and the manager is allowed to answer it
+  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task_id}/feedbacks/${feedbackId}`);
+  if (response.data.success === false) {
+    throw new Error(response.data.message);
+  }
+
+  // Get out the task details
+  const task = await findTask(user_id, project_id, task_id);
+  if (!task) {
+    throw new Error('This task no longer exists.');
+  }
+
+  // Get the feedback details
+  const feedbacks = await listTaskFeedback(user_id);
+  const feedback = feedbacks.find((f) => f.id === feedbackId);
+  if (!feedback) {
+    throw new Error('This feedback no longer exists.');
+  }
+  return { feedback: feedback, task: toManaged(task) };
 }
 
 /** The manager updates the task (here, its deadline) and sends it back to the member. */
-export function resendTask(
-  feedbackId: string,
-  managerId: string,
-  changes: { dueDate: string; note: string },
-): Promise<TaskFeedback> {
-  const found = openFeedback(feedbackId, managerId);
-  if ('error' in found) return fail(found.error ?? '');
+export async function resendTask(
+  feedbackId: number,
+  user_id: number,
+  changes: {
+    title: string;
+    description: string;
+    assigneeId: number;
+    purpose_id: number | null;
+    sprint_id: number | null;
+    dueDate: string | null;
+    note: string;
+  },
+  project_id: number,
+  task_id: number,
+): Promise<void> {
+
+  // Step 1: Open the feedback and get the task
+  const found = await openFeedback(project_id, task_id, feedbackId, user_id);
   const { feedback, task } = found;
-  if (found.found.source === 'extraction') found.found.ext.dueDate = changes.dueDate;
-  else found.found.task.dueDate = changes.dueDate;
+
+  // Step 2: Update the task's due date
+  task.dueDate = changes.dueDate;
+
+  // Step 3: Update the feedback's status and reply
   feedback.status = 'resent';
   feedback.reply = changes.note.trim() || null;
-  pushTaskItem(feedback.fromId, task, 'resent', managerId, feedback.reply);
-  return respond(feedback);
+
+
+  // Step 4: Update the assignee if provided
+  if (changes.assigneeId !== task.assigneeId) {
+    task.assigneeId = changes.assigneeId;
+  }
+
+  // Step 5: Update the purpose and sprint if provided
+  if (changes.purpose_id !== null) {
+    task.purpose_id = changes.purpose_id;
+  }
+
+  if (changes.sprint_id !== null) {
+    task.sprint_id = changes.sprint_id;
+  }
+
+  // Step 6: Update the title and description if provided
+  if (changes.title.trim() !== task.title) {
+    task.title = changes.title.trim();
+  }
+  if (changes.description.trim() !== task.description) {
+    task.description = changes.description.trim();
+  }
+
+  // Step 4: Save update task to backend  
+  await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}`, {
+    task: {
+      id: task.id,
+      project_id: task.projectId,
+      description: task.description,
+      due_date: task.dueDate,
+      personal: false,
+      purpose_id: task.purpose_id,
+      sprint_id: task.sprint_id,
+      attachments: task.resources,
+      status: task.status,
+      title: task.title,
+      assigned_time: null,
+      user_id: task.assigneeId,
+    },
+    feedback: {
+      id: feedback.id,
+      task_id: feedback.taskId,
+      project_id: feedback.projectId,
+      requester_id: feedback.fromId,
+      reason: feedback.reason,
+      member_feedback: feedback.message,
+      requested_due_date: feedback.proposedDueDate,
+      status: feedback.status,
+      manager_response: feedback.reply,
+    },
+  });
 }
 
 /** The manager keeps the task as it is; the member is told why. */
-export function rejectFeedback(
-  feedbackId: string,
-  managerId: string,
+export async function rejectFeedback(
+  feedbackId: number,
+  user_id: number,
   note: string,
-): Promise<TaskFeedback> {
-  const found = openFeedback(feedbackId, managerId);
-  if ('error' in found) return fail(found.error ?? '');
+  project_id: number,
+  task_id: number,
+): Promise<void> {
+  const found = await openFeedback(project_id, task_id, feedbackId, user_id);
   const { feedback, task } = found;
   feedback.status = 'rejected';
   feedback.reply = note.trim() || null;
-  pushTaskItem(feedback.fromId, task, 'feedback_rejected', managerId, feedback.reply);
-  return respond(feedback);
+  task.status = 'to-do';
+  await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}`, {
+    task: {
+      id: task.id,
+      project_id: task.projectId,
+      description: task.description,
+      due_date: task.dueDate,
+      personal: false,
+      purpose_id: task.purpose_id,
+      sprint_id: task.sprint_id,
+      attachments: task.resources,
+      status: task.status,
+      title: task.title,
+      assigned_time: null,
+      user_id: task.assigneeId,
+    },
+    feedback: {
+      id: feedback.id,
+      task_id: feedback.taskId,
+      project_id: feedback.projectId,
+      requester_id: feedback.fromId,
+      reason: feedback.reason,
+      member_feedback: feedback.message,
+      requested_due_date: feedback.proposedDueDate,
+      status: feedback.status,
+      manager_response: feedback.reply,
+    },
+  });
 }
 
 /** The assignee accepts an assigned task; it moves to the board. */
-export function acceptTask(taskId: string): Promise<Task | ExtractedTask> {
-  const pendingIdx = db.pendingTasks?.findIndex((t) => t.id === taskId);
-  if (pendingIdx !== undefined && pendingIdx !== -1) {
-    const task = db.pendingTasks[pendingIdx];
-    db.pendingTasks.splice(pendingIdx, 1);
-    task.status = 'todo';
-    const inTasks = db.tasks.find((t) => t.id === taskId);
-    if (!inTasks) {
-      db.tasks.unshift(task);
-    } else {
-      inTasks.status = 'todo';
-    }
-    return respond(task);
-  }
-  const inTasks = db.tasks.find((t) => t.id === taskId);
-  if (inTasks) {
-    inTasks.status = 'todo';
-    return respond(inTasks);
-  }
-  const ext = db.extractedTasks.find((t) => t.id === taskId);
-  if (ext) {
-    ext.memberReady = true;
-    if (ext.confirmed) {
-      const idx = db.extractedTasks.findIndex((t) => t.id === taskId);
-      if (idx !== -1) {
-        const newTask: Task = {
-          id: `TASK-${Date.now().toString().slice(-4)}`,
-          projectId: ext.projectId,
-          title: ext.title,
-          description: ext.description,
-          assigneeId: ext.assigneeId ?? 'u_tam',
-          status: 'todo',
-          dueDate: ext.dueDate ?? '2026-10-25',
-          purpose: 'Extracted task',
-          sprint: 'Sprint 2',
-          isPersonal: false,
-          parentId: null,
-          childId: null,
-        };
-        db.tasks.unshift(newTask);
-        notifyTaskPromoted(ext.id, newTask.id);
-        db.extractedTasks.splice(idx, 1);
-      }
-    }
-    return respond(ext);
-  }
-  return fail('This task no longer exists.');
+export async function acceptTask(user_id: number, project_id: number, task_id: number): Promise<void> {
+  const found = await findTask(user_id, project_id, task_id);
+  if (!found) return fail('This task no longer exists.');
+  const task = toManaged(found);
+
+  // Update task status to "to-do"
+  task.status = 'to-do';
+
+  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task_id}/accept`, {
+    id: task.id,
+    title: task.title,
+    project_id: task.projectId,
+    description: task.description,
+    due_date: task.dueDate,
+    personal: false,
+    purpose_id: task.purpose_id,
+    sprint_id: task.sprint_id,
+    attachments: task.resources,
+    status: task.status,
+    assigned_time: null,
+    user_id: task.assigneeId,
+  });
 }

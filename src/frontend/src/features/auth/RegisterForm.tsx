@@ -45,7 +45,7 @@ export function RegisterForm() {
       )}
       <div>
         <label className="field-label" htmlFor="reg-name">
-          Name
+          Username
         </label>
         <input
           id="reg-name"

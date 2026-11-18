@@ -3,7 +3,7 @@ import { diffDays, formatShort, today } from '@/utils/date';
 
 interface Viewer {
   role: Role;
-  memberId: string;
+  memberId: number;
   projectIds: ProjectId[];
 }
 
@@ -12,7 +12,7 @@ export function visibleExtractedTasks(tasks: ExtractedTask[], viewer: Viewer): E
   return tasks.filter(
     (t) =>
       viewer.projectIds.includes(t.projectId) &&
-      (viewer.role === 'manager' || t.assigneeId === viewer.memberId),
+      (viewer.role.toLowerCase() === 'manager' || t.assigneeId === viewer.memberId),
   );
 }
 

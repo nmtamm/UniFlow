@@ -14,8 +14,10 @@ export function CheckInModal({ onClose }: { onClose: () => void }) {
   const memberOf = useMemberLookup();
   const { isManager, member } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projects } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projects } = useProjectScope(user_id);
 
   const showToast = useToast();
 

@@ -136,21 +136,21 @@ def get_extracted_tasks_endpoint(
             raise HTTPException(500, f"Lỗi cơ sở dữ liệu: {str(exc)}") from exc
 
 
-@router.get(
-    "/projects/{project_id}/members",
-    response_model=List[Dict[str, Any]],
-    summary="Lấy danh sách thành viên dự án để phục vụ gán task",
-)
-def get_project_members_endpoint(
-    project_id: int,
-    repo: Annotated[ExtractionRepository, Depends(get_extraction_repository)] = None,
-):
-    """Lấy danh sách thành viên trong dự án từ Database."""
-    with repo.connection() as conn:
-        try:
-            return repo.get_project_members(conn, project_id)
-        except ExtractionError as exc:
-            raise HTTPException(exc.status_code, exc.detail) from exc
-        except Exception as exc:
-            logger.exception("Lỗi khi lấy thành viên dự án")
-            raise HTTPException(500, f"Lỗi cơ sở dữ liệu: {str(exc)}") from exc
+# @router.get(
+#     "/projects/{project_id}/members",
+#     response_model=List[Dict[str, Any]],
+#     summary="Lấy danh sách thành viên dự án để phục vụ gán task",
+# )
+# def get_project_members_endpoint(
+#     project_id: int,
+#     repo: Annotated[ExtractionRepository, Depends(get_extraction_repository)] = None,
+# ):
+#     """Lấy danh sách thành viên trong dự án từ Database."""
+#     with repo.connection() as conn:
+#         try:
+#             return repo.get_project_members(conn, project_id)
+#         except ExtractionError as exc:
+#             raise HTTPException(exc.status_code, exc.detail) from exc
+#         except Exception as exc:
+#             logger.exception("Lỗi khi lấy thành viên dự án")
+#             raise HTTPException(500, f"Lỗi cơ sở dữ liệu: {str(exc)}") from exc

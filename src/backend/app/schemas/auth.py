@@ -5,7 +5,7 @@ from pydantic import BaseModel
 class MemberResponse(BaseModel):
     """Thông tin hồ sơ User gửi về cho Client."""
 
-    id: str
+    id: int
     name: str
     fullName: str
     initials: str

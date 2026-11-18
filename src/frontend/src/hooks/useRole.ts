@@ -20,16 +20,16 @@ export function useRole() {
   if (!session) throw new Error('useRole requires a signed-in session');
 
   const user_id = session.member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const numericUserId = Number(clean_user_id);
-
-  const { scope, isAll } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { scope, isAll } = useProjectScope(user_id);
   const numericProjectId = Number(scope);
 
   const { data: roleData, isLoading } = useQuery({
-    queryKey: ['projectRole', numericUserId, numericProjectId],
-    queryFn: () => api.projects.listProjectRoles(numericUserId, numericProjectId),
-    enabled: !isAll && !Number.isNaN(numericUserId) && !Number.isNaN(numericProjectId),
+    queryKey: ['projectRole', user_id, numericProjectId],
+    queryFn: () => api.projects.listProjectRoles(user_id, numericProjectId),
+    enabled: !isAll && !Number.isNaN(user_id) && !Number.isNaN(numericProjectId),
   });
 
   // Handles both raw string ("manager") and object ({ role: "manager" }) responses

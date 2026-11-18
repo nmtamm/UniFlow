@@ -9,7 +9,6 @@ import type {
   Role,
 } from '@/types';
 import { fail, respond } from './client';
-import { pushNotification } from './notifications';
 import axios from 'axios';
 import type { ProjectMember, Tone } from '@/types';
 
@@ -26,7 +25,6 @@ const CRAWL_COUNTS: Record<CrawlRequest['window'], number> = { '7d': 148, '24h':
 
 export async function listProjects(user_id: number): Promise<Project[]> {
   const response = await axios.get(`${API_URL}/${user_id}/projects`);
-  console.log('listProjects response:', response.data);
   const refined_projects = response.data.map((project: any) => ({
     id: project.id,
     name: project.name,
@@ -40,27 +38,32 @@ export async function listProjects(user_id: number): Promise<Project[]> {
   return respond(refined_projects);
 }
 
-export function listMembers(): Promise<Member[]> {
-  return respond(db.members);
+export async function listMembers(user_id: number, project_id: number): Promise<Member[]> {
+  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/members`);
+  const refined_members = response.data.map((member: any) => ({
+    id: member.user_id,
+    name: member.username,
+    fullName: member.fullname,
+    initials: "",
+    avatarColor: "",
+  }));
+  return refined_members;
 }
 
 /** Member ids per project. */
-export function listProjectMembers(): Promise<Record<ProjectId, string[]>> {
-  return respond(db.projectMembers);
+export async function listProjectMembers(user_id: number, project_id: number): Promise<any> {
+  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/member-ids`);
+  return response.data;
 }
 
 /** Member roles per project. */
 export async function listProjectRoles(user_id: number, project_id: number): Promise<any> {
-  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/role`);
-  console.log('listProjectRoles response:', response.data);
+  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/roles`);
   return response.data;
 }
 
 function participants(): DetectedParticipant[] {
-  return db.crawlParticipants.map(({ memberId, note }) => {
-    const member = db.members.find((m) => m.id === memberId)!;
-    return { member, detectedNote: note, suggestedRole: (member as any).defaultRole ?? 'member' };
-  });
+  return [];
 }
 
 /** Reads the channel history and lists the people found in it (step 1 of adding a project). */
@@ -73,7 +76,7 @@ export function crawlChannel(request: CrawlRequest): Promise<CrawlResult> {
   });
 }
 
-export async function discordLogin(user_id: string): Promise<string | undefined> {
+export async function discordLogin(user_id: number): Promise<string | undefined> {
   try {
     const response = await axios.post(`${API_URL}/discord/login`, {
       user_id: user_id,
@@ -88,7 +91,7 @@ export async function discordLogin(user_id: string): Promise<string | undefined>
   }
 }
 
-export async function discordServers(user_id: string): Promise<any> {
+export async function discordServers(user_id: number): Promise<any> {
   try {
     const response = await axios.get(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
     console.log('discordServers response:', response.data);
@@ -176,7 +179,7 @@ export async function getRoles(): Promise<any> {
   }
 }
 
-export async function addTelegramBot(user_id: string): Promise<any> {
+export async function addTelegramBot(user_id: number): Promise<any> {
   try {
     const response = await axios.post(`${API_URL}/telegram/addbot`, { id: user_id });
     console.log('addTelegramBot response:', response.data);
@@ -201,10 +204,9 @@ export async function telegramGroup(botToken: string): Promise<any> {
   }
 }
 
-export async function clearTempDiscordServers(user_id: string): Promise<any> {
+export async function clearTempDiscordServers(user_id: number): Promise<any> {
   try {
     const response = await axios.delete(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
-    console.log('clearTempDiscordServers response:', response.data);
     return response.data;
   } catch (error) {
     console.error('clearTempDiscordServers error:', error);

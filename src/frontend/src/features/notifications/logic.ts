@@ -4,10 +4,20 @@ import { diffDays, formatShort, today } from '@/utils/date';
 export type InboxFilter = 'all' | 'task' | 'feedback';
 export type InboxDay = 'Today' | 'Yesterday' | 'Earlier';
 
-type ProjectRoles = Record<ProjectId, Record<string, Role>>;
+export type ProjectRoles = string;
 
-export function isManagerOf(roles: ProjectRoles, projectId: ProjectId, memberId: string): boolean {
-  return roles[projectId]?.[memberId] === 'manager';
+export function isManagerOf(
+  roles: ProjectRoles,
+  projectId: ProjectId,
+  memberId: number,
+): boolean {
+  console.log(`Checking if member ${memberId} is a manager of project ${projectId} with roles: ${roles}`);
+  // Tam: Since I already adjust roles to only return the role of current user in the current project, so it has one value only. Based on that to return whether that user is manager or not
+  if (!roles) {
+    console.warn(`No roles found for member ${memberId} in project ${projectId}`);
+    return false;
+  }
+  return roles.toLocaleLowerCase() === 'manager';
 }
 
 /**
@@ -16,7 +26,7 @@ export function isManagerOf(roles: ProjectRoles, projectId: ProjectId, memberId:
  */
 export function visibleInbox<T extends InboxItem>(
   items: T[],
-  viewer: { memberId: string; projectIds: ProjectId[]; roles: ProjectRoles },
+  viewer: { memberId: number; projectIds: ProjectId[]; roles: ProjectRoles },
   filter: InboxFilter = 'all',
 ): T[] {
   return items.filter(

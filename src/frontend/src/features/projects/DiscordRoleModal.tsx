@@ -35,9 +35,8 @@ export function DiscordRoleModal({
         enabled: Boolean(serverId),
     });
     const session = useSession();
-    console.log('Session in DiscordRoleModal:', session);
     const user_id = session?.session?.member.id;
-    const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+
 
     const members: SocialAccount[] = membersQuery.data ?? [];
     const [usernames, setUsernames] = useState<Record<string, string>>({});
@@ -122,7 +121,10 @@ export function DiscordRoleModal({
         setShowReview(false);
         setUsernames({});
         setRoles({});
-        await clearTempDiscordServers(clean_user_id || '');
+        if (!user_id) {
+            throw new Error('User ID is not available in session');
+        }
+        await clearTempDiscordServers(user_id);
     }
     if (showReview) {
         return (

@@ -5,7 +5,17 @@ from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
 from ..database.schema import ProjectMember, ExtractedTaskItem
 from .extraction_repository import ExtractionRepository
-from ..schemas.task import Task, Message, GeminiResponse
+from ..schemas.task import (
+    TaskResponse,
+    Message,
+    GeminiResponse,
+    ExtractedTask,
+    ExtractedTaskResponse,
+)
+from ..schemas.purpose import Purpose
+from ..schemas.sprint import Sprint
+from ..schemas.notification import Notification, NotificationResponse
+from ..schemas.assignment_feedback import AssignmentFeedback, AssignmentFeedbackResponse
 
 logger = logging.getLogger(__name__)
 
@@ -66,9 +76,10 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
             cursor = conn.cursor()
             cursor.execute(
                 """
+                SET NOCOUNT ON;
                 INSERT INTO Project (name, server_id, platform)
-                OUTPUT INSERTED.id
                 VALUES (?, ?, ?)
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
             """,
                 (name, server_id, platform),
             )
@@ -190,13 +201,11 @@ def get_telegram_chat(payload_token: str):
             conn.close()
 
 
-def add_temp_discord_servers(servers: list[dict], user_id: str):
+def add_temp_discord_servers(servers: list[dict], user_id: int):
     conn = get_db_connection()
 
     if conn:
         try:
-            logger.info(f"Adding temporary Discord servers for user_id: {user_id}")
-            user_id = int(user_id)
             cursor = conn.cursor()
             for server in servers:
                 cursor.execute(
@@ -212,13 +221,11 @@ def add_temp_discord_servers(servers: list[dict], user_id: str):
             conn.close()
 
 
-def get_temp_discord_servers(user_id: str):
+def get_temp_discord_servers(user_id: int):
     conn = get_db_connection()
 
     if conn:
         try:
-            logger.info(f"Retrieving temporary Discord servers for user_id: {user_id}")
-            user_id = int(user_id)
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT server_id, server_name FROM Temp_Discord_Server where user_id = ?",
@@ -386,13 +393,11 @@ def get_telegram_attachment(message_id: int):
             conn.close()
 
 
-def delete_temp_discord_servers(user_id: str):
+def delete_temp_discord_servers(user_id: int):
     conn = get_db_connection()
 
     if conn:
         try:
-            logger.info(f"Clearing temporary Discord servers for user_id: {user_id}")
-            user_id = int(user_id)
             cursor = conn.cursor()
             cursor.execute(
                 "DELETE FROM Temp_Discord_Server WHERE user_id = ?", (user_id,)
@@ -488,92 +493,72 @@ def get_latest_extraction_time(server_id: str):
             conn.close()
 
 
-def get_server_platform(server_id: str):
+def get_server_platform(project_id: int):
     conn = get_db_connection()
 
     if conn:
         try:
-            logger.info(f"Retrieving platform for server_id: {server_id}")
+            logger.info(f"Retrieving platform for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT platform FROM Project WHERE server_id = ?",
-                (server_id,),
+                "SELECT platform FROM Project WHERE id = ?",
+                (project_id,),
             )
             row = cursor.fetchone()
             if row is None:
-                logger.info(f"No platform found for server_id: {server_id}")
+                logger.info(f"No platform found for project_id: {project_id}")
                 return None
             platform = row[0]
             logger.info(
-                f"Platform retrieved successfully for server_id {server_id}: {platform}"
+                f"Platform retrieved successfully for project_id {project_id}: {platform}"
             )
             return platform
         except Exception as e:
-            logger.error(f"Error retrieving platform for server_id {server_id}: {e}")
+            logger.error(f"Error retrieving platform for project_id {project_id}: {e}")
         finally:
             conn.close()
 
 
-def get_project_sprints(server_id: str):
+def get_project_sprint_names(project_id: int):
     conn = get_db_connection()
 
     if conn:
         try:
-            logger.info(f"Retrieving sprints for server_id: {server_id}")
+            logger.info(f"Retrieving sprints for project_id: {project_id}")
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT id from Project where server_id = ?",
-                (server_id,),
-            )
-            row = cursor.fetchone()
-            if row is None:
-                logger.info(f"No project found for server_id: {server_id}")
-                return None
-
-            project_id = row[0]
             cursor.execute(
                 "SELECT name FROM Sprint WHERE project_id = ?",
                 (project_id,),
             )
             sprints = [row[0] for row in cursor.fetchall()]
             logger.info(
-                f"Sprints retrieved successfully for server_id {server_id}: {sprints}"
+                f"Sprints retrieved successfully for project_id {project_id}: {sprints}"
             )
             return sprints
         except Exception as e:
-            logger.error(f"Error retrieving sprints for server_id {server_id}: {e}")
+            logger.error(f"Error retrieving sprints for project_id {project_id}: {e}")
         finally:
             conn.close()
 
 
-def get_project_purposes(server_id: str):
+def get_project_purpose_descriptions(project_id: int):
     conn = get_db_connection()
 
     if conn:
         try:
-            logger.info(f"Retrieving purposes for server_id: {server_id}")
+            logger.info(f"Retrieving purposes for project_id: {project_id}")
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT id from Project where server_id = ?",
-                (server_id,),
-            )
-            row = cursor.fetchone()
-            if row is None:
-                logger.info(f"No project found for server_id: {server_id}")
-                return None
-
-            project_id = row[0]
             cursor.execute(
                 "SELECT description FROM Purpose WHERE project_id = ?",
                 (project_id,),
             )
             purposes = [row[0] for row in cursor.fetchall()]
             logger.info(
-                f"Purposes retrieved successfully for server_id {server_id}: {purposes}"
+                f"Purposes retrieved successfully for project_id {project_id}: {purposes}"
             )
             return purposes
         except Exception as e:
-            logger.error(f"Error retrieving purposes for server_id {server_id}: {e}")
+            logger.error(f"Error retrieving purposes for project_id {project_id}: {e}")
         finally:
             conn.close()
 
@@ -685,7 +670,7 @@ def get_role(user_id: int, project_id: int):
             conn.close()
 
 
-def save_extracted_task(task: Task, project_id: int):
+def save_extracted_task(task: ExtractedTask, project_id: int):
     conn = get_db_connection()
 
     if conn:
@@ -708,16 +693,16 @@ def save_extracted_task(task: Task, project_id: int):
                         f"Purpose '{task.purpose}' not found for project_id {project_id}"
                     )
                 purpose_id = purpose_row[0]
-            if task.sprint_id:
+            if task.sprint:
                 # Get the sprint_id
                 cursor.execute(
                     "SELECT id FROM Sprint WHERE project_id = ? AND name = ?",
-                    (project_id, task.sprint_id),
+                    (project_id, task.sprint),
                 )
                 sprint_row = cursor.fetchone()
                 if sprint_row is None:
                     raise ValueError(
-                        f"Sprint '{task.sprint_id}' not found for project_id {project_id}"
+                        f"Sprint '{task.sprint}' not found for project_id {project_id}"
                     )
                 sprint_id = sprint_row[0]
 
@@ -732,7 +717,8 @@ def save_extracted_task(task: Task, project_id: int):
                     f"User with messaging_account_id '{task.user_id}' not found in project_id {project_id}. Task will be saved without user assignment."
                 )
                 user_id = None
-            user_id = id_row[0]
+            else:
+                user_id = id_row[0]
 
             # Convert assigned_time and due_date to datetime objects if they are strings
             if isinstance(task.assigned_time, str):
@@ -742,12 +728,14 @@ def save_extracted_task(task: Task, project_id: int):
 
             cursor.execute(
                 """
+                SET NOCOUNT ON;
                 INSERT INTO Temp_Extracted_Task
-                (project_id, description, assigned_time, due_date, user_id, sprint_id, purpose_id)
-                OUTPUT INSERTED.id
-                VALUES (?, ?, ?, ?, ?, ?, ?)
+                (title, project_id, description, assigned_time, due_date, user_id, sprint_id, purpose_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
                 """,
                 (
+                    task.title,
                     project_id,
                     task.description,
                     task.assigned_time,
@@ -807,7 +795,7 @@ def get_extracted_tasks(project_id: int):
             cursor = conn.cursor()
             cursor.execute(
                 """
-                select id, project_id, description, due_date, user_id, sprint_id, purpose_id
+                select id, title, project_id, description, due_date, user_id, sprint_id, purpose_id
                 from Temp_Extracted_Task
                 where project_id = ?
                 """,
@@ -817,12 +805,13 @@ def get_extracted_tasks(project_id: int):
             for row in cursor.fetchall():
                 task = {
                     "id": row[0],
-                    "project_id": row[1],
-                    "description": row[2],
-                    "due_date": row[3],
-                    "user_id": row[4],
-                    "sprint_id": row[5],
-                    "purpose_id": row[6],
+                    "title": row[1],
+                    "project_id": row[2],
+                    "description": row[3],
+                    "due_date": row[4],
+                    "user_id": row[5],
+                    "sprint_id": row[6],
+                    "purpose_id": row[7],
                 }
                 tasks.append(task)
 
@@ -833,10 +822,6 @@ def get_extracted_tasks(project_id: int):
                 )
                 attachments = [row[0] for row in cursor.fetchall()]
                 task["attachments"] = attachments
-
-            logger.info(
-                f"Extracted tasks retrieved successfully for project_id {project_id}: {tasks}"
-            )
             return tasks
         except Exception as e:
             logger.error(
@@ -868,5 +853,735 @@ def get_project_id(server_id: str):
             return project_id
         except Exception as e:
             logger.error(f"Error retrieving project_id for server_id {server_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_project_members(project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(
+                f"Retrieving project members with details for project_id: {project_id}"
+            )
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT pm.user_id, u.user_name, u.fullname
+                FROM Project_Member pm
+                JOIN [User] u ON pm.user_id = u.id
+                WHERE pm.project_id = ?
+                """,
+                (project_id,),
+            )
+            members = [
+                {
+                    "user_id": row[0],
+                    "username": row[1],
+                    "fullname": row[2],
+                }
+                for row in cursor.fetchall()
+            ]
+            logger.info(
+                f"Project members with details retrieved successfully for project_id {project_id}: {members}"
+            )
+            return members
+        except Exception as e:
+            logger.error(
+                f"Error retrieving project members with details for project_id {project_id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def add_task(task: TaskResponse):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Adding new task: {task}")
+
+            # Turn assigned_time and due_date into datetime objects if they are strings
+            if isinstance(task.assigned_time, str):
+                task.assigned_time = datetime.fromisoformat(task.assigned_time)
+            if isinstance(task.due_date, str):
+                task.due_date = datetime.fromisoformat(task.due_date)
+
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SET NOCOUNT ON;
+                INSERT INTO Task (title, description, assigned_time, due_date, personal, user_id, project_id, sprint_id, purpose_id)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?);
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
+                """,
+                (
+                    task.title,
+                    task.description,
+                    task.assigned_time,
+                    task.due_date,
+                    task.personal,
+                    task.user_id,
+                    task.project_id,
+                    task.sprint_id,
+                    task.purpose_id,
+                ),
+            )
+            task_id = cursor.fetchone()[0]
+
+            conn.commit()
+
+            for attachment_url in task.attachments:
+                cursor.execute(
+                    "INSERT INTO Resource (task_id, url) VALUES (?, ?)",
+                    (task_id, attachment_url),
+                )
+
+            logger.info(f"Task added successfully with id: {task_id}")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error adding new task: {e}")
+        finally:
+            conn.close()
+
+
+def delete_extracted_task(task_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Deleting extracted task with id: {task_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "DELETE FROM Temp_Extracted_Task WHERE id = ?",
+                (task_id,),
+            )
+            conn.commit()
+            logger.info(f"Extracted task with id {task_id} deleted successfully.")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error deleting extracted task with id {task_id}: {e}")
+        finally:
+            conn.close()
+
+
+def delete_extracted_task_resource(task_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Deleting extracted task resources for task_id: {task_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "DELETE FROM Temp_Extracted_Task_Resource WHERE extracted_task_id = ?",
+                (task_id,),
+            )
+            conn.commit()
+            logger.info(
+                f"Extracted task resources for task_id {task_id} deleted successfully."
+            )
+        except Exception as e:
+            conn.rollback()
+            logger.error(
+                f"Error deleting extracted task resources for task_id {task_id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def get_extracted_task(task_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving extracted task with id: {task_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT title, description, assigned_time, due_date, user_id, project_id, sprint_id, purpose_id
+                FROM Temp_Extracted_Task
+                WHERE id = ?
+                """,
+                (task_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No extracted task found with id: {task_id}")
+                return None
+
+            task = {
+                "title": row[0],
+                "description": row[1],
+                "assigned_time": row[2],
+                "due_date": row[3],
+                "user_id": row[4],
+                "project_id": row[5],
+                "sprint_id": row[6],
+                "purpose_id": row[7],
+                "personal": False,  # default value
+            }
+
+            cursor.execute(
+                "SELECT url FROM Temp_Extracted_Task_Resource WHERE extracted_task_id = ?",
+                (task_id,),
+            )
+            attachments = [row[0] for row in cursor.fetchall()]
+            task["attachments"] = attachments
+
+            # convert assigned_time and due_date to ISO format strings
+            if task["assigned_time"]:
+                task["assigned_time"] = task["assigned_time"].isoformat()
+            if task["due_date"]:
+                task["due_date"] = task["due_date"].isoformat()
+
+            task["personal"] = False
+
+            # Form into Task object
+            task = TaskResponse(
+                title=task["title"],
+                description=task["description"],
+                assigned_time=task["assigned_time"],
+                due_date=task["due_date"],
+                user_id=task["user_id"],
+                project_id=task["project_id"],
+                sprint_id=task["sprint_id"],
+                purpose_id=task["purpose_id"],
+                attachments=task["attachments"],
+                personal=task["personal"],
+                id=task_id,
+                status="",
+            )
+
+            logger.info(f"Extracted task retrieved successfully: {task}")
+            return task
+        except Exception as e:
+            logger.error(f"Error retrieving extracted task with id {task_id}: {e}")
+        finally:
+            conn.close()
+
+
+def edit_extracted_task(task: ExtractedTaskResponse):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Editing extracted task with id: {task.id}")
+
+            # Turn assigned_time and due_date into datetime objects if they are strings
+            if isinstance(task.due_date, str):
+                task.due_date = datetime.fromisoformat(task.due_date)
+
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE Temp_Extracted_Task
+                SET title = ?, description = ?, due_date = ?, user_id = ?, sprint_id = ?, purpose_id = ?
+                WHERE id = ?
+                """,
+                (
+                    task.title,
+                    task.description,
+                    task.due_date,
+                    task.user_id,
+                    task.sprint_id,
+                    task.purpose_id,
+                    task.id,
+                ),
+            )
+            conn.commit()
+            logger.info(f"Extracted task with id {task.id} edited successfully.")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error editing extracted task with id {task.id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_project_tasks(project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving tasks for project_id: {project_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT t.id, t.title, t.description, t.due_date, t.personal, t.user_id, t.project_id, t.sprint_id, t.purpose_id, t.status, t.assigned_time
+                FROM Task t
+                WHERE t.project_id = ?
+                """,
+                (project_id,),
+            )
+            tasks = []
+            for row in cursor.fetchall():
+                # Get attachments for each task
+                cursor.execute("SELECT url FROM Resource WHERE task_id = ?", (row[0],))
+                attachments = [
+                    attachment_row[0] for attachment_row in cursor.fetchall()
+                ]
+                task = TaskResponse(
+                    id=row[0],
+                    title=row[1],
+                    description=row[2],
+                    due_date=row[3].isoformat() if row[3] else None,
+                    personal=row[4],
+                    user_id=row[5],
+                    project_id=row[6],
+                    sprint_id=row[7],
+                    purpose_id=row[8],
+                    status=row[9],
+                    attachments=attachments,
+                    assigned_time=row[10].isoformat() if row[10] else None,
+                )
+                tasks.append(task)
+            return tasks
+        except Exception as e:
+            logger.error(f"Error retrieving tasks for project_id {project_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_project_sprints(project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving sprints for project_id: {project_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, name, description, start_date, end_date FROM Sprint WHERE project_id = ?",
+                (project_id,),
+            )
+            sprints = [
+                Sprint(
+                    id=row[0],
+                    name=row[1],
+                    description=row[2],
+                    start_date=row[3].isoformat() if row[3] else None,
+                    end_date=row[4].isoformat() if row[4] else None,
+                    project_id=project_id,
+                )
+                for row in cursor.fetchall()
+            ]
+            logger.info(
+                f"Sprints retrieved successfully for project_id {project_id}: {sprints}"
+            )
+            return sprints
+        except Exception as e:
+            logger.error(f"Error retrieving sprints for project_id {project_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_project_purposes(project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving purposes for project_id: {project_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT id, description FROM Purpose WHERE project_id = ?",
+                (project_id,),
+            )
+            purposes = [
+                Purpose(
+                    id=row[0],
+                    description=row[1],
+                    project_id=project_id,
+                )
+                for row in cursor.fetchall()
+            ]
+            logger.info(
+                f"Purposes retrieved successfully for project_id {project_id}: {purposes}"
+            )
+            return purposes
+        except Exception as e:
+            logger.error(f"Error retrieving purposes for project_id {project_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_notifications(user_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT nu.notification_id, n.content, n.date, n.project_id, n.task_id, nu.status, t.title, t.due_date, t.status
+                FROM Notification_User nu
+                JOIN Notification n ON nu.notification_id = n.id
+                JOIN [Task] t ON n.task_id = t.id
+                WHERE nu.user_id = ?
+                """,
+                (user_id,),
+            )
+
+            notifications = []
+            for row in cursor.fetchall():
+                unread = True if row[5] == "unread" else False
+                task_status = row[8] if row[8] else "unknown"
+                kind = "task"
+                manager_id = get_manager_id(user_id, row[3])
+                if task_status == "pending-accept":
+                    cursor.execute(
+                        "SELECT MAX(id) FROM Assignment_Feedback WHERE id = ?",
+                        (row[4],),
+                    )
+                    feedback_id = cursor.fetchone()[0]
+                    if feedback_id:
+                        kind = "feedback"
+
+                notification = Notification(
+                    id=row[0],
+                    user_id=user_id,
+                    project_id=row[3],
+                    task_id=row[4],
+                    created_at=row[2].isoformat() if row[2] else None,
+                    unread=unread,
+                    task_title=row[6],
+                    due_date=row[7].isoformat() if row[7] else None,
+                    kind=kind,
+                    event="assigned",
+                    actor_id=manager_id,
+                    note=row[1],
+                    feedback_id=feedback_id if kind == "feedback" else None,
+                )
+                notifications.append(notification)
+            return notifications
+        except Exception as e:
+            logger.error(f"Error retrieving notifications for user_id {user_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_manager_id(user_id: int, project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT u.id
+                FROM [User] u
+                JOIN Project_Member pm ON u.id = pm.user_id
+                JOIN Role r ON pm.role_id = r.id
+                WHERE pm.project_id = ? AND r.name = 'Manager'
+                """,
+                (project_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No manager found for project_id: {project_id}")
+                return None
+            manager_id = row[0]
+            logger.info(
+                f"Manager id retrieved successfully for project_id {project_id}: {manager_id}"
+            )
+            return manager_id
+        except Exception as e:
+            logger.error(
+                f"Error retrieving manager id for project_id {project_id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def create_notification(notification: NotificationResponse):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Creating notification: {notification}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SET NOCOUNT ON;
+                INSERT INTO Notification (content, date, project_id, task_id, event)
+                VALUES (?, ?, ?, ?, ?)
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
+                """,
+                (
+                    notification.content,
+                    notification.date,
+                    notification.project_id,
+                    notification.task_id,
+                    notification.event,
+                ),
+            )
+            notification_id = cursor.fetchone()[0]
+
+            # Create a record in Notification_User for the user
+            cursor.execute(
+                """
+                INSERT INTO Notification_User (notification_id, user_id, status)
+                VALUES (?, ?, ?)
+                """,
+                (
+                    notification_id,
+                    notification.user_id,
+                    "unread",  # default status
+                ),
+            )
+
+            conn.commit()
+            logger.info(f"Notification created successfully with id: {notification_id}")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error creating notification: {e}")
+        finally:
+            conn.close()
+
+
+def get_assignment_feedback():
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving assignment feedback")
+            cursor = conn.cursor()
+            cursor.execute("""
+                SELECT id, task_id, member_feedback, manager_response, reason, requested_due_date, status
+                FROM Assignment_Feedback
+                """)
+            feedbacks = []
+            for row in cursor.fetchall():
+                # Get project_id
+                cursor.execute(
+                    "SELECT project_id, user_id FROM Task WHERE id = ?", (row[1],)
+                )
+                project_row = cursor.fetchone()
+                project_id = project_row[0] if project_row else None
+                requester_id = project_row[1] if project_row else None
+
+                feedback = AssignmentFeedback(
+                    id=row[0],
+                    task_id=row[1],
+                    project_id=project_id,
+                    requester_id=requester_id,
+                    reason=row[4],
+                    member_feedback=row[2],
+                    manager_response=row[3],
+                    requested_due_date=row[5].isoformat() if row[5] else None,
+                    status=row[6],
+                )
+                logger.info(f"Retrieved assignment feedback: {feedback}")
+                feedbacks.append(feedback)
+            return feedbacks
+        except Exception as e:
+            logger.error(f"Error retrieving assignment feedback: {e}")
+        finally:
+            conn.close()
+
+
+def create_assignment_feedback(feedback: AssignmentFeedbackResponse):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Creating assignment feedback: {feedback}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SET NOCOUNT ON;
+                INSERT INTO Assignment_Feedback (task_id, member_feedback, manager_response, reason, requested_due_date, status)
+                VALUES (?, ?, ?, ?, ?, ?)
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
+                """,
+                (
+                    feedback.task_id,
+                    feedback.member_feedback,
+                    feedback.manager_response,
+                    feedback.reason,
+                    feedback.requested_due_date,
+                    feedback.status,
+                ),
+            )
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error creating assignment feedback: {e}")
+        finally:
+            conn.close()
+
+
+def update_task(task: TaskResponse):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Updating task with id: {task.id}")
+
+            # If task.assigned_time is None, do not update it
+            if task.assigned_time is None:
+                task.assigned_time = get_task_assigned_time(task.id)
+
+            # Turn assigned_time and due_date into datetime objects if they are strings
+            if isinstance(task.assigned_time, str):
+                task.assigned_time = datetime.fromisoformat(task.assigned_time)
+            if isinstance(task.due_date, str):
+                task.due_date = datetime.fromisoformat(task.due_date)
+
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE Task
+                SET title = ?, description = ?, assigned_time = ?, due_date = ?, personal = ?, user_id = ?, project_id = ?, sprint_id = ?, purpose_id = ?, status = ?
+                WHERE id = ?
+                """,
+                (
+                    task.title,
+                    task.description,
+                    task.assigned_time,
+                    task.due_date,
+                    task.personal,
+                    task.user_id,
+                    task.project_id,
+                    task.sprint_id,
+                    task.purpose_id,
+                    task.status,
+                    task.id,
+                ),
+            )
+            conn.commit()
+            logger.info(f"Task with id {task.id} updated successfully.")
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error updating task with id {task.id}: {e}")
+        finally:
+            conn.close()
+
+
+def update_assignment_feedback(feedback: AssignmentFeedbackResponse):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Updating assignment feedback with id: {feedback.id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE Assignment_Feedback
+                SET task_id = ?, member_feedback = ?, manager_response = ?, reason = ?, requested_due_date = ?, status = ?
+                WHERE id = ?
+                """,
+                (
+                    feedback.task_id,
+                    feedback.member_feedback,
+                    feedback.manager_response,
+                    feedback.reason,
+                    feedback.requested_due_date,
+                    feedback.status,
+                    feedback.id,
+                ),
+            )
+            conn.commit()
+            logger.info(
+                f"Assignment feedback with id {feedback.id} updated successfully."
+            )
+        except Exception as e:
+            conn.rollback()
+            logger.error(
+                f"Error updating assignment feedback with id {feedback.id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def mark_all_notifications_read(user_id: int, project_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(
+                f"Marking all notifications as read for user_id: {user_id} and project_id: {project_id}"
+            )
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE Notification_User
+                SET status = 'read'
+                WHERE user_id = ? AND notification_id IN (
+                    SELECT n.id
+                    FROM Notification n
+                    WHERE n.project_id = ?
+                )
+                """,
+                (user_id, project_id),
+            )
+            conn.commit()
+            logger.info(
+                f"All notifications marked as read for user_id {user_id} and project_id {project_id}."
+            )
+        except Exception as e:
+            conn.rollback()
+            logger.error(
+                f"Error marking all notifications as read for user_id {user_id} and project_id {project_id}: {e}"
+            )
+        finally:
+            conn.close()
+
+
+def get_task_assigned_time(task_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving assigned_time for task_id: {task_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT assigned_time FROM Task WHERE id = ?",
+                (task_id,),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(f"No task found with id: {task_id}")
+                return None
+            assigned_time = row[0]
+            logger.info(
+                f"assigned_time retrieved successfully for task_id {task_id}: {assigned_time}"
+            )
+            return assigned_time
+        except Exception as e:
+            logger.error(f"Error retrieving assigned_time for task_id {task_id}: {e}")
+        finally:
+            conn.close()
+
+
+def reply_to_assignment_feedback(
+    assignment_feedback_id: int, manager_response: str, status: str
+):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(
+                f"Replying to assignment feedback with id: {assignment_feedback_id}"
+            )
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE Assignment_Feedback
+                SET manager_response = ?, status = ?
+                WHERE id = ?
+                """,
+                (
+                    manager_response,
+                    status,
+                    assignment_feedback_id,
+                ),
+            )
+            conn.commit()
+            logger.info(
+                f"Assignment feedback with id {assignment_feedback_id} replied successfully."
+            )
+        except Exception as e:
+            conn.rollback()
+            logger.error(
+                f"Error replying to assignment feedback with id {assignment_feedback_id}: {e}"
+            )
         finally:
             conn.close()

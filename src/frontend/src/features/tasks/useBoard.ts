@@ -2,8 +2,8 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
 import type { NewTaskInput, Task, TaskStatus } from '@/types';
 
-export function useTasks() {
-  return useQuery({ queryKey: queryKeys.tasks, queryFn: api.tasks.listTasks });
+export function useTasks(user_id: number, project_id: number) {
+  return useQuery({ queryKey: queryKeys.tasks, queryFn: () => api.tasks.listTasks(user_id, project_id) });
 }
 
 export function useSprintState() {
@@ -27,7 +27,7 @@ export function useTaskActions() {
   const queryClient = useQueryClient();
 
   const move = useMutation({
-    mutationFn: (v: { taskId: string; status: TaskStatus }) =>
+    mutationFn: (v: { taskId: number; status: TaskStatus }) =>
       api.tasks.updateTaskStatus(v.taskId, v.status),
     onMutate: ({ taskId, status }) => {
       const previousTasks = queryClient.getQueryData<Task[]>(queryKeys.tasks);

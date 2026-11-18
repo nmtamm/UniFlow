@@ -15,6 +15,7 @@ from ..services.database_services import delete_temp_discord_servers
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/discord", tags=["Discord"])
 
+
 @router.post("/login")
 def login(request: LoginRequest):
     logger.info(f"Received login request for user_id: {request.user_id}")
@@ -32,7 +33,7 @@ def add_bot(server_id: str):
 
 
 @router.get("/servers")
-def get_servers(user_id: str):
+def get_servers(user_id: int):
     servers = return_servers(user_id=user_id)
     return {"servers": servers}
 
@@ -48,8 +49,9 @@ async def get_server_members(server_id: str):
 def discord_addbot_callback(request: Request):
     return addbot_callback(request)
 
+
 @router.delete("/servers")
-def delete_temp_servers(user_id: str):
+def delete_temp_servers(user_id: int):
     try:
         # Call the service function to delete temporary servers for the user
 
@@ -57,7 +59,10 @@ def delete_temp_servers(user_id: str):
         return {"message": "Temporary Discord servers deleted successfully."}
     except Exception as e:
         logging.error(f"Error deleting temporary Discord servers: {e}")
-        raise HTTPException(status_code=500, detail="Failed to delete temporary Discord servers.")
+        raise HTTPException(
+            status_code=500, detail="Failed to delete temporary Discord servers."
+        )
+
 
 @router.get("/messages/{server_id}")
 async def get_server_messages(server_id: str):

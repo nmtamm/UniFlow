@@ -112,17 +112,19 @@ function InboxCard({
 }: {
   item: InboxEntry;
   feedback: TaskFeedback | undefined;
-  memberOf: (id: string | null | undefined) => Member | undefined;
+  memberOf: (id: number | null) => Member | undefined;
 }) {
   const navigate = useNavigate();
   const session = useSession();
   const user_id = session?.session?.member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { isAll, projects } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { isAll, projects } = useProjectScope(user_id);
   const { markRead } = useInboxActions();
 
   const isFeedback = item.kind === 'feedback';
-  const person = memberOf(isFeedback ? feedback?.fromId : item.actorId);
+  const person = isFeedback ? memberOf(feedback?.fromId ?? null) : memberOf(item.actorId);
   const isSelf = person?.id === item.recipientId;
   const look = isFeedback
     ? { icon: 'chat' as IconName, tone: 'is-feedback', text: 'sent feedback on a task' }

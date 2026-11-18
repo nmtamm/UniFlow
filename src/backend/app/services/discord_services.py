@@ -223,7 +223,7 @@ async def get_members(code: str):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-def return_servers(user_id: str):
+def return_servers(user_id: int):
     try:
         servers = get_temp_discord_servers(user_id)
         logging.info(f"Retrieved temporary Discord servers: {servers}")

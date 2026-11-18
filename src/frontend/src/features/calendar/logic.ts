@@ -7,7 +7,7 @@ import { isRelatedToMember } from '@/utils/task';
  */
 export function calendarTasks(
   tasks: Task[],
-  viewer: { role: Role; memberId: string; projectIds: ProjectId[] },
+  viewer: { role: Role; memberId: number; projectIds: number[] },
 ): Task[] {
   return tasks.filter(
     (t) =>

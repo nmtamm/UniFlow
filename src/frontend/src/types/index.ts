@@ -1,11 +1,13 @@
 // Shared domain types. Dates are ISO strings: 'YYYY-MM-DD' for due dates.
 export * from './project';
+export * from './purpose';
+export * from './sprint';
 
 export type Role = 'manager' | 'member';
 
 export type Platform = 'Discord' | 'Telegram';
 
-export type ProjectId = string;
+export type ProjectId = number;
 
 /** The active workspace view: one project, or every project at once. */
 export type ProjectScope = ProjectId | 'ALL';
@@ -13,7 +15,7 @@ export type ProjectScope = ProjectId | 'ALL';
 export type Tone = 'klein' | 'purple' | 'green' | 'amber' | 'red' | 'ink' | 'ghost';
 
 export interface Project {
-  id: ProjectId;
+  id: number;
   name: string;
   /** Short label used in the unified calendar, e.g. "CS300". */
   shortName: string;
@@ -26,7 +28,7 @@ export interface Project {
 }
 
 export interface Member {
-  id: string;
+  id: number;
   name: string;
   fullName: string;
   initials: string;
@@ -38,26 +40,28 @@ export interface Session {
   role: Role;
 }
 
-export type TaskStatus = 'pending' | 'todo' | 'in_progress' | 'in_review' | 'done';
+export type TaskStatus = 'pending-accept' | 'to-do' | 'on-going' | 'in-review' | 'done';
 
 export interface Task {
-  id: string;
-  projectId: ProjectId;
+  id: number;
   title: string;
+  projectId: number;
   description: string;
-  assigneeId: string;
+  assigneeId: number | null;
   status: TaskStatus;
   dueDate: string;
-  purpose: string;
+  purpose: string | null;
   sprint: string | null;
   /** Personal tasks are private to their owner and excluded from project metrics. */
   isPersonal: boolean;
   /** Set on a rework task: the task that was sent back. */
-  parentId: string | null;
+  parentId: number | null;
   /** Set on a task that was sent back: its rework task. */
-  childId: string | null;
+  childId: number | null;
   /** Initial embedded documents or shared resource links (UC 2.7 / Scenario 7) */
   resources?: string[];
+  sprint_id: number | null;
+  purpose_id: number | null;
 }
 
 export interface NewTaskInput {
@@ -83,14 +87,16 @@ export interface AssigneeCandidate {
 /** A task proposed by the extractor, waiting for the manager's review. */
 export interface ExtractedTask {
   id: number;
-  projectId: string;
+  title: string;
+  projectId: number;
   description: string;
-  assigneeId: string | null;
+  assigneeId: number | null;
   dueDate: string | null;
   confirmed: boolean;
   memberReady: boolean;
   purpose_id: number | null;
   sprint_id: number | null;
+  status: string | null;
 }
 
 export type SummaryModel = 'Gemini 1.5 Flash' | 'Qwen2.5-7B';
@@ -131,27 +137,26 @@ export interface SummarySettings {
 export type FeedbackStatus = 'confirmed' | 'adjustment_requested' | 'adjustment_accepted';
 
 export interface DivisionFeedback {
-  id: string;
-  memberId: string;
-  status: FeedbackStatus;
-  note: string;
+  id: number;
+  memberId: number;
+  status: string;
+  note: string; // relevant to member_feedback in backend
+  reply?: string; // relevant to manager_feedback in backend
+  taskId?: number; // relevant to task_id in backend
 }
 
 export type NotificationType = 'info' | 'success' | 'warn';
 
-export type NotificationAction =
-  | { kind: 'check-in'; label: string }
-  | { kind: 'confirm-roles'; label: string; projectId: ProjectId }
-  | { kind: 'navigate'; label: string; to: string };
-
 export interface AppNotification {
-  id: string;
+  id: number;
   type: NotificationType;
   unread: boolean;
-  title: string;
-  body: string;
-  time: string;
-  action: NotificationAction;
+  title: string; // relevant to task_title in backend
+  body: string; // relevant to note in backend
+  time: string; // relevant to created_at in backend
+  user_id: number;
+  project_id: ProjectId | null;
+  task_id: number | null;
 }
 
 export type FeedbackReason = 'deadline' | 'scope' | 'assignee' | 'other';
@@ -159,17 +164,15 @@ export type TaskFeedbackStatus = 'open' | 'resent' | 'rejected';
 
 /** A member's feedback on a task assigned to them, reviewed by the project's managers. */
 export interface TaskFeedback {
-  id: string;
-  taskId: string;
+  id: number;
+  taskId: number;
   projectId: ProjectId;
-  fromId: string;
+  fromId: number;
   reason: FeedbackReason;
   message: string;
   /** Only for deadline feedback; null when the member suggested no date. */
-  proposedDueDate: string | null;
+  proposedDueDate: string | null;  // relevant to requested_due_date in backend
   status: TaskFeedbackStatus;
-  /** Local date and time, 'YYYY-MM-DDTHH:MM'. */
-  createdAt: string;
   /** The manager's note when resending or rejecting. */
   reply: string | null;
 }
@@ -177,10 +180,10 @@ export interface TaskFeedback {
 export type TaskInboxEvent = 'assigned' | 'resent' | 'feedback_rejected';
 
 interface InboxItemBase {
-  id: string;
-  recipientId: string;
+  id: number;
+  recipientId: number;
   projectId: ProjectId;
-  taskId: string;
+  taskId: number;
   /** Local date and time, 'YYYY-MM-DDTHH:MM'. */
   createdAt: string;
   unread: boolean;
@@ -191,8 +194,8 @@ interface InboxItemBase {
  * task (and when feedback on it is answered); feedback cards go only to the project's managers.
  */
 export type InboxItem =
-  | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: string; note: string | null })
-  | (InboxItemBase & { kind: 'feedback'; feedbackId: string });
+  | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number; note: string | null })
+  | (InboxItemBase & { kind: 'feedback'; feedbackId: number });
 
 /** An inbox card as the API returns it, with the task's current title and deadline. */
 export type InboxEntry = InboxItem & { taskTitle: string; dueDate: string | null };
@@ -202,11 +205,11 @@ export type InboxEntry = InboxItem & { taskTitle: string; dueDate: string | null
  * waiting for the assignee) or already on the task board.
  */
 export interface ManagedTask {
-  id: string;
+  id: number;
   projectId: ProjectId;
   title: string;
   description: string;
-  assigneeId: string | null;
+  assigneeId: number | null; // relevant to user_id in backend
   dueDate: string | null;
   source: 'extraction' | 'board' | 'pending';
   /** Board tasks only. */
@@ -217,6 +220,8 @@ export interface ManagedTask {
   sprint: string | null;
   resources: string[];
   isRework: boolean;
+  purpose_id: number | null;
+  sprint_id: number | null;
 }
 
 export type CheckInResponse = 'working' | 'blocked' | 'snooze';
