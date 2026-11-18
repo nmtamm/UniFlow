@@ -48,10 +48,6 @@ export function TelegramRoleModal({
         queryFn: getRoles,
     });
 
-    // Print BackendRole[]
-    for (const role of availableRoles) {
-        console.log(`Role ID: ${role.id}, Role Name: ${role.name}`);
-    }
     useEffect(() => {
         if (availableRoles.length === 0 || members.length === 0) return;
 

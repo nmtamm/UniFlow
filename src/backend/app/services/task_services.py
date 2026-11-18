@@ -2,11 +2,12 @@ from fastapi import APIRouter
 from google import genai
 from .database_services import (
     get_server_platform,
-    get_project_sprints,
-    get_project_purposes,
+    get_project_sprint_names,
+    get_project_purpose_descriptions,
     save_extracted_task,
     save_extracted_task_resource,
     get_project_id,
+    get_server_id,
 )
 from .discord_services import get_messages as get_discord_messages
 from .telegram_services import get_messages as get_telegram_messages
@@ -19,24 +20,27 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 
-async def auto_extract_task(client: genai.Client, server_id: str):
+async def auto_extract_task(client: genai.Client, project_id: int):
     # Step 1: Get the platform of the server
-    platform = get_server_platform(server_id)
+    platform = get_server_platform(project_id)
 
     if platform is None:
-        raise ValueError(f"Server with ID {server_id} not found.")
+        raise ValueError(f"Server with ID {project_id} not found.")
+
+    # Step 2: Get server_id
+    server_id = get_server_id(project_id)
 
     # Step 2: Get messages
     if platform == "Discord":
         messages = await get_discord_messages(server_id)
     elif platform == "Telegram":
-        message = get_telegram_messages(server_id)
+        messages = get_telegram_messages(server_id)
 
     # Step 3: Get sprint of the server
-    sprints = get_project_sprints(server_id)
+    sprints = get_project_sprint_names(project_id)
 
     # Step 4: Get purpose of the server
-    purposes = get_project_purposes(server_id)
+    purposes = get_project_purpose_descriptions(project_id)
 
     # Step 5: Call the Gemini API to extract tasks
     tasks = gemini_extract_task(client, purposes, sprints, messages)

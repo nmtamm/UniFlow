@@ -9,12 +9,12 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/telegram", tags=["Telegram"])
 
 
-@router.post("/addbot")
+@router.post("/addbot", summary="Add bot to a Telegram group")
 def add_bot_router():
     return add_bot()
 
 
-@router.get("/members")
+@router.get("/members", summary="Check if bot is added to a Telegram group")
 def get_member_router(payload: str):
     try:
         group = get_telegram_chat(payload)
@@ -31,7 +31,7 @@ def get_member_router(payload: str):
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-@router.get("/messages")
+@router.get("/messages", summary="Get messages from a Telegram group")
 def get_message_router(chat_id: str):
     try:
         chat_id = int(chat_id)
@@ -45,7 +45,7 @@ def get_message_router(chat_id: str):
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-@router.delete("/messages")
+@router.delete("/messages", summary="Delete temporary Telegram groups for a user")
 def delete_message_router(chat_id: str):
     try:
         delete_temp_telegram_groups(chat_id)

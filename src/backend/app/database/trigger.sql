@@ -1,4 +1,7 @@
 -- BR: Status của task chỉ được tiến lên không được lùi lại. Cụ thể: đối với member chỉ đi từ pending -> to-do -> in-review.
+use UniFlowDB
+go
+
 CREATE TRIGGER trg_Task_EnforceStatusProgression
 ON [Task]
 AFTER UPDATE
@@ -33,7 +36,7 @@ BEGIN
                     ELSE 0 END)
         )
         BEGIN
-            RAISERROR ('Lỗi quy tắc nghiệp vụ: Trạng thái task chỉ được phép tiến lên và không thể lùi lại.', 16, 1);
+            RAISERROR ('Business Rule Violation: Task status cannot regress. You can only progress the status forward.', 16, 1);
             ROLLBACK TRANSACTION;
         END
     END
@@ -64,7 +67,7 @@ BEGIN
             WHERE i.status = 'done' AND child.status <> 'done'
         )
         BEGIN
-            RAISERROR ('Lỗi quy tắc nghiệp vụ: Bạn chỉ có thể cập nhật trạng thái done cho task ở mức sâu nhất (deepest child). Các task cấp trên sẽ được tự động hoàn thành.', 16, 1);
+            RAISERROR ('Business Rule Violation: Cannot mark a parent task as done while it has child tasks that are not done. Please complete all child tasks first.', 16, 1);
             ROLLBACK TRANSACTION;
             RETURN;
         END;
@@ -122,9 +125,9 @@ BEGIN
     JOIN [Task] t ON r.task_id = t.id
     JOIN deleted d ON t.project_id = d.id;
 
-    -- 4. Xóa AssignmentFeedback liên quan đến Task của project
+    -- 4. Xóa Assignment_Feedback liên quan đến Task của project
     DELETE af
-    FROM [AssignmentFeedback] af
+    FROM [Assignment_Feedback] af
     JOIN [Task] t ON af.task_id = t.id
     JOIN deleted d ON t.project_id = d.id;
 
@@ -161,7 +164,7 @@ BEGIN
     BEGIN
         INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
         SELECT 
-            N'Task #' + CAST(i.id AS NVARCHAR) + N' đã được cập nhật Sprint/Purpose mới.',
+            N'Task #' + CAST(i.id AS NVARCHAR) + N' has been assigned to a new Sprint or Purpose.',
             GETDATE(),
             i.project_id,
             i.id
@@ -186,7 +189,7 @@ BEGIN
     BEGIN
         INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
         SELECT 
-            N'Task #' + CAST(i.id AS NVARCHAR) + N' đã chuyển sang trạng thái In-Review cần kiểm tra.',
+            N'Task #' + CAST(i.id AS NVARCHAR) + N' has been submitted for review.',
             GETDATE(),
             i.project_id,
             i.id
@@ -213,7 +216,7 @@ BEGIN
     BEGIN
         INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
         SELECT 
-            N'Task #' + CAST(i.id AS NVARCHAR) + N' của bạn đã được duyệt và chuyển sang Done.',
+            N'Task #' + CAST(i.id AS NVARCHAR) + N' has been marked as done.',
             GETDATE(),
             i.project_id,
             i.id
@@ -234,7 +237,7 @@ BEGIN
     ------------------------------------------------------------------
     INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
     SELECT 
-        N'Bạn có task mới cần xác nhận: #' + CAST(i.id AS NVARCHAR),
+        N'You have new task to confirm: #' + CAST(i.id AS NVARCHAR),
         GETDATE(),
         i.project_id,
         i.id
@@ -251,12 +254,12 @@ BEGIN
       AND NOT EXISTS (SELECT 1 FROM [Notification_User] nu WHERE nu.notification_id = n.id AND nu.user_id = i.user_id);
 
     ------------------------------------------------------------------
-    -- 5. Manager đổi Assignee hoặc Assignee Accept Task -> Xóa AssignmentFeedback cũ
+    -- 5. Manager đổi Assignee hoặc Assignee Accept Task -> Xóa Assignment_Feedback cũ
     ------------------------------------------------------------------
     -- Nếu user_id thay đổi (Đổi assignee) hoặc status chuyển từ pending-accept sang to-do (Accept task)
     IF UPDATE(user_id) OR UPDATE(status)
     BEGIN
-        DELETE FROM [AssignmentFeedback]
+        DELETE FROM [Assignment_Feedback]
         WHERE task_id IN (
             SELECT i.id 
             FROM inserted i
@@ -282,7 +285,7 @@ BEGIN
         -- Tạo thông báo cho project
         INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
         SELECT 
-            N'Project ''' + i.name + N''' vừa có bản tóm tắt cuộc trò chuyện mới từ AI.',
+            N'Project ''' + i.name + N''' has been summarized. Check the latest summary for details.',
             GETDATE(),
             i.id,
             NULL
@@ -301,9 +304,9 @@ END;
 GO
 
 
--- BR: Khi AssignmentFeedback được thêm hoặc cập nhật phản hồi -> Gửi thông báo tương ứng
-CREATE TRIGGER trg_AssignmentFeedback_Notification
-ON [AssignmentFeedback]
+-- BR: Khi Assignment_Feedback được thêm hoặc cập nhật phản hồi -> Gửi thông báo tương ứng
+CREATE TRIGGER trg_Assignment_Feedback_Notification
+ON [Assignment_Feedback]
 AFTER INSERT, UPDATE
 AS
 BEGIN
@@ -314,7 +317,7 @@ BEGIN
     BEGIN
         INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
         SELECT 
-            N'Manager đã phản hồi feedback cho task #' + CAST(t.id AS NVARCHAR),
+            N'Manager has recently responded to your feedback #' + CAST(t.id AS NVARCHAR),
             GETDATE(),
             t.project_id,
             t.id
@@ -335,7 +338,7 @@ BEGIN
     BEGIN
         INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
         SELECT 
-            N'Member đã gửi feedback mới cho task #' + CAST(t.id AS NVARCHAR),
+            N'New feedback from member for #' + CAST(t.id AS NVARCHAR),
             GETDATE(),
             t.project_id,
             t.id

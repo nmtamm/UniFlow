@@ -2,7 +2,11 @@
 -- UniFlow Database Schema (MS SQL Server)
 -- Generated based on the Latest ERD & Relational Schema
 -- ==========================================================
+create database UniFlowDB
+GO
 
+USE UniFlowDB
+GO
 -- 1. User Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'User')
 BEGIN
@@ -90,6 +94,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Task')
 BEGIN
     CREATE TABLE [Task] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [title] NVARCHAR(100) NOT NULL,
         [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NOT NULL,
         [due_date] DATETIME NOT NULL,
@@ -118,7 +123,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Resource')
 BEGIN
     CREATE TABLE [Resource] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [link] NVARCHAR(MAX) NOT NULL,
+        [url] NVARCHAR(MAX) NOT NULL,
         [task_id] INT NOT NULL,
         CONSTRAINT [FK_Resource_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
@@ -134,6 +139,8 @@ BEGIN
         [date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
         [task_id] INT NULL,
+        [event] NVARCHAR(50) NOT NULL,
+        CONSTRAINT [CK_Notification_Event] CHECK ([event] IN ('assigned', 'resent','feedback_rejected')),
         CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
         CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
@@ -174,13 +181,19 @@ END;
 GO
 
 -- 12. AssignmentFeedback Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'AssignmentFeedback')
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Assignment_Feedback')
 BEGIN
-    CREATE TABLE [AssignmentFeedback] (
+    CREATE TABLE [Assignment_Feedback] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [task_id] INT NOT NULL,
         [member_feedback] NVARCHAR(MAX) NULL,
         [manager_response] NVARCHAR(MAX) NULL,
+        [reason] NVARCHAR (50) NOT NULL DEFAULT 'deadline',
+        [requested_due_date] DATETIME NULL,
+        [status] NVARCHAR(20) NOT NULL DEFAULT 'open',
+
+        CHECK ([reason] IN ('deadline', 'scope','assignee', 'other')),
+        CHECK ([status] IN ('open', 'resent','rejected')),
         CONSTRAINT [FK_AssignmentFeedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
 END;
@@ -237,11 +250,12 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task')
 BEGIN
     CREATE TABLE [Temp_Extracted_Task](
         [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [title] NVARCHAR(100) NOT NULL,
         [project_id] INT NOT NULL,
-        [task_description] NVARCHAR(MAX) NOT NULL,
+        [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NOT NULL,
         [due_date] DATETIME NOT NULL,
-        [user_id] INT NOT NULL,
+        [user_id] INT NULL,
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,
 
@@ -264,3 +278,7 @@ BEGIN
         FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id])
     );
 END;
+
+INSERT INTO Role
+VALUES
+('Manager'),('Member');

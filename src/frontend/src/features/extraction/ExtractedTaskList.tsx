@@ -3,7 +3,7 @@ import { Avatar, Button, DateInput, EmptyState, Icon, Panel, Tag } from '@/compo
 import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
-import { useMemberLookup, useScopeMembers } from '@/hooks/useWorkspace';
+import { useMemberLookup, useScopeMembers, usePurposeLookup, useScopePurposes, useScopeSprints, useSprintLookup } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
 import { DateBadge } from './DateBadge';
@@ -97,24 +97,38 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
   const { setConfirmed, discardTask, updateTask } = useExtractedTaskActions();
   const showToast = useToast();
 
+  // Purpose selection
+  const purposes = useScopePurposes();
+  const purposeOf = usePurposeLookup();
+  const purpose = purposeOf(task.purpose_id);
+  const [purposeId, setPurposeId] = useState<number | null>(task.purpose_id);
+
+  // Sprint selection
+  const sprints = useScopeSprints();
+  const sprintOf = useSprintLookup();
+  const sprint = sprintOf(task.sprint_id);
+  const [sprintId, setSprintId] = useState<number | null>(task.sprint_id);
+
   const [isEditing, setIsEditing] = useState(false);
+  const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
-  const [assigneeId, setAssigneeId] = useState<string | null>(task.assigneeId);
+  const [assigneeId, setAssigneeId] = useState<number | null>(task.assigneeId);
   const [dueDate, setDueDate] = useState<string | null>(task.dueDate);
 
   useEffect(() => {
     if (!isEditing) {
+      setTitle(task.title);
       setDescription(task.description);
       setAssigneeId(task.assigneeId);
       setDueDate(task.dueDate);
     }
-  }, [task.description, task.assigneeId, task.dueDate, isEditing]);
+  }, [task.title, task.description, task.assigneeId, task.dueDate, isEditing]);
 
   const currentAssigneeId = isEditing ? assigneeId : task.assigneeId;
   const currentDueDate = isEditing ? dueDate : task.dueDate;
   const currentAssignee = memberOf(currentAssigneeId);
-
   const cancelEdit = () => {
+    setTitle(task.title);
     setDescription(task.description);
     setAssigneeId(task.assigneeId);
     setDueDate(task.dueDate);
@@ -122,16 +136,22 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
   };
 
   const saveEdit = () => {
+    const trimmedTitle = title.trim();
+    if (!trimmedTitle) {
+      showToast('Task title cannot be empty.', 'warn');
+      return;
+    }
     updateTask.mutate(
       {
         id: task.id,
+        title: trimmedTitle,
         description: description.trim(),
         assigneeId,
         dueDate,
       },
       {
         onSuccess: () => {
-          showToast(`Updated task "${task.description}".`, 'success');
+          showToast(`Saved changes to "${trimmedTitle}".`, 'success');
           setIsEditing(false);
         },
         onError: () => {
@@ -148,15 +168,19 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
     }
     setConfirmed.mutate(task, {
       onSuccess: () =>
-        showToast(`Confirmed "${task.description}". It now waits for the assignee to accept.`, 'success'),
+        showToast(
+          `Confirmed "${task.title}". It now waits for the assignee to accept.`,
+          'success'
+        ),
+      onError: (error) =>
+        showToast(`Failed to confirm task: ${error.message}`, 'warn'),
     });
   };
 
   const discard = () =>
     discardTask.mutate(task.id, {
-      onSuccess: () => showToast(`Discarded candidate task "${task.description}".`, 'info'),
+      onSuccess: () => showToast(`Discarded candidate task "${task.title}".`, 'info'),
     });
-
   return (
     <li className={cn('ext-card', task.confirmed && 'is-confirmed', isEditing && 'is-editing')}>
       <div className="ext-card-body">
@@ -165,11 +189,22 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
           {isEditing ? (
             <div className="ext-edit-form">
               <label className="ext-field">
+                <span>Task Title</span>
+                <input
+                  type="text"
+                  className="ext-input ext-edit-input"
+                  aria-label={`Edit title for ${task.title}`}
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  placeholder="Task title"
+                />
+              </label>
+              <label className="ext-field">
                 <span>Task Description</span>
                 <textarea
                   rows={3}
                   className="ext-input ext-edit-textarea"
-                  aria-label={`Edit description for ${task.description}`}
+                  aria-label={`Edit description for ${task.title}`}
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Task description"
@@ -178,6 +213,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
             </div>
           ) : (
             <>
+              <span className="ext-title">{task.title.trim().charAt(0).toUpperCase() + task.title.trim().slice(1)}</span>
               <p className="ext-desc">{task.description}</p>
             </>
           )}
@@ -201,7 +237,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="primary"
                   icon="check"
-                  disabled={updateTask.isPending}
+                  disabled={!title.trim() || updateTask.isPending}
                   onClick={saveEdit}
                 >
                   Save
@@ -212,7 +248,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                 size="sm"
                 variant="ghost"
                 icon="edit"
-                aria-label={`Edit ${task.description}`}
+                aria-label={`Edit ${task.title}`}
                 onClick={() => setIsEditing(true)}
               >
                 Edit
@@ -227,19 +263,55 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
               <span>Assignee</span>
               <select
                 className="ext-input"
-                aria-label={`Assignee for ${task.description}`}
+                aria-label={`Assignee for ${task.title}`}
                 disabled={!isEditing}
                 value={currentAssigneeId ?? ''}
-                onChange={(e) => setAssigneeId(e.target.value || null)}
+                onChange={(e) => setAssigneeId(e.target.value ? Number(e.target.value) : null)}
               >
-                <option value="">Choose a member</option>
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name}
+                    {m.fullName || m.name || `Member #${m.id}`}
                   </option>
                 ))}
               </select>
               {!currentAssigneeId && <em>No assignee in the chat</em>}
+            </label>
+            <label className={cn('ext-field', !purpose && 'is-missing')}>
+              <span>Purpose</span>
+              <select
+                value={purposeId ?? ''}
+                disabled={!isEditing}
+                onChange={(e) =>
+                  setPurposeId(e.target.value ? Number(e.target.value) : null)
+                }
+              >
+                <option value="">No purpose</option>
+
+                {purposes.map((purpose) => (
+                  <option key={purpose.id} value={purpose.id}>
+                    {purpose.description}
+                  </option>
+                ))}
+              </select>
+              {!purpose && <em>No purpose in the chat</em>}
+            </label>
+            <label className={cn('ext-field', !sprint && 'is-missing')}>
+              <span>Sprint</span>
+              <select
+                value={sprintId ?? ''}
+                disabled={!isEditing}
+                onChange={(e) =>
+                  setSprintId(e.target.value ? Number(e.target.value) : null)
+                }
+              >
+                <option value="">No sprint</option>
+                {sprints.map((sprint) => (
+                  <option key={sprint.id} value={sprint.id}>
+                    {sprint.name}
+                  </option>
+                ))}
+              </select>
+              {!sprint && <em>No sprint in the chat</em>}
             </label>
             <div className={cn('ext-field', !currentDueDate && 'is-missing')}>
               <span>Deadline</span>
@@ -247,7 +319,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                 className="ext-input"
                 disabled={!isEditing}
                 value={currentDueDate}
-                label={`Due date for ${task.description}`}
+                label={`Due date for ${task.title}`}
                 placeholder="Set a deadline"
                 onChange={(val) => setDueDate(val || null)}
               />
@@ -264,7 +336,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="primary"
                   icon="check"
-                  disabled={updateTask.isPending}
+                  disabled={!title.trim() || updateTask.isPending}
                   onClick={saveEdit}
                 >
                   Save
@@ -276,7 +348,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="ghost"
                   icon="edit"
-                  aria-label={`Edit ${task.description}`}
+                  aria-label={`Edit ${task.title}`}
                   onClick={() => setIsEditing(true)}
                 >
                   Edit
@@ -284,7 +356,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                 <Button
                   size="sm"
                   variant="ghost"
-                  aria-label={`Discard ${task.description}`}
+                  aria-label={`Discard ${task.title}`}
                   onClick={discard}
                 >
                   Discard
@@ -293,7 +365,7 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                   size="sm"
                   variant="primary"
                   icon="check"
-                  aria-label={`Confirm ${task.description}`}
+                  aria-label={`Confirm ${task.title}`}
                   title={task.assigneeId ? undefined : 'Choose an assignee first'}
                   disabled={!task.assigneeId}
                   onClick={confirm}
@@ -319,10 +391,10 @@ function MemberCard({ task }: { task: ExtractedTask }) {
       onSuccess: () =>
         showToast(
           task.memberReady
-            ? `Moved "${task.description}" back to waiting.`
+            ? `Moved "${task.title}" back to waiting.`
             : task.confirmed
               ? 'Task accepted by both manager and assignee! Moved to the Task Board (To do).'
-              : `Accepted "${task.description}". It moves to the board once your manager confirms it.`,
+              : `Accepted "${task.title}". It moves to the board once your manager confirms it.`,
           'success',
         ),
     });
@@ -332,7 +404,7 @@ function MemberCard({ task }: { task: ExtractedTask }) {
       <div className="ext-card-body">
         <DateBadge dueDate={task.dueDate} />
         <div className="ext-main">
-          <span className="ext-title">{task.description}</span>
+          <span className="ext-title">{task.title}</span>
           <p className="ext-desc">{task.description}</p>
         </div>
       </div>
@@ -353,7 +425,7 @@ function MemberCard({ task }: { task: ExtractedTask }) {
                 onClick={() =>
                   openModal({
                     id: 'taskDivision',
-                    feedbackNote: `Requesting deadline/scope adjustment on "${task.description}": `,
+                    feedbackNote: `Requesting deadline/scope adjustment on "${task.title}": `,
                   })
                 }
               >

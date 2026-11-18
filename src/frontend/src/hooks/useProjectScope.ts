@@ -17,8 +17,7 @@ export interface ProjectScopeValue {
   label: string;
 }
 
-export function useProjectScope(user_id: string): ProjectScopeValue {
-  // convert user_id to integer
+export function useProjectScope(user_id: number): ProjectScopeValue {
   const clean_user_id = Number(user_id)
   const { data: projects = [] } = useQuery({
     queryKey: queryKeys.projects,

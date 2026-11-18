@@ -1,11 +1,28 @@
 import { db, nextId } from '@/services/mock';
-import type { NewTaskInput, SprintOrderResult, SprintState, Task, TaskStatus } from '@/types';
+import type { NewTaskInput, SprintOrderResult, SprintState, Task, TaskStatus, Purpose, Sprint } from '@/types';
 import { diffDays, today } from '@/utils/date';
 import { fail, respond } from './client';
-import { pushNotification } from './notifications';
 
-export function listTasks(): Promise<Task[]> {
-  return respond(db.tasks);
+const API_URL = 'http://localhost:8000/api';
+import axios from 'axios';
+export async function listTasks(user_id: number, project_id: number): Promise<Task[]> {
+  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/tasks`);
+  const refined_response = response.data.map((task: any) => ({
+    id: task.id,
+    title: task.title,
+    description: task.description,
+    projectId: task.project_id,
+    assigneeId: task.user_id,
+    status: task.status,
+    dueDate: task.due_date,
+    purpose: "",
+    sprint: "",
+    isPersonal: task.personal,
+    parentId: null,
+    childId: null,
+    resources: [],
+  }));
+  return refined_response;
 }
 
 export function getSprintState(): Promise<SprintState> {
@@ -19,7 +36,7 @@ export interface StatusChangeResult {
 }
 
 /** Moves a task to a new column. Finishing a rework task finishes its parent too. */
-export function updateTaskStatus(taskId: string, status: TaskStatus): Promise<StatusChangeResult> {
+export function updateTaskStatus(taskId: number, status: TaskStatus): Promise<StatusChangeResult> {
   const task = db.tasks.find((t) => t.id === taskId);
   if (!task) return fail('Task not found.');
   task.status = status;
@@ -30,28 +47,22 @@ export function updateTaskStatus(taskId: string, status: TaskStatus): Promise<St
     if (parent) {
       parent.status = 'done';
       finishedParent = parent;
-      pushNotification({
-        type: 'success',
-        title: `Parent task ${parent.id} auto-finished`,
-        body: `Rework task ${task.id} was approved, so parent task ${parent.id} moved to Done.`,
-        action: { kind: 'navigate', label: 'View board', to: '/tasks' },
-      });
     }
   }
   return respond({ task, finishedParent });
 }
 
 /** Sends a task in review back: creates a linked rework task for the same assignee. */
-export function requestRework(taskId: string): Promise<Task> {
+export function requestRework(taskId: number): Promise<Task> {
   const parent = db.tasks.find((t) => t.id === taskId);
   if (!parent) return fail('Task not found.');
   const reworkCount = db.tasks.filter((t) => t.parentId === parent.id).length;
   const child: Task = {
     ...parent,
-    id: `${parent.id}-R${reworkCount + 1}`,
+    id: 0, // will be reset in backend
     title: `[Rework] Revise & fix: ${parent.title}`,
     description: `Rework requested by Manager on parent task ${parent.id}. Complete and pass review on this task to auto-finish ${parent.id}.`,
-    status: 'todo',
+    status: 'to-do',
     isPersonal: false,
     parentId: parent.id,
     childId: null,
@@ -60,12 +71,6 @@ export function requestRework(taskId: string): Promise<Task> {
   db.tasks.unshift(child);
 
   const assignee = db.members.find((m) => m.id === parent.assigneeId);
-  pushNotification({
-    type: 'warn',
-    title: `Rework requested: ${child.id} created`,
-    body: `Manager requested rework on ${parent.id}. New child task ${child.id} assigned to ${assignee?.name ?? 'the assignee'}.`,
-    action: { kind: 'navigate', label: 'View on board', to: '/tasks' },
-  });
   return respond(child);
 }
 
@@ -82,85 +87,87 @@ export interface CreateTaskResult {
   requiresConfirmation: boolean;
 }
 
+// Tam: Cho nay la de cho manual va personal nhe. No van con loi datatype nhung ma thoi tui de moi nguoi sua het luon <3
 export function createTask(input: NewTaskInput): Promise<CreateTaskResult> {
-  let assigneeId = input.assigneeId;
-  const autoAssigned = assigneeId === 'AUTO';
-  if (assigneeId === 'AUTO') {
-    const projectMemberIds = db.projectMembers[input.projectId] ?? [];
-    const best = db.members.find(
-      (m) => projectMemberIds.includes(m.id) && (m as any).strongPurposes?.includes(input.purpose),
-    );
-    assigneeId = best?.id ?? (db.members.find((m) => (m as any).defaultRole === 'manager') ?? db.members[0]).id;
-  }
-  const task: Task = {
-    id: nextId(input.isPersonal ? 'SELF-' : 'TASK-'),
-    projectId: input.projectId,
-    title: input.title,
-    description: input.description,
-    assigneeId,
-    status: 'todo',
-    dueDate: input.dueDate,
-    purpose: input.purpose,
-    sprint: input.sprint ?? null,
-    isPersonal: input.isPersonal,
-    parentId: input.parentId ?? null,
-    childId: null,
-    resources: input.resources ?? [],
-  };
+  // let assigneeId = input.assigneeId;
+  // const autoAssigned = assigneeId === 'AUTO';
+  // if (assigneeId === 'AUTO') {
+  //   const projectMemberIds = db.projectMembers[input.projectId] ?? [];
+  //   const best = db.members.find(
+  //     (m) => projectMemberIds.includes(m.id) && (m as any).strongPurposes?.includes(input.purpose),
+  //   );
+  //   assigneeId = best?.id ?? (db.members.find((m) => (m as any).defaultRole === 'manager') ?? db.members[0]).id;
+  // }
+  // const task: Task = {
+  //   id: nextId(input.isPersonal ? 'SELF-' : 'TASK-'),
+  //   projectId: input.projectId,
+  //   title: input.title,
+  //   description: input.description,
+  //   assigneeId,
+  //   status: 'todo',
+  //   dueDate: input.dueDate,
+  //   purpose: input.purpose,
+  //   sprint: input.sprint ?? null,
+  //   isPersonal: input.isPersonal,
+  //   parentId: input.parentId ?? null,
+  //   childId: null,
+  //   resources: input.resources ?? [],
+  // };
 
-  const projectManagers = Object.keys(db.projectRoles[input.projectId] ?? {}).filter(
-    (id) => db.projectRoles[input.projectId][id] === 'manager',
-  );
-  const creatorId =
-    input.actorId ??
-    projectManagers[0] ??
-    db.members.find((m) => (m as any).defaultRole === 'manager')?.id ??
-    'u_tam';
-  const isSelfAssignment = assigneeId === creatorId;
-  const requiresConfirmation = !input.isPersonal && !isSelfAssignment;
+  // const projectManagers = Object.keys(db.projectRoles[input.projectId] ?? {}).filter(
+  //   (id) => db.projectRoles[input.projectId][id] === 'manager',
+  // );
+  // const creatorId =
+  //   input.actorId ??
+  //   projectManagers[0] ??
+  //   db.members.find((m) => (m as any).defaultRole === 'manager')?.id ??
+  //   'u_tam';
+  // const isSelfAssignment = assigneeId === creatorId;
+  // const requiresConfirmation = !input.isPersonal && !isSelfAssignment;
 
-  if (requiresConfirmation) {
-    task.status = 'pending';
-    db.tasks.unshift(task);
-    if (!db.pendingTasks) db.pendingTasks = [];
-    db.pendingTasks.unshift(task);
+  // if (requiresConfirmation) {
+  //   task.status = 'pending';
+  //   db.tasks.unshift(task);
+  //   if (!db.pendingTasks) db.pendingTasks = [];
+  //   db.pendingTasks.unshift(task);
 
-    // Dispatch inbox item for the assigned employee
-    db.inbox.unshift({
-      id: nextId('in-'),
-      kind: 'task',
-      recipientId: assigneeId,
-      projectId: task.projectId,
-      taskId: task.id,
-      event: 'assigned',
-      actorId: creatorId,
-      note: null,
-      createdAt: now(),
-      unread: true,
-    });
+  //   // Dispatch inbox item for the assigned employee
+  //   db.inbox.unshift({
+  //     id: nextId('in-'),
+  //     kind: 'task',
+  //     recipientId: assigneeId,
+  //     projectId: task.projectId,
+  //     taskId: task.id,
+  //     event: 'assigned',
+  //     actorId: creatorId,
+  //     note: null,
+  //     createdAt: now(),
+  //     unread: true,
+  //   });
 
-    const assignee = db.members.find((m) => m.id === assigneeId);
-    pushNotification({
-      type: 'info',
-      title: `New task assigned: ${task.id}`,
-      body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}). Awaiting confirmation.`,
-      action: { kind: 'navigate', label: 'Review on Board', to: `/tasks?taskId=${task.id}` },
-    });
-  } else {
-    db.tasks.unshift(task);
+  //   const assignee = db.members.find((m) => m.id === assigneeId);
+  //   pushNotification({
+  //     type: 'info',
+  //     title: `New task assigned: ${task.id}`,
+  //     body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}). Awaiting confirmation.`,
+  //     action: { kind: 'navigate', label: 'Review on Board', to: `/tasks?taskId=${task.id}` },
+  //   });
+  // } else {
+  //   db.tasks.unshift(task);
 
-    if (!input.isPersonal) {
-      const assignee = db.members.find((m) => m.id === assigneeId);
-      pushNotification({
-        type: 'info',
-        title: `New task assigned: ${task.id}`,
-        body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}).`,
-        action: { kind: 'navigate', label: 'View on board', to: '/tasks' },
-      });
-    }
-  }
+  //   if (!input.isPersonal) {
+  //     const assignee = db.members.find((m) => m.id === assigneeId);
+  //     pushNotification({
+  //       type: 'info',
+  //       title: `New task assigned: ${task.id}`,
+  //       body: `Assigned "${task.title}" to ${assignee?.name ?? 'member'} by Project Manager (Due: ${task.dueDate}).`,
+  //       action: { kind: 'navigate', label: 'View on board', to: '/tasks' },
+  //     });
+  //   }
+  // }
 
-  return respond({ task, autoAssigned, requiresConfirmation });
+  // return respond({ task, autoAssigned, requiresConfirmation });
+  return fail('Task creation is disabled in the mock backend. Use the real API instead.');
 }
 
 /**
@@ -184,4 +191,14 @@ export function autoOrderSprints(): Promise<SprintOrderResult> {
   const sprint = unsprinted.length >= 2 ? `Sprint ${db.sprint.nextNumber++}` : 'Sprint 2';
   for (const task of unsprinted) task.sprint = sprint;
   return respond({ mode: 'incremental', sprint, assignedCount: unsprinted.length });
+}
+
+export function listPurposes(user_id: number, project_id: number): Promise<Purpose[]> {
+  const response = axios.get(`${API_URL}/${user_id}/projects/${project_id}/purposes`);
+  return response.then((res) => res.data);
+}
+
+export function listSprints(user_id: number, project_id: number): Promise<Sprint[]> {
+  const response = axios.get(`${API_URL}/${user_id}/projects/${project_id}/sprints`);
+  return response.then((res) => res.data);
 }

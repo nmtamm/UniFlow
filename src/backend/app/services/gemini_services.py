@@ -1,5 +1,5 @@
 from google import genai
-from ..schemas.task import GeminiResponse, Task, Message
+from ..schemas.task import GeminiResponse, ExtractedTask, Message
 from ..utils.config import TASK_EXTRACTION_INS_FILE_PATH
 import json
 import logging
@@ -36,7 +36,7 @@ def extract_task(
                     if isinstance(message, Message)
                     else message
                 )
-                for message in messages[-400:]
+                for message in messages[-200:]
             ],
         }
 

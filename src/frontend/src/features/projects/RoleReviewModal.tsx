@@ -17,16 +17,13 @@ interface RoleReviewModalProps {
 
 async function confirmAssignments(serverName: string, serverID: string, platform: string, members: ProjectMember[], onComplete: () => void) {
     try {
-        console.log('Confirming assignments for server:', serverName, 'with members:', members);
         const response = await addProject(serverID, serverName, platform, members);
-        console.log('Project added successfully:', response);
 
         if (response.success) {
             alert('Project added successfully!');
             onComplete();
         }
     } catch (error) {
-        console.error('Error adding project:', error);
         alert('Failed to add project. Please try again.');
     }
 }

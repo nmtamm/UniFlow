@@ -14,10 +14,12 @@ export const queryKeys = {
   notifications: ['notifications'] as const,
   inbox: ['inbox'] as const,
   taskFeedback: ['inbox', 'feedback'] as const,
-  taskDetail: (taskId: string) => ['inbox', 'task', taskId] as const,
+  taskDetail: (taskId: number) => ['inbox', 'task', taskId] as const,
   checkIn: ['notifications', 'check-in'] as const,
   snapshots: ['reports', 'snapshots'] as const,
   salaryProfiles: ['reports', 'salary-profiles'] as const,
+  purposes: (projectId: number) => ['projects', 'purposes', projectId] as const,
+  sprints: (projectId: number) => ['projects', 'sprints', projectId] as const,
 };
 
 export const mutationKeys = {

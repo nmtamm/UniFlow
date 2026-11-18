@@ -12,12 +12,12 @@ import {
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
-import { useMemberLookup } from '@/hooks/useWorkspace';
-import type { FeedbackReason, TaskFeedback } from '@/types';
+import { useMemberLookup, useTaskDivisionFeedback, useReplyDivisionFeedback, useScopeMembers, useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
+import type { FeedbackReason, TaskFeedback, DivisionFeedback, ManagedTask } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatLong, formatShort, today } from '@/utils/date';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
-import { FEEDBACK_STATUS, inboxTime, isManagerOf, REASON_LABEL } from './logic';
+import { FEEDBACK_STATUS, isManagerOf, REASON_LABEL } from './logic';
 import { useInboxActions, useProjectRoles, useTaskDetail } from './useInbox';
 
 function relativeDue(dueDate: string): string {
@@ -37,19 +37,27 @@ export function ManageTask({
   focusFeedbackId,
   onClose,
 }: {
-  taskId: string;
-  focusFeedbackId: string | null;
+  taskId: number;
+  focusFeedbackId: number | null;
   onClose?: () => void;
 }) {
-  const { session } = useSession();
-  const memberId = session?.member.id ?? '';
-  const { data, isLoading, error } = useTaskDetail(taskId);
-  const { data: roles = {} } = useProjectRoles();
-  const user_id = session?.member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projects } = useProjectScope(clean_user_id || '');
-  const memberOf = useMemberLookup();
 
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projects, scope } = useProjectScope(user_id);
+  const memberOf = useMemberLookup();
+  const { data, isLoading, error } = useTaskDetail(taskId);
+  const {
+    data: divisionFeedback = [],
+    isLoading: feedbackLoading,
+  } = useTaskDivisionFeedback(
+    user_id,
+    data?.task.projectId ?? 0
+  );
+  const { data: roles = {} } = useProjectRoles(user_id, Number(scope));
   if (isLoading) return <div className="text-muted">Loading…</div>;
   if (error || !data) {
     return (
@@ -61,15 +69,22 @@ export function ManageTask({
     );
   }
 
-  const { task, feedback, assignedById } = data;
-  const isAssignee = task.assigneeId === memberId;
-  const isManager = isManagerOf(roles, task.projectId, memberId);
+  const { task, feedback } = data;
+  const isAssignee = task.assigneeId === user_id;
+  const isManager = isManagerOf(roles, task.projectId, user_id);
+  const taskDivisionFeedback = divisionFeedback.filter(
+    (f) => f.taskId === task.id
+  );
+
+  const visibleDivisionFeedback = isManager
+    ? taskDivisionFeedback
+    : taskDivisionFeedback.filter((f) => f.memberId === user_id);
+
   const assignee = memberOf(task.assigneeId);
-  const assignedBy = memberOf(assignedById);
   const project = projects.find((p) => p.id === task.projectId);
   const dueSoon = task.dueDate !== null && diffDays(today(), task.dueDate) <= 1;
 
-  const myFeedback = feedback.filter((f) => f.fromId === memberId);
+  const myFeedback = feedback.filter((f) => f.fromId === user_id);
   const visibleFeedback = isManager ? feedback : myFeedback;
   const hasOpen = myFeedback.some((f) => f.status === 'open');
 
@@ -77,7 +92,7 @@ export function ManageTask({
     <div className="manage-layout">
       <Panel className="manage-task">
         <div className="manage-tags">
-          {task.status && task.status !== 'pending' ? (
+          {task.status && task.status !== 'pending-accept' ? (
             <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
           ) : (
             <Tag tone={task.memberReady ? 'green' : 'amber'}>
@@ -109,18 +124,9 @@ export function ManageTask({
             <dt>Assignee</dt>
             <dd>
               <Avatar member={assignee} />
-              {assignee?.name ?? 'Unassigned'}
+              {assignee?.fullName || assignee?.name || 'Unassigned'}
             </dd>
           </div>
-          {assignedBy && (
-            <div>
-              <dt>Assigned by</dt>
-              <dd>
-                <Avatar member={assignedBy} />
-                {assignedBy.name}
-              </dd>
-            </div>
-          )}
           {task.purpose && (
             <div>
               <dt>Purpose</dt>
@@ -158,7 +164,7 @@ export function ManageTask({
             taskId={task.id}
             currentDue={task.dueDate}
             hasOpen={hasOpen}
-            canAccept={!task.memberReady && (task.status === null || task.status === 'pending')}
+            canAccept={!task.memberReady && (task.status === null || task.status === 'pending-accept')}
             onClose={onClose}
           />
         )}
@@ -173,9 +179,27 @@ export function ManageTask({
                 <FeedbackCard
                   key={f.id}
                   feedback={f}
-                  currentDue={task.dueDate}
+                  task={task}
                   canAnswer={isManager}
                   focused={f.id === focusFeedbackId}
+                />
+              ))}
+            </ul>
+          </section>
+        )}
+        {!feedbackLoading && visibleDivisionFeedback.length > 0 && (
+          <section className="manage-feedback">
+            <h3>Assignment Feedback History</h3>
+
+            <ul>
+              {visibleDivisionFeedback.map((f) => (
+                <DivisionFeedbackCard
+                  key={f.id}
+                  feedback={f}
+                  task={task}
+                  userId={user_id}
+                  projectId={task.projectId}
+                  canAnswer={isManager}
                 />
               ))}
             </ul>
@@ -189,7 +213,165 @@ export function ManageTask({
 const REASONS: Array<{ value: FeedbackReason; label: string }> = (
   ['deadline', 'scope', 'assignee', 'other'] as const
 ).map((value) => ({ value, label: REASON_LABEL[value] }));
+function DivisionFeedbackCard({
+  feedback,
+  task,
+  userId,
+  projectId,
+  canAnswer,
+}: {
+  feedback: DivisionFeedback;
+  task: ManagedTask;
+  userId: number;
+  projectId: number;
+  canAnswer: boolean;
+}) {
+  const memberOf = useMemberLookup();
+  const member = memberOf(feedback.memberId);
+  const showToast = useToast();
 
+  const replyMutation = useReplyDivisionFeedback(userId, projectId);
+
+  const [reply, setReply] = useState('');
+  const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(task.description ?? '');
+  const [dueDate, setDueDate] = useState<string | null>(task.dueDate);
+
+  // Keep the form synchronized when refreshed task data arrives.
+  useEffect(() => {
+    setTitle(task.title);
+    setDescription(task.description ?? '');
+    setDueDate(task.dueDate);
+  }, [task.title, task.description, task.dueDate]);
+
+  // Display the latest reply immediately.
+  const [displayReply, setDisplayReply] = useState(feedback.reply ?? '');
+
+  useEffect(() => {
+    setDisplayReply(feedback.reply ?? '');
+  }, [feedback.reply]);
+
+  const submitReply = (event: FormEvent) => {
+    event.preventDefault();
+
+    if (!reply.trim() || !title.trim()) return;
+
+    const previousReply = displayReply;
+    const newReply = reply.trim();
+
+    // Optimistically update the displayed reply.
+    setDisplayReply(newReply);
+
+    replyMutation.mutate(
+      {
+        feedbackId: feedback.id,
+        reply: newReply,
+      },
+      {
+        onSuccess: () => {
+          showToast('Task updated and reply sent successfully.', 'success');
+          setReply('');
+        },
+        onError: () => {
+          // Restore the previous reply if the request fails.
+          setDisplayReply(previousReply);
+        },
+      }
+    );
+  };
+
+  return (
+    <li className="feedback-card">
+      <div className="feedback-head">
+        <Avatar member={member} />
+        <strong>{member?.name ?? 'Member'}</strong>
+      </div>
+
+      {/* Original member feedback */}
+      <div className="feedback-message">
+        <strong>Member feedback</strong>
+        <p>{feedback.note}</p>
+      </div>
+
+      {/* Manager's reply */}
+      {displayReply && (
+        <div className="feedback-answer">
+          <Tag tone="success">Manager replied</Tag>
+          <p>{displayReply}</p>
+        </div>
+      )}
+
+      {/* Manager edit form */}
+      {canAnswer && (
+        <form onSubmit={submitReply} className="feedback-form">
+          <h4>Update task details</h4>
+
+          <label className="manage-field">
+            <span>Task title</span>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+            />
+          </label>
+
+          <label className="manage-field">
+            <span>Description</span>
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+
+          <div className="manage-field">
+            <span>Deadline</span>
+            <DateInput
+              label="Task deadline"
+              value={dueDate}
+              onChange={setDueDate}
+            />
+          </div>
+
+          <div className="divider" />
+
+          <h4>Reply to member</h4>
+
+          <textarea
+            rows={3}
+            value={reply}
+            onChange={(e) => setReply(e.target.value)}
+            placeholder="Explain your decision or the changes made..."
+            required
+          />
+
+          {replyMutation.error && (
+            <div className="form-error">
+              {replyMutation.error.message}
+            </div>
+          )}
+
+          <Button
+            type="submit"
+            size="sm"
+            variant="primary"
+            disabled={
+              !reply.trim() ||
+              !title.trim() ||
+              replyMutation.isPending
+            }
+          >
+            {replyMutation.isPending
+              ? 'Saving...'
+              : feedback.reply
+                ? 'Update task and reply'
+                : 'Update task and send reply'}
+          </Button>
+        </form>
+      )}
+    </li>
+  );
+}
 function FeedbackComposer({
   taskId,
   currentDue,
@@ -197,7 +379,7 @@ function FeedbackComposer({
   canAccept,
   onClose,
 }: {
-  taskId: string;
+  taskId: number;
   currentDue: string | null;
   hasOpen: boolean;
   canAccept: boolean;
@@ -314,12 +496,12 @@ function FeedbackComposer({
 
 function FeedbackCard({
   feedback,
-  currentDue,
+  task,
   canAnswer,
   focused,
 }: {
   feedback: TaskFeedback;
-  currentDue: string | null;
+  task: ManagedTask;
   canAnswer: boolean;
   focused: boolean;
 }) {
@@ -339,15 +521,14 @@ function FeedbackCard({
         <Avatar member={from} />
         <strong>{from?.name ?? 'A member'}</strong>
         <Tag tone="amber">{REASON_LABEL[feedback.reason]}</Tag>
-        <span className="feedback-time">{inboxTime(feedback.createdAt)}</span>
       </div>
       <p className="feedback-message">{feedback.message}</p>
       {feedback.proposedDueDate && (
         <p className="feedback-proposal">
           <Icon name="calendar" size={13} />
           {feedback.status === 'open'
-            ? `Suggests ${formatShort(feedback.proposedDueDate)}${currentDue ? ` instead of ${formatShort(currentDue)}` : ''}`
-            : `Suggested ${formatShort(feedback.proposedDueDate)}`}
+            ? `Proposed new deadline: ${formatLong(feedback.proposedDueDate)}`
+            : `Proposed deadline was: ${formatLong(feedback.proposedDueDate)}`}
         </p>
       )}
 
@@ -376,7 +557,7 @@ function FeedbackCard({
       {feedback.status === 'open' && canAnswer && mode !== 'idle' && (
         <AnswerForm
           feedback={feedback}
-          currentDue={currentDue}
+          task={task}
           mode={mode}
           onCancel={() => setMode('idle')}
         />
@@ -385,38 +566,107 @@ function FeedbackCard({
   );
 }
 
+
 function AnswerForm({
   feedback,
-  currentDue,
+  task,
   mode,
   onCancel,
 }: {
   feedback: TaskFeedback;
-  currentDue: string | null;
+  task: ManagedTask;
   mode: 'resend' | 'reject';
   onCancel: () => void;
 }) {
   const { resend, reject } = useInboxActions();
   const showToast = useToast();
-  const memberOf = useMemberLookup();
-  const name = memberOf(feedback.fromId)?.name ?? 'the member';
-  const [dueDate, setDueDate] = useState<string | null>(feedback.proposedDueDate ?? currentDue);
+
+  // Workspace options
+  const members = useScopeMembers();
+  const purposes = useScopePurposes();
+  const sprints = useScopeSprints();
+
+  // Editable task fields
+  const [title, setTitle] = useState(task.title);
+  const [description, setDescription] = useState(task.description ?? '');
+  const [assigneeId, setAssigneeId] = useState<number | null>(
+    task.assigneeId
+  );
+  const [purposeId, setPurposeId] = useState<number | null>(
+    task.purpose_id
+  );
+  const [sprintId, setSprintId] = useState<number | null>(
+    task.sprint_id
+  );
+  const [dueDate, setDueDate] = useState<string | null>(
+    feedback.proposedDueDate ?? task.dueDate
+  );
   const [note, setNote] = useState('');
+
   const pending = resend.isPending || reject.isPending;
   const error = resend.error ?? reject.error;
 
+  // Synchronize when task data changes
+  useEffect(() => {
+    setTitle(task.title);
+    setDescription(task.description ?? '');
+    setAssigneeId(task.assigneeId);
+    setPurposeId(task.purpose_id);
+    setSprintId(task.sprint_id);
+    setDueDate(feedback.proposedDueDate ?? task.dueDate);
+  }, [
+    task.title,
+    task.description,
+    task.assigneeId,
+    task.purpose_id,
+    task.sprint_id,
+    task.dueDate,
+    feedback.proposedDueDate,
+  ]);
+
   const submit = (event: FormEvent) => {
     event.preventDefault();
+
     if (mode === 'resend') {
-      if (!dueDate) return;
+      if (!title.trim()) return;
+
+      if (!assigneeId) {
+        showToast('Please select an assignee.', 'warn');
+        return;
+      }
+
       resend.mutate(
-        { feedbackId: feedback.id, dueDate, note },
-        { onSuccess: () => showToast(`Task resent to ${name}.`, 'success') },
+        {
+          feedbackId: feedback.id,
+          taskId: task.id,
+          title: title.trim(),
+          description: description.trim(),
+          assigneeId,
+          purpose_id: purposeId ?? 0,
+          sprint_id: sprintId ?? 0,
+          dueDate: dueDate ?? '',
+          note: note.trim(),
+        },
+        {
+          onSuccess: () => {
+            showToast('Task updated and resent successfully.', 'success');
+            onCancel();
+          },
+        },
       );
     } else {
       reject.mutate(
-        { feedbackId: feedback.id, note },
-        { onSuccess: () => showToast(`Feedback rejected. ${name} has been told.`, 'info') },
+        {
+          feedbackId: feedback.id,
+          taskId: task.id,
+          note,
+        },
+        {
+          onSuccess: () => {
+            showToast('Feedback rejected.', 'info');
+            onCancel();
+          },
+        },
       );
     }
   };
@@ -424,34 +674,139 @@ function AnswerForm({
   return (
     <form className="feedback-form" onSubmit={submit}>
       {mode === 'resend' && (
-        <div className="manage-field">
-          <span>Deadline</span>
-          <DateInput label="New deadline" value={dueDate} onChange={(v) => v && setDueDate(v)} />
-        </div>
+        <>
+          <h4>Update task details</h4>
+
+          <label className="manage-field">
+            <span>Task title</span>
+            <input
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+              required
+            />
+          </label>
+
+          <label className="manage-field">
+            <span>Description</span>
+            <textarea
+              rows={3}
+              value={description}
+              onChange={(e) => setDescription(e.target.value)}
+            />
+          </label>
+
+          <label className="manage-field">
+            <span>Assignee</span>
+            <select
+              value={assigneeId ?? ''}
+              onChange={(e) =>
+                setAssigneeId(
+                  e.target.value ? Number(e.target.value) : null
+                )
+              }
+            >
+              <option value="">Select assignee</option>
+              {members.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.fullName || m.name || `Member #${m.id}`}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="manage-field">
+            <span>Purpose</span>
+            <select
+              value={purposeId ?? ''}
+              onChange={(e) =>
+                setPurposeId(
+                  e.target.value ? Number(e.target.value) : null
+                )
+              }
+            >
+              <option value="">No purpose</option>
+              {purposes.map((p) => (
+                <option key={p.id} value={p.id}>
+                  {p.description}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <label className="manage-field">
+            <span>Sprint</span>
+            <select
+              value={sprintId ?? ''}
+              onChange={(e) =>
+                setSprintId(
+                  e.target.value ? Number(e.target.value) : null
+                )
+              }
+            >
+              <option value="">No sprint</option>
+              {sprints.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+
+          <div className="manage-field">
+            <span>Deadline</span>
+            <DateInput
+              label="Task deadline"
+              value={dueDate}
+              onChange={(v) => setDueDate(v || null)}
+            />
+          </div>
+
+          <div className="divider" />
+        </>
       )}
+
+      <h4>{mode === 'resend' ? 'Reply to member' : 'Reason for rejection'}</h4>
+
       <label className="manage-field">
-        <span>Note to {name} (optional)</span>
+        <span>
+          {mode === 'resend' ? 'Note to member (optional)' : 'Note (optional)'}
+        </span>
         <textarea
-          rows={2}
+          rows={3}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder={mode === 'resend' ? 'What changed' : 'Why the task stays as it is'}
+          placeholder={
+            mode === 'resend'
+              ? 'Explain the changes made...'
+              : 'Why the task stays as it is'
+          }
         />
       </label>
+
       {error && <div className="form-error">{error.message}</div>}
+
       <div className="feedback-actions">
         <Button variant="ghost" size="sm" onClick={onCancel}>
           Cancel
         </Button>
+
         <Button
           variant={mode === 'resend' ? 'primary' : 'red'}
           size="sm"
           type="submit"
-          disabled={pending || (mode === 'resend' && !dueDate)}
+          disabled={
+            pending ||
+            (mode === 'resend' && (!title.trim() || !assigneeId))
+          }
         >
-          {mode === 'resend' ? 'Resend task' : 'Reject feedback'}
+          {pending
+            ? 'Saving...'
+            : mode === 'resend'
+              ? 'Update and resend task'
+              : 'Reject feedback'}
         </Button>
       </div>
     </form>
   );
 }
+

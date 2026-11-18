@@ -26,22 +26,24 @@ interface NewTaskModalProps {
 export function NewTaskModal({ onClose }: NewTaskModalProps) {
   const { isManager, member, role } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { activeProject, projects, isAll, scope } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { activeProject, projects, isAll, scope } = useProjectScope(user_id);
   const memberOf = useMemberLookup();
   const showToast = useToast();
   const { create } = useTaskActions();
-  const { data: allTasks = [] } = useTasks();
+  const { data: allTasks = [] } = useTasks(user_id, Number(scope));
 
   const { data: projectRole } = useQuery({
     queryKey: queryKeys.projectRoles,
-    queryFn: () => api.projects.listProjectRoles(Number(clean_user_id), Number(scope)), // Make sure () is included to invoke it
+    queryFn: () => api.projects.getProjectRole(user_id, Number(scope)), // Make sure () is included to invoke it
   });
 
   const { data: allMembers = [] } = useMembers();
   const { data: projectMembers } = useQuery({
     queryKey: queryKeys.projectMembers,
-    queryFn: api.projects.listProjectMembers,
+    queryFn: () => api.projects.listProjectMembers(user_id, Number(scope)),
   });
 
   // Selected project state

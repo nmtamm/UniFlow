@@ -4,21 +4,28 @@ import { api, queryKeys } from '@/services/api';
 import type { CheckInResponse } from '@/types';
 
 export function useNotifications() {
+  const { member } = useRole();
+  const user_id = member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
   return useQuery({
     queryKey: queryKeys.notifications,
-    queryFn: api.notifications.listNotifications,
+    queryFn: () => api.notifications.listNotifications(user_id),
   });
 }
 
 export function useUnreadCount(): number {
-  const { data = [] } = useNotifications();
-  return data.filter((n) => n.unread).length;
+  const notifications = useNotifications();
+
+  const items = Array.isArray(notifications.data) ? notifications.data : [];
+  return items.filter((n) => Boolean(n.unread)).length;
 }
 
-export function useMarkAllRead() {
+export function useMarkAllRead(user_id: number, project_id: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: api.notifications.markAllRead,
+    mutationFn: () => api.notifications.markAllRead(user_id, project_id),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
   });
 }
@@ -35,7 +42,7 @@ export function usePendingCheckIn() {
 export function useRespondToCheckIn() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ taskId, response }: { taskId: string; response: CheckInResponse }) =>
+    mutationFn: ({ taskId, response }: { taskId: number; response: CheckInResponse }) =>
       api.notifications.respondToCheckIn(taskId, response),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications });

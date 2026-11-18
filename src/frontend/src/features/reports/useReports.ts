@@ -13,8 +13,10 @@ import { buildReportExport, computeSalaryReview } from './logic';
 export function useReports() {
   const { role, member } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { isAll, activeProject, projects } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { isAll, activeProject, projects } = useProjectScope(user_id);
   const showToast = useToast();
   const { data: members = [] } = useMembers();
   const { data: tasks = [] } = useQuery({
