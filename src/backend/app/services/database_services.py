@@ -3,7 +3,7 @@ import pandas as pd
 import logging
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
-from ..database.schema import ProjectMember, ExtractedTaskItem
+from ..schemas.project import ProjectMember
 from .extraction_repository import ExtractionRepository
 from ..schemas.task import (
     TaskResponse,
@@ -11,6 +11,7 @@ from ..schemas.task import (
     GeminiResponse,
     ExtractedTask,
     ExtractedTaskResponse,
+    ExtractedTaskItem,
 )
 from ..schemas.purpose import Purpose
 from ..schemas.sprint import Sprint

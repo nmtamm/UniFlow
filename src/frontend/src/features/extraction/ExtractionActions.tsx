@@ -47,7 +47,6 @@ export function ExtractTasksButton() {
     setIsExtracting(true);
 
     try {
-      console.log('Project ID', project_id);
       const result = await extractTaskRequest(user_id, project_id);
 
       // Refresh the extracted tasks query

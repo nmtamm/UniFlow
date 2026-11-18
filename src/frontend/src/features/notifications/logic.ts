@@ -11,8 +11,6 @@ export function isManagerOf(
   projectId: ProjectId,
   memberId: number,
 ): boolean {
-  console.log(`Checking if member ${memberId} is a manager of project ${projectId} with roles: ${roles}`);
-  // Tam: Since I already adjust roles to only return the role of current user in the current project, so it has one value only. Based on that to return whether that user is manager or not
   if (!roles) {
     console.warn(`No roles found for member ${memberId} in project ${projectId}`);
     return false;

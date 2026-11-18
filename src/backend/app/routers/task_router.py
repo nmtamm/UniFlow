@@ -33,7 +33,10 @@ logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Task"])
 
 
-@router.post("/{user_id}/projects/{project_id}/extracted-tasks")
+@router.post(
+    "/{user_id}/projects/{project_id}/extracted-tasks",
+    summary="Request auto-extraction of tasks from messages",
+)
 async def request_auto_extract_task_router(user_id: int, project_id: int):
     result = await auto_extract_task(genai.Client(api_key=GEMINI_API_KEY), project_id)
     if result is None:
@@ -47,7 +50,10 @@ async def request_auto_extract_task_router(user_id: int, project_id: int):
     }
 
 
-@router.get("/{user_id}/projects/{project_id}/extracted-tasks")
+@router.get(
+    "/{user_id}/projects/{project_id}/extracted-tasks",
+    summary="Get extracted tasks for a project",
+)
 def get_auto_extract_task_router(user_id: int, project_id: int):
     try:
         result = get_extracted_tasks(project_id)
@@ -59,7 +65,10 @@ def get_auto_extract_task_router(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-@router.post("/{user_id}/projects/{project_id}/extracted-tasks/{task_id}/promote")
+@router.post(
+    "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}/promote",
+    summary="Promote an extracted task to a to-do task",
+)
 def promote_extracted_task_router(user_id: int, project_id: int, task_id: int):
     try:
         extracted_task = get_extracted_task(task_id)
@@ -80,7 +89,10 @@ def promote_extracted_task_router(user_id: int, project_id: int, task_id: int):
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-@router.post("/{user_id}/projects/{project_id}/extracted-tasks/{task_id}")
+@router.post(
+    "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}",
+    summary="Edit an extracted task",
+)
 def edit_extracted_task_router(
     user_id: int, project_id: int, task_id: int, task: ExtractedTaskResponse
 ):
@@ -99,7 +111,10 @@ def edit_extracted_task_router(
         raise HTTPException(status_code=500, detail="Failed to edit extracted task.")
 
 
-@router.delete("/{user_id}/projects/{project_id}/extracted-tasks/{task_id}")
+@router.delete(
+    "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}",
+    summary="Discard an extracted task",
+)
 def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
     try:
         delete_extracted_task(task_id)
@@ -114,7 +129,7 @@ def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
         raise HTTPException(status_code=500, detail="Failed to discard extracted task.")
 
 
-@router.get("/{user_id}/projects/{project_id}/tasks")
+@router.get("/{user_id}/projects/{project_id}/tasks", summary="Get tasks of a project")
 def get_project_tasks_router(user_id: int, project_id: int):
     try:
         tasks = get_project_tasks(project_id)
@@ -128,7 +143,10 @@ def get_project_tasks_router(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-@router.get("/{user_id}/projects/{project_id}/tasks/{task_id}")
+@router.get(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}",
+    summary="Get a specific task of a project",
+)
 def get_task_router(user_id: int, project_id: int, task_id: int):
     try:
         tasks = get_project_tasks(project_id)
@@ -145,7 +163,10 @@ def get_task_router(user_id: int, project_id: int, task_id: int):
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-@router.post("/{user_id}/projects/{project_id}/tasks/{task_id}")
+@router.post(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}",
+    summary="Edit a task of a project",
+)
 def edit_task_router(
     user_id: int,
     project_id: int,
@@ -167,7 +188,10 @@ def edit_task_router(
         raise HTTPException(status_code=400, detail=str(e))
 
 
-@router.post("/{user_id}/projects/{project_id}/tasks/{task_id}/accept")
+@router.post(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/accept",
+    summary="Accept feedback for a task",
+)
 def accept_feedback_router(
     user_id: int,
     project_id: int,
@@ -187,7 +211,10 @@ def accept_feedback_router(
         raise HTTPException(status_code=500, detail="Failed to accept feedback.")
 
 
-@router.get("/{user_id}/projects/{project_id}/feedbacks")
+@router.get(
+    "/{user_id}/projects/{project_id}/feedbacks",
+    summary="Get assignment feedbacks for a project",
+)
 def get_project_feedbacks_router(user_id: int, project_id: int):
     try:
         feedbacks = get_assignment_feedback()
@@ -202,7 +229,10 @@ def get_project_feedbacks_router(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve feedbacks.")
 
 
-@router.post("/{user_id}/projects/{project_id}/feedbacks/{feedback_id}/reply")
+@router.post(
+    "/{user_id}/projects/{project_id}/feedbacks/{feedback_id}/reply",
+    summary="Reply to assignment feedback for a task",
+)
 def reply_to_feedback_router(
     user_id: int,
     project_id: int,

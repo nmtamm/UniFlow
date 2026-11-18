@@ -10,7 +10,7 @@ from ..services.database_services import (
     get_project_purposes,
     create_assignment_feedback,
 )
-from ..database.schema import AddProjectRequest
+from ..schemas.project import ProjectMember, AddProjectRequest
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
 from ..schemas.assignment_feedback import AssignmentFeedbackResponse
 
@@ -21,7 +21,7 @@ router = APIRouter(tags=["Project"])
 logger = logging.getLogger(__name__)
 
 
-@router.get("/{user_id}/projects")
+@router.get("/{user_id}/projects", summary="Get projects for a user")
 def get_projects_router(user_id: int):
     try:
         projects = get_projects(user_id)
@@ -31,7 +31,9 @@ def get_projects_router(user_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve projects.")
 
 
-@router.get("/{user_id}/projects/{project_id}/roles")
+@router.get(
+    "/{user_id}/projects/{project_id}/role", summary="Get role of a user in a project"
+)
 def get_project_role(user_id: int, project_id: int):
     try:
         role = get_role(user_id, project_id)
@@ -43,7 +45,9 @@ def get_project_role(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve role.")
 
 
-@router.get("/{user_id}/projects/{project_id}/member-ids")
+@router.get(
+    "/{user_id}/projects/{project_id}/member-ids", summary="Get member IDs of a project"
+)
 def get_project_member_ids(project_id: int):
     try:
         members = get_project_members(project_id)
@@ -56,7 +60,9 @@ def get_project_member_ids(project_id: int):
         )
 
 
-@router.get("/{user_id}/projects/{project_id}/members")
+@router.get(
+    "/{user_id}/projects/{project_id}/members", summary="Get members of a project"
+)
 def get_project_members_router(project_id: int):
     try:
         members = get_project_members(project_id)
@@ -68,7 +74,9 @@ def get_project_members_router(project_id: int):
         )
 
 
-@router.get("/{user_id}/projects/{project_id}/sprints")
+@router.get(
+    "/{user_id}/projects/{project_id}/sprints", summary="Get sprints of a project"
+)
 def get_project_sprints_router(user_id: int, project_id: int):
     try:
         sprints = get_project_sprints(project_id)
@@ -80,7 +88,9 @@ def get_project_sprints_router(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve sprints.")
 
 
-@router.get("/{user_id}/projects/{project_id}/sprint-ids")
+@router.get(
+    "/{user_id}/projects/{project_id}/sprint-ids", summary="Get sprint IDs of a project"
+)
 def get_project_sprint_ids_router(user_id: int, project_id: int):
     try:
         sprints = get_project_sprints(project_id)
@@ -93,7 +103,9 @@ def get_project_sprint_ids_router(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve sprint IDs.")
 
 
-@router.get("/{user_id}/projects/{project_id}/purposes")
+@router.get(
+    "/{user_id}/projects/{project_id}/purposes", summary="Get purposes of a project"
+)
 def get_project_purposes_router(user_id: int, project_id: int):
     try:
         purposes = get_project_purposes(project_id)
@@ -105,7 +117,10 @@ def get_project_purposes_router(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve purposes.")
 
 
-@router.get("/{user_id}/projects/{project_id}/purpose-ids")
+@router.get(
+    "/{user_id}/projects/{project_id}/purpose-ids",
+    summary="Get purpose IDs of a project",
+)
 def get_project_purpose_ids_router(user_id: int, project_id: int):
     try:
         purposes = get_project_purposes(project_id)
@@ -118,7 +133,10 @@ def get_project_purpose_ids_router(user_id: int, project_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve purpose IDs.")
 
 
-@router.post("/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks")
+@router.post(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks",
+    summary="Create assignment feedback for a task",
+)
 def create_assignment_feedback_router(
     user_id: int, project_id: int, task_id: int, feedback: AssignmentFeedbackResponse
 ):

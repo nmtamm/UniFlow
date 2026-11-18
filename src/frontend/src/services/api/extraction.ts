@@ -55,7 +55,6 @@ export function updateSummarySettings(
 
 async function findTask(user_id: number, id: number, project_id: number): Promise<ExtractedTask> {
   const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/extracted-tasks`);
-  console.log('Refined response in findTask:')
   const refined_response = response.data.map((task: any) => ({
     id: task.id,
     title: task.title,
@@ -68,7 +67,6 @@ async function findTask(user_id: number, id: number, project_id: number): Promis
     purpose_id: task.purpose_id,
     sprint_id: task.sprint_id,
   }));
-  console.log(refined_response);
   return refined_response.find((t) => t.id === id);
 }
 
@@ -77,7 +75,6 @@ export async function setExtractedAssignee(
   assigneeId: number,
   project_id: number
 ): Promise<ExtractedTask> {
-  console.log(`Setting assignee for extracted task ${id} to ${assigneeId}`);
   const task = await findTask(assigneeId, id, project_id);
   if (!task) {
     return fail('Extracted task not found.');
@@ -88,7 +85,6 @@ export async function setExtractedAssignee(
 }
 
 export async function setExtractedConfirmed(user_id: number, id: number, confirmed: boolean, project_id: number): Promise<void> {
-  console.log(`Setting confirmed for extracted task ${id} to ${confirmed}`);
   const task = await findTask(user_id, id, project_id);
   if (!task) return fail('Extracted task not found.');
   task.confirmed = confirmed;
@@ -152,7 +148,6 @@ export async function updateExtractedTask(
   project_id: number,
   user_id: number
 ): Promise<any> {
-  console.log(`Updating extracted task ${id} with updates:`, updates);
   const task = await findTask(user_id, id, project_id);
   if (!task) return fail('Extracted task not found.');
   if (updates.title !== undefined) {
@@ -250,7 +245,6 @@ export async function listFeedback(user_id: number, project_id: number): Promise
     reply: feedback.manager_feedback,
     taskId: feedback.task_id,
   }));
-  console.log('Refined feedback response:', refined_response);
   return refined_response;
 }
 

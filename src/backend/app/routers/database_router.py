@@ -14,7 +14,7 @@ from ..services.database_services import (
     mark_all_notifications_read,
     reply_to_assignment_feedback,
 )
-from ..database.schema import AddProjectRequest
+from ..schemas.project import ProjectMember, AddProjectRequest
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
 from ..schemas.notification import NotificationResponse
 from ..schemas.assignment_feedback import (
@@ -29,12 +29,12 @@ router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
-@router.post("/query-username")
+@router.post("/query-username", summary="Query username by search string")
 def query_username_route(query: str):
     return query_username(query)
 
 
-@router.post("/add-project")
+@router.post("/add-project", summary="Add a new project")
 def add_project_router(
     name: str,
     server_id: str,
@@ -54,7 +54,7 @@ def add_project_router(
         raise HTTPException(status_code=500, detail="Failed to create project.")
 
 
-@router.get("/roles")
+@router.get("/roles", summary="Get all roles")
 def get_roles_router():
     try:
         roles = get_roles()
@@ -64,7 +64,7 @@ def get_roles_router():
         raise HTTPException(status_code=500, detail="Failed to retrieve roles.")
 
 
-@router.get("/{user_id}/notifications")
+@router.get("/{user_id}/notifications", summary="Get notifications for a user")
 def get_notifications_router(user_id: int):
     try:
         notifications = get_notifications(user_id)
@@ -74,7 +74,7 @@ def get_notifications_router(user_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve notifications.")
 
 
-@router.post("/{user_id}/notifications")
+@router.post("/{user_id}/notifications", summary="Create a new notification for a user")
 def create_notification_router(user_id: int, notification: NotificationResponse):
     try:
         create_notification(notification)
@@ -84,7 +84,7 @@ def create_notification_router(user_id: int, notification: NotificationResponse)
         raise HTTPException(status_code=500, detail="Failed to create notification.")
 
 
-@router.get("/{user_id}/feedbacks")
+@router.get("/{user_id}/feedbacks", summary="Get assignment feedbacks for a user")
 def get_feedbacks_router(user_id: int):
     try:
         feedbacks = get_assignment_feedback()
@@ -94,7 +94,10 @@ def get_feedbacks_router(user_id: int):
         raise HTTPException(status_code=500, detail="Failed to retrieve feedbacks.")
 
 
-@router.post("/{user_id}/projects/{project_id}/notifications/mark-all-read")
+@router.post(
+    "/{user_id}/projects/{project_id}/notifications/mark-all-read",
+    summary="Mark all notifications as read for a user in a project",
+)
 def mark_all_notifications_read_router(user_id: int, project_id: int):
     try:
         mark_all_notifications_read(user_id, project_id)
@@ -109,7 +112,8 @@ def mark_all_notifications_read_router(user_id: int, project_id: int):
 
 
 @router.get(
-    "/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks/{assignment_feedback_id}"
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks/{assignment_feedback_id}",
+    summary="Get assignment feedback by ID for a user in a project and task",
 )
 def get_feedback_by_id_router(
     user_id: int, project_id: int, task_id: int, assignment_feedback_id: int

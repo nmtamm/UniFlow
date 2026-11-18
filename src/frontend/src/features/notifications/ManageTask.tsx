@@ -72,7 +72,6 @@ export function ManageTask({
   const { task, feedback } = data;
   const isAssignee = task.assigneeId === user_id;
   const isManager = isManagerOf(roles, task.projectId, user_id);
-  console.log("Manager?", isManager)
   const taskDivisionFeedback = divisionFeedback.filter(
     (f) => f.taskId === task.id
   );
@@ -88,7 +87,6 @@ export function ManageTask({
   const myFeedback = feedback.filter((f) => f.fromId === user_id);
   const visibleFeedback = isManager ? feedback : myFeedback;
   const hasOpen = myFeedback.some((f) => f.status === 'open');
-  console.log("Assignee:", assignee)
 
   return (
     <div className="manage-layout">

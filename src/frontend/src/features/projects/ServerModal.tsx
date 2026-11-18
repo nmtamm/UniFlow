@@ -13,7 +13,6 @@ interface ServerModalProps {
 async function addBot(selectedServerId: string) {
     try {
         const url = await addDiscordBot('discord', selectedServerId);
-        console.log('Bot invitation URL:', url);
         if (url) {
             window.location.href = url;
         } else {
@@ -31,7 +30,6 @@ export function ServerModal({
 }: ServerModalProps) {
     const [selectedServer, setSelectedServer] = useState<Server | null>(null);
     const session = useSession();
-    console.log('Session in ServerModal:', session);
     const user_id = session?.session?.member.id;
 
     if (!user_id) {
@@ -41,7 +39,6 @@ export function ServerModal({
         queryKey: ['discord', 'servers'],
         queryFn: () => discordServers(user_id),
     });
-    console.log('Selected Server', selectedServer?.id, selectedServer?.name)
     async function handleClose() {
         onClose();
         setSelectedServer(null);

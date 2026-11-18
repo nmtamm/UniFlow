@@ -6,7 +6,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from ..database.schema import ExtractedTaskItem
+from ..schemas.task import ExtractedTaskItem
 
 logger = logging.getLogger(__name__)
 

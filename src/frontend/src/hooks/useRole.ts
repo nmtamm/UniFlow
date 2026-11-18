@@ -28,7 +28,7 @@ export function useRole() {
 
   const { data: roleData, isLoading } = useQuery({
     queryKey: ['projectRole', user_id, numericProjectId],
-    queryFn: () => api.projects.listProjectRoles(user_id, numericProjectId),
+    queryFn: () => api.projects.getProjectRole(user_id, numericProjectId),
     enabled: !isAll && !Number.isNaN(user_id) && !Number.isNaN(numericProjectId),
   });
 

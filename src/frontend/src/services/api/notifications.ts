@@ -22,7 +22,6 @@ export async function listNotifications(user_id: number): Promise<AppNotificatio
 }
 
 export async function markAllRead(user_id: number, project_id: number): Promise<any> {
-  console.log(`Marking all notifications as read for user ${user_id} and project ${project_id}`);
   const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/notifications/mark-all-read`);
   if (!response.data.success)
     throw new Error('Failed to mark all notifications as read');

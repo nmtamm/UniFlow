@@ -14,7 +14,7 @@ function useSignedInId(): number {
 }
 
 export function useProjectRoles(user_id: number, project_id: number) {
-  return useQuery({ queryKey: queryKeys.projectRoles, queryFn: () => api.projects.listProjectRoles(user_id, project_id) });
+  return useQuery({ queryKey: queryKeys.projectRoles, queryFn: () => api.projects.getProjectRole(user_id, project_id) });
 }
 
 /** Cards for the signed-in person in the current project scope. */

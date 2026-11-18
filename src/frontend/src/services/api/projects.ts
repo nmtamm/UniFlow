@@ -57,8 +57,8 @@ export async function listProjectMembers(user_id: number, project_id: number): P
 }
 
 /** Member roles per project. */
-export async function listProjectRoles(user_id: number, project_id: number): Promise<any> {
-  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/roles`);
+export async function getProjectRole(user_id: number, project_id: number): Promise<any> {
+  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/role`);
   return response.data;
 }
 
@@ -81,9 +81,6 @@ export async function discordLogin(user_id: number): Promise<string | undefined>
     const response = await axios.post(`${API_URL}/discord/login`, {
       user_id: user_id,
     });
-    console.log('discordLogin response:', response.data);
-    console.log('Discord URL:', response.data.url);
-
     return response.data.url;
   } catch (error) {
     console.error('Discord login error:', error);
@@ -94,7 +91,6 @@ export async function discordLogin(user_id: number): Promise<string | undefined>
 export async function discordServers(user_id: number): Promise<any> {
   try {
     const response = await axios.get(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
-    console.log('discordServers response:', response.data);
     return response.data.servers;
   }
   catch (error) {
@@ -106,17 +102,13 @@ export async function discordServers(user_id: number): Promise<any> {
 export async function addDiscordBot(type: string, serverId: string): Promise<any> {
   if (type === 'discord') {
     const response = await axios.post(`${API_URL}/discord/servers/${serverId}`);
-    console.log('discordMembers response:', response.data);
     return response.data.url
   }
   return undefined;
 }
 
 export async function discordMembers(type: string, serverId: string): Promise<any> {
-  if (type === 'discord') {
-    console.log('Fetching members for server:', serverId);
-    const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
-    console.log('discordMembers response:', response.data);
+  if (type === 'discord') {    const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
     return response.data.members;
   }
 }
@@ -131,7 +123,6 @@ export async function queryUsername(username: string): Promise<any> {
         }
       }
     );
-    console.log('queryUsername response:', response.data);
     return response.data;
   }
   catch (error) {
@@ -158,8 +149,6 @@ export async function addProject(
         },
       }
     );
-
-    console.log('addProject response:', response.data);
     return response.data;
   } catch (error) {
     console.error('addProject error:', error);
@@ -170,7 +159,6 @@ export async function addProject(
 export async function getRoles(): Promise<any> {
   try {
     const response = await axios.get(`${API_URL}/roles`);
-    console.log('getRoles response:', response.data);
     return respond(response.data.roles);
   }
   catch (error) {
@@ -182,7 +170,6 @@ export async function getRoles(): Promise<any> {
 export async function addTelegramBot(user_id: number): Promise<any> {
   try {
     const response = await axios.post(`${API_URL}/telegram/addbot`, { id: user_id });
-    console.log('addTelegramBot response:', response.data);
     return response.data.url;
   } catch (error) {
     console.error('addTelegramBot error:', error);
@@ -192,11 +179,9 @@ export async function addTelegramBot(user_id: number): Promise<any> {
 
 export async function telegramGroup(botToken: string): Promise<any> {
   try {
-    console.log('Fetching Telegram group with bot token:', botToken);
     const response = await axios.get(`${API_URL}/telegram/members`, {
       params: { payload: botToken }
     });
-    console.log('group response:', response.data);
     return response.data.group;
   } catch (error) {
     console.error('group error:', error);
@@ -217,7 +202,6 @@ export async function clearTempDiscordServers(user_id: number): Promise<any> {
 export async function clearTempTelegramGroups(chat_id: string): Promise<any> {
   try {
     const response = await axios.delete(`${API_URL}/telegram/messages`, { params: { chat_id: chat_id } });
-    console.log('clearTempTelegramGroups response:', response.data);
     return response.data;
   } catch (error) {
     console.error('clearTempTelegramGroups error:', error);

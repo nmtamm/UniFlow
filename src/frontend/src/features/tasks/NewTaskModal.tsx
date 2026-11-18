@@ -37,7 +37,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
 
   const { data: projectRole } = useQuery({
     queryKey: queryKeys.projectRoles,
-    queryFn: () => api.projects.listProjectRoles(user_id, Number(scope)), // Make sure () is included to invoke it
+    queryFn: () => api.projects.getProjectRole(user_id, Number(scope)), // Make sure () is included to invoke it
   });
 
   const { data: allMembers = [] } = useMembers();

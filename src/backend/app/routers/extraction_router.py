@@ -3,14 +3,13 @@ from typing import Annotated, Any, Dict, List, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Query, status
 
-from ..database.schema import BatchSaveTasksRequest
+from ..schemas.task import BatchSaveTasksRequest
 from ..schemas.extraction import ExtractionRequest, ExtractionResponse
 from ..services.extraction_repository import ExtractionError, ExtractionRepository
 from ..services.extraction_services import (
     ExtractionError as ServiceExtractionError,
     ExtractionService,
 )
-
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Task Extraction"])
@@ -30,14 +29,18 @@ def get_extraction_repository() -> ExtractionRepository:
     "/extract",
     response_model=ExtractionResponse,
     responses={
-        400: {"description": "Project has no extraction purposes or invalid configuration"},
+        400: {
+            "description": "Project has no extraction purposes or invalid configuration"
+        },
         401: {"description": "Authentication required"},
         403: {"description": "Manager/channel administration access required"},
         404: {"description": "Channel or linked project not found"},
         409: {"description": "Conflicting extraction request"},
         413: {"description": "Message window exceeds the integration limit"},
         429: {"description": "Extraction provider rate limit exceeded"},
-        502: {"description": "Extraction pipeline failed or returned invalid candidates"},
+        502: {
+            "description": "Extraction pipeline failed or returned invalid candidates"
+        },
         503: {"description": "Extraction integration is not connected or unavailable"},
         504: {"description": "Extraction pipeline timed out"},
     },
@@ -50,7 +53,11 @@ def extract_tasks(
     try:
         return service.extract(request)
     except (ExtractionError, ServiceExtractionError) as exc:
-        headers = {"Retry-After": str(exc.retry_after)} if exc.retry_after is not None else None
+        headers = (
+            {"Retry-After": str(exc.retry_after)}
+            if exc.retry_after is not None
+            else None
+        )
         raise HTTPException(exc.status_code, exc.detail, headers=headers) from exc
     except Exception as exc:
         logger.exception("Task extraction request failed")
@@ -93,7 +100,9 @@ def save_extracted_tasks_endpoint(
 )
 def accept_extracted_task_endpoint(
     task_id: int,
-    user_id: Optional[int] = Query(None, description="ID của người dùng nhận task để kiểm tra quyền"),
+    user_id: Optional[int] = Query(
+        None, description="ID của người dùng nhận task để kiểm tra quyền"
+    ),
     repo: Annotated[ExtractionRepository, Depends(get_extraction_repository)] = None,
 ):
     """
@@ -122,7 +131,9 @@ def accept_extracted_task_endpoint(
 )
 def get_extracted_tasks_endpoint(
     project_id: int,
-    status: Optional[str] = Query(None, description="Lọc theo trạng thái, ví dụ: 'pending-accept', 'to-do'"),
+    status: Optional[str] = Query(
+        None, description="Lọc theo trạng thái, ví dụ: 'pending-accept', 'to-do'"
+    ),
     repo: Annotated[ExtractionRepository, Depends(get_extraction_repository)] = None,
 ):
     """Truy vấn danh sách công việc thuộc một dự án (kèm tài nguyên đính kèm)."""

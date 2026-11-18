@@ -79,3 +79,26 @@ class EditTaskRequest(BaseModel):
     feedback: AssignmentFeedbackResponse | None = Field(
         None, description="Optional feedback data associated with the task"
     )
+
+
+class ExtractedTaskItem(BaseModel):
+    title: str = Field(..., description="Title of the task")
+    description: str | None = Field(None, description="Description of the task")
+    user_id: int | None = Field(None, description="ID of the user assigned to the task")
+    user_name: str | None = Field(
+        None, description="Name of the user assigned to the task"
+    )
+    due_date: str | None = Field(None, description="Due date of the task")
+    resources: list[str] = Field(
+        default_factory=list,
+        description="List of resource URLs associated with the task",
+    )
+
+
+class BatchSaveTasksRequest(BaseModel):
+    project_id: int = Field(
+        ..., description="ID of the project to which the tasks belong"
+    )
+    tasks: list[ExtractedTaskItem] = Field(
+        ..., description="List of tasks to be saved in batch"
+    )
