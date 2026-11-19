@@ -22,6 +22,7 @@ from .routers import telegram_router
 from .routers import summary_router
 from .routers import extraction_router
 from .routers import manual_task_router
+from .routers import personal_task_router
 from .routers import task_router
 from .routers import project_router
 
@@ -69,6 +70,7 @@ app.include_router(telegram_router.router, prefix="/api")
 app.include_router(summary_router.router, prefix="/api")
 app.include_router(extraction_router.router, prefix="/api")
 app.include_router(manual_task_router.router, prefix="/api")
+app.include_router(personal_task_router.router, prefix="/api")
 app.include_router(task_router.router, prefix="/api")
 app.include_router(project_router.router, prefix="/api")
 
