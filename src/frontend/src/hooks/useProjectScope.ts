@@ -17,10 +17,10 @@ export interface ProjectScopeValue {
   label: string;
 }
 
-export function useProjectScope(): ProjectScopeValue {
-  const { data: projects = [] } = useQuery({
+export function useProjectScope(userId?: string | number): ProjectScopeValue {
+  const { data: projects = [] } = useQuery<Project[]>({
     queryKey: queryKeys.projects,
-    queryFn: api.projects.listProjects,
+    queryFn: () => api.projects.listProjects(userId !== undefined && userId !== '' ? (typeof userId === 'number' ? userId : Number(userId) || 1) : undefined),
   });
   const chosen = useProjectScopeStore((s) => s.chosenScope);
   const setScope = useProjectScopeStore((s) => s.setScope);

@@ -160,20 +160,20 @@ function AllocationView() {
         {proposals.map((task) => (
           <div key={task.id} className="proposal-row">
             <div>
-              <div style={{ fontWeight: 700, fontSize: 13 }}>{task.title}</div>
+              <div style={{ fontWeight: 700, fontSize: 13 }}>{task.title || task.description}</div>
               <div className="text-muted" style={{ fontSize: 11 }}>
-                Rationale: {task.rationale}
+                Rationale: {task.rationale || 'Suggested based on team focus'}
               </div>
             </div>
             <select
-              aria-label={`Assignee for ${task.title}`}
+              aria-label={`Assignee for ${task.title || task.description}`}
               value={task.assigneeId ?? ''}
               onChange={(e) =>
                 setAssignee.mutate({ id: task.id, assigneeId: e.target.value || null })
               }
             >
               <option value="">Unassigned</option>
-              {task.candidates.map((c) => (
+              {(task.candidates || []).map((c) => (
                 <option key={c.memberId} value={c.memberId}>
                   {memberOf(c.memberId)?.name} ({c.fit}% fit)
                 </option>

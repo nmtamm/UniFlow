@@ -1,6 +1,6 @@
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import type { Role, SocialAccount, ProjectMember, BackendRole } from '@/types';
+import type { SocialAccount, ProjectMember, BackendRole } from '@/types';
 import { addProject } from '@/services/api/projects';
 
 interface RoleReviewModalProps {
@@ -11,7 +11,7 @@ interface RoleReviewModalProps {
     usernames: Record<string, string>;
     roles: Record<string, BackendRole>;
     onBack: () => void;
-    onConfirm: () => void;
+    onConfirm?: () => void;
     onComplete: () => void;
 }
 
@@ -39,7 +39,6 @@ export function RoleReviewModal({
     usernames,
     roles,
     onBack,
-    onConfirm,
     onComplete,
 }: RoleReviewModalProps) {
     const refined_serverID = serverID.toString();

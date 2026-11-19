@@ -1,15 +1,11 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, queryKeys } from '@/services/api';
-import type { Member, Role } from '@/types';
+import { api } from '@/services/api';
 import { useProjectScope } from './useProjectScope';
 import { useSession } from './useSession';
 
 export interface RoleInfo {
-  role: Role;
   isManager: boolean;
-  isMember: boolean;
-  /** The signed-in person. */
-  member: Member;
+  project_id: string;
 }
 
 /**
@@ -17,32 +13,33 @@ export interface RoleInfo {
  * instead of having separate manager and member versions. Only valid inside signed-in routes.
  * Scope-aware: a user can be a manager in one project and a member in another.
  */
-export function useRole(): RoleInfo {
+
+export function useRole() {
   const { session } = useSession();
   if (!session) throw new Error('useRole requires a signed-in session');
 
-  const { scope } = useProjectScope();
-  const { data: projectRoles = {} } = useQuery({
-    queryKey: queryKeys.projectRoles,
-    queryFn: api.projects.listProjectRoles,
+  const user_id = session.member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const numericUserId = Number(clean_user_id);
+
+  const { scope, isAll } = useProjectScope(clean_user_id || '');
+  const numericProjectId = Number(scope);
+
+  const { data: roleData, isLoading } = useQuery({
+    queryKey: ['projectRole', numericUserId, numericProjectId],
+    queryFn: () => api.projects.listProjectRoles(numericUserId, numericProjectId),
+    enabled: !isAll && !Number.isNaN(numericUserId) && !Number.isNaN(numericProjectId),
   });
 
-  const memberId = session.member.id;
-  let role: Role;
-
-  if (scope !== 'ALL') {
-    role = projectRoles[scope]?.[memberId] ?? session.role;
-  } else {
-    const isManagerInAny = Object.values(projectRoles).some(
-      (roles) => roles[memberId] === 'manager',
-    );
-    role = isManagerInAny ? 'manager' : session.role;
-  }
+  // Handles both raw string ("manager") and object ({ role: "manager" }) responses
+  const roleString = typeof roleData === 'string' ? roleData : (roleData?.role ?? '');
+  const isManager = roleString.toLowerCase() === 'manager';
 
   return {
-    role,
-    isManager: role === 'manager',
-    isMember: role === 'member',
+    isManager,
+    isLoading,
+    project_id: scope,
     member: session.member,
+    role: roleString,
   };
 }

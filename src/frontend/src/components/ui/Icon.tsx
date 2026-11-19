@@ -37,6 +37,7 @@ import {
   Plus,
   RefreshCw,
   RotateCcw,
+  Server,
   ShieldAlert,
   ShieldCheck,
   Sparkles,
@@ -44,6 +45,7 @@ import {
   Trash2,
   UserCheck,
   UserRound,
+  Users,
   X,
 } from 'lucide-react';
 
@@ -140,6 +142,8 @@ const ICON_MAP = {
   key: KeyRound,
   shieldCheck: ShieldCheck,
   user: UserRound,
+  users: Users,
+  server: Server,
 } as const satisfies Record<string, React.ComponentType<LucideProps>>;
 
 export type IconName = keyof typeof ICON_MAP;

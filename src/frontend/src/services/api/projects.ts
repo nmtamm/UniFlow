@@ -6,18 +6,42 @@ import type {
   Member,
   Project,
   ProjectId,
-  Role,
 } from '@/types';
 import { fail, respond } from './client';
-import { pushNotification } from './notifications';
 import axios from 'axios';
-import type { ProjectMember } from '@/types';
+import type { ProjectMember, Tone } from '@/types';
+
+const TONES: Tone[] = ['klein', 'purple', 'green', 'amber', 'red', 'ink', 'ghost'];
+
+function getRandomTone(): Tone {
+  const randomIndex = Math.floor(Math.random() * TONES.length);
+  return TONES[randomIndex];
+}
+
 const API_URL = 'http://localhost:8000/api';
 
 const CRAWL_COUNTS: Record<CrawlRequest['window'], number> = { '7d': 148, '24h': 36, all: 412 };
 
-export function listProjects(): Promise<Project[]> {
-  return respond(db.projects);
+export async function listProjects(user_id?: number): Promise<Project[]> {
+  try {
+    const id = user_id ?? 1;
+    const response = await axios.get(`${API_URL}/${id}/projects`);
+    console.log('listProjects response:', response.data);
+    const refined_projects = response.data.map((project: any) => ({
+      id: project.id,
+      name: project.name,
+      shortName: project.name,
+      platform: project.platform,
+      channel: "",
+      description: "",
+      purposes: project.purposes || [],
+      tone: getRandomTone(), // Choose a random tone or set a default value
+    }));
+    return refined_projects;
+  } catch (err) {
+    console.warn('Backend unavailable, falling back to mock projects');
+    return respond(db.projects);
+  }
 }
 
 export function listMembers(): Promise<Member[]> {
@@ -30,7 +54,16 @@ export function listProjectMembers(): Promise<Record<ProjectId, string[]>> {
 }
 
 /** Member roles per project. */
-export function listProjectRoles(): Promise<Record<ProjectId, Record<string, Role>>> {
+export async function listProjectRoles(user_id?: number, project_id?: number): Promise<any> {
+  if (user_id !== undefined && project_id !== undefined) {
+    try {
+      const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/role`);
+      console.log('listProjectRoles response:', response.data);
+      return response.data;
+    } catch (err) {
+      return 'manager';
+    }
+  }
   return respond(db.projectRoles);
 }
 

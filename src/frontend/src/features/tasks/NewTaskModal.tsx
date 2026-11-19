@@ -25,15 +25,17 @@ interface NewTaskModalProps {
  */
 export function NewTaskModal({ onClose }: NewTaskModalProps) {
   const { isManager, member, role } = useRole();
-  const { activeProject, projects, isAll } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { activeProject, projects, isAll, scope } = useProjectScope(clean_user_id || '');
   const memberOf = useMemberLookup();
   const showToast = useToast();
   const { create } = useTaskActions();
   const { data: allTasks = [] } = useTasks();
 
-  const { data: projectRoles = {} } = useQuery({
+  const { data: projectRole } = useQuery({
     queryKey: queryKeys.projectRoles,
-    queryFn: api.projects.listProjectRoles,
+    queryFn: () => api.projects.listProjectRoles(Number(clean_user_id), Number(scope)), // Make sure () is included to invoke it
   });
 
   const { data: allMembers = [] } = useMembers();
@@ -50,13 +52,13 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
 
   // Specific role authorization check for the targeted project (Scenario 7 / UC 2.7 Alternative 2)
   const isManagerOf = useCallback(
-    (id: ProjectId) => {
-      if (projectRoles[id]?.[member.id]) {
-        return projectRoles[id][member.id] === 'manager';
+    (_id: ProjectId) => {
+      if (projectRole) {
+        return projectRole === 'manager';
       }
       return isAll ? isManager : role === 'manager';
     },
-    [projectRoles, member.id, isAll, isManager, role],
+    [projectRole, isAll, isManager, role],
   );
   const isManagerOfTarget = useMemo(() => isManagerOf(projectId), [isManagerOf, projectId]);
 

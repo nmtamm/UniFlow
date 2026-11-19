@@ -1,5 +1,5 @@
 import { Topbar } from '@/components/layout';
-import { ExtractedTaskList, ExtractionDemoBar, ExtractTasksButton } from '@/features/extraction';
+import { ExtractedTaskList, ExtractTasksButton, ExtractionDemoBar } from '@/features/extraction';
 
 export function ExtractionPage() {
   return (

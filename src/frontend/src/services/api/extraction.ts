@@ -10,9 +10,32 @@ import type {
 } from '@/types';
 import { fail, respond } from './client';
 import { notifyTaskConfirmed, notifyTaskPromoted } from './inbox';
+const API_URL = 'http://localhost:8000/api';
+import axios from 'axios';
 
-export function listExtractedTasks(): Promise<ExtractedTask[]> {
-  return respond(db.extractedTasks);
+export async function listExtractedTasks(project_id?: number): Promise<ExtractedTask[]> {
+  try {
+    const id = project_id ?? 1;
+    const response = await axios.get(`${API_URL}/task/auto-extract/${id}`);
+    console.log('listExtractedTasks response:', response.data);
+    const refined_response = response.data.map((task: any) => ({
+      id: task.id,
+      projectId: task.project_id,
+      title: task.title || task.description || `Task #${task.id}`,
+      description: task.description,
+      assigneeId: task.user_id,
+      dueDate: task.due_date,
+      confirmed: false,
+      memberReady: false,
+      purpose_id: task.purpose_id,
+      sprint_id: task.sprint_id,
+    }));
+    console.log('refined_response:', refined_response);
+    return refined_response;
+  } catch (error) {
+    console.warn('Backend unavailable, falling back to mock extracted tasks');
+    return respond(db.extractedTasks);
+  }
 }
 
 export function listSummaries(): Promise<Record<ProjectId, ConversationSummary>> {
@@ -37,15 +60,15 @@ export function updateSummarySettings(
   return respond(settings);
 }
 
-function findTask(id: string): ExtractedTask | undefined {
-  return db.extractedTasks.find((t) => t.id === id);
+function findTask(id: number | string): ExtractedTask | undefined {
+  return db.extractedTasks.find((task) => String(task.id) === String(id));
 }
 
 function promoteToBoard(ext: ExtractedTask) {
   const newTask: Task = {
     id: `TASK-${Date.now().toString().slice(-4)}`,
     projectId: ext.projectId,
-    title: ext.title,
+    title: ext.title || ext.description,
     description: ext.description,
     assigneeId: ext.assigneeId ?? 'u_tam',
     status: 'todo',
@@ -57,11 +80,11 @@ function promoteToBoard(ext: ExtractedTask) {
     childId: null,
   };
   db.tasks.unshift(newTask);
-  notifyTaskPromoted(ext.id, newTask.id);
+  notifyTaskPromoted(String(ext.id), newTask.id);
 }
 
 export function setExtractedAssignee(
-  id: string,
+  id: number | string,
   assigneeId: string | null,
 ): Promise<ExtractedTask> {
   const task = findTask(id);
@@ -70,13 +93,13 @@ export function setExtractedAssignee(
   return respond(task);
 }
 
-export function setExtractedConfirmed(id: string, confirmed: boolean): Promise<ExtractedTask> {
+export function setExtractedConfirmed(id: number | string, confirmed: boolean): Promise<ExtractedTask> {
   const task = findTask(id);
   if (!task) return fail('Extracted task not found.');
   task.confirmed = confirmed;
   if (confirmed) notifyTaskConfirmed(task);
   if (confirmed && task.memberReady) {
-    const idx = db.extractedTasks.findIndex((t) => t.id === id);
+    const idx = db.extractedTasks.findIndex((t) => String(t.id) === String(id));
     if (idx !== -1) {
       promoteToBoard(task);
       db.extractedTasks.splice(idx, 1);
@@ -93,7 +116,7 @@ export function confirmAllExtracted(projectIds: ProjectId[]): Promise<number> {
   });
   const readyAndConfirmed = db.extractedTasks.filter((t) => t.confirmed && t.memberReady);
   for (const rc of readyAndConfirmed) {
-    const idx = db.extractedTasks.findIndex((t) => t.id === rc.id);
+    const idx = db.extractedTasks.findIndex((t) => String(t.id) === String(rc.id));
     if (idx !== -1) {
       promoteToBoard(rc);
       db.extractedTasks.splice(idx, 1);
@@ -102,20 +125,23 @@ export function confirmAllExtracted(projectIds: ProjectId[]): Promise<number> {
   return respond(pending.length);
 }
 
-/** Assigns every extracted task in scope to the member the AI ranked highest. */
-export function autoAssignExtracted(projectIds: ProjectId[]): Promise<void> {
+export function autoAssignExtracted(projectIds?: ProjectId[]): Promise<void> {
   for (const task of db.extractedTasks) {
-    if (projectIds.includes(task.projectId)) task.assigneeId = task.recommendedAssigneeId;
+    if (!projectIds || projectIds.includes(task.projectId)) {
+      if (task.recommendedAssigneeId) {
+        task.assigneeId = task.recommendedAssigneeId;
+      }
+    }
   }
   return respond(undefined);
 }
 
-export function setMemberReady(id: string, ready: boolean): Promise<ExtractedTask> {
+export function setMemberReady(id: number | string, ready: boolean): Promise<ExtractedTask> {
   const task = findTask(id);
   if (!task) return fail('Extracted task not found.');
   task.memberReady = ready;
   if (task.confirmed && ready) {
-    const idx = db.extractedTasks.findIndex((t) => t.id === id);
+    const idx = db.extractedTasks.findIndex((t) => String(t.id) === String(id));
     if (idx !== -1) {
       promoteToBoard(task);
       db.extractedTasks.splice(idx, 1);
@@ -124,7 +150,7 @@ export function setMemberReady(id: string, ready: boolean): Promise<ExtractedTas
   return respond(task);
 }
 
-export function setExtractedDueDate(id: string, dueDate: string | null): Promise<ExtractedTask> {
+export function setExtractedDueDate(id: number | string, dueDate: string | null): Promise<ExtractedTask> {
   const task = findTask(id);
   if (!task) return fail('Extracted task not found.');
   task.dueDate = dueDate;
@@ -132,7 +158,7 @@ export function setExtractedDueDate(id: string, dueDate: string | null): Promise
 }
 
 export interface UpdateExtractedTaskInput {
-  id: string;
+  id: number | string;
   title?: string;
   description?: string;
   assigneeId?: string | null;
@@ -140,15 +166,13 @@ export interface UpdateExtractedTaskInput {
 }
 
 export function updateExtractedTask(
-  id: string,
+  id: number | string,
   updates: Partial<Pick<ExtractedTask, 'title' | 'description' | 'assigneeId' | 'dueDate'>>,
 ): Promise<ExtractedTask> {
   const task = findTask(id);
   if (!task) return fail('Extracted task not found.');
   if (updates.title !== undefined) {
-    const trimmed = updates.title.trim();
-    if (!trimmed) return fail('Task title cannot be empty.');
-    task.title = trimmed;
+    task.title = updates.title.trim();
   }
   if (updates.description !== undefined) {
     task.description = updates.description.trim();
@@ -162,8 +186,8 @@ export function updateExtractedTask(
   return respond(task);
 }
 
-export function discardExtractedTask(id: string): Promise<void> {
-  const idx = db.extractedTasks.findIndex((t) => t.id === id);
+export function discardExtractedTask(id: number | string): Promise<void> {
+  const idx = db.extractedTasks.findIndex((t) => String(t.id) === String(id));
   if (idx !== -1) {
     db.extractedTasks.splice(idx, 1);
   }
@@ -175,200 +199,147 @@ export type Scenario6Key = 'flow_a' | 'alt_1' | 'alt_2';
 export const SCENARIO_6_PRESETS: Record<Scenario6Key, ExtractedTask[]> = {
   flow_a: [
     {
-      id: 'ext-1',
+      id: 1,
       projectId: 'CS300_Project',
-      title: 'Write User Interview section in PA0 report',
+      title: 'Synthesize student interview findings for Section 3.2',
       description:
         'Summarize key findings from the 5 student interviews in Section 3.2 of the Overleaf report.',
       assigneeId: 'u_phat',
-      recommendedAssigneeId: 'u_phat',
-      fitScore: 98,
       dueDate: '2026-10-17',
-      rationale: 'Highest qualitative research & interview synthesis score (98%).',
-      candidates: [
-        { memberId: 'u_phat', fit: 98 },
-        { memberId: 'u_anh', fit: 82 },
-        { memberId: 'u_tam', fit: 76 },
-      ],
       confirmed: false,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-2',
+      id: 2,
       projectId: 'CS300_Project',
-      title: 'Review interactive prototype HTML draft',
+      title: 'Review UI responsiveness and Kanban navigation flow',
       description:
         'Check layout responsiveness, navigation flow, and task board columns across desktop and tablet.',
       assigneeId: 'u_anh',
-      recommendedAssigneeId: 'u_anh',
-      fitScore: 94,
       dueDate: '2026-10-17',
-      rationale: 'Tuan Anh leads UI verification and accessibility checks (94%).',
-      candidates: [
-        { memberId: 'u_anh', fit: 94 },
-        { memberId: 'u_chuong', fit: 88 },
-      ],
       confirmed: false,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-3',
+      id: 3,
       projectId: 'CS300_Project',
-      title: 'Design task extraction prompt for Gemini and Qwen',
+      title: 'Formalize structured JSON extraction schema prompt',
       description:
         'Define strict JSON schema prompt for extracting task titles, descriptions, assignees, and deadlines.',
       assigneeId: 'u_anh',
-      recommendedAssigneeId: 'u_anh',
-      fitScore: 95,
       dueDate: '2026-10-18',
-      rationale: 'Directly volunteered in #general and owns prompt schema testing.',
-      candidates: [
-        { memberId: 'u_anh', fit: 95 },
-        { memberId: 'u_tam', fit: 91 },
-      ],
       confirmed: false,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-4',
+      id: 4,
       projectId: 'CS300_Project',
       title: 'Set up PA1 sprint board & repository secrets',
       description:
         'Configure the 4-stage workflow board and add the Discord and Telegram bot tokens to the repository secrets.',
       assigneeId: 'u_hau',
-      recommendedAssigneeId: 'u_hau',
-      fitScore: 95,
       dueDate: '2026-10-18',
-      rationale: 'Owns repository setup and DevOps secret handling.',
-      candidates: [
-        { memberId: 'u_hau', fit: 95 },
-        { memberId: 'u_chuong', fit: 80 },
-      ],
       confirmed: true,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-5',
+      id: 5,
       projectId: 'CS300_Project',
       title: 'Benchmark Qwen2.5-7B on task extraction dataset',
       description:
         'Compare JSON validity and latency of local Qwen2.5-7B against Gemini 1.5 Flash.',
       assigneeId: 'u_tam',
-      recommendedAssigneeId: 'u_tam',
-      fitScore: 96,
       dueDate: '2026-10-20',
-      rationale: 'Leads local LLM evaluation for the project.',
-      candidates: [
-        { memberId: 'u_tam', fit: 96 },
-        { memberId: 'u_anh', fit: 85 },
-      ],
       confirmed: true,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-lab-1',
+      id: 6,
       projectId: 'AI_Research_Lab',
       title: 'Curate Vietnamese dialogue dataset for fine-tuning',
       description: 'Clean and tokenize 2,500 group chat threads from Telegram for LLM evaluation.',
       assigneeId: 'u_tam',
-      recommendedAssigneeId: 'u_tam',
-      fitScore: 97,
       dueDate: '2026-10-18',
-      rationale: 'Tam leads data curation and tokenization benchmarks in AI Research Lab.',
-      candidates: [
-        { memberId: 'u_tam', fit: 97 },
-        { memberId: 'u_anh', fit: 84 },
-      ],
       confirmed: true,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-lab-2',
+      id: 7,
       projectId: 'AI_Research_Lab',
       title: 'Benchmark Colab ngrok tunnel latency for local Qwen inference',
       description:
         'Profile response times and request queue drops across 50 concurrent JSON extractions.',
       assigneeId: 'u_tam',
-      recommendedAssigneeId: 'u_tam',
-      fitScore: 94,
       dueDate: '2026-10-22',
-      rationale: 'Experienced with local endpoint tunnel setup and latency testing.',
-      candidates: [{ memberId: 'u_tam', fit: 94 }],
       confirmed: true,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
   ],
   alt_1: [
     {
-      id: 'ext-ambig-1',
+      id: 8,
       projectId: 'CS300_Project',
-      title: 'Refactor Discord webhook parser for multiline payloads',
+      title: 'Patch multiline webhook JSON parser',
       description:
         'Webhook parser throws intermittent JSON decoding error on multiline payload. Needs urgent patch.',
       assigneeId: null,
-      recommendedAssigneeId: 'u_hau',
-      fitScore: 88,
       dueDate: '2026-10-19',
-      rationale: 'Discussed in #general without explicit @mention. Candidate match 88%.',
-      candidates: [
-        { memberId: 'u_hau', fit: 88 },
-        { memberId: 'u_anh', fit: 74 },
-      ],
       confirmed: false,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-ambig-2',
+      id: 9,
       projectId: 'CS300_Project',
-      title: 'Draft OpenAPI specification for task extraction endpoints',
+      title: 'Document OpenAPI schema and sample cURL requests',
       description:
         'Document OpenAPI schema endpoints and sample cURL requests for backend developers.',
       assigneeId: 'u_anh',
-      recommendedAssigneeId: 'u_anh',
-      fitScore: 92,
       dueDate: null,
-      rationale: 'Tuan Anh agreed in chat, but no due date was specified in conversation.',
-      candidates: [
-        { memberId: 'u_anh', fit: 92 },
-        { memberId: 'u_chuong', fit: 80 },
-      ],
       confirmed: false,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-ambig-3',
+      id: 10,
       projectId: 'CS300_Project',
-      title: 'Verify tailscale subnet route for SQL Server testbed',
+      title: 'Resolve staging database gateway timeout',
       description:
         'Ensure local test runners can reach the private staging database without gateway timeout.',
       assigneeId: null,
-      recommendedAssigneeId: 'u_hau',
-      fitScore: 90,
       dueDate: null,
-      rationale: 'Chore raised during architecture sync without assigned owner or deadline.',
-      candidates: [
-        { memberId: 'u_hau', fit: 90 },
-        { memberId: 'u_tam', fit: 81 },
-      ],
       confirmed: false,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
     {
-      id: 'ext-lab-1',
+      id: 11,
       projectId: 'AI_Research_Lab',
       title: 'Curate Vietnamese dialogue dataset for fine-tuning',
       description: 'Clean and tokenize 2,500 group chat threads from Telegram for LLM evaluation.',
       assigneeId: 'u_tam',
-      recommendedAssigneeId: 'u_tam',
-      fitScore: 97,
       dueDate: '2026-10-18',
-      rationale: 'Tam leads data curation and tokenization benchmarks in AI Research Lab.',
-      candidates: [
-        { memberId: 'u_tam', fit: 97 },
-        { memberId: 'u_anh', fit: 84 },
-      ],
       confirmed: true,
       memberReady: false,
+      purpose_id: null,
+      sprint_id: null,
     },
   ],
   alt_2: [],
@@ -428,8 +399,8 @@ export function listFeedback(): Promise<DivisionFeedback[]> {
   return respond(db.divisionFeedback);
 }
 
-export function acceptFeedback(id: string): Promise<void> {
-  const item = db.divisionFeedback.find((f) => f.id === id);
+export function acceptFeedback(id: number | string): Promise<void> {
+  const item = db.divisionFeedback.find((f) => String(f.id) === String(id));
   if (item) item.status = 'adjustment_accepted';
   return respond(undefined);
 }
@@ -444,4 +415,13 @@ export function submitFeedback(memberId: string, note: string): Promise<Division
   };
   db.divisionFeedback.push(item);
   return respond(item);
+}
+
+export async function extractTaskRequest(server_id: number): Promise<any> {
+  const response = await axios.post(
+    `${API_URL}/task/auto-extract/${server_id}`
+  );
+
+  console.log('extractTaskRequest response:', response.data);
+  return response.data;
 }

@@ -82,20 +82,20 @@ export interface AssigneeCandidate {
 
 /** A task proposed by the extractor, waiting for the manager's review. */
 export interface ExtractedTask {
-  id: string;
-  projectId: ProjectId;
+  id: number | string;
+  projectId: string;
   title: string;
   description: string;
-  /** Null means unassigned; the review screen highlights it. */
   assigneeId: string | null;
-  recommendedAssigneeId: string;
-  fitScore: number;
-  /** Null means the chat stated no deadline; the review screen highlights it. */
+  recommendedAssigneeId?: string;
+  fitScore?: number;
   dueDate: string | null;
-  rationale: string;
-  candidates: AssigneeCandidate[];
+  rationale?: string;
+  candidates?: AssigneeCandidate[];
   confirmed: boolean;
   memberReady: boolean;
+  purpose_id?: number | null;
+  sprint_id?: number | null;
 }
 
 export type SummaryModel = 'Gemini 1.5 Flash' | 'Qwen2.5-7B';

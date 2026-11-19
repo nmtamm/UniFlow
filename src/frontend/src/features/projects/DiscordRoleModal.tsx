@@ -3,7 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import { discordMembers, getRoles, clearTempDiscordServers } from '@/services/api/projects';
-import type { Role, SocialAccount, BackendRole } from '@/types';
+import type { SocialAccount, BackendRole } from '@/types';
 import { UsernameSearch } from './UsernameSearch';
 import { RoleReviewModal } from './RoleReviewModal';
 import { useSession } from '@/hooks/useSession';
@@ -50,8 +50,6 @@ export function DiscordRoleModal({
     }
     const {
         data: availableRoles = [],
-        isLoading: isLoadingRoles,
-        error: rolesError,
     } = useQuery<BackendRole[]>({
         queryKey: ['roles'],
         queryFn: getRoles,

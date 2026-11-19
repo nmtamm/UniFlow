@@ -2,7 +2,6 @@ import { useState, type FormEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, PasswordInput } from '@/components/ui';
 import { api, type LoginInput } from '@/services/api';
-import { ForgotPasswordModal } from './ForgotPasswordModal';
 import { useSignIn } from './useSignIn';
 import { CheckUsernameModal } from './CheckUsernameModal';
 

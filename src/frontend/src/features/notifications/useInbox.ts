@@ -3,6 +3,7 @@ import { useMemo } from 'react';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { api, queryKeys, type SendFeedbackInput } from '@/services/api';
+import type { ProjectId, Role } from '@/types';
 import { type InboxFilter, isManagerOf, visibleInbox } from './logic';
 
 function useSignedInId(): string {
@@ -12,7 +13,10 @@ function useSignedInId(): string {
 }
 
 export function useProjectRoles() {
-  return useQuery({ queryKey: queryKeys.projectRoles, queryFn: api.projects.listProjectRoles });
+  return useQuery<Record<ProjectId, Record<string, Role>>>({
+    queryKey: queryKeys.projectRoles,
+    queryFn: () => api.projects.listProjectRoles(),
+  });
 }
 
 /** Cards for the signed-in person in the current project scope. */

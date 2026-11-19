@@ -8,10 +8,12 @@ import { pendingCount, visibleExtractedTasks } from './logic';
 
 export function useVisibleExtractedTasks() {
   const { role, member } = useRole();
-  const { projectIds } = useProjectScope();
+  const user_id = member.id;
+  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+  const { projectIds, scope } = useProjectScope(clean_user_id || '');
   const query = useQuery({
     queryKey: queryKeys.extractedTasks,
-    queryFn: api.extraction.listExtractedTasks,
+    queryFn: () => api.extraction.listExtractedTasks(Number(scope)),
   });
   const tasks = useMemo(
     () => visibleExtractedTasks(query.data ?? [], { role, memberId: member.id, projectIds }),
@@ -49,20 +51,24 @@ export function useExtractedTaskActions() {
   return {
     updateTask: useExtractionMutation(
       (v: {
-        id: string;
+        id: number | string;
         title?: string;
         description?: string;
         assigneeId?: string | null;
         dueDate?: string | null;
       }) => api.extraction.updateExtractedTask(v.id, v),
     ),
-    setAssignee: useExtractionMutation((v: { id: string; assigneeId: string | null }) =>
-      api.extraction.setExtractedAssignee(v.id, v.assigneeId),
+    setAssignee: useExtractionMutation(
+      (v: { id: number | string; assigneeId: string | null }) =>
+        api.extraction.setExtractedAssignee(v.id, v.assigneeId),
     ),
-    setDueDate: useExtractionMutation((v: { id: string; dueDate: string | null }) =>
-      api.extraction.setExtractedDueDate(v.id, v.dueDate),
+    setDueDate: useExtractionMutation(
+      (v: { id: number | string; dueDate: string | null }) =>
+        api.extraction.setExtractedDueDate(v.id, v.dueDate),
     ),
-    discardTask: useExtractionMutation((id: string) => api.extraction.discardExtractedTask(id)),
+    discardTask: useExtractionMutation((id: number | string) =>
+      api.extraction.discardExtractedTask(id),
+    ),
     setConfirmed: useExtractionMutation((task: ExtractedTask) =>
       api.extraction.setExtractedConfirmed(task.id, !task.confirmed),
     ),

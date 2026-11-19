@@ -65,6 +65,7 @@ export function ServerModal({
                             if (selectedServer) {
                                 sessionStorage.setItem('serverName', selectedServer.name ?? 'Unknown Server');
                                 sessionStorage.setItem('serverID', selectedServer.id);
+                                onSelect?.(selectedServer);
                                 addBot(selectedServer.id);
                             }
                         }}

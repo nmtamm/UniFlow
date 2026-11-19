@@ -48,7 +48,7 @@ type Found =
 
 /** An extracted task, a manual pending task, or the board task it was promoted to once both sides confirmed. */
 function findTask(taskId: string): Found | null {
-  const ext = db.extractedTasks.find((t) => t.id === taskId);
+  const ext = db.extractedTasks.find((t) => String(t.id) === String(taskId));
   if (ext) return { source: 'extraction', ext };
   const pending = db.pendingTasks?.find((t) => t.id === taskId);
   if (pending) return { source: 'pending', task: pending };
@@ -62,9 +62,9 @@ function toManaged(found: Found): ManagedTask {
   if (found.source === 'extraction') {
     const { ext } = found;
     return {
-      id: ext.id,
+      id: String(ext.id),
       projectId: ext.projectId,
-      title: ext.title,
+      title: ext.title || ext.description,
       description: ext.description,
       assigneeId: ext.assigneeId,
       dueDate: ext.dueDate,
@@ -115,7 +115,7 @@ function toManaged(found: Found): ManagedTask {
 
 function pushTaskItem(
   recipientId: string,
-  task: { id: string; projectId: ProjectId },
+  task: { id: string | number; projectId: ProjectId },
   event: TaskInboxEvent,
   actorId: string,
   note: string | null,
@@ -125,7 +125,7 @@ function pushTaskItem(
     kind: 'task',
     recipientId,
     projectId: task.projectId,
-    taskId: task.id,
+    taskId: String(task.id),
     event,
     actorId,
     note,
@@ -295,16 +295,16 @@ export function acceptTask(taskId: string): Promise<Task | ExtractedTask> {
     inTasks.status = 'todo';
     return respond(inTasks);
   }
-  const ext = db.extractedTasks.find((t) => t.id === taskId);
+  const ext = db.extractedTasks.find((t) => String(t.id) === String(taskId));
   if (ext) {
     ext.memberReady = true;
     if (ext.confirmed) {
-      const idx = db.extractedTasks.findIndex((t) => t.id === taskId);
+      const idx = db.extractedTasks.findIndex((t) => String(t.id) === String(taskId));
       if (idx !== -1) {
         const newTask: Task = {
           id: `TASK-${Date.now().toString().slice(-4)}`,
           projectId: ext.projectId,
-          title: ext.title,
+          title: ext.title || ext.description,
           description: ext.description,
           assigneeId: ext.assigneeId ?? 'u_tam',
           status: 'todo',
@@ -316,7 +316,7 @@ export function acceptTask(taskId: string): Promise<Task | ExtractedTask> {
           childId: null,
         };
         db.tasks.unshift(newTask);
-        notifyTaskPromoted(ext.id, newTask.id);
+        notifyTaskPromoted(String(ext.id), newTask.id);
         db.extractedTasks.splice(idx, 1);
       }
     }

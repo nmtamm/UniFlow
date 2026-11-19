@@ -1,8 +1,6 @@
 import { useState, type FormEvent } from 'react';
 import { Modal } from '@/components/modals';
-import { Button, PasswordInput } from '@/components/ui';
-import { useToast } from '@/hooks/useToast';
-import { api } from '@/services/api';
+import { Button } from '@/components/ui';
 import { checkUsernameExist } from '@/services/api/auth';
 import { ForgotPasswordModal } from './ForgotPasswordModal';
 
@@ -12,7 +10,6 @@ interface CheckUsernameModalProps {
 }
 
 export function CheckUsernameModal({ open, onClose }: CheckUsernameModalProps) {
-    const showToast = useToast();
     const [username, setUsername] = useState('');
     const [error, setError] = useState<string | null>(null);
     const [loading, setLoading] = useState(false);
