@@ -9,11 +9,13 @@ import { pendingCount, visibleExtractedTasks } from './logic';
 export function useVisibleExtractedTasks() {
   const { role, member } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projectIds, scope } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds, scope } = useProjectScope(user_id);
   const query = useQuery({
     queryKey: queryKeys.extractedTasks,
-    queryFn: () => api.extraction.listExtractedTasks(Number(scope)),
+    queryFn: () => api.extraction.listExtractedTasks(user_id, Number(scope)),
   });
   const tasks = useMemo(
     () => visibleExtractedTasks(query.data ?? [], { role, memberId: member.id, projectIds }),
@@ -48,31 +50,36 @@ export function useExtractionMutation<TInput, TResult>(fn: (input: TInput) => Pr
 }
 
 export function useExtractedTaskActions() {
+  const { member } = useRole();
+  const user_id = member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { scope } = useProjectScope(user_id);
   return {
     updateTask: useExtractionMutation(
       (v: {
         id: number;
         title?: string;
         description?: string;
-        assigneeId?: string | null;
+        assigneeId?: number | null;
         dueDate?: string | null;
-      }) => api.extraction.updateExtractedTask(v.id, v),
+      }) => api.extraction.updateExtractedTask(v.id, v, Number(scope), user_id),
     ),
-    setAssignee: useExtractionMutation((v: { id: number; assigneeid: string }) =>
-      api.extraction.setExtractedAssignee(v.id, v.assigneeId),
+    setAssignee: useExtractionMutation((v: { id: number; assigneeid: number }) =>
+      api.extraction.setExtractedAssignee(v.id, v.assigneeid, Number(scope)),
     ),
     setDueDate: useExtractionMutation((v: { id: number; dueDate: string | null }) =>
-      api.extraction.setExtractedDueDate(v.id, v.dueDate),
+      api.extraction.setExtractedDueDate(user_id, v.id, v.dueDate, Number(scope)),
     ),
-    discardTask: useExtractionMutation((id: number) => api.extraction.discardExtractedTask(id)),
+    discardTask: useExtractionMutation((id: number) => api.extraction.discardExtractedTask(user_id, Number(scope), id)),
     setConfirmed: useExtractionMutation((task: ExtractedTask) =>
-      api.extraction.setExtractedConfirmed(task.id, !task.confirmed),
+      api.extraction.setExtractedConfirmed(user_id, task.id, !task.confirmed, Number(scope)),
     ),
     setReady: useExtractionMutation((task: ExtractedTask) =>
-      api.extraction.setMemberReady(task.id, !task.memberReady),
+      api.extraction.setMemberReady(user_id, task.id, !task.memberReady, Number(scope)),
     ),
     confirmAll: useExtractionMutation(api.extraction.confirmAllExtracted),
-    autoAssign: useExtractionMutation(api.extraction.autoAssignExtracted),
     setScenario: useExtractionMutation((scenario: Scenario6Key) =>
       api.extraction.setScenario6Preset(scenario),
     ),

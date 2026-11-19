@@ -7,7 +7,7 @@ export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
 
 export interface BoardViewer {
   role: Role;
-  memberId: string;
+  memberId: number;
   projectIds: ProjectId[];
 }
 

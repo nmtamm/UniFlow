@@ -14,8 +14,10 @@ import type { SocialAccount } from '@/types';
 export function DashboardPage() {
   const { isManager, member } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { label } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { label } = useProjectScope(user_id);
   const [showDiscordServerModal, setShowDiscordServerModal] = useState(false);
   const [showTelegramRoleModal, setShowTelegramRoleModal] = useState(false);
   const [discordServer, setDiscordServer] = useState<{
@@ -85,8 +87,6 @@ export function DashboardPage() {
         return;
       }
 
-      console.log('Telegram group fetched:', group);
-
       setTelegramGroupData({
         id: group.chat_id || '',
         name: group.chat_name || '',
@@ -136,11 +136,7 @@ export function DashboardPage() {
             platform={"discord"}
             onClose={() => setDiscordServer(null)}
             onConfirm={(members, roles, usernames) => {
-              console.log('Discord members:', members);
-              console.log('Confirmed roles:', roles);
-              console.log('Usernames mapping:', usernames);
 
-              // Next: create the project using the selected members and roles.
             }}
           />
         )}
@@ -149,8 +145,6 @@ export function DashboardPage() {
           <ServerModal
             onClose={() => setShowDiscordServerModal(false)}
             onSelect={(server) => {
-              console.log('Selected Discord server:', server);
-
               setShowDiscordServerModal(false);
             }}
           />
@@ -164,9 +158,6 @@ export function DashboardPage() {
           platform="telegram"
           onClose={() => setShowTelegramRoleModal(false)}
           onConfirm={(members, roles, usernames) => {
-            console.log('Telegram members:', members);
-            console.log('Confirmed roles:', roles);
-            console.log('Usernames mapping:', usernames);
           }}
         />
       )}
@@ -181,9 +172,9 @@ export function DashboardPage() {
           }
           actions={
             <>
-              {isManager && <FetchMessagesButton />}
+              {/* {isManager && <FetchMessagesButton />}
               {isManager && <AiSummaryButton />}
-              <AlertsButton />
+              <AlertsButton /> */}
             </>
           }
         />

@@ -4,8 +4,13 @@ import { Button } from '@/components/ui';
 import { ManageTask } from '@/features/notifications';
 
 export function ManageTaskPage() {
-  const { taskId = '' } = useParams();
-  const [search] = useSearchParams();
+  const { taskId: taskIdParam } = useParams();
+  const [searchParams] = useSearchParams();
+
+  const taskId = Number(taskIdParam);
+  const focusFeedbackId = searchParams.get('feedback')
+    ? Number(searchParams.get('feedback'))
+    : null;
   const navigate = useNavigate();
   return (
     <div className="page">
@@ -23,7 +28,7 @@ export function ManageTaskPage() {
         }
       />
       <div className="page-body summary-page">
-        <ManageTask taskId={taskId} focusFeedbackId={search.get('feedback')} />
+        <ManageTask taskId={taskId} focusFeedbackId={focusFeedbackId} />
       </div>
     </div>
   );

@@ -19,8 +19,10 @@ import { useSession } from "@/hooks/useSession";
 function useProjectTasks(tasks: Task[]): Task[] {
   const session = useSession();
   const user_id = session?.session?.member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projectIds } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds } = useProjectScope(user_id);
   return tasks.filter((t) => !t.isPersonal && projectIds.includes(t.projectId));
 }
 
@@ -56,8 +58,8 @@ function TaskLine({ task }: { task: Task }) {
 export function VelocityModule({ report }: { report: ReportState }) {
   const { isManager, member } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { label } = useProjectScope(clean_user_id || '');
+
+  const { label } = useProjectScope(user_id);
   const projectTasks = useProjectTasks(report.tasks);
   const shown = isManager ? projectTasks : projectTasks.filter((t) => t.assigneeId === member.id);
   const c = countByStatus(shown);
@@ -261,8 +263,8 @@ export function DigestModule() {
 export function SalaryModule({ report }: { report: ReportState }) {
   const { isManager, member } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projects } = useProjectScope(clean_user_id || '');
+
+  const { projects } = useProjectScope(user_id);
   const evaluated = report.tasks.filter(
     (t) => !t.isPersonal && report.includedProjects.includes(t.projectId),
   );

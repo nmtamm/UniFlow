@@ -9,8 +9,10 @@ const TITLE = 'Low-cost instant raw message sync (0 AI tokens)';
 function useFetchAction() {
   const session = useSession();
   const user_id = session?.session?.member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projectIds, projects } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds, projects } = useProjectScope(user_id);
   const fetchMessages = useFetchMessages();
   const busy = useIsFetchingMessages();
   const showToast = useToast();

@@ -22,10 +22,12 @@ const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
 export function TaskBoardView() {
   const { role, isManager, member } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projectIds, projects } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds, projects, scope } = useProjectScope(user_id);
   const members = useScopeMembers();
-  const { data: allTasks = [], isLoading } = useTasks();
+  const { data: allTasks = [], isLoading } = useTasks(user_id, Number(scope));
   const { data: sprintState } = useSprintState();
   const filters = useTaskBoardStore((s) => s.filters);
   const setFilters = useTaskBoardStore((s) => s.setFilters);
@@ -82,23 +84,35 @@ export function TaskBoardView() {
           <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
           <select
             aria-label="Filter by member"
-            value={isManager ? filters.assigneeId : member.id}
-            disabled={!isManager}
-            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary disabled:text-muted disabled:bg-clay-surface disabled:cursor-not-allowed shadow-card-sm"
-            onChange={(e) => setFilters((f) => ({ ...f, assigneeId: e.target.value }))}
+            value={filters.assigneeId}
+            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink"
+            onChange={(e) =>
+              setFilters((f) => ({
+                ...f,
+                assigneeId:
+                  e.target.value === 'ALL' ? 'ALL' : Number(e.target.value),
+              }))
+            }
           >
             {isManager ? (
               <>
                 <option value="ALL">All project members</option>
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name}
-                    {(m as any).defaultRole === 'manager' ? ' (Manager)' : ''}
+                    {m.fullName || m.name}
                   </option>
                 ))}
               </>
             ) : (
-              <option value={member.id}>{member.name} (you)</option>
+              <>
+                <option value={member.id}>{member.name} (you)</option>
+                <option value="ALL">All project members</option>
+                {members.map((m) => (
+                  <option key={m.id} value={m.id}>
+                    {m.fullName || m.name}
+                  </option>
+                ))}
+              </>
             )}
           </select>
           <select

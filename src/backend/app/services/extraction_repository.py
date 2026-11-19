@@ -6,14 +6,15 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from typing import Any, Dict, List, Optional, Union
 
-from ..database.schema import ExtractedTaskItem
-
+from ..schemas.task import ExtractedTaskItem
 
 logger = logging.getLogger(__name__)
 
 
 class ExtractionError(Exception):
-    def __init__(self, status_code: int, detail: str, retry_after: Optional[int] = None):
+    def __init__(
+        self, status_code: int, detail: str, retry_after: Optional[int] = None
+    ):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
@@ -56,7 +57,9 @@ class ExtractionRepository:
             str(channel_id).strip(),
         ).fetchone()
         if not row:
-            raise ExtractionError(404, f"Channel or linked project not found for channel {channel_id}.")
+            raise ExtractionError(
+                404, f"Channel or linked project not found for channel {channel_id}."
+            )
         return ProjectInfo(id=row[0], name=row[1], server_id=row[2], platform=row[3])
 
     def get_project_members(self, conn, project_id: int) -> List[Dict[str, Any]]:
@@ -80,7 +83,9 @@ class ExtractionRepository:
             for row in cursor.fetchall()
         ]
 
-    def get_project_purposes(self, conn, project_id: int) -> List[Dict[str, Any]]:
+    def get_project_purpose_descriptions(
+        self, conn, project_id: int
+    ) -> List[Dict[str, Any]]:
         """Fetch project purposes."""
         cursor = conn.cursor()
         cursor.execute(
@@ -88,9 +93,13 @@ class ExtractionRepository:
             FROM [Purpose] WHERE [project_id] = ?""",
             project_id,
         )
-        return [{"id": r[0], "name": r[1], "description": r[2]} for r in cursor.fetchall()]
+        return [
+            {"id": r[0], "name": r[1], "description": r[2]} for r in cursor.fetchall()
+        ]
 
-    def get_messages(self, conn, server_id: str, limit: int = 1000) -> List[Dict[str, Any]]:
+    def get_messages(
+        self, conn, server_id: str, limit: int = 1000
+    ) -> List[Dict[str, Any]]:
         """Fetch recent messages for a Telegram channel."""
         cursor = conn.cursor()
         cursor.execute(
@@ -103,12 +112,14 @@ class ExtractionRepository:
         )
         messages = []
         for r in cursor.fetchall():
-            messages.append({
-                "id": str(r[0]),
-                "sender_id": str(r[1]) if r[1] is not None else None,
-                "content": r[2] or "",
-                "timestamp": str(r[3]) if r[3] is not None else None,
-            })
+            messages.append(
+                {
+                    "id": str(r[0]),
+                    "sender_id": str(r[1]) if r[1] is not None else None,
+                    "content": r[2] or "",
+                    "timestamp": str(r[3]) if r[3] is not None else None,
+                }
+            )
         messages.reverse()
         return messages
 
@@ -130,7 +141,9 @@ class ExtractionRepository:
 
         created_tasks = []
         for item in tasks:
-            task_data = item.model_dump() if isinstance(item, ExtractedTaskItem) else dict(item)
+            task_data = (
+                item.model_dump() if isinstance(item, ExtractedTaskItem) else dict(item)
+            )
 
             title = str(task_data.get("title", "")).strip()
             desc = str(task_data.get("description", "")).strip()
@@ -141,13 +154,18 @@ class ExtractionRepository:
 
             target_user_id = task_data.get("user_id")
             if not target_user_id and task_data.get("user_name"):
-                cursor.execute("SELECT [id] FROM [User] WHERE [user_name] = ?", task_data["user_name"])
+                cursor.execute(
+                    "SELECT [id] FROM [User] WHERE [user_name] = ?",
+                    task_data["user_name"],
+                )
                 user_row = cursor.fetchone()
                 if user_row:
                     target_user_id = user_row[0]
 
             if not target_user_id:
-                raise ExtractionError(400, f"Không xác định được người nhận việc cho task '{title}'.")
+                raise ExtractionError(
+                    400, f"Không xác định được người nhận việc cho task '{title}'."
+                )
 
             raw_due = task_data.get("due_date")
             if raw_due:
@@ -189,21 +207,25 @@ class ExtractionRepository:
                             task_id,
                         )
 
-            created_tasks.append({
-                "id": f"TASK-{task_id}",
-                "task_id": task_id,
-                "project_id": project_id,
-                "title": title,
-                "description": desc,
-                "user_id": target_user_id,
-                "status": default_status,
-                "due_date": due_date.strftime("%Y-%m-%d"),
-                "resources": resources,
-            })
+            created_tasks.append(
+                {
+                    "id": f"TASK-{task_id}",
+                    "task_id": task_id,
+                    "project_id": project_id,
+                    "title": title,
+                    "description": desc,
+                    "user_id": target_user_id,
+                    "status": default_status,
+                    "due_date": due_date.strftime("%Y-%m-%d"),
+                    "resources": resources,
+                }
+            )
 
         return created_tasks
 
-    def accept_extracted_task(self, conn, task_id: int, user_id: Optional[int] = None) -> bool:
+    def accept_extracted_task(
+        self, conn, task_id: int, user_id: Optional[int] = None
+    ) -> bool:
         """Confirm candidate task acceptance (Round 2 review), changing status to 'to-do'."""
         cursor = conn.cursor()
         if user_id:
@@ -223,7 +245,9 @@ class ExtractionRepository:
             )
 
         if cursor.rowcount == 0:
-            cursor.execute("SELECT [user_id], [status] FROM [Task] WHERE [id] = ?", task_id)
+            cursor.execute(
+                "SELECT [user_id], [status] FROM [Task] WHERE [id] = ?", task_id
+            )
             row = cursor.fetchone()
             if not row:
                 raise ExtractionError(404, f"Không tìm thấy Task ID = {task_id}.")
@@ -238,11 +262,16 @@ class ExtractionRepository:
 
             if task_status == "to-do":
                 return True
-            raise ExtractionError(400, f"Task ID = {task_id} đang ở trạng thái '{task_status}', không thể chấp nhận lại.")
+            raise ExtractionError(
+                400,
+                f"Task ID = {task_id} đang ở trạng thái '{task_status}', không thể chấp nhận lại.",
+            )
 
         return True
 
-    def get_project_tasks(self, conn, project_id: int, status: Optional[str] = None) -> List[Dict[str, Any]]:
+    def get_project_tasks(
+        self, conn, project_id: int, status: Optional[str] = None
+    ) -> List[Dict[str, Any]]:
         """Query project tasks with resources and assignee details."""
         cursor = conn.cursor()
         query = """
@@ -272,22 +301,24 @@ class ExtractionRepository:
             cursor.execute("SELECT [link] FROM [Resource] WHERE [task_id] = ?", tid)
             resources = [res[0] for res in cursor.fetchall()]
 
-            tasks.append({
-                "id": f"TASK-{tid}",
-                "task_id": tid,
-                "project_id": project_id,
-                "title": title,
-                "description": desc,
-                "user_id": r[8],
-                "user_name": r[9],
-                "fullname": r[10],
-                "status": r[5],
-                "due_date": r[3].strftime("%Y-%m-%d") if r[3] else None,
-                "assigned_time": r[2].isoformat() if r[2] else None,
-                "complete_time": r[4].isoformat() if r[4] else None,
-                "is_personal": bool(r[6]),
-                "parent_task_id": r[7],
-                "resources": resources,
-            })
+            tasks.append(
+                {
+                    "id": f"TASK-{tid}",
+                    "task_id": tid,
+                    "project_id": project_id,
+                    "title": title,
+                    "description": desc,
+                    "user_id": r[8],
+                    "user_name": r[9],
+                    "fullname": r[10],
+                    "status": r[5],
+                    "due_date": r[3].strftime("%Y-%m-%d") if r[3] else None,
+                    "assigned_time": r[2].isoformat() if r[2] else None,
+                    "complete_time": r[4].isoformat() if r[4] else None,
+                    "is_personal": bool(r[6]),
+                    "parent_task_id": r[7],
+                    "resources": resources,
+                }
+            )
 
         return tasks

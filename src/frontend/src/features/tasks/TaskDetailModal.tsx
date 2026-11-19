@@ -29,8 +29,10 @@ export function TaskDetailModal({
 }) {
   const session = useSession();
   const user_id = session?.session?.member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { projects } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projects } = useProjectScope(user_id);
   const memberOf = useMemberLookup();
   const project = projects.find((p) => p.id === task.projectId);
   const assignee = memberOf(task.assigneeId);
