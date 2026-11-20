@@ -1,0 +1,279 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { render } from '@testing-library/react';
+import axios from 'axios';
+import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
+import { vi } from 'vitest';
+import { createQueryClient } from '@/app/queryClient';
+import { ToastProvider } from '@/app/providers/ToastProvider';
+import { useProjectScopeStore } from '@/stores/projectScopeStore';
+import { useSessionStore } from '@/stores/sessionStore';
+import type { TaskFeedback, TaskStatus } from '@/types';
+import { NotificationList } from '@/features/notifications';
+import { ExtractedTaskList } from '@/features/extraction';
+import { TaskBoardView } from './TaskBoardView';
+
+function task(id: number, title: string, status: TaskStatus, projectId = 1, userId = 7) {
+  return {
+    id,
+    title,
+    status,
+    project_id: projectId,
+    user_id: userId,
+    description: 'Deliver the assigned work.',
+    personal: false,
+    assigned_time: '2026-11-19T08:00:00',
+    due_date: '2026-11-21T17:00:00+07:00' as string | null,
+    sprint_id: 11 as number | null,
+    purpose_id: 21 as number | null,
+    parent_task_id: null as number | null,
+    attachments: [] as string[],
+  };
+}
+
+export function renderBoard(
+  options: {
+    role?: 'manager' | 'member';
+    scope?: number | 'ALL';
+    path?: string;
+    feedback?: TaskFeedback[];
+    showNotifications?: boolean;
+    wrappedNotifications?: boolean;
+    showExtraction?: boolean;
+    legacyTaskApi?: boolean;
+    memberId?: number;
+    extraTasks?: ReturnType<typeof task>[];
+    sprints?: Array<{ id: number; name: string }>;
+  } = {},
+) {
+  const {
+    role = 'manager',
+    scope = 1,
+    path = '/tasks',
+    feedback = [],
+    showNotifications = false,
+    wrappedNotifications = false,
+    showExtraction = false,
+    legacyTaskApi = false,
+    memberId = 7,
+    extraTasks = [],
+    sprints = [{ id: 11, name: 'Sprint 1' }],
+  } = options;
+  vi.stubEnv('VITE_TASK_BOARD_API', legacyTaskApi ? '' : 'contract');
+  useSessionStore.getState().setSession({
+    role,
+    token: 'board-test-session',
+    member: {
+      id: memberId,
+      name: 'Alex',
+      fullName: 'Alex Nguyen',
+      initials: 'AN',
+      avatarColor: '',
+    },
+  });
+  useProjectScopeStore.getState().setScope(scope);
+  const rows = [
+    task(1, 'Awaiting acceptance', 'pending-accept', 2),
+    task(2, 'Build project board', 'to-do'),
+    task(3, 'Connect APIs', 'on-going'),
+    task(4, 'Review prototype', 'in-review', 1, 8),
+    task(5, 'Set up repository', 'done'),
+    { ...task(6, 'Private in second project', 'to-do', 2, 8), personal: true },
+    {
+      ...task(7, 'Uncategorized task', 'to-do'),
+      purpose_id: null,
+      sprint_id: null,
+      due_date: null,
+    },
+    task(8, 'Peer task in second project', 'in-review', 2, 8),
+    task(9, 'My review in second project', 'in-review', 2),
+    task(11, 'Device rollout', 'pending-accept', 1, 8),
+    ...extraTasks,
+  ];
+  const candidate = {
+    ...task(15, 'Prepare release notes', 'pending-accept', 1),
+    parent_ref: null,
+  };
+  candidate.attachments = ['https://example.com/release'];
+  let promoted = false;
+  const feedbackRows = feedback.map((entry) => ({ ...entry }));
+  const response = (data: unknown) => Promise.resolve({ data });
+  const serializeFeedback = (entry: TaskFeedback) => ({
+    id: entry.id,
+    task_id: entry.taskId,
+    project_id: entry.projectId,
+    requester_id: entry.fromId,
+    reason: entry.reason,
+    member_feedback: entry.message,
+    requested_due_date: entry.proposedDueDate,
+    manager_response: entry.reply,
+    status: entry.status,
+  });
+  const get = vi.spyOn(axios, 'get').mockImplementation((url: string) => {
+    const path = new URL(url).pathname;
+    if (path === `/api/${memberId}/projects`)
+      return response([
+        { id: 1, name: 'First Project', platform: 'Discord' },
+        { id: 2, name: 'Second Project', platform: 'Telegram' },
+      ]);
+    if (path === '/api/7/projects/1/extracted-tasks') {
+      return response(promoted ? [] : [candidate]);
+    }
+    if (path.endsWith('/member-ids')) return response([7, 8]);
+    if (path.endsWith('/role')) return response(path.includes('/projects/2/') ? 'member' : role);
+    if (path.endsWith('/members'))
+      return response([
+        { user_id: 7, username: 'Alex', fullname: 'Alex Nguyen' },
+        { user_id: 8, username: 'Robin', fullname: 'Robin Tran' },
+      ]);
+    if (path.endsWith('/purposes')) return response([{ id: 21, description: 'Backend' }]);
+    if (path.endsWith('/sprints')) return response(sprints);
+    if (path === '/api/7/notifications') {
+      const notifications = feedbackRows
+        .filter((entry) => entry.projectId === 1 && role === 'manager')
+        .map((entry) => ({
+          id: entry.id + 100,
+          user_id: 7,
+          project_id: entry.projectId,
+          task_id: entry.taskId,
+          created_at: '2026-11-20T14:30:00Z',
+          unread: true,
+          task_title: rows.find((row) => row.id === entry.taskId)?.title,
+          due_date: null,
+          kind: 'feedback',
+          event: 'feedback_received',
+          actor_id: entry.fromId,
+          note: entry.message,
+          feedback_id: entry.id,
+          feedback_reason: entry.reason,
+        }));
+      return response(wrappedNotifications ? { success: true, notifications } : notifications);
+    }
+    const feedbackMatch = path.match(/\/tasks\/(\d+)\/feedback$/);
+    if (feedbackMatch) {
+      return response(
+        feedbackRows
+          .filter((entry) => entry.taskId === Number(feedbackMatch[1]))
+          .map(serializeFeedback),
+      );
+    }
+    const taskPath = legacyTaskApi
+      ? path.match(/^\/api\/7\/projects\/(\d+)\/tasks(?:\/(\d+))?$/)
+      : path.match(/^\/api\/projects\/(\d+)\/tasks$/);
+    if (taskPath) {
+      const tasks = rows.filter((row) => row.project_id === Number(taskPath[1]));
+      return response(taskPath[2] ? tasks.find((row) => row.id === Number(taskPath[2])) : tasks);
+    }
+    const detail = path.match(/^\/api\/tasks\/(\d+)$/);
+    if (!legacyTaskApi && detail) return response(rows.find((row) => row.id === Number(detail[1])));
+    return Promise.reject(new Error(`Unexpected GET ${url}`));
+  });
+  const post = vi.spyOn(axios, 'post').mockImplementation((url, data) => {
+    const body = data as
+      | {
+          description?: string;
+          user_id?: number;
+          resources?: string[];
+          reason?: TaskFeedback['reason'];
+          member_feedback?: string;
+          requested_due_date?: string;
+          task?: { status: TaskStatus };
+        }
+      | undefined;
+    const path = new URL(url).pathname;
+    const edit = path.match(/^\/api\/7\/projects\/(\d+)\/tasks\/(\d+)$/);
+    if (legacyTaskApi && edit && body?.task) {
+      const row = rows.find(
+        ({ id, project_id }) => id === Number(edit[2]) && project_id === Number(edit[1]),
+      );
+      if (row) row.status = body.task.status;
+      return response({ success: Boolean(row) });
+    }
+    if (path.endsWith('/extracted-tasks/15/promote')) {
+      if (!promoted) rows.push({ ...candidate, id: 16 });
+      promoted = true;
+      return response(legacyTaskApi ? { success: true } : { success: true, task_id: 16 });
+    }
+    if (path.endsWith('/extracted-tasks/15')) {
+      Object.assign(candidate, body);
+      return response({ success: true });
+    }
+    const accept = path.match(/\/tasks\/(\d+)\/accept$/);
+    if (accept) {
+      const task = rows.find(({ id }) => id === Number(accept[1]))!;
+      task.status = 'to-do';
+      return response(legacyTaskApi ? { task_id: task.id, status: task.status } : task);
+    }
+    const feedbackMatch = path.match(/\/tasks\/(\d+)\/feedback$/);
+    if (feedbackMatch && body?.reason && body.member_feedback) {
+      const row = rows.find(({ id }) => id === Number(feedbackMatch[1]))!;
+      const item: TaskFeedback = {
+        id: 20 + feedbackRows.length,
+        taskId: row.id,
+        projectId: row.project_id,
+        fromId: 7,
+        reason: body.reason,
+        message: body.member_feedback,
+        proposedDueDate: body.requested_due_date ?? null,
+        status: 'open',
+        reply: null,
+      };
+      feedbackRows.push(item);
+      return response(serializeFeedback(item));
+    }
+    if (path.endsWith('/notifications/mark-all-read')) return response({ success: true });
+    if (path === '/api/projects/1/tasks') {
+      const fresh = task(10, body?.description?.split('\n\n')[0] ?? '', 'to-do', 1, body?.user_id);
+      fresh.attachments = body?.resources ?? [];
+      rows.push(fresh);
+      return response(fresh);
+    }
+    return Promise.reject(new Error(`Unexpected POST ${url}`));
+  });
+  const patch = vi.spyOn(axios, 'patch').mockImplementation((url, data) => {
+    const path = new URL(url).pathname;
+    const reply = path.match(/\/tasks\/(\d+)\/feedback\/(\d+)$/);
+    if (reply) {
+      const item = feedbackRows.find(
+        ({ id, taskId }) => id === Number(reply[2]) && taskId === Number(reply[1]),
+      )!;
+      const body = data as { action: string; manager_response: string };
+      item.reply = body.manager_response;
+      if (body.action === 'reject') item.status = 'rejected';
+      if (body.action === 'resend') item.status = 'resent';
+      return response(serializeFeedback(item));
+    }
+    const status = path.match(/\/tasks\/(\d+)\/status$/);
+    if (status) {
+      const row = rows.find(({ id }) => id === Number(status[1]))!;
+      row.status = (data as { status: TaskStatus }).status;
+      return response(row);
+    }
+    return Promise.reject(new Error(`Unexpected PATCH ${url}`));
+  });
+  const view = render(
+    <QueryClientProvider client={createQueryClient()}>
+      <MemoryRouter initialEntries={[path]}>
+        <ToastProvider>
+          {showNotifications || showExtraction ? (
+            <Routes>
+              <Route path="/notifications" element={<NotificationList />} />
+              <Route
+                path="/extraction"
+                element={
+                  <>
+                    <ExtractedTaskList />
+                    <Link to="/tasks">Open task board</Link>
+                  </>
+                }
+              />
+              <Route path="/tasks" element={<TaskBoardView />} />
+            </Routes>
+          ) : (
+            <TaskBoardView />
+          )}
+        </ToastProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+  return { ...view, rows, get, post, patch };
+}
