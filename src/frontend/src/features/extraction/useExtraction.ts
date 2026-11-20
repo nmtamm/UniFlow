@@ -64,6 +64,8 @@ export function useExtractedTaskActions() {
         description?: string;
         assigneeId?: number | null;
         dueDate?: string | null;
+        purpose_id?: number | null;
+        sprint_id?: number | null;
       }) => api.extraction.updateExtractedTask(v.id, v, Number(scope), user_id),
     ),
     setAssignee: useExtractionMutation((v: { id: number; assigneeid: number }) =>

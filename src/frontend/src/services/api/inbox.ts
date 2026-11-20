@@ -141,36 +141,6 @@ function toManaged(found: Found): ManagedTask {
   };
 }
 
-async function pushTaskItem(
-  recipientId: number,
-  task: { id: number; projectId: ProjectId },
-  event: TaskInboxEvent,
-  actorId: number,
-  note: string | null,
-): Promise<any> {
-  const response = await axios.post(`${API_URL}/${recipientId}/notifications`, {
-    content: note ? note : `You have a new task notification for task #${task.id}`,
-    date: new Date().toISOString(),
-    project_id: task.projectId,
-    task_id: task.id,
-    event: event,
-  });
-  console.log('pushTaskItem response:', response.data);
-  return response.data;
-}
-
-/**
- * Called by Task extraction when the manager confirms a task: the assignee gets a task card.
- * This is the only place new task cards come from.
- */
-export function notifyTaskConfirmed(ext: ExtractedTask): void {
-  if (!ext.assigneeId) return;
-  // A manager who takes the task themself already knows about it.
-  if (managersOf(ext.projectId).includes(ext.assigneeId)) return;
-  const actorId = managersOf(ext.projectId)[0] ?? ext.assigneeId;
-  pushTaskItem(ext.assigneeId, ext, 'assigned', actorId, null);
-}
-
 /** Keeps cards pointing at a task when it moves from Task extraction to the board. */
 export function notifyTaskPromoted(extId: number, boardId: number): void {
 
@@ -181,9 +151,13 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
   const response = await axios.get(
     `${API_URL}/${userId}/notifications`
   );
-  console.log('listInbox response:', response.data);
+  if (!response.data.success) {
+    throw new Error(response.data.message || 'Failed to fetch inbox notifications');
+  }
+  const result = response.data.notifications;
+
   const notifications = await Promise.all(
-    response.data.map(async (item: any): Promise<InboxEntry | null> => {
+    result.map(async (item: any): Promise<InboxEntry | null> => {
       const found = await findTask(
         userId,
         item.project_id,
@@ -203,6 +177,10 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
           break;
 
         case 'pending':
+          taskTitle = found.task.title;
+          dueDate = found.task.dueDate;
+          break;
+
         case 'board':
           taskTitle = found.task.title;
           dueDate = found.task.dueDate;
@@ -229,11 +207,11 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
           note: item.note,
         };
       }
-
       return {
         ...base,
         kind: 'feedback',
         feedbackId: item.feedback_id,
+
       };
     })
   );
@@ -262,8 +240,8 @@ export async function listTaskFeedback(user_id: number): Promise<TaskFeedback[]>
 export async function markInboxRead(user_id: number, project_id: number, ids: number[]): Promise<any> {
   const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/notifications/mark-all-read`)
 
-  if (response.data.success === false) {
-    throw new Error(response.data.message);
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to mark inbox notifications as read.');
   }
 
 }
@@ -289,7 +267,7 @@ export async function sendTaskFeedback(user_id: number, project_id: number, inpu
     return fail('Managers change their own tasks directly instead of sending feedback.');
   if (!input.message.trim()) return fail('Write what is wrong before sending.');
 
-  await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}/feedbacks`, {
+  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}/feedbacks`, {
     task_id: task.id,
     project_id: task.projectId,
     requester_id: input.fromId,
@@ -300,6 +278,9 @@ export async function sendTaskFeedback(user_id: number, project_id: number, inpu
     manager_response: null,
     id: null,
   });
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to send feedback.');
+  }
 }
 
 async function openFeedback(project_id: number, task_id: number, feedbackId: number, user_id: number) {
@@ -376,7 +357,7 @@ export async function resendTask(
   }
 
   // Step 4: Save update task to backend  
-  await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}`, {
+  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}`, {
     task: {
       id: task.id,
       project_id: task.projectId,
@@ -403,6 +384,9 @@ export async function resendTask(
       manager_response: feedback.reply,
     },
   });
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to resend task.');
+  }
 }
 
 /** The manager keeps the task as it is; the member is told why. */
@@ -418,7 +402,8 @@ export async function rejectFeedback(
   feedback.status = 'rejected';
   feedback.reply = note.trim() || null;
   task.status = 'to-do';
-  await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}`, {
+  console.log('Rejecting feedback for task:', task, 'with feedback:', feedback);
+  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/tasks/${task.id}`, {
     task: {
       id: task.id,
       project_id: task.projectId,
@@ -445,6 +430,9 @@ export async function rejectFeedback(
       manager_response: feedback.reply,
     },
   });
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to reject feedback.');
+  }
 }
 
 /** The assignee accepts an assigned task; it moves to the board. */
@@ -470,4 +458,7 @@ export async function acceptTask(user_id: number, project_id: number, task_id: n
     assigned_time: null,
     user_id: task.assigneeId,
   });
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to accept task.');
+  }
 }

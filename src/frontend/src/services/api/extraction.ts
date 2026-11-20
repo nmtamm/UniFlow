@@ -8,7 +8,6 @@ import type {
   SummarySettings,
 } from '@/types';
 import { fail, respond } from './client';
-import { notifyTaskConfirmed } from './inbox';
 const API_URL = 'http://localhost:8000/api';
 import axios from 'axios';
 import type { ReplyDivisionFeedbackPayload } from '@/hooks/useWorkspace';
@@ -102,9 +101,8 @@ export async function setExtractedConfirmed(user_id: number, id: number, confirm
   if (confirmed) {
     const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${id}/promote`);
     if (!response.data.success) {
-      throw new Error(response.data.message || 'Failed to promote extracted task to board.');
+      return fail(response.data.message || 'Failed to promote extracted task.');
     }
-    notifyTaskConfirmed(task);
   }
 }
 
@@ -112,7 +110,6 @@ export function confirmAllExtracted(projectIds: ProjectId[]): Promise<number> {
   const pending = db.extractedTasks.filter((t) => projectIds.includes(t.projectId) && !t.confirmed);
   pending.forEach((t) => {
     t.confirmed = true;
-    notifyTaskConfirmed(t);
   });
   const readyAndConfirmed = db.extractedTasks.filter((t) => t.confirmed && t.memberReady);
   for (const rc of readyAndConfirmed) {
@@ -154,7 +151,7 @@ export interface UpdateExtractedTaskInput {
 
 export async function updateExtractedTask(
   id: number,
-  updates: Partial<Pick<ExtractedTask, 'title' | 'description' | 'assigneeId' | 'dueDate'>>,
+  updates: Partial<Pick<ExtractedTask, 'title' | 'description' | 'assigneeId' | 'dueDate' | 'purpose_id' | 'sprint_id'>>,
   project_id: number,
   user_id: number
 ): Promise<any> {
@@ -174,10 +171,15 @@ export async function updateExtractedTask(
   if (updates.dueDate !== undefined) {
     task.dueDate = updates.dueDate;
   }
-  const update = await editExtractedTask(user_id, project_id, task);
-  if (!update.success) {
-    return fail(update.message || 'Failed to update extracted task.');
+  if (updates.purpose_id !== undefined) {
+    task.purpose_id = updates.purpose_id;
   }
+  if (updates.sprint_id !== undefined) {
+    task.sprint_id = updates.sprint_id;
+  }
+
+  // Tam: No need to return fail here since in editExtractedTask, we already handle the failure case and return a proper error message.
+  await editExtractedTask(user_id, project_id, task);
 }
 
 export async function discardExtractedTask(user_id: number, project_id: number, task_id: number): Promise<any> {
@@ -259,10 +261,13 @@ export async function listFeedback(user_id: number, project_id: number): Promise
 }
 
 export async function replyFeedback(user_id: number, project_id: number, assignment_feedback_id: number, payload: ReplyDivisionFeedbackPayload): Promise<void> {
-  await axios.post(`${API_URL}/${user_id}/projects/${project_id}/feedbacks/${assignment_feedback_id}/reply`, {
+  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/feedbacks/${assignment_feedback_id}/reply`, {
     manager_feedback: payload.reply,
     status: 'resent'
   });
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to reply to feedback.');
+  }
 }
 
 export function acceptFeedback(id: number): Promise<void> {
@@ -275,7 +280,9 @@ export async function extractTaskRequest(user_id: number, server_id: number): Pr
   const response = await axios.post(
     `${API_URL}/${user_id}/projects/${server_id}/extracted-tasks`,
   );
-  return response.data;
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to extract tasks from the project.');
+  }
 }
 
 export async function editExtractedTask(user_id: number, project_id: number, task: ExtractedTask): Promise<any> {
@@ -292,5 +299,7 @@ export async function editExtractedTask(user_id: number, project_id: number, tas
     `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task.id}`,
     refined_task
   );
-  return response.data;
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to edit extracted task.');
+  }
 }

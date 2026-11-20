@@ -4,10 +4,15 @@ import { formatDue } from '@/utils/date';
 import { respond } from './client';
 const API_URL = 'http://localhost:8000/api';
 import axios from 'axios';
+import { fail } from './client';
 
 export async function listNotifications(user_id: number): Promise<AppNotification[]> {
   const response = await axios.get(`${API_URL}/${user_id}/notifications`);
-  const refinedNotifications: AppNotification[] = response.data.map((notification: any) => ({
+  if (!response.data.success) {
+    throw new Error(response.data.message || 'Failed to fetch notifications');
+  }
+  const result = response.data.notifications;
+  const refinedNotifications: AppNotification[] = result.map((notification: any) => ({
     id: notification.id,
     type: 'info',
     unread: notification.unread,
@@ -23,8 +28,9 @@ export async function listNotifications(user_id: number): Promise<AppNotificatio
 
 export async function markAllRead(user_id: number, project_id: number): Promise<any> {
   const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/notifications/mark-all-read`);
-  if (!response.data.success)
-    throw new Error('Failed to mark all notifications as read');
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to mark all notifications as read.');
+  }
 }
 
 

@@ -63,3 +63,5 @@ async def auto_extract_task(client: genai.Client, project_id: int):
     # Step 6: Save the extracted tasks to the database
     for task in refined_tasks:
         save_extracted_task(task, project_id)
+
+    return refined_tasks

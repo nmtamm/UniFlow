@@ -148,6 +148,8 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
         description: description.trim(),
         assigneeId,
         dueDate,
+        purpose_id: purposeId,
+        sprint_id: sprintId,
       },
       {
         onSuccess: () => {

@@ -76,9 +76,24 @@ def promote_extracted_task_router(user_id: int, project_id: int, task_id: int):
         if extracted_task is None:
             raise HTTPException(status_code=404, detail="Extracted task not found.")
 
-        add_task(extracted_task)
-        delete_extracted_task(task_id)
-        delete_extracted_task_resource(task_id)
+        task_add_success = add_task(extracted_task)
+        if not task_add_success:
+            raise HTTPException(
+                status_code=500, detail="Failed to promote extracted task."
+            )
+        extracted_task_resource_delete_success = delete_extracted_task_resource(task_id)
+        if not extracted_task_resource_delete_success:
+            logger.info(
+                "No resource found for the extracted task, proceeding to delete the task itself."
+            )
+
+        extracted_task_delete_success = delete_extracted_task(task_id)
+        if not extracted_task_delete_success:
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to delete extracted task after promotion.",
+            )
+
         return {"success": True, "message": "Extracted task promoted successfully."}
 
     except HTTPException:
@@ -100,10 +115,13 @@ def edit_extracted_task_router(
         logger.info(
             f"Editing extracted task {task_id} for user {user_id} in project {project_id} with data: {task}"
         )
-        edit_extracted_task(task)
+        success = edit_extracted_task(task)
+        if not success:
+            raise HTTPException(
+                status_code=500, detail="Failed to edit extracted task."
+            )
         return {"success": True, "message": "Extracted task edited successfully."}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+
     except Exception as e:
         logger.error(
             f"Error editing extracted task {task_id} for user {user_id} in project {project_id}: {e}"
@@ -117,8 +135,18 @@ def edit_extracted_task_router(
 )
 def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
     try:
-        delete_extracted_task(task_id)
-        delete_extracted_task_resource(task_id)
+        resource_delete_success = delete_extracted_task_resource(task_id)
+        if not resource_delete_success:
+            logger.info(
+                "No resource found for the extracted task, proceeding to delete the task itself."
+            )
+
+        task_delete_success = delete_extracted_task(task_id)
+        if not task_delete_success:
+            raise HTTPException(
+                status_code=500, detail="Failed to discard extracted task."
+            )
+
         return {"success": True, "message": "Extracted task discarded successfully."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -181,8 +209,16 @@ def edit_task_router(
             logger.info(
                 f"Updating assignment feedback for task {task_id} with data: {request.feedback}"
             )
-            update_assignment_feedback(request.feedback)
-        update_task(request.task)
+            assignment_feedback_update_success = update_assignment_feedback(
+                request.feedback
+            )
+            if not assignment_feedback_update_success:
+                raise HTTPException(
+                    status_code=500, detail="Failed to update assignment feedback."
+                )
+        task_update_success = update_task(request.task)
+        if not task_update_success:
+            raise HTTPException(status_code=500, detail="Failed to update task.")
         return {"success": True, "message": "Task edited successfully."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -201,7 +237,10 @@ def accept_feedback_router(
         logger.info(
             f"Accepting feedback for task {task.id} for user {user_id} in project {project_id} with data: {task}"
         )
-        update_task(task)
+        task_update_success = update_task(task)
+        if not task_update_success:
+            raise HTTPException(status_code=500, detail="Failed to accept feedback.")
+        return {"success": True, "message": "Feedback accepted successfully."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:
@@ -240,7 +279,16 @@ def reply_to_feedback_router(
     reply: ReplyAssignmentFeedbackRequest,
 ):
     try:
-        reply_to_assignment_feedback(feedback_id, reply.manager_feedback, reply.status)
+        logger.info(
+            f"Replying to feedback {feedback_id} for user {user_id} and project {project_id} with data: {reply}"
+        )
+        success = reply_to_assignment_feedback(feedback_id, reply.manager_feedback, reply.status)
+        if not success:
+            raise HTTPException(
+                status_code=500, detail="Failed to reply to assignment feedback."
+            )
+        return {"success": True, "message": "Replied to feedback successfully."}
+    
     except Exception as e:
         logger.error(
             f"Error replying to feedback {feedback_id} for user {user_id} and project {project_id}: {e}"

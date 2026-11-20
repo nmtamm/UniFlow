@@ -9,7 +9,6 @@ from ..services.database_services import (
     get_project_sprints,
     get_project_purposes,
     get_notifications,
-    create_notification,
     get_assignment_feedback,
     mark_all_notifications_read,
     reply_to_assignment_feedback,
@@ -44,8 +43,12 @@ def add_project_router(
     members = request.members
 
     try:
-        result = add_project(name, server_id, platform, members)
-        return result
+        success = add_project(name, server_id, platform, members)
+        if not success:
+            raise HTTPException(
+                status_code=400, detail=f"Failed to add project '{name}'."
+            )
+        return {"success": True, "message": f"Project '{name}' added successfully."}
 
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -67,21 +70,14 @@ def get_roles_router():
 @router.get("/{user_id}/notifications", summary="Get notifications for a user")
 def get_notifications_router(user_id: int):
     try:
-        notifications = get_notifications(user_id)
-        return notifications
+        result = get_notifications(user_id)
+        if result is None:
+            raise HTTPException(status_code=404, detail="User not found.")
+        logger.info(f"Retrieved notifications for user {user_id}: {result}")
+        return {"success": True, "notifications": result}
     except Exception as e:
         logger.error(f"Error retrieving notifications for user {user_id}: {e}")
         raise HTTPException(status_code=500, detail="Failed to retrieve notifications.")
-
-
-@router.post("/{user_id}/notifications", summary="Create a new notification for a user")
-def create_notification_router(user_id: int, notification: NotificationResponse):
-    try:
-        create_notification(notification)
-        return {"success": True, "message": "Notification created successfully."}
-    except Exception as e:
-        logger.error(f"Error creating notification for user {user_id}: {e}")
-        raise HTTPException(status_code=500, detail="Failed to create notification.")
 
 
 @router.get("/{user_id}/feedbacks", summary="Get assignment feedbacks for a user")
@@ -100,7 +96,12 @@ def get_feedbacks_router(user_id: int):
 )
 def mark_all_notifications_read_router(user_id: int, project_id: int):
     try:
-        mark_all_notifications_read(user_id, project_id)
+        success = mark_all_notifications_read(user_id, project_id)
+        if not success:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No notifications found for user {user_id} in project {project_id}.",
+            )
         return {"success": True, "message": "All notifications marked as read."}
     except Exception as e:
         logger.error(

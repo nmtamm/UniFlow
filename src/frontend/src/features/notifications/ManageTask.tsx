@@ -41,7 +41,6 @@ export function ManageTask({
   focusFeedbackId: number | null;
   onClose?: () => void;
 }) {
-
   const session = useSession();
   const user_id = session?.session?.member.id;
   if (!user_id) {
@@ -87,6 +86,7 @@ export function ManageTask({
   const myFeedback = feedback.filter((f) => f.fromId === user_id);
   const visibleFeedback = isManager ? feedback : myFeedback;
   const hasOpen = myFeedback.some((f) => f.status === 'open');
+
 
   return (
     <div className="manage-layout">
@@ -187,7 +187,7 @@ export function ManageTask({
             </ul>
           </section>
         )}
-        {!feedbackLoading && visibleDivisionFeedback.length > 0 && (
+        {/* {!feedbackLoading && visibleDivisionFeedback.length > 0 && (
           <section className="manage-feedback">
             <h3>Assignment Feedback History</h3>
 
@@ -204,7 +204,7 @@ export function ManageTask({
               ))}
             </ul>
           </section>
-        )}
+        )} */}
       </div>
     </div>
   );
@@ -402,6 +402,7 @@ function FeedbackComposer({
           setOpen(false);
           setMessage('');
           setProposed(null);
+          onClose?.();
         },
       },
     );
@@ -510,7 +511,6 @@ function FeedbackCard({
   const status = FEEDBACK_STATUS[feedback.status];
   const [mode, setMode] = useState<'idle' | 'resend' | 'reject'>('idle');
   const ref = useRef<HTMLLIElement>(null);
-
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: 'center' });
   }, [focused]);
@@ -560,6 +560,7 @@ function FeedbackCard({
           task={task}
           mode={mode}
           onCancel={() => setMode('idle')}
+          onResendSuccess={mode === 'resend'}
         />
       )}
     </li>
@@ -572,11 +573,14 @@ function AnswerForm({
   task,
   mode,
   onCancel,
+  onClose,
 }: {
   feedback: TaskFeedback;
   task: ManagedTask;
   mode: 'resend' | 'reject';
   onCancel: () => void;
+  onResendSuccess: boolean;
+  onClose?: () => void;
 }) {
   const { resend, reject } = useInboxActions();
   const showToast = useToast();
@@ -651,6 +655,7 @@ function AnswerForm({
           onSuccess: () => {
             showToast('Task updated and resent successfully.', 'success');
             onCancel();
+            onClose?.();
           },
         },
       );
@@ -665,6 +670,7 @@ function AnswerForm({
           onSuccess: () => {
             showToast('Feedback rejected.', 'info');
             onCancel();
+            onClose?.();
           },
         },
       );
