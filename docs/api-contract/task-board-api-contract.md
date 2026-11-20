@@ -1,0 +1,277 @@
+# Interactive Task Board REST API
+
+## Phạm vi
+
+Hợp đồng dành cho backend tích hợp Kanban, Feedback trong Task Detail, rework, task cá nhân và chia sprint. Cấu hình mặc định dùng API hiện có cho danh sách, chi tiết, Accept và chuyển trạng thái.
+
+Board có năm cột. **Pending** là bước chờ người được giao xác nhận sau khi Manager duyệt task trích xuất từ UC 2.6. Bốn trạng thái thực thi **To do → In progress → In review → Done** thuộc UC 2.10. Task thủ công bắt đầu ở **To do**. [Use Case Specifications, UC 2.6–2.11](../requirements/Use_Case_Specifications.pdf) · [Manual Task Assignment](manual-task-api-contract.md) · [Task Extraction](extraction-api-contract.md)
+
+## Cấu hình frontend
+
+| Cờ | Điều kiện bật |
+| --- | --- |
+| `VITE_TASK_BOARD_API=contract` | Backend cung cấp danh sách, chi tiết, Accept, chuyển trạng thái và các route Feedback trong phần Endpoints theo hợp đồng mới. Cờ này bật cả Send, Reply, Resend và Reject trong Task Detail. |
+| `VITE_TASK_REWORK_API=true` | Backend hỗ trợ tạo rework, trả `parent_task_id` trên API danh sách và chi tiết đang dùng, đồng thời cập nhật task cha khi duyệt task con cuối cùng. |
+| `VITE_TASK_PERSONAL_API=true` | Backend hỗ trợ tạo task cá nhân và thực thi quyền riêng tư trên API danh sách, chi tiết và số liệu. |
+| `VITE_TASK_SPRINT_API=true` | Backend hỗ trợ cả preview và apply, và API sprint hiện có trả sprint đã lưu sau khi apply. |
+
+Ba cờ thao tác độc lập với nhau và với `VITE_TASK_BOARD_API`. Giá trị mặc định tắt. Đặt các giá trị trong môi trường Vite trước khi chạy dev server hoặc build frontend. Khi tắt, nút báo chưa khả dụng và frontend bỏ qua request tới endpoint tương ứng.
+
+## API dùng với backend hiện tại
+
+| Thao tác | API hiện có | Cách frontend sử dụng |
+| --- | --- | --- |
+| Danh sách task | `GET /api/{user_id}/projects/{project_id}/tasks` | Đọc danh sách theo project ngay từ lần gọi đầu. |
+| Chi tiết task | `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Dùng project từ board hoặc đường dẫn thông báo. |
+| Accept | `POST /api/tasks/{task_id}/accept?user_id={user_id}` | Đọc lại Task Detail sau phản hồi `{task_id,status}`. |
+| Chuyển trạng thái | `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Dùng cùng luồng đọc, ghi và xác nhận cho nút trên card, Task Detail và kéo thả. |
+| Duyệt candidate | `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{candidate_id}/promote` | Xử lý phản hồi `{success,message}` hiện tại và tải lại danh sách. ID task trong phản hồi là yêu cầu của hợp đồng mới. |
+
+### Đổi trạng thái với backend hiện tại
+
+Frontend gọi **GET → POST → GET** trên cùng URL chi tiết. GET đầu lấy bản ghi mới nhất. Nếu task đã ở trạng thái đích, frontend dùng kết quả đó và bỏ qua POST. Nếu trạng thái, assignee hoặc loại task đã thay đổi, frontend tải lại board để người dùng kiểm tra trước khi thao tác lại.
+
+Ví dụ payload của `POST /api/12/projects/7/tasks/42` để đưa task từ `to-do` sang `on-going`:
+
+```json
+{
+  "task": {
+    "id": 42,
+    "project_id": 7,
+    "title": "Review prototype",
+    "description": "Verify the mobile layout.",
+    "user_id": 12,
+    "status": "on-going",
+    "due_date": "2026-11-25T23:59:00+07:00",
+    "personal": false,
+    "assigned_time": "2026-11-20T09:00:00+07:00",
+    "purpose_id": 5,
+    "sprint_id": 3,
+    "attachments": ["https://files.example.com/prototype.pdf"]
+  }
+}
+```
+
+Frontend gửi bản ghi từ GET đầu và chỉ thay `status`. Sau phản hồi `{success: true, message: "..."}`, frontend đọc lại task và chỉ báo thành công khi đúng ID, project và trạng thái đích. Nếu gặp lỗi hoặc lần đọc lại chưa thấy trạng thái đích, frontend khôi phục thẻ và tải lại board. Trong lúc chờ, thao tác lặp trên cùng thẻ được bỏ qua.
+
+Route hiện có ghi cả bản ghi và hai lần GET diễn ra ngoài lần ghi. Việc kiểm tra trước khi ghi có thể phát hiện dữ liệu cũ, nhưng vẫn có khoảng thời gian để một phiên khác cập nhật cùng task. Phân quyền trên server và kiểm tra `expected_status` trong cùng thao tác ghi thuộc hợp đồng mới. Feedback trong Task Detail cũng tiếp tục chờ API theo hợp đồng mới.
+
+## Endpoints theo hợp đồng mới
+
+| Method | URL | Phản hồi thành công |
+| --- | --- | --- |
+| GET | `/api/projects/{project_id}/tasks` | `200`, mảng `Task[]` |
+| GET | `/api/tasks/{task_id}` | `200`, một `Task` |
+| POST | `/api/tasks/{task_id}/accept` | `200`, `Task` đã lưu |
+| PATCH | `/api/tasks/{task_id}/status` | `200`, `Task` đã lưu |
+| GET | `/api/tasks/{task_id}/feedback` | `200`, mảng `Feedback[]` |
+| POST | `/api/tasks/{task_id}/feedback` | `201`, `Feedback` vừa tạo |
+| PATCH | `/api/tasks/{task_id}/feedback/{feedback_id}` | `200`, `Feedback` đã lưu |
+| POST | `/api/tasks/{task_id}/rework` | `201`, `Task` con vừa tạo |
+| POST | `/api/projects/{project_id}/personal-tasks` | `201`, `Task` cá nhân vừa tạo |
+| POST | `/api/projects/{project_id}/sprint-proposals` | `200`, đề xuất sprint |
+| POST | `/api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | `204`, body rỗng |
+
+Backend lấy danh tính từ phiên xác thực chung. Frontend gửi `Authorization: Bearer <token>` khi có token. Backend kiểm tra quyền trong project của từng tài nguyên. `user_id` trong task và trong payload chỉnh phân công là ID của assignee. `requester_id` trong feedback là ID do backend lấy từ phiên của người gửi. Các ID task, project, feedback và thành viên là số nguyên dương.
+
+## Task
+
+`GET /api/tasks/42` trả một đối tượng JSON trực tiếp. API danh sách trả một mảng cùng dạng.
+
+```json
+{
+  "id": 42,
+  "project_id": 7,
+  "title": "Review prototype",
+  "description": "Verify the mobile layout.",
+  "user_id": 12,
+  "status": "pending-accept",
+  "due_date": "2026-11-25T23:59:00+07:00",
+  "personal": false,
+  "assigned_time": "2026-11-20T09:00:00+07:00",
+  "purpose_id": 5,
+  "sprint_id": 3,
+  "parent_task_id": null,
+  "attachments": ["https://files.example.com/prototype.pdf"]
+}
+```
+
+- `due_date` giữ timestamp có UTC offset đã duyệt, ví dụ `+07:00` hoặc `Z`. Dùng `null` khi chưa có hạn. `assigned_time` là timestamp hoặc `null`.
+- `description`, `user_id`, `purpose_id`, `sprint_id` và `parent_task_id` có thể là `null` khi dữ liệu tương ứng chưa có. Task trích xuất đã duyệt cần có assignee. Trả `attachments: []` khi task chưa có tài nguyên.
+- Trả `personal: true` cho task cá nhân. Task cá nhân chỉ hiển thị cho chủ sở hữu. Frontend tra nhãn purpose và sprint qua các service dùng chung.
+
+### Danh sách và chi tiết
+
+API danh sách trả các task người gọi được phép xem trong project, bao gồm task **Pending** đã được Manager duyệt. Project hợp lệ mà người gọi được phép truy cập nhưng không có task hiển thị trả `[]`. **All Projects** gọi endpoint theo từng project. Frontend lọc theo Assignee, Status và Sprint, rồi nhóm theo Time hoặc Purpose.
+
+API chi tiết trả task theo ID và áp dụng quyền xem tương ứng. Feedback được tải bằng endpoint riêng cho cùng task ID.
+
+### Accept task
+
+`POST /api/tasks/42/accept` không có body hay tham số nhận diện người gọi. Chỉ assignee được chuyển chính task đó từ `pending-accept` sang `to-do`. Trả toàn bộ task đã lưu, giữ nguyên ID. Nếu assignee gửi lại yêu cầu khi task đã ở `to-do`, trả task hiện tại với `200` và giữ nguyên dữ liệu. Với trạng thái khác, trả `409`.
+
+### Chuyển trạng thái theo hợp đồng mới
+
+`PATCH /api/tasks/42/status`
+
+```json
+{
+  "expected_status": "on-going",
+  "status": "in-review"
+}
+```
+
+| Trạng thái hiện tại | Trạng thái đích | Quyền đối với task nhóm |
+| --- | --- | --- |
+| `to-do` | `on-going` | Assignee hoặc Manager của project |
+| `on-going` | `in-review` | Assignee hoặc Manager của project |
+| `in-review` | `done` | Manager của project |
+
+Chủ sở hữu thực hiện các bước chuyển của task cá nhân. Dùng endpoint Accept cho bước `pending-accept → to-do`. Các bước thực thi đi lần lượt.
+
+Backend kiểm tra quyền và đối chiếu `expected_status` với trạng thái hiện tại trong cùng thao tác ghi. Nếu trạng thái đã thay đổi hoặc bước chuyển không hợp lệ, trả `409`. Frontend dùng task trả về để cập nhật thẻ. Khi gặp `409`, frontend khôi phục thẻ và tải lại danh sách. Khi task nhóm chuyển thành công sang `in-review`, lưu trạng thái và thông báo cho Manager trong cùng giao dịch. Gửi lại yêu cầu sau khi lần ghi trước đã thành công không được tạo thông báo review thứ hai.
+
+## Request rework
+
+`POST /api/tasks/{task_id}/rework` nhận `{"feedback":"Bổ sung kiểm thử cho luồng đăng nhập.","due_date":null}`. `feedback` bắt buộc có nội dung sau khi bỏ khoảng trắng đầu và cuối. `due_date` là timestamp có UTC offset hoặc `null`. Phản hồi `201` trả trực tiếp `Task` con với `status: "to-do"`, `personal: false`, cùng `project_id` và `user_id` với cha, và `parent_task_id` bằng ID trong URL.
+
+Chỉ Manager của project chứa task có quyền tạo rework cho task nhóm ở `in-review`. Backend kiểm tra trạng thái và việc chưa có task con đang mở trong cùng giao dịch tạo task con. Trả `409` khi trạng thái đã đổi hoặc đã có task con chưa Done. Cả API danh sách và chi tiết đang dùng phải trả `parent_task_id` để khôi phục quan hệ sau khi tải lại. Backend chặn duyệt cha khi còn con mở. Khi duyệt task con cuối cùng, backend lưu trạng thái mới của cha trong cùng giao dịch và trả trạng thái đã lưu qua các API đọc. Frontend tải lại Board và chi tiết cha.
+
+## New personal task
+
+`POST /api/projects/{project_id}/personal-tasks` nhận `{"title":"Kiểm tra bản nháp","description":"Rà lại phần giới thiệu.","due_date":null}`. `title` bắt buộc, `description` là chuỗi có thể rỗng, và `due_date` là timestamp có UTC offset hoặc `null`. Phản hồi `201` trả trực tiếp `Task` với `status: "to-do"`, `personal: true`, `project_id` từ URL và `user_id` lấy từ phiên. Các trường `sprint_id`, `purpose_id` và `parent_task_id` mặc định `null`.
+
+Manager và Member của project đều có quyền tạo. Chỉ chủ sở hữu được đọc task trên API danh sách và chi tiết. Backend loại task cá nhân khỏi số liệu project, số liệu sprint và đề xuất chia sprint. Trong **All Projects**, người dùng chọn một project mình tham gia.
+
+## Đề xuất chia sprint
+
+Chỉ Manager của project được preview và apply. `POST /api/projects/{project_id}/sprint-proposals` gửi body rỗng và trả một đề xuất với ID dạng chuỗi. Preview lưu dữ liệu đề xuất cần để kiểm tra xung đột, còn sprint và phân công trên Board chỉ được ghi khi Apply.
+
+```json
+{
+  "proposal_id": "proposal-42",
+  "sprints": [
+    {"sprint_key":"existing-3","sprint_id":3,"name":"Sprint 1","start_date":"2026-11-16","end_date":"2026-11-22"},
+    {"sprint_key":"new-1","sprint_id":null,"name":"Sprint 2","start_date":"2026-11-23","end_date":"2026-11-29"}
+  ],
+  "assignments": [
+    {"task_id":43,"sprint_key":"new-1"},
+    {"task_id":44,"sprint_key":null}
+  ]
+}
+```
+
+- `sprint_key` là khóa chuỗi duy nhất trong một đề xuất. `sprint_id` xác định sprint hiện có trong project, hoặc `null` với sprint mới. Ngày dùng dạng `YYYY-MM-DD`. Manager được chỉnh tên và ngày của sprint mới. Giá trị của sprint hiện có giữ theo bản preview.
+- `assignments` chứa mỗi task nhóm đủ điều kiện, chưa có sprint trong project đúng một lần. `sprint_key` tham chiếu một sprint trong đề xuất hoặc dùng `null` để task tiếp tục chưa có sprint. Các lần chia tiếp theo chỉ xét task chưa có sprint.
+- `POST /api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` nhận `{"sprints":[...],"assignments":[...]}` từ bản preview đã chỉnh. Backend xác minh quyền, project, ID đề xuất, tập task và sprint, trường được phép sửa, tên sprint và khoảng ngày hợp lệ. Tạo sprint và lưu các phân công trong cùng giao dịch. Các task đã có sprint giữ nguyên. Thành công trả `204`. Frontend tải lại danh sách sprint và Board sau khi Apply.
+- Trả `409` nếu đề xuất hết hạn, đã dùng hoặc dữ liệu liên quan đã đổi. Frontend tải lại dữ liệu liên quan, yêu cầu một đề xuất mới và chờ Manager xem và xác nhận lại. Hủy preview kết thúc luồng mà không gửi Apply.
+
+## Feedback
+
+`GET /api/tasks/42/feedback` trả mảng trực tiếp, ví dụ:
+
+```json
+[
+  {
+    "id": 101,
+    "task_id": 42,
+    "project_id": 7,
+    "requester_id": 12,
+    "reason": "deadline",
+    "member_feedback": "Cần thêm một ngày để kiểm thử trên thiết bị.",
+    "manager_response": null,
+    "requested_due_date": "2026-11-26T23:59:00+07:00",
+    "status": "open"
+  }
+]
+```
+
+Manager thấy feedback của task thuộc project mình quản lý. Member thấy những feedback do mình gửi. Trả `[]` nếu người gọi có quyền đọc và không có bản ghi phù hợp. Trạng thái feedback gồm `open`, `resent` và `rejected`, tách biệt với trạng thái Kanban.
+
+### Gửi feedback
+
+`POST /api/tasks/42/feedback`
+
+```json
+{
+  "reason": "scope",
+  "member_feedback": "Đề xuất kiểm thử luồng desktop trong sprint này.",
+  "requested_due_date": null
+}
+```
+
+Chỉ assignee được gửi. `reason` nhận `scope`, `deadline`, `assignee` hoặc `other`. `member_feedback` là nội dung đã bỏ khoảng trắng đầu cuối và phải có nội dung. Chỉ lý do `deadline` cho phép `requested_due_date` khác `null`, với timestamp có UTC offset. Có thể gửi `null` khi chưa có ngày đề xuất.
+
+Backend tạo feedback ở trạng thái `open`, lấy `requester_id` từ phiên, và gửi thông báo kèm `feedback_id` cho Manager. Task đang Pending giữ nguyên `pending-accept`.
+
+### Xử lý feedback
+
+`PATCH /api/tasks/42/feedback/101` chỉ dành cho Manager của project chứa task. Backend xác minh `feedback_id` thuộc đúng task trong URL.
+
+| `action` | Payload và kết quả |
+| --- | --- |
+| `reply` | Gửi `manager_response` có nội dung. Lưu câu trả lời, giữ trạng thái feedback và task. |
+| `resend` | Gửi `manager_response` dạng chuỗi hoặc `null`. Có thể kèm `task` chứa metadata đã chỉnh. Lưu feedback thành `resent` và cập nhật metadata trong cùng giao dịch. Task Pending tiếp tục chờ assignee xác nhận. |
+| `reject` | Gửi `manager_response` dạng chuỗi hoặc `null`. Lưu feedback thành `rejected` và giữ trạng thái nhận task. |
+
+Ví dụ `resend` kèm chỉnh sửa:
+
+```json
+{
+  "action": "resend",
+  "manager_response": "Đã cập nhật hạn và để task ngoài sprint.",
+  "task": {
+    "title": "Review prototype",
+    "description": "Verify the mobile layout.",
+    "user_id": 12,
+    "purpose_id": 5,
+    "sprint_id": null,
+    "due_date": "2026-11-26T23:59:00+07:00"
+  }
+}
+```
+
+Khi có `task`, các trường chỉnh sửa được hỗ trợ là `title`, `description`, `user_id`, `purpose_id`, `sprint_id` và `due_date`. Trường không gửi giữ giá trị cũ. Giá trị `null` cho `purpose_id`, `sprint_id` hoặc `due_date` xóa giá trị tương ứng. Backend xác minh assignee, purpose và sprint thuộc đúng project. Với `reply` và `reject`, frontend chỉ gửi `action` và `manager_response`.
+
+## Bàn giao từ Task Extraction
+
+Handler hiện có `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{candidate_id}/promote` là điểm bàn giao. Thành công trả `{"success":true,"task_id":42}`, trong đó `task_id` là ID số của task đã lưu trên Board. Backend kiểm tra Manager theo phiên xác thực. Nếu vẫn giữ `user_id` trong URL, giá trị này phải khớp với người gọi đã xác thực.
+
+- Candidate chỉ xuất hiện trong Extraction trước khi được duyệt. Duyệt tạo đúng một task `pending-accept` và thông báo cho assignee. Duyệt lại cùng candidate trả cùng `task_id`, giữ nguyên task và số thông báo đã tạo.
+- Giữ assignee, `purpose_id`, sprint, deadline có offset hoặc `null`, và các tài nguyên đã duyệt. Ánh xạ `parent_ref` sang `parent_task_id` thật. Nếu candidate cha bị loại, task con được duyệt có `parent_task_id: null`.
+- Duyệt của Manager đưa task vào Pending. Khi task xuất hiện ở Pending, assignee có thể gửi feedback hoặc dùng Accept để đưa chính task đó sang `to-do`.
+
+## Thông báo dùng chung
+
+Frontend tiếp tục đọc `GET /api/{user_id}/notifications` và đánh dấu đã đọc qua `POST /api/{user_id}/projects/{project_id}/notifications/mark-all-read`. Các bản ghi thông báo task dùng `id`, `user_id` của người nhận, `project_id`, `task_id`, `created_at`, `unread`, `task_title`, `due_date` (có thể `null`), `kind`, `event`, `actor_id`, `note` và `feedback_id` (có thể `null`).
+
+- Khi promote, dùng `kind: "task"` và `event: "assigned"` cho assignee. Khi gửi task nhóm vào In review, dùng `kind: "task"` và `event: "submitted_for_review"` cho Manager.
+- Khi có feedback mới, dùng `kind: "feedback"` và `event: "feedback_received"`. Bản ghi phải có đúng `task_id` và `feedback_id`. `feedback_reason` là trường tùy chọn để hiển thị nhãn.
+- Thông báo phản hồi dùng chung các event `feedback_replied`, `resent` và `feedback_rejected` theo thao tác. Khi thông báo dẫn tới một feedback, giữ đúng `feedback_id` để frontend mở thẳng bản ghi đó trong Task Detail.
+
+## Lỗi và nghiệm thu
+
+| HTTP | Trường hợp |
+| --- | --- |
+| `401` | Phiên thiếu hoặc không hợp lệ |
+| `403` | Người gọi đã đăng nhập nhưng thiếu quyền với tài nguyên hoặc thao tác |
+| `404` | Project, task hoặc feedback không tồn tại trong phạm vi URL |
+| `409` | Trạng thái đổi kể từ lúc frontend đọc hoặc bước chuyển vi phạm workflow |
+| `422` | ID, JSON, enum hoặc timestamp không đúng hợp đồng |
+
+Lỗi nghiệp vụ nên trả `detail` dạng chuỗi để frontend hiển thị, ví dụ `{"detail":"Task status changed. Reload and try again."}`.
+
+- [ ] Manager duyệt hai lần cùng candidate và nhận cùng task ID. Board hiển thị đúng một thẻ Pending với metadata đã duyệt.
+- [ ] Assignee chấp nhận cùng task sang To do. Gửi lại Accept vẫn thành công. Người khác nhận `403`.
+- [ ] Member gửi task nhóm vào In review, Manager nhận đúng một thông báo kể cả khi client gửi lại yêu cầu, và Member nhận `403` nếu tự duyệt task nhóm sang Done.
+- [ ] Hai client cập nhật dựa trên cùng trạng thái cũ. Yêu cầu xung đột nhận `409` và board tải lại trạng thái đã lưu.
+- [ ] Scope gửi ngày đề xuất bằng `null`. Deadline nhận timestamp có offset. Manager và Member nhìn thấy đúng feedback theo quyền. Thông báo mở đúng feedback.
+- [ ] Reply giữ trạng thái, Resend lưu feedback và sửa task cùng nhau, Reject giữ Pending khi task chưa được chấp nhận.
+- [ ] Sau khi bật `VITE_TASK_BOARD_API=contract`, mở Task Detail bằng tài khoản assignee, dùng Send, rồi dùng tài khoản Manager cùng project để thử Reply, Resend và Reject. Kiểm tra phản hồi và dữ liệu sau khi tải lại.
+- [ ] Bật riêng rework, tạo từ card và Task Detail, kiểm tra liên kết sau khi tải lại, chặn duyệt cha khi còn con mở và đọc trạng thái cha sau khi duyệt con cuối. Thử lại với Member và Manager của project khác.
+- [ ] Bật riêng task cá nhân. Kiểm tra cả Manager lẫn Member trong phạm vi project và All Projects. Đọc lại dưới tài khoản khác và kiểm tra quyền xem chi tiết cùng số liệu project.
+- [ ] Bật riêng sprint. Hủy preview, chỉnh tên/ngày và phân công rồi Apply, thử chia tiếp theo và tạo xung đột để kiểm tra preview mới.
+
+Frontend kiểm thử các luồng này với API giả lập. Nghiệm thu tích hợp thực hiện khi backend cung cấp các endpoint tương ứng.
+
+Mã frontend tham chiếu [Task Board API](../../src/frontend/src/services/api/tasks.ts), [Feedback và Inbox](../../src/frontend/src/services/api/inbox.ts), [Task Extraction](../../src/frontend/src/services/api/extraction.ts).
