@@ -44,29 +44,29 @@ export function TaskStatusActions({ task, childPending }: { task: Task; childPen
 
   return (
     <div className="flex items-center gap-1 flex-wrap">
-      {task.status === 'todo' && (
+      {task.status === 'to-do' && (
         <Button
           size="xs"
           variant="primary"
           icon="play"
           disabled={busy}
-          onClick={() => moveTo('in_progress')}
+          onClick={() => moveTo('on-going')}
         >
           Start task
         </Button>
       )}
-      {task.status === 'in_progress' && (
+      {task.status === 'on-going' && (
         <Button
           size="xs"
           variant="amber"
           icon="arrowUpRight"
           disabled={busy}
-          onClick={() => moveTo('in_review')}
+          onClick={() => moveTo('in-review')}
         >
           Send to review
         </Button>
       )}
-      {task.status === 'in_review' &&
+      {task.status === 'in-review' &&
         (childPending ? (
           <span className="text-[10.5px] font-mono text-amber">
             Resolving rework ({task.childId})

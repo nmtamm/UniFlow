@@ -11,7 +11,7 @@ import {
 } from '@/services/api';
 
 /** The signed-in user's record (id, name). */
-export function useAccount(userId: string) {
+export function useAccount(userId: number) {
   return useQuery({
     queryKey: queryKeys.account(userId),
     queryFn: () => api.auth.getAccount(userId),

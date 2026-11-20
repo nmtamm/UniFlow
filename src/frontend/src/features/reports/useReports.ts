@@ -16,12 +16,12 @@ export function useReports() {
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { isAll, activeProject, projects } = useProjectScope(user_id);
+  const { isAll, activeProject, projects, scope } = useProjectScope(user_id);
   const showToast = useToast();
   const { data: members = [] } = useMembers();
   const { data: tasks = [] } = useQuery({
     queryKey: queryKeys.tasks,
-    queryFn: api.tasks.listTasks,
+    queryFn: () => api.tasks.listTasks(user_id, Number(scope)),
   });
   const { data: profiles = [] } = useQuery({
     queryKey: queryKeys.salaryProfiles,

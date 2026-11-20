@@ -2,8 +2,8 @@ import { Modal } from '@/components/modals';
 import { ManageTask, useTaskDetail } from '@/features/notifications';
 
 interface TaskManageModalProps {
-  taskId: string;
-  focusFeedbackId?: string | null;
+  taskId: number;
+  focusFeedbackId?: number | null;
   onClose: () => void;
 }
 

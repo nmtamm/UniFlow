@@ -21,12 +21,12 @@ export interface RegisterInput {
 }
 
 export interface Account {
-  id: string;
+  id: number;
   full_name: string;
 }
 
 export interface UpdateProfileInput {
-  id: string;
+  id: number;
   full_name: string;
 }
 
@@ -36,13 +36,13 @@ export interface ResetPasswordInput {
 }
 
 export interface ChangePasswordInput {
-  userId: string;
+  userId: number;
   currentPassword: string;
   newPassword: string;
 }
 
 export interface DeleteAccountInput {
-  userId: string;
+  userId: number;
   password: string;
 }
 
@@ -109,7 +109,7 @@ export async function resetPassword(input: ResetPasswordInput): Promise<{ messag
 // KHỐI 3: ACCOUNT MANAGEMENT APIs (Tạm thời giữ Mock)
 // =============================================================================
 
-export function getAccount(userId: string): Promise<Account> {
+export function getAccount(userId: number): Promise<Account> {
   const member = memberById(userId);
   if (!member) return fail('This account no longer exists.');
   return respond({ id: member.id, full_name: member.fullName || member.name });
@@ -143,17 +143,18 @@ export function changePassword(input: ChangePasswordInput): Promise<{ changed: t
 }
 
 /** Xóa tài khoản */
+// Tam: Bo sung cho xoa tai khoan nhe
 export function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
-  if (!memberById(input.userId)) return fail('This account no longer exists.');
-  if (db.passwords[input.userId] !== input.password) {
-    return fail('That password is not correct.');
-  }
-  db.members = db.members.filter((m) => m.id !== input.userId);
-  for (const [projectId, ids] of Object.entries(db.projectMembers)) {
-    db.projectMembers[projectId] = ids.filter((id) => id !== input.userId);
-  }
-  for (const roles of Object.values(db.projectRoles)) delete roles[input.userId];
-  delete db.passwords[input.userId];
+  // if (!memberById(input.userId)) return fail('This account no longer exists.');
+  // if (db.passwords[input.userId] !== input.password) {
+  //   return fail('That password is not correct.');
+  // }
+  // db.members = db.members.filter((m) => m.id !== input.userId);
+  // for (const [projectId, ids] of Object.entries(db.projectMembers)) {
+  //   db.projectMembers[projectId] = ids.filter((id) => id !== input.userId);
+  // }
+  // for (const roles of Object.values(db.projectRoles)) delete roles[input.userId];
+  // delete db.passwords[input.userId];
   return respond({ deleted: true });
 }
 
@@ -175,9 +176,9 @@ export async function checkUsernameExist(username: string): Promise<boolean> {
 // KHỐI 4: MOCK HELPER FUNCTIONS (Phục vụ tạm thời cho Khối 3)
 // =============================================================================
 
-const DEMO_MEMBER: Record<Role, string> = { manager: 'u_tam', member: 'u_anh' };
+const DEMO_MEMBER: Record<Role, number> = { manager: 4, member: 1 };
 
-function memberById(userId: string): Member | undefined {
+function memberById(userId: number): Member | undefined {
   return db.members.find((m) => m.id === userId);
 }
 

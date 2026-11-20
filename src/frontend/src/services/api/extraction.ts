@@ -6,10 +6,9 @@ import type {
   ProjectId,
   SummaryRequest,
   SummarySettings,
-  Task,
 } from '@/types';
 import { fail, respond } from './client';
-import { notifyTaskConfirmed, notifyTaskPromoted } from './inbox';
+import { notifyTaskConfirmed } from './inbox';
 const API_URL = 'http://localhost:8000/api';
 import axios from 'axios';
 import type { ReplyDivisionFeedbackPayload } from '@/hooks/useWorkspace';
@@ -53,20 +52,31 @@ export function updateSummarySettings(
   return respond(settings);
 }
 
-async function findTask(user_id: number, id: number, project_id: number): Promise<ExtractedTask> {
-  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/extracted-tasks`);
-  const refined_response = response.data.map((task: any) => ({
-    id: task.id,
-    title: task.title,
-    projectId: task.project_id,
-    description: task.description,
-    assigneeId: task.user_id,
-    dueDate: task.due_date,
-    confirmed: false,
-    memberReady: false,
-    purpose_id: task.purpose_id,
-    sprint_id: task.sprint_id,
-  }));
+async function findTask(
+  user_id: number,
+  id: number,
+  project_id: number,
+): Promise<ExtractedTask | undefined> {
+  const response = await axios.get(
+    `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks`,
+  );
+
+  const refined_response: ExtractedTask[] = response.data.map(
+    (task: any): ExtractedTask => ({
+      id: task.id,
+      title: task.title,
+      projectId: task.project_id,
+      description: task.description,
+      assigneeId: task.user_id,
+      dueDate: task.due_date,
+      confirmed: false,
+      memberReady: false,
+      purpose_id: task.purpose_id,
+      sprint_id: task.sprint_id,
+      status: task.status,
+    }),
+  );
+
   return refined_response.find((t) => t.id === id);
 }
 
@@ -259,18 +269,6 @@ export function acceptFeedback(id: number): Promise<void> {
   const item = db.divisionFeedback.find((f) => f.id === id);
   if (item) item.status = 'adjustment_accepted';
   return respond(undefined);
-}
-
-/** A member asks the manager to change the deadline or scope of their tasks (Mode 2). */
-export function submitFeedback(memberId: number, note: string): Promise<DivisionFeedback> {
-  const item: DivisionFeedback = {
-    id: `fb-${db.divisionFeedback.length + 1}`,
-    memberId,
-    status: 'adjustment_requested',
-    note,
-  };
-  db.divisionFeedback.push(item);
-  return respond(item);
 }
 
 export async function extractTaskRequest(user_id: number, server_id: number): Promise<any> {

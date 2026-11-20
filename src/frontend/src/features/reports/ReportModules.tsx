@@ -31,9 +31,9 @@ function StatusTiles({ tasks, mine }: { tasks: Task[]; mine?: boolean }) {
   const p = mine ? 'My ' : '';
   return (
     <div className="stat-grid" style={{ marginBottom: 18 }}>
-      <StatTile value={c.todo} label={`${p}To do`} tone="muted" />
-      <StatTile value={c.in_progress} label={`${p}In progress`} tone="klein" />
-      <StatTile value={c.in_review} label={`${p}In review`} tone="amber" />
+      <StatTile value={c['to-do']} label={`${p}To do`} tone="muted" />
+      <StatTile value={c['on-going']} label={`${p}In progress`} tone="klein" />
+      <StatTile value={c['in-review']} label={`${p}In review`} tone="amber" />
       <StatTile value={c.done} label={`${p}Done`} tone="green" />
     </div>
   );
@@ -84,8 +84,8 @@ export function VelocityModule({ report }: { report: ReportState }) {
       <PullQuote>
         {isManager ? 'Across ' : 'Viewing your personal task velocity: '}
         <strong>{shown.length} tasks</strong> in {label}, {isManager ? 'the team has' : 'you have'}{' '}
-        completed <strong>{c.done}</strong>, with <strong>{c.in_review} in review</strong>,{' '}
-        <strong>{c.in_progress} in progress</strong>, and <strong>{c.todo} queued</strong>.
+        completed <strong>{c.done}</strong>, with <strong>{c['in-review']} in review</strong>,{' '}
+        <strong>{c['on-going']} in progress</strong>, and <strong>{c['to-do']} queued</strong>.
       </PullQuote>
       <StatusTiles tasks={shown} mine={!isManager} />
       {!isManager && (

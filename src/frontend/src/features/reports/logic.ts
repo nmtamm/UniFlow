@@ -203,9 +203,9 @@ export function computeSalaryReview(
         profile,
         tasks: own,
         finished: counts.done,
-        inProgress: counts.in_progress,
-        inReview: counts.in_review,
-        todo: counts.todo,
+        inProgress: counts['on-going'],
+        inReview: counts['in-review'],
+        todo: counts['to-do'],
         rework,
         reworkRate: own.length > 0 ? Math.round((rework / own.length) * 100) : 0,
         projects: [...new Set(own.map((t) => t.projectId))],
@@ -271,7 +271,7 @@ function projectExport(ctx: ExportContext): ExportFile {
         fileName,
         content: texDocument(`Personal Progress Report: ${name}`, ctx.member.name, [
           '\\section{Related deliverables}',
-          `Total tasks assigned: ${mine.length} (${c.done} done, ${c.in_review} in review, ${c.in_progress} in progress, ${c.todo} to do).`,
+          `Total tasks assigned: ${mine.length} (${c.done} done, ${c['in-review']} in review, ${c['on-going']} in progress, ${c['to-do']} to do).`,
           texTaskTable(mine),
         ]),
       };
@@ -285,9 +285,9 @@ function projectExport(ctx: ExportContext): ExportFile {
         '## My related work & velocity',
         `- Total assigned tasks: ${mine.length}`,
         `- Done: ${c.done}`,
-        `- In review: ${c.in_review}`,
-        `- In progress: ${c.in_progress}`,
-        `- To do: ${c.todo}`,
+        `- In review: ${c['in-review']}`,
+        `- In progress: ${c['on-going']}`,
+        `- To do: ${c['to-do']}`,
         '',
         '## Deliverables',
         ...mine.map(
@@ -312,9 +312,9 @@ function projectExport(ctx: ExportContext): ExportFile {
           csvCell(ctx.module),
           projectTasks.length,
           c.done,
-          c.in_review,
-          c.in_progress,
-          c.todo,
+          c['in-review'],
+          c['on-going'],
+          c['to-do'],
           rework,
         ].join(','),
         '',
@@ -339,7 +339,7 @@ function projectExport(ctx: ExportContext): ExportFile {
       fileName,
       content: texDocument(`Project Intelligence Report: ${name}`, 'UniFlow', [
         `\\section{Module: ${texEscape(MODULE_META[ctx.module].title)}}`,
-        `Total tasks: ${projectTasks.length}, Done: ${c.done}, In review: ${c.in_review}, In progress: ${c.in_progress}, To do: ${c.todo}.`,
+        `Total tasks: ${projectTasks.length}, Done: ${c.done}, In review: ${c['in-review']}, In progress: ${c['on-going']}, To do: ${c['to-do']}.`,
         `Rework chains: ${rework}.`,
         texTaskTable(projectTasks),
       ]),
@@ -353,9 +353,9 @@ function projectExport(ctx: ExportContext): ExportFile {
       '',
       '## 1. 4-stage task board summary',
       `- Total project tasks: ${projectTasks.length}`,
-      `- To do: ${c.todo}`,
-      `- In progress: ${c.in_progress}`,
-      `- In review: ${c.in_review}`,
+      `- To do: ${c['to-do']}`,
+      `- In progress: ${c['on-going']}`,
+      `- In review: ${c['in-review']}`,
       `- Done: ${c.done}`,
       '',
       '## 2. Rework parent-child audit',
@@ -370,8 +370,8 @@ function salaryExport(ctx: ExportContext): ExportFile {
   const included = ctx.includedProjects.join(', ');
   const avg = ctx.salaryRows.length
     ? (
-        ctx.salaryRows.reduce((sum, r) => sum + r.recommendedIncrease, 0) / ctx.salaryRows.length
-      ).toFixed(1)
+      ctx.salaryRows.reduce((sum, r) => sum + r.recommendedIncrease, 0) / ctx.salaryRows.length
+    ).toFixed(1)
     : '0.0';
   const header =
     'Member,Role,Evaluated Projects,Total Tasks,Done,In Progress,In Review,Rework Chains,Rework Rate %,Skill Score %,Recommended Increase %,Merit Tier,Committee Justification';
@@ -476,9 +476,9 @@ function salaryExport(ctx: ExportContext): ExportFile {
         '## 2. Related work & deliverables',
         ...(related.length
           ? related.map(
-              (t) =>
-                `### [${TASK_STATUS_LABEL[t.status]}] ${t.id}: ${t.title}\n- **Project:** ${t.projectId} | **Due:** ${formatDue(t.dueDate)}${t.parentId ? ` | **Rework on:** ${t.parentId}` : ''}\n- **Description:** ${t.description}\n`,
-            )
+            (t) =>
+              `### [${TASK_STATUS_LABEL[t.status]}] ${t.id}: ${t.title}\n- **Project:** ${t.projectId} | **Due:** ${formatDue(t.dueDate)}${t.parentId ? ` | **Rework on:** ${t.parentId}` : ''}\n- **Description:** ${t.description}\n`,
+          )
           : ['_No direct project tasks in the selected projects._']),
         '',
       ].join('\n'),
@@ -499,7 +499,7 @@ function salaryExport(ctx: ExportContext): ExportFile {
           '\\section{Scope \\& evaluated projects}',
           'This report consolidates multi-project deliverables and quality telemetry across:',
           '\\begin{itemize}',
-          ...ctx.includedProjects.map((p) => `  \\item \\textbf{${texEscape(p)}}`),
+          ...ctx.includedProjects.map((p) => `  \\item \\textbf{${texEscape(String(p))}}`),
           '\\end{itemize}',
           '\\section{Member compensation adjustment recommendations}',
           '\\begin{tabular}{llrrp{6cm}}',
@@ -583,7 +583,7 @@ function texTaskTable(tasks: Task[]): string {
     '\\midrule',
     ...tasks.map(
       (t) =>
-        `${texEscape(t.id)} & ${texEscape(t.projectId)} & ${TASK_STATUS_LABEL[t.status]} & ${texEscape(t.title)} \\\\`,
+        `${texEscape(String(t.id))} & ${texEscape(String(t.projectId))} & ${TASK_STATUS_LABEL[t.status]} & ${texEscape(t.title)} \\\\`,
     ),
     '\\bottomrule',
     '\\end{tabular}',

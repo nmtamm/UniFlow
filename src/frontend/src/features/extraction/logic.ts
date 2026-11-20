@@ -47,9 +47,9 @@ export function estimateTokens(
 
 /** A task the AI found in a conversation, as shown in the summary's deadline timeline. */
 export interface DeadlineItem {
-  id: string;
+  id: number;
   title: string;
-  assigneeId: string | null;
+  assigneeId: number | null;
   /** Null means the chat gave no deadline. */
   dueDate: string | null;
   confirmed: boolean;

@@ -49,7 +49,7 @@ export function useSummaryScreen(): SummaryScreen {
 
   const project = projects.find((p) => projectIds.includes(p.id) && summaries[p.id]) ?? null;
   const { data: settings } = useQuery({
-    queryKey: queryKeys.summarySettings(project?.id ?? ''),
+    queryKey: queryKeys.summarySettings(Number(project?.id)),
     queryFn: () => api.extraction.getSummarySettings(project!.id),
     enabled: project !== null,
   });

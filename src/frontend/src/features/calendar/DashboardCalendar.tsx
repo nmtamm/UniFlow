@@ -35,7 +35,7 @@ export function DashboardCalendar() {
     return map;
   }, [tasks]);
   const cells = monthGrid(month.year, month.month);
-  const ongoing = tasks.filter((t) => t.status === 'in_progress').length;
+  const ongoing = tasks.filter((t) => t.status === 'on-going').length;
 
   const shiftMonth = (delta: number) =>
     setMonth(({ year, month: m }) => {
@@ -167,7 +167,7 @@ export function DashboardCalendar() {
                       'cal-ev',
                       isAll && isAltProject(task.projectId)
                         ? 'alt-project'
-                        : task.status === 'in_progress'
+                        : task.status === 'on-going'
                           ? 'ongoing'
                           : 'todo',
                     )}
