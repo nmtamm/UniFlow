@@ -16,7 +16,7 @@ export function ModalsProvider({ children }: { children: ReactNode }) {
       {modal?.id === 'aiSummary' && <AiSummaryModal onClose={closeModal} />}
       {modal?.id === 'checkIn' && <CheckInModal onClose={closeModal} />}
       {modal?.id === 'taskDivision' && (
-        <TaskDivisionModal onClose={closeModal} feedbackNote={modal.feedbackNote} />
+        <TaskDivisionModal onClose={closeModal} />
       )}
       {modal?.id === 'addProject' && (
         <AddProjectModal onClose={closeModal} confirmRolesFor={modal.confirmRolesFor} />

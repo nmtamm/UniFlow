@@ -12,7 +12,7 @@ export function calendarTasks(
   return tasks.filter(
     (t) =>
       viewer.projectIds.includes(t.projectId) &&
-      (t.status === 'in_progress' || t.status === 'todo') &&
+      (t.status === 'on-going' || t.status === 'to-do') &&
       (!t.isPersonal || t.assigneeId === viewer.memberId) &&
       (viewer.role === 'manager' || isRelatedToMember(t, tasks, viewer.memberId)),
   );

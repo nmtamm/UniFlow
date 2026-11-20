@@ -39,7 +39,7 @@ function DeleteAccountModal({
   onClose,
 }: {
   name: string;
-  userId: string;
+  userId: number;
   onClose: () => void;
 }) {
   const remove = useDeleteAccount();

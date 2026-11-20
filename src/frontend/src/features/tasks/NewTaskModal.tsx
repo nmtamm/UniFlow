@@ -86,11 +86,13 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
 
   // Target project members for assignee delegation
   const targetProjectMembers = useMemo(() => {
-    if (!projectMembers || !projectId) return allMembers;
-    const memberIds = new Set(projectMembers[projectId] ?? []);
+    if (!projectMembers || projectMembers.length === 0) return allMembers;
+
+    const memberIds = new Set(projectMembers);
     const filtered = allMembers.filter((m) => memberIds.has(m.id));
     return filtered.length > 0 ? filtered : allMembers;
-  }, [allMembers, projectMembers, projectId]);
+  }, [allMembers, projectMembers]);
+
 
   // Sprints and parent tasks
   const projectTasks = allTasks.filter((t) => !t.isPersonal && t.projectId === projectId);
@@ -411,7 +413,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
                   className="w-full text-xs"
                   value={projectId}
                   disabled={!isAll}
-                  onChange={(e) => handleProjectChange(e.target.value)}
+                  onChange={(e) => handleProjectChange(Number(e.target.value))}
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -433,7 +435,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
                   className="w-full text-xs font-medium"
                   value={mode === 'project' ? assigneeId : member.id}
                   disabled={!isManagerOfTarget || mode === 'personal'}
-                  onChange={(e) => setAssigneeId(e.target.value)}
+                  onChange={(e) => setAssigneeId(Number(e.target.value))}
                 >
                   {mode === 'project' && isManagerOfTarget ? (
                     targetProjectMembers.map((m) => (
@@ -559,43 +561,27 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
             </div>
 
             {/* Input & Add Button */}
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Icon
-                  name="link"
-                  size={13}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"
-                />
-                <input
-                  id="new-resource-input"
-                  type="text"
-                  className="w-full text-xs pl-8 placeholder:text-muted2"
-                  placeholder="Paste URL (e.g. https://github.com/hcmus/uniflow/pull/42)"
-                  value={customResourceUrl}
-                  onChange={(e) => {
-                    setCustomResourceUrl(e.target.value);
-                    setResourceInputError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddResource();
-                    }
-                  }}
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                icon="plus"
-                disabled={!customResourceUrl.trim()}
-                onClick={() => handleAddResource()}
-                className="cursor-pointer"
-              >
-                Add Link
-              </Button>
+            <div className="flex flex-1 items-center gap-2.5 px-2.5 rounded">
+              <Icon name="link" size={13} className="text-muted shrink-0" />
+              <input
+                id="new-resource-input"
+                type="text"
+                className="w-full text-xs bg-transparent outline-none placeholder:text-muted2"
+                placeholder="Paste URL (e.g. https://github.com/hcmus/uniflow/pull/42)"
+                value={customResourceUrl}
+                onChange={(e) => {
+                  setCustomResourceUrl(e.target.value);
+                  setResourceInputError('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddResource();
+                  }
+                }}
+              />
             </div>
+
 
             {resourceInputError && (
               <div className="text-red text-[11px] font-medium">{resourceInputError}</div>

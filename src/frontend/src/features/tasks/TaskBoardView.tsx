@@ -213,8 +213,8 @@ export function TaskBoardView() {
 
       {manageTaskId && (
         <TaskManageModal
-          taskId={manageTaskId}
-          focusFeedbackId={focusFeedbackId}
+          taskId={Number(manageTaskId)}
+          focusFeedbackId={Number(focusFeedbackId)}
           onClose={closeManageModal}
         />
       )}
