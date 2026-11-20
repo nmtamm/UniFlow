@@ -48,8 +48,16 @@ def get_message_router(chat_id: str):
 @router.delete("/messages", summary="Delete temporary Telegram groups for a user")
 def delete_message_router(chat_id: str):
     try:
-        delete_temp_telegram_groups(chat_id)
-        return {"message": "Temporary Telegram groups deleted successfully."}
+        success = delete_temp_telegram_groups(chat_id)
+        if not success:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No temporary Telegram groups found for chat_id {chat_id}.",
+            )
+        return {
+            "success": True,
+            "message": "Temporary Telegram groups deleted successfully.",
+        }
     except Exception as e:
         logger.error(f"Error deleting temporary Telegram groups: {e}")
         raise HTTPException(

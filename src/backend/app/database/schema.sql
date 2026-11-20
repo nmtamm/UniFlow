@@ -139,7 +139,7 @@ BEGIN
         [date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
         [task_id] INT NULL,
-        [event] NVARCHAR(50) NOT NULL,
+        [event] NVARCHAR(50) NOT NULL DEFAULT 'assigned',
         CONSTRAINT [CK_Notification_Event] CHECK ([event] IN ('assigned', 'resent','feedback_rejected')),
         CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
         CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
@@ -253,7 +253,7 @@ BEGIN
         [title] NVARCHAR(100) NOT NULL,
         [project_id] INT NOT NULL,
         [description] NVARCHAR(MAX) NULL,
-        [assigned_time] DATETIME NOT NULL,
+        [assigned_time] DATETIME NULL,
         [due_date] DATETIME NOT NULL,
         [user_id] INT NULL,
         [sprint_id] INT NULL,

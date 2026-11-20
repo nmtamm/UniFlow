@@ -17,8 +17,9 @@ export function useNotifications() {
 
 export function useUnreadCount(): number {
   const notifications = useNotifications();
-
+  console.log('useUnreadCount notifications:', notifications.data);
   const items = Array.isArray(notifications.data) ? notifications.data : [];
+  console.log('Unread notifications count:', items.filter((n) => Boolean(n.unread)).length);
   return items.filter((n) => Boolean(n.unread)).length;
 }
 

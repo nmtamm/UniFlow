@@ -140,6 +140,7 @@ const ICON_MAP = {
   key: KeyRound,
   shieldCheck: ShieldCheck,
   user: UserRound,
+  users: UserCheck,
 } as const satisfies Record<string, React.ComponentType<LucideProps>>;
 
 export type IconName = keyof typeof ICON_MAP;

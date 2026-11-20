@@ -108,7 +108,8 @@ export async function addDiscordBot(type: string, serverId: string): Promise<any
 }
 
 export async function discordMembers(type: string, serverId: string): Promise<any> {
-  if (type === 'discord') {    const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
+  if (type === 'discord') {
+    const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
     return response.data.members;
   }
 }
@@ -137,22 +138,19 @@ export async function addProject(
   platform: string,
   members: ProjectMember[]
 ): Promise<any> {
-  try {
-    const response = await axios.post(
-      `${API_URL}/add-project`,
-      { members },
-      {
-        params: {
-          name,
-          server_id,
-          platform,
-        },
-      }
-    );
-    return response.data;
-  } catch (error) {
-    console.error('addProject error:', error);
-    return undefined;
+  const response = await axios.post(
+    `${API_URL}/add-project`,
+    { members },
+    {
+      params: {
+        name,
+        server_id,
+        platform,
+      },
+    }
+  );
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to add project.');
   }
 }
 

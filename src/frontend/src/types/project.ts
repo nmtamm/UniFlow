@@ -7,7 +7,7 @@ export type ProjectId = number;
 /** The active workspace view: one project, or every project at once. */
 export type ProjectScope = ProjectId | 'ALL';
 
-export type Tone = 'klein' | 'purple' | 'green' | 'amber' | 'red' | 'ink' | 'ghost';
+export type Tone = 'klein' | 'purple' | 'green' | 'amber' | 'red' | 'ink' | 'ghost' | 'success';
 
 export interface SocialAccount {
     id: string;
