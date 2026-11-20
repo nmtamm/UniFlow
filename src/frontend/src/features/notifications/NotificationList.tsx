@@ -3,20 +3,18 @@ import { useNavigate } from 'react-router-dom';
 import { Avatar, EmptyState, Icon, type IconName, Panel, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useMemberLookup } from '@/hooks/useWorkspace';
-import type { InboxEntry, InboxItem, Member, TaskFeedback } from '@/types';
+import type { InboxEntry, InboxItem } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatShort, today } from '@/utils/date';
 import { groupInboxByDay, inboxTime, type InboxFilter, REASON_LABEL } from './logic';
-import { useInbox, useInboxActions, useTaskFeedbackList } from './useInbox';
-import { useSession } from "@/hooks/useSession";
+import { useInbox, useInboxActions } from './useInbox';
+import { useSession } from '@/hooks/useSession';
 
 /** The Notifications screen: task cards for everyone, feedback cards for project managers. */
 export function NotificationList() {
   const [filter, setFilter] = useState<InboxFilter>('all');
   const { items: all, managesAny, isLoading } = useInbox();
   const items = all.filter((item) => filter === 'all' || item.kind === filter);
-  const { data: feedback = [] } = useTaskFeedbackList();
-  const memberOf = useMemberLookup();
 
   const count = (kind: InboxItem['kind']) => all.filter((item) => item.kind === kind).length;
   const tabs: Array<{ value: InboxFilter; label: string; icon: IconName; count: number }> = [
@@ -24,13 +22,13 @@ export function NotificationList() {
     { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
     ...(managesAny
       ? [
-        {
-          value: 'feedback' as const,
-          label: 'Feedback',
-          icon: 'chat' as IconName,
-          count: count('feedback'),
-        },
-      ]
+          {
+            value: 'feedback' as const,
+            label: 'Feedback',
+            icon: 'chat' as IconName,
+            count: count('feedback'),
+          },
+        ]
       : []),
   ];
 
@@ -70,16 +68,7 @@ export function NotificationList() {
           </h3>
           <ul className="inbox-list">
             {group.items.map((item) => (
-              <InboxCard
-                key={item.id}
-                item={item}
-                feedback={
-                  item.kind === 'feedback'
-                    ? feedback.find((f) => f.id === item.feedbackId)
-                    : undefined
-                }
-                memberOf={memberOf}
-              />
+              <InboxCard key={item.id} item={item} />
             ))}
           </ul>
         </section>
@@ -95,6 +84,10 @@ const TASK_EVENT: Record<
   assigned: { icon: 'fileText', tone: 'is-task', text: 'assigned you a task' },
   resent: { icon: 'refresh', tone: 'is-resent', text: 'updated your task after your feedback' },
   feedback_rejected: { icon: 'close', tone: 'is-rejected', text: 'kept your task as it was' },
+  feedback_replied: { icon: 'chat', tone: 'is-feedback', text: 'replied to your feedback' },
+  submitted_for_review: { icon: 'fileText', tone: 'is-task', text: 'submitted a task for review' },
+  task_updated: { icon: 'refresh', tone: 'is-task', text: 'updated the task' },
+  completed: { icon: 'check', tone: 'is-task', text: 'completed the task' },
 };
 
 function dueLabel(dueDate: string): { label: string; tone: 'red' | 'amber' | 'ghost' } {
@@ -105,15 +98,7 @@ function dueLabel(dueDate: string): { label: string; tone: 'red' | 'amber' | 'gh
   return { label: `Due ${formatShort(dueDate)}`, tone: 'ghost' };
 }
 
-function InboxCard({
-  item,
-  feedback,
-  memberOf,
-}: {
-  item: InboxEntry;
-  feedback: TaskFeedback | undefined;
-  memberOf: (id: number | null) => Member | undefined;
-}) {
+function InboxCard({ item }: { item: InboxEntry }) {
   const navigate = useNavigate();
   const session = useSession();
   const user_id = session?.session?.member.id;
@@ -121,20 +106,23 @@ function InboxCard({
     throw new Error('User ID is not available in session');
   }
   const { isAll, projects } = useProjectScope(user_id);
-  const { markRead } = useInboxActions();
+  const { markRead } = useInboxActions(item.projectId);
+  const memberOf = useMemberLookup(item.projectId);
 
   const isFeedback = item.kind === 'feedback';
-  const person = isFeedback ? memberOf(feedback?.fromId ?? null) : memberOf(item.actorId);
+  const person = memberOf(item.actorId ?? null);
   const isSelf = person?.id === item.recipientId;
   const look = isFeedback
     ? { icon: 'chat' as IconName, tone: 'is-feedback', text: 'sent feedback on a task' }
     : TASK_EVENT[item.event];
-  const detail = isFeedback ? feedback?.message : item.note;
+  const detail = item.note;
   const due = item.dueDate ? dueLabel(item.dueDate) : null;
 
   const open = () => {
-    if (item.unread) markRead.mutate([item.id]);
-    navigate(`/tasks?taskId=${item.taskId}${isFeedback ? `&feedback=${item.feedbackId}` : ''}`);
+    if (item.unread) markRead.mutate();
+    navigate(
+      `/tasks?taskId=${item.taskId}&projectId=${item.projectId}${item.feedbackId ? `&feedback=${item.feedbackId}` : ''}`,
+    );
   };
 
   return (
@@ -152,7 +140,7 @@ function InboxCard({
                 ? 'assigned yourself a task'
                 : look.text}
             </span>
-            {isFeedback && feedback && <Tag tone="amber">{REASON_LABEL[feedback.reason]}</Tag>}
+            {isFeedback && item.reason && <Tag tone="amber">{REASON_LABEL[item.reason]}</Tag>}
           </span>
           <span className="inbox-task">{item.taskTitle}</span>
           {detail && <span className="inbox-detail">{detail}</span>}

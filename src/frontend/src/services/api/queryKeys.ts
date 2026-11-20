@@ -13,7 +13,6 @@ export const queryKeys = {
   feedback: ['division', 'feedback'] as const,
   notifications: ['notifications'] as const,
   inbox: ['inbox'] as const,
-  taskFeedback: ['inbox', 'feedback'] as const,
   taskDetail: (taskId: number) => ['inbox', 'task', taskId] as const,
   checkIn: ['notifications', 'check-in'] as const,
   snapshots: ['reports', 'snapshots'] as const,

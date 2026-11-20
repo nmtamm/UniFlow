@@ -1,4 +1,4 @@
-import type { ProjectId, Role, Task } from '@/types';
+import type { ProjectId, Role, Task, TaskStatus } from '@/types';
 import { TIME_GROUPS, timeGroupOf } from '@/utils/date';
 import { isRelatedToMember } from '@/utils/task';
 import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskBoardStore';
@@ -6,35 +6,58 @@ import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskB
 export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
 
 export interface BoardViewer {
-  role: Role;
   memberId: number;
-  projectIds: ProjectId[];
+  roles: ReadonlyMap<ProjectId, Role>;
 }
 
-/**
- * Tasks visible on the board. Managers see every task in the selected projects except other
- * people's personal tasks; members see only tasks that concern them.
- */
 export function filterBoardTasks(
   tasks: Task[],
   viewer: BoardViewer,
   filters: BoardFilters,
 ): Task[] {
   return tasks.filter((task) => {
-    if (!viewer.projectIds.includes(task.projectId)) return false;
-    if (task.isPersonal && task.assigneeId !== viewer.memberId) return false;
-    if (viewer.role === 'member') {
-      if (!isRelatedToMember(task, tasks, viewer.memberId)) return false;
-    } else if (filters.assigneeId !== 'ALL' && task.assigneeId !== filters.assigneeId) {
-      return false;
-    }
+    const role = viewer.roles.get(task.projectId);
+    if (!role || (task.isPersonal && task.assigneeId !== viewer.memberId)) return false;
+    if (role === 'member' && !isRelatedToMember(task, tasks, viewer.memberId)) return false;
+    if (filters.assigneeId !== 'ALL' && task.assigneeId !== filters.assigneeId) return false;
     if (filters.status !== 'ALL' && task.status !== filters.status) return false;
-    if (filters.sprint === 'NONE' && task.sprint !== null) return false;
-    if (filters.sprint !== 'ALL' && filters.sprint !== 'NONE' && task.sprint !== filters.sprint) {
-      return false;
-    }
-    return true;
+    if (filters.sprint === 'NONE') return task.sprint_id == null && !task.sprint;
+    return filters.sprint === 'ALL' || String(task.sprint_id) === filters.sprint;
   });
+}
+
+export function openChildOf(task: Task, tasks: Task[]): Task | undefined {
+  return tasks.find(
+    (child) =>
+      child.projectId === task.projectId &&
+      (child.parentId === task.id || child.id === task.childId) &&
+      child.status !== 'done',
+  );
+}
+
+export function canRequestRework(task: Task, viewer: BoardViewer, tasks: Task[]): boolean {
+  return (
+    viewer.roles.get(task.projectId) === 'manager' &&
+    !task.isPersonal &&
+    task.status === 'in-review' &&
+    !openChildOf(task, tasks)
+  );
+}
+
+const nextStatus: Partial<Record<TaskStatus, TaskStatus>> = {
+  'to-do': 'on-going',
+  'on-going': 'in-review',
+  'in-review': 'done',
+};
+
+export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {
+  const role = viewer.roles.get(task.projectId);
+  const isOwner = task.assigneeId === viewer.memberId;
+  if (!role || nextStatus[task.status] !== target) return false;
+  if (task.isPersonal ? !isOwner : !isOwner && role !== 'manager') return false;
+  return (
+    target !== 'done' || ((task.isPersonal || role === 'manager') && !openChildOf(task, tasks))
+  );
 }
 
 export interface TaskGroup {
@@ -42,42 +65,22 @@ export interface TaskGroup {
   tasks: Task[];
 }
 
-/** Swimlanes for the Time and Purpose views; every filtered task stays on screen. */
 export function groupTasks(
   tasks: Task[],
   groupBy: GroupBy,
   purposes: string[],
   now?: string,
 ): TaskGroup[] {
-  if (groupBy === 'none') {
-    return [{ name: 'All tasks', tasks }];
-  }
-
+  if (groupBy === 'none') return [{ name: 'All tasks', tasks }];
   if (groupBy === 'time') {
     return TIME_GROUPS.map((name) => ({
       name,
-      tasks: tasks.filter((t) => timeGroupOf(t.dueDate, now) === name),
+      tasks: tasks.filter((task) => timeGroupOf(task.dueDate, now) === name),
     }));
   }
-
-  // Exclude null purposes
-  const taskPurposes = tasks
-    .map((t) => t.purpose)
-    .filter((p): p is string => p !== null);
-
-  const names = [...new Set([
-    ...purposes,
-    ...taskPurposes.filter((p) => !purposes.includes(p)),
-  ])];
-
-  return names.map((name) => ({
+  const names = new Set([...purposes, ...tasks.map((task) => task.purpose || 'No purpose')]);
+  return [...names].map((name) => ({
     name,
-    tasks: tasks.filter((t) => t.purpose === name),
+    tasks: tasks.filter((task) => (task.purpose || 'No purpose') === name),
   }));
-}
-
-export function sprintNames(tasks: Task[]): string[] {
-  const names = new Set(['Sprint 1', 'Sprint 2', 'Sprint 3']);
-  tasks.forEach((t) => t.sprint && names.add(t.sprint));
-  return [...names].sort((a, b) => a.localeCompare(b, undefined, { numeric: true }));
 }

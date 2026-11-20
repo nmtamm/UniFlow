@@ -30,4 +30,4 @@ export type {
 } from './auth';
 export type { FetchResult, Scenario6Key, UpdateExtractedTaskInput } from './extraction';
 export type { SendFeedbackInput, TaskDetail } from './inbox';
-export type { CreateTaskResult, StatusChangeResult } from './tasks';
+export type { CreateProjectTaskInput } from './tasks';
