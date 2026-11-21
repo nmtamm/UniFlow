@@ -2,15 +2,16 @@
 
 Stack: React + TypeScript (Vite), React Router, TanStack Query, plain CSS with theme variables, Vitest.
 
-The UI follows `docs/analysis and design/UI_prototype_v1.html`. There is no backend yet: `services/api` serves sample data from `services/mock`, held in memory, so changes reset when the page reloads.
+The frontend uses REST APIs for sign-in, projects and Task Board workflows. Some other screens still use sample data.
 
 ## Setup
 
 Requires Node 20.19 or newer (`.nvmrc` pins 22).
 
 ```bash
-cd frontend
+cd src/frontend
 npm install
+cp .env.example .env.local
 npm run dev          # http://localhost:5173
 ```
 
@@ -24,7 +25,16 @@ npm run dev          # http://localhost:5173
 | `npm test`                        | Vitest, once (`npm run test:watch` to keep watching) |
 | `npm run check`                   | Type-check, lint, format check and tests together    |
 
-Sign in with the **Manager (Minh Tam)** or **Member (Tuan Anh)** demo buttons, or with any team email from `src/services/mock/data.ts` and any password. The demo treats 17 Oct 2026 as today, to match the sample data (`DEMO_TODAY` in `src/utils/date.ts`).
+### Task Board creation
+
+Set `VITE_API_BASE_URL` in `.env.local` to the base URL of the backend and sign in with a backend account that belongs to a project. Restart Vite or rebuild the frontend after changing the environment.
+
+| Button | REST request | Configuration |
+| --- | --- | --- |
+| **New project task** → **Project Deliverable** | `POST /api/projects/{project_id}/tasks` | For project managers. Uses the manual assignment API independently of the Task Board flags. |
+| **New personal task**, or **New project task** → **Personal Task** | `POST /api/projects/{project_id}/personal-tasks` | Set `VITE_TASK_PERSONAL_API=true` only when the server provides this route and restricts personal task reads to the owner. The backend in this repository uses preview mode. |
+
+Both forms expect `201 Created` with the saved task and reload the Board on success. The project endpoint and the database compatibility issues in the current backend are documented in the [Task Board REST contract](../../docs/api-contract/task-board-api-contract.md#tạo-task-từ-task-board).
 
 ## Folder structure
 

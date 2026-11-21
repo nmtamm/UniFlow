@@ -6,6 +6,22 @@ Hợp đồng dành cho backend tích hợp Kanban, Feedback trong Task Detail, 
 
 Board có năm cột. **Pending** là bước chờ người được giao xác nhận sau khi Manager duyệt task trích xuất từ UC 2.6. Bốn trạng thái thực thi **To do → In progress → In review → Done** thuộc UC 2.10. Task thủ công bắt đầu ở **To do**. [Use Case Specifications, UC 2.6–2.11](../requirements/Use_Case_Specifications.pdf) · [Manual Task Assignment](manual-task-api-contract.md) · [Task Extraction](extraction-api-contract.md)
 
+## Tình trạng tích hợp Task Board
+
+| Thao tác | Frontend | Backend trong repo và phần còn thiếu |
+| --- | --- | --- |
+| Đọc Board, lọc và nhóm | Tải task và dữ liệu project theo phạm vi đã chọn. All Projects gọi theo từng project. Assignee, Status, Sprint và nhóm Time/Purpose được xử lý trong frontend. | Có API đọc hiện tại. API đọc task chưa trả `parent_task_id` và chưa giới hạn task cá nhân theo chủ sở hữu. |
+| Mở Task Detail, xem link | Đọc task và mở link đính kèm đã có. | Dữ liệu hiện tại trả URL, thiếu ID cần để xóa từng link. |
+| Accept, kéo thả và đổi trạng thái | Accept dùng route hiện tại. Kéo thả và nút trên thẻ hoặc trong Task Detail dùng chung luồng chuyển trạng thái. | Route Accept hiện nhận ID người dùng từ query. Đổi trạng thái dùng GET → POST → GET. Cần xác thực người gọi và ghi có điều kiện cùng giao dịch để thực thi đầy đủ hợp đồng mới. |
+| New project task | Có form Manager, gửi POST và tải lại Board khi nhận xác nhận `201`. | Có route. Ghi task với schema hiện tại còn thiếu `Task.title` và ghi sai tên cột resource. |
+| New personal task | Có form cho Manager và Member. Mặc định ở chế độ xem trước. | Chưa có POST tạo task cá nhân. Cần bảo vệ cả danh sách lẫn chi tiết trước khi bật cờ. |
+| Feedback trong Task Detail | Có gửi, xem, Reply, Resend và Reject khi bật `VITE_TASK_BOARD_API=contract`. | Có các route feedback theo user/project. Backend chưa đăng ký các route theo task mà client dùng. |
+| Request rework | Có từ thẻ và Task Detail, khi bật cờ rework. | Chưa có POST tạo task con. API đọc đang dùng cũng cần trả liên kết cha/con để giữ quan hệ sau khi tải lại. |
+| Auto-order into sprint | Có preview, chỉnh sửa và Apply khi bật cờ sprint. | Có API đọc sprint. Chưa có hai route đề xuất và Apply. |
+| Sửa metadata và quản lý tài nguyên sau khi tạo | Task Detail chỉ đọc metadata và mở link. Resend có form chỉnh metadata riêng trong luồng feedback. | Có route PATCH metadata và thêm/xóa link. Thiếu UI, client và API đọc danh sách link có ID. Tải tệp đính kèm còn thiếu UI và API. [Quản lý metadata và tài nguyên](#quản-lý-metadata-và-tài-nguyên-trong-task-detail) |
+
+Dữ liệu project cho Board lấy từ `GET /api/{user_id}/projects` và các route `GET /api/{user_id}/projects/{project_id}/role`, `/members`, `/purposes`, `/sprints` dưới cùng đường dẫn project. [Hook đọc và làm mới Board](../../src/frontend/src/features/tasks/useBoard.ts) · [API tasks](../../src/frontend/src/services/api/tasks.ts) · [API Feedback](../../src/frontend/src/services/api/inbox.ts)
+
 ## Cấu hình frontend
 
 | Cờ | Điều kiện bật |
@@ -15,7 +31,18 @@ Board có năm cột. **Pending** là bước chờ người được giao xác 
 | `VITE_TASK_PERSONAL_API=true` | Backend hỗ trợ tạo task cá nhân và thực thi quyền riêng tư trên API danh sách, chi tiết và số liệu. |
 | `VITE_TASK_SPRINT_API=true` | Backend hỗ trợ cả preview và apply, và API sprint hiện có trả sprint đã lưu sau khi apply. |
 
-Ba cờ thao tác độc lập với nhau và với `VITE_TASK_BOARD_API`. Giá trị mặc định tắt. Đặt các giá trị trong môi trường Vite trước khi chạy dev server hoặc build frontend. Khi tắt, nút báo chưa khả dụng và frontend bỏ qua request tới endpoint tương ứng.
+Ba cờ thao tác độc lập với nhau và với `VITE_TASK_BOARD_API`. Giá trị mặc định tắt. Đặt các giá trị trong môi trường Vite trước khi chạy dev server hoặc build frontend. Khi tắt cờ cá nhân, người dùng vẫn mở và chỉnh sửa form ở chế độ xem trước, còn nút lưu bị khóa. Khi tắt cờ rework hoặc sprint, nút tương ứng báo chưa khả dụng.
+
+### Tạo task từ Task Board
+
+| Nút | Endpoint | Payload |
+| --- | --- | --- |
+| **New project task** → **Project Deliverable** | `POST /api/projects/{project_id}/tasks` | `description` gồm tiêu đề và nội dung, cách nhau bằng hai ký tự xuống dòng khi có nội dung. Các trường còn lại gồm `due_date`, `user_id`, `parent_task_id`, `sprint_id`, `purpose_id` và `resources`. |
+| **New personal task** hoặc **New project task** → **Personal Task** | `POST /api/projects/{project_id}/personal-tasks` | `title`, `description` và `due_date`. Server lấy assignee từ phiên. |
+
+Frontend gửi token phiên qua `Authorization: Bearer <token>` khi có, xác nhận phản hồi `201` với ID dương, đúng project, trạng thái `to-do` và loại task mong đợi, rồi tải lại Board. Với task dự án, frontend còn kiểm tra phản hồi có đúng assignee đã chọn. Khi gửi lỗi, form giữ bản nháp để người dùng kiểm tra hoặc thử lại.
+
+Backend trong repo đã đăng ký route tạo task dự án. Mã ghi hiện tại chưa cung cấp giá trị cho cột bắt buộc `Task.title` và dùng `Resource.link` trong khi schema khai báo `Resource.url`. Các sai khác này có thể làm POST thất bại khi chạy với schema trong repo. Route tạo task cá nhân chưa có trong backend này, vì vậy giữ `VITE_TASK_PERSONAL_API=false`. [Hợp đồng Manual Task Assignment](manual-task-api-contract.md)
 
 ## API dùng với backend hiện tại
 
@@ -99,6 +126,8 @@ Backend lấy danh tính từ phiên xác thực chung. Frontend gửi `Authoriz
 - `due_date` giữ timestamp có UTC offset đã duyệt, ví dụ `+07:00` hoặc `Z`. Dùng `null` khi chưa có hạn. `assigned_time` là timestamp hoặc `null`.
 - `description`, `user_id`, `purpose_id`, `sprint_id` và `parent_task_id` có thể là `null` khi dữ liệu tương ứng chưa có. Task trích xuất đã duyệt cần có assignee. Trả `attachments: []` khi task chưa có tài nguyên.
 - Trả `personal: true` cho task cá nhân. Task cá nhân chỉ hiển thị cho chủ sở hữu. Frontend tra nhãn purpose và sprint qua các service dùng chung.
+
+Schema SQL hiện yêu cầu `Task.due_date` có giá trị. Để triển khai hợp đồng cho Personal Task hoặc rework có deadline tùy chọn, backend cần lưu và đọc lại được `due_date: null`.
 
 ### Danh sách và chi tiết
 
@@ -249,6 +278,20 @@ Frontend tiếp tục đọc `GET /api/{user_id}/notifications` và đánh dấu
 - Khi có feedback mới, dùng `kind: "feedback"` và `event: "feedback_received"`. Bản ghi phải có đúng `task_id` và `feedback_id`. `feedback_reason` là trường tùy chọn để hiển thị nhãn.
 - Thông báo phản hồi dùng chung các event `feedback_replied`, `resent` và `feedback_rejected` theo thao tác. Khi thông báo dẫn tới một feedback, giữ đúng `feedback_id` để frontend mở thẳng bản ghi đó trong Task Detail.
 
+## Quản lý metadata và tài nguyên trong Task Detail
+
+Backend đã đăng ký `PATCH /api/tasks/{task_id}`, `POST /api/tasks/{task_id}/resources` và `DELETE /api/tasks/{task_id}/resources/{resource_id}`. Hợp đồng hiện tại quy định Manager sửa metadata và Manager hoặc assignee quản lý link. PATCH nhận các trường đã chỉnh và giữ giá trị của những trường bị bỏ qua. Endpoint thêm link nhận `{"link":"https://example.com/spec"}` và trả `201` với `{id,task_id,link}`. Endpoint xóa trả `204`. Cần xác minh quyền qua phiên và đồng bộ mã lưu link với cột `Resource.url` trước khi nối thao tác ghi. [Hợp đồng Manual Task Assignment](manual-task-api-contract.md#core-metadata-edits)
+
+Các bổ sung dưới đây là **đề xuất**, đang chờ backend và frontend thống nhất.
+
+| Khoảng trống | Hợp đồng đề xuất |
+| --- | --- |
+| Sửa tiêu đề độc lập | Mở rộng `PATCH /api/tasks/{task_id}` để nhận `title` tùy chọn. Khi có, tiêu đề phải chứa 1–100 ký tự sau khi bỏ khoảng trắng đầu cuối. Trả `200` có `title` đã lưu. `description` chỉnh riêng. Schema PATCH hiện tại từ chối `title`. |
+| Đọc danh sách link có ID | `GET /api/tasks/{task_id}/resources` trả `200` với `[{id,task_id,link}]`, hoặc `[]` nếu người gọi có quyền xem và chưa có link. Frontend đọc lại danh sách sau khi thêm/xóa và dùng ID trong URL xóa. |
+| Tệp đính kèm | `POST /api/tasks/{task_id}/attachments` nhận `multipart/form-data` với trường `file`, trả `201` với `{id,task_id,file_name,content_type,size_bytes}`. GET cùng URL trả mảng metadata. `GET /api/tasks/{task_id}/attachments/{attachment_id}` tải nội dung tệp. DELETE cùng URL trả `204`. |
+
+Quyền đọc link và tệp theo quyền đọc task. Quyền thêm/xóa dành cho Manager của project hoặc assignee. Server kiểm tra tài nguyên thuộc task trong URL, trả `404` nếu tài nguyên ngoài phạm vi và `403` nếu người gọi không có quyền thao tác với tài nguyên đã xác định. Lưu tệp thất bại trả lỗi để UI giữ trạng thái cũ. Giới hạn kích thước, loại tệp và bộ lưu trữ cần được chốt trước khi triển khai uploader.
+
 ## Lỗi và nghiệm thu
 
 | HTTP | Trường hợp |
@@ -271,6 +314,9 @@ Lỗi nghiệp vụ nên trả `detail` dạng chuỗi để frontend hiển th�
 - [ ] Bật riêng rework, tạo từ card và Task Detail, kiểm tra liên kết sau khi tải lại, chặn duyệt cha khi còn con mở và đọc trạng thái cha sau khi duyệt con cuối. Thử lại với Member và Manager của project khác.
 - [ ] Bật riêng task cá nhân. Kiểm tra cả Manager lẫn Member trong phạm vi project và All Projects. Đọc lại dưới tài khoản khác và kiểm tra quyền xem chi tiết cùng số liệu project.
 - [ ] Bật riêng sprint. Hủy preview, chỉnh tên/ngày và phân công rồi Apply, thử chia tiếp theo và tạo xung đột để kiểm tra preview mới.
+- [ ] Manager tạo project task kèm link. Sau `201`, tải lại Board và Task Detail để kiểm tra title, assignee, deadline, cha, sprint, purpose và link. Thử lại bằng tài khoản Member và với assignee ở project khác để kiểm tra server từ chối.
+- [ ] Khi cờ cá nhân tắt, Manager và Member vẫn mở và sửa form. Nút lưu bị khóa, không có POST và không xuất hiện thẻ mới.
+- [ ] Sau khi có UI quản lý metadata và tài nguyên, kiểm tra quyền sửa tiêu đề của Manager, quyền thêm/xóa link hoặc tệp của assignee, và dữ liệu sau khi tải lại Task Detail.
 
 Frontend kiểm thử các luồng này với API giả lập. Nghiệm thu tích hợp thực hiện khi backend cung cấp các endpoint tương ứng.
 
