@@ -13,11 +13,12 @@ erDiagram
 
 	Project {
 		int id PK ""  
-		nvarchar name  "Not nul"  
+		nvarchar name  "Not null"  
 		nvarchar server_id UK "Not null"  
 		nvarchar platform  "Not null; Values: Discord, Telegram"  
 		datetime latest_summarization_time  ""  
-		nvarchar latest_summary  ""  
+		nvarchar latest_summary  ""
+		nvarchar latest_extraction_time  ""  
 	}
 
 	Sprint {
