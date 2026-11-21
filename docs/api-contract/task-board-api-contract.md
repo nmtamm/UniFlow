@@ -52,6 +52,9 @@ Backend trong repo đã đăng ký route tạo task dự án. Mã ghi hiện t�
 | Chi tiết task | `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Dùng project từ board hoặc đường dẫn thông báo. |
 | Accept | `POST /api/tasks/{task_id}/accept?user_id={user_id}` | Đọc lại Task Detail sau phản hồi `{task_id,status}`. |
 | Chuyển trạng thái | `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Dùng cùng luồng đọc, ghi và xác nhận cho nút trên card, Task Detail và kéo thả. |
+| Project và dữ liệu bộ lọc | `GET /api/{user_id}/projects` và `GET /api/{user_id}/projects/{project_id}/{role,members,purposes,sprints}` | Đọc project mà người dùng tham gia và dữ liệu của từng project. Mỗi mục trong ngoặc là một route GET riêng. |
+| Tạo project task | `POST /api/projects/{project_id}/tasks` | Đã nối nút **Create & Assign Task**. Chờ backend sửa lưu title, resource và phân quyền trước khi nghiệm thu ghi dữ liệu thật. |
+| Thông báo vào Task Detail | `GET /api/{user_id}/notifications` và `POST /api/{user_id}/projects/{project_id}/notifications/mark-all-read` | Inbox đọc thông báo, đánh dấu đã đọc và mở đúng task từ liên kết. |
 | Duyệt candidate | `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{candidate_id}/promote` | Xử lý phản hồi `{success,message}` hiện tại và tải lại danh sách. ID task trong phản hồi là yêu cầu của hợp đồng mới. |
 
 ### Đổi trạng thái với backend hiện tại
@@ -85,21 +88,30 @@ Route hiện có ghi cả bản ghi và hai lần GET diễn ra ngoài lần ghi
 
 ## Endpoints theo hợp đồng mới
 
-| Method | URL | Phản hồi thành công |
-| --- | --- | --- |
-| GET | `/api/projects/{project_id}/tasks` | `200`, mảng `Task[]` |
-| GET | `/api/tasks/{task_id}` | `200`, một `Task` |
-| POST | `/api/tasks/{task_id}/accept` | `200`, `Task` đã lưu |
-| PATCH | `/api/tasks/{task_id}/status` | `200`, `Task` đã lưu |
-| GET | `/api/tasks/{task_id}/feedback` | `200`, mảng `Feedback[]` |
-| POST | `/api/tasks/{task_id}/feedback` | `201`, `Feedback` vừa tạo |
-| PATCH | `/api/tasks/{task_id}/feedback/{feedback_id}` | `200`, `Feedback` đã lưu |
-| POST | `/api/tasks/{task_id}/rework` | `201`, `Task` con vừa tạo |
-| POST | `/api/projects/{project_id}/personal-tasks` | `201`, `Task` cá nhân vừa tạo |
-| POST | `/api/projects/{project_id}/sprint-proposals` | `200`, đề xuất sprint |
-| POST | `/api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | `204`, body rỗng |
+Frontend đã có mã gọi cả 11 thao tác trong bảng. Backend trong repo còn thiếu 10 route theo đúng cặp method và URL. Route Accept đã đăng ký, nhưng cần nâng cấp xác thực và phản hồi. Bảng này chỉ liệt kê các hợp đồng mà frontend hiện đã có client.
+
+| Method và URL | Backend cần bàn giao | Phản hồi thành công | Cờ frontend |
+| --- | --- | --- | --- |
+| `GET /api/projects/{project_id}/tasks` | Thêm danh sách task theo phiên. [Danh sách và chi tiết](#danh-sách-và-chi-tiết) | `200`, `Task[]` | `VITE_TASK_BOARD_API=contract` |
+| `GET /api/tasks/{task_id}` | Thêm chi tiết và kiểm tra quyền đọc. [Danh sách và chi tiết](#danh-sách-và-chi-tiết) | `200`, `Task` | `VITE_TASK_BOARD_API=contract` |
+| `POST /api/tasks/{task_id}/accept` | Nâng cấp route hiện tại để đối chiếu người gọi trong phiên với assignee đã lưu và trả toàn bộ task. [Accept task](#accept-task) | `200`, `Task` | `VITE_TASK_BOARD_API=contract` |
+| `PATCH /api/tasks/{task_id}/status` | Thêm cập nhật kèm `expected_status`. [Chuyển trạng thái](#chuyển-trạng-thái-theo-hợp-đồng-mới) | `200`, `Task` | `VITE_TASK_BOARD_API=contract` |
+| `GET /api/tasks/{task_id}/feedback` | Thêm đọc feedback theo task và quyền người gọi. [Feedback](#feedback) | `200`, `Feedback[]` | `VITE_TASK_BOARD_API=contract` |
+| `POST /api/tasks/{task_id}/feedback` | Thêm gửi feedback và thông báo Manager. [Gửi feedback](#gửi-feedback) | `201`, `Feedback` | `VITE_TASK_BOARD_API=contract` |
+| `PATCH /api/tasks/{task_id}/feedback/{feedback_id}` | Thêm Reply, Resend và Reject. [Xử lý feedback](#xử-lý-feedback) | `200`, `Feedback` | `VITE_TASK_BOARD_API=contract` |
+| `POST /api/tasks/{task_id}/rework` | Thêm tạo task con. [Request rework](#request-rework) | `201`, `Task` con | `VITE_TASK_REWORK_API=true` |
+| `POST /api/projects/{project_id}/personal-tasks` | Thêm tạo task cá nhân. [New personal task](#new-personal-task) | `201`, `Task` cá nhân | `VITE_TASK_PERSONAL_API=true` |
+| `POST /api/projects/{project_id}/sprint-proposals` | Thêm tạo bản xem trước. [Đề xuất chia sprint](#đề-xuất-chia-sprint) | `200`, đề xuất sprint | `VITE_TASK_SPRINT_API=true` |
+| `POST /api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | Thêm lưu đề xuất đã duyệt. [Đề xuất chia sprint](#đề-xuất-chia-sprint) | `204`, body rỗng | `VITE_TASK_SPRINT_API=true` |
 
 Backend lấy danh tính từ phiên xác thực chung. Frontend gửi `Authorization: Bearer <token>` khi có token. Backend kiểm tra quyền trong project của từng tài nguyên. `user_id` trong task và trong payload chỉnh phân công là ID của assignee. `requester_id` trong feedback là ID do backend lấy từ phiên của người gửi. Các ID task, project, feedback và thành viên là số nguyên dương.
+
+### Điều kiện bàn giao và bật cờ
+
+- Với hợp đồng Board mới, backend cần cung cấp phiên xác thực để frontend nhận token và thực thi quyền theo project. API đăng nhập trong repo hiện chưa cấp token. Chỉ bật `VITE_TASK_BOARD_API=contract` sau khi toàn bộ bảy thao tác dùng cờ này đã sẵn sàng. Client chuyển URL đọc và cách gọi Accept theo cờ, không tự quay về API cũ khi request lỗi.
+- Trước khi bật Personal Task, cả đường đọc đang dùng và đường đọc còn được mở trên server phải giới hạn task cá nhân theo chủ sở hữu. Bật rework sau khi danh sách và chi tiết trả `parent_task_id` và luồng duyệt task con cập nhật task cha. Bật sprint sau khi kiểm tra được bản xem trước, Apply và đọc lại phân công đã lưu.
+- Route tạo project task đã có. Cần ghi `Task.title`, ánh xạ field API `link` sang `Resource.url`, kiểm tra Manager và assignee theo project, rồi ghi task và link trong cùng giao dịch. Xác nhận bằng thao tác tạo và đọc lại trên Board. [Manual Task Assignment](manual-task-api-contract.md#integration-gaps)
+- UI và REST client quản lý tài nguyên sau khi tạo được bàn giao riêng. Backend đã đăng ký PATCH metadata và POST/DELETE link. Các route đọc link có ID và tải tệp đính kèm vẫn là đề xuất. [Quản lý metadata và tài nguyên](#quản-lý-metadata-và-tài-nguyên-trong-task-detail)
 
 ## Task
 
@@ -134,6 +146,8 @@ Schema SQL hiện yêu cầu `Task.due_date` có giá trị. Để triển khai 
 API danh sách trả các task người gọi được phép xem trong project, bao gồm task **Pending** đã được Manager duyệt. Project hợp lệ mà người gọi được phép truy cập nhưng không có task hiển thị trả `[]`. **All Projects** gọi endpoint theo từng project. Frontend lọc theo Assignee, Status và Sprint, rồi nhóm theo Time hoặc Purpose.
 
 API chi tiết trả task theo ID và áp dụng quyền xem tương ứng. Feedback được tải bằng endpoint riêng cho cùng task ID.
+
+Để hiển thị **Assigned by** như prototype, có thể bổ sung `assigned_by` vào phản hồi chi tiết với dạng `{"id":7,"full_name":"Minh Tâm"}` hoặc `null` đối với dữ liệu chưa ghi người giao. Đây là field đề xuất trên route chi tiết, chờ chốt nguồn dữ liệu và bổ sung hiển thị frontend.
 
 ### Accept task
 
