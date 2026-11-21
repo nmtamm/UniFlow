@@ -58,14 +58,13 @@ interface AuthBackendResponse {
 
 /** Đăng nhập tài khoản qua Backend */
 export async function login(input: LoginInput): Promise<Session> {
-  try {
-    const data = await request<AuthBackendResponse>('/api/auth/login', {
-      method: 'POST',
-      body: JSON.stringify({
-        username: input.username,
-        password: input.password,
-      }),
-    });
+  const data = await request<AuthBackendResponse>('/api/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({
+      username: input.username,
+      password: input.password,
+    }),
+  });
 
   return {
     member: data.user,
