@@ -1,3 +1,4 @@
+import type { FeedbackReason } from './task';
 import type { ProjectId } from './project';
 
 export type NotificationType = 'info' | 'success' | 'warn';
@@ -14,7 +15,7 @@ export interface AppNotification {
     task_id: number | null;
 }
 
-export type TaskInboxEvent = 'assigned' | 'resent' | 'feedback_rejected';
+export type TaskInboxEvent = 'assigned' | 'resent' | 'feedback_rejected' | 'feedback_replied' | 'submitted_for_review' | 'task_updated' | 'completed';
 
 interface InboxItemBase {
     id: number;
@@ -31,8 +32,8 @@ interface InboxItemBase {
  * task (and when feedback on it is answered); feedback cards go only to the project's managers.
  */
 export type InboxItem =
-    | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number; note: string | null })
-    | (InboxItemBase & { kind: 'feedback'; feedbackId: number });
+    | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null })
+    | (InboxItemBase & { kind: 'feedback'; feedbackId: number; actorId?: number | null; note?: string; reason?: FeedbackReason | null });
 
 /** An inbox card as the API returns it, with the task's current title and deadline. */
 export type InboxEntry = InboxItem & { taskTitle: string; dueDate: string | null };

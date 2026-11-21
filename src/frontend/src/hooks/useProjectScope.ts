@@ -15,12 +15,15 @@ export interface ProjectScopeValue {
   projects: Project[];
   /** "CS300_Project" or "All Projects". */
   label: string;
+  isLoading: boolean;
+  isError: boolean;
+  refetch: () => Promise<unknown>;
 }
 
 export function useProjectScope(user_id: number): ProjectScopeValue {
   const clean_user_id = Number(user_id)
-  const { data: projects = [] } = useQuery({
-    queryKey: queryKeys.projects,
+  const { data: projects = [], isLoading, isError, refetch } = useQuery({
+    queryKey: [...queryKeys.projects, 'visible', clean_user_id],
     queryFn: () => api.projects.listProjects(clean_user_id),
     enabled: !Number.isNaN(clean_user_id) && clean_user_id > 0,
   });
@@ -39,7 +42,10 @@ export function useProjectScope(user_id: number): ProjectScopeValue {
       activeProject,
       projectIds: isAll ? projects.map((p) => p.id) : [scope],
       projects,
+      isLoading,
+      isError,
+      refetch,
       label: isAll ? 'All Projects' : (activeProject?.name ?? String(scope)),
     };
-  }, [chosen, projects, setScope]);
+  }, [chosen, projects, setScope, isLoading, isError, refetch]);
 }

@@ -6,6 +6,7 @@ import { cn } from '@/utils/cn';
 interface ModalProps {
   open: boolean;
   onClose: () => void;
+  closeDisabled?: boolean;
   title: ReactNode;
   subtitle?: ReactNode;
   icon?: IconName;
@@ -13,6 +14,7 @@ interface ModalProps {
   /** Shown next to the title, e.g. a role tag. */
   badge?: ReactNode;
   maxWidth?: number;
+  className?: string;
   accent?: 'amber';
   footer?: ReactNode;
   footerAlign?: 'between' | 'end';
@@ -23,12 +25,14 @@ interface ModalProps {
 export function Modal({
   open,
   onClose,
+  closeDisabled = false,
   title,
   subtitle,
   icon,
   iconStyle = 'soft',
   badge,
   maxWidth = 620,
+  className,
   accent,
   footer,
   footerAlign = 'between',
@@ -37,7 +41,10 @@ export function Modal({
   const titleId = useId();
   const cardRef = useRef<HTMLDivElement>(null);
   const onCloseRef = useRef(onClose);
-  onCloseRef.current = onClose;
+  const close = () => {
+    if (!closeDisabled) onClose();
+  };
+  onCloseRef.current = close;
 
   useEffect(() => {
     if (!open) return;
@@ -59,12 +66,12 @@ export function Modal({
     <div
       className="modal-overlay"
       onMouseDown={(event) => {
-        if (event.target === event.currentTarget) onClose();
+        if (event.target === event.currentTarget) close();
       }}
     >
       <div
         ref={cardRef}
-        className={cn('modal-card', accent && `accent-${accent}`)}
+        className={cn('modal-card', accent && `accent-${accent}`, className)}
         style={{ maxWidth }}
         role="dialog"
         aria-modal="true"
@@ -88,7 +95,13 @@ export function Modal({
               {subtitle && <div className="modal-subtitle">{subtitle}</div>}
             </div>
           </div>
-          <button type="button" className="close-btn" onClick={onClose} aria-label="Close">
+          <button
+            type="button"
+            className="close-btn"
+            onClick={close}
+            disabled={closeDisabled}
+            aria-label="Close"
+          >
             <Icon name="close" size={14} />
           </button>
         </div>

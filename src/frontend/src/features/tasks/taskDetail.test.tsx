@@ -1,23 +1,246 @@
-import { screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { renderApp } from '@/test/renderApp';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TaskFeedback } from '@/types';
+import { renderBoard } from './boardTestUtils';
 
-describe('task detail dialog', () => {
-  it('opens when a card is clicked, but not when a card button is used', async () => {
-    renderApp('/tasks', 'manager');
-    const title = await screen.findByText('Configure CI/CD pipeline & bot token secrets');
-    const card = title.closest('article')!;
+afterEach(() => vi.restoreAllMocks());
 
-    await userEvent.click(within(card).getByRole('button', { name: /Start task/ }));
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-
-    await userEvent.click(screen.getByText('Draft Tools Setup section for PA0'));
+describe('Task board details', () => {
+  it('saves a status change from the task detail via the current backend', async () => {
+    const { post } = renderBoard({ path: '/tasks?taskId=4&projectId=1', legacyTaskApi: true });
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByText('Assignee')).toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: 'Request rework' })).toBeInTheDocument();
+    await userEvent.click(await within(dialog).findByRole('button', { name: '✓ Approve' }));
+    expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/),
+      { task: expect.objectContaining({ id: 4, status: 'done' }) },
+      expect.anything(),
+    );
+  });
 
-    await userEvent.click(within(dialog).getAllByRole('button', { name: 'Close' }).at(-1)!);
+  it('opens and accepts a pending task on the current backend without requesting new routes', async () => {
+    const { get, post } = renderBoard({
+      scope: 'ALL',
+      path: '/tasks?taskId=1&projectId=2',
+      legacyTaskApi: true,
+    });
+    const dialog = await screen.findByRole('dialog');
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Accept task' }));
+    expect(
+      await within(screen.getByRole('region', { name: 'To do column' })).findByText(
+        'Awaiting acceptance',
+      ),
+    ).toBeVisible();
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/tasks/1/accept'),
+      undefined,
+      expect.objectContaining({ params: { user_id: 7 } }),
+    );
+    const paths = get.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths).toContain('/api/7/projects/2/tasks/1');
+    expect(paths).not.toContain('/api/tasks/1');
+    expect(paths).not.toContain('/api/tasks/1/feedback');
+  });
+
+  it('opens from a focused card and closes on Escape', async () => {
+    renderBoard();
+    const card = (await screen.findByText('Review prototype')).closest('article')!;
+    card.focus();
+    await userEvent.keyboard('{Enter}');
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Assignee')).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Request rework' })).toHaveAttribute(
+      'aria-disabled',
+      'true',
+    );
+    await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(card).toHaveFocus();
+  });
+
+  it('opens a pending notification in the correct project and accepts it as the assignee', async () => {
+    const { post } = renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Second Project')).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Accept task' }));
+    expect(post).toHaveBeenCalledWith(expect.stringContaining('/tasks/1/accept'), undefined, {
+      headers: { Authorization: 'Bearer board-test-session' },
+    });
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    expect(
+      await within(screen.getByRole('region', { name: 'To do column' })).findByText(
+        'Awaiting acceptance',
+      ),
+    ).toBeVisible();
+  });
+});
+
+describe('Consolidated task feedback', () => {
+  const older: TaskFeedback = {
+    id: 5,
+    taskId: 1,
+    projectId: 2,
+    fromId: 7,
+    reason: 'scope',
+    status: 'resent',
+    message: 'Earlier question',
+    reply: 'Scope clarified',
+    proposedDueDate: null,
+  };
+  const active: TaskFeedback = {
+    ...older,
+    id: 6,
+    status: 'open',
+    message: 'Current question',
+    reply: null,
+  };
+
+  it('makes Scope easy to identify and prompts for the requested change', async () => {
+    renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
+    const user = userEvent.setup();
+    const panel = await screen.findByRole('region', { name: 'Feedback' });
+    await user.click(within(panel).getByRole('button', { name: 'Send feedback' }));
+    const form = within(panel).getByRole('form', { name: 'Send feedback' });
+    const scope = within(form).getByRole('button', { name: 'Scope' });
+    await user.click(scope);
+    expect(scope).toHaveAttribute('aria-pressed', 'true');
+    expect(
+      within(form).getByRole('textbox', { name: 'Requested scope change' }),
+    ).toHaveAccessibleDescription('What should be added, removed, or clarified?');
+    expect(within(form).queryByLabelText('Suggested deadline')).not.toBeInTheDocument();
+    await user.click(within(form).getByRole('button', { name: 'Deadline' }));
+    expect(within(form).getByLabelText('Suggested deadline')).toBeVisible();
+  });
+
+  it('shows one panel, keeps the active feedback visible, and collapses older items', async () => {
+    const { get } = renderBoard({
+      scope: 'ALL',
+      path: '/tasks?taskId=1&projectId=2',
+      feedback: [
+        older,
+        active,
+        { ...active, id: 7, fromId: 8, message: 'Other member’s feedback' },
+      ],
+    });
+    const panel = await screen.findByRole('region', { name: 'Feedback' });
+    expect(within(panel).getAllByText('Current question')).toHaveLength(1);
+    expect(within(panel).getByText('Current question').parentElement).toHaveTextContent(
+      'Requested change',
+    );
+    expect(within(panel).getByText('Earlier question').closest('details')).not.toHaveAttribute(
+      'open',
+    );
+    expect(within(panel).queryByText('Other member’s feedback')).not.toBeInTheDocument();
+    await userEvent.click(within(panel).getByText('Show 1 more'));
+    expect(within(panel).getByText('Scope clarified').closest('details')).toHaveAttribute('open');
+    expect(get.mock.calls.filter(([url]) => url.endsWith('/tasks/1/feedback'))).toHaveLength(1);
+  });
+
+  it('shows the feedback linked from a notification even when an open item is newer', async () => {
+    renderBoard({
+      scope: 'ALL',
+      path: '/tasks?taskId=1&projectId=2&feedback=5',
+      feedback: [older, active],
+    });
+    const panel = await screen.findByRole('region', { name: 'Feedback' });
+    expect(within(panel).getByText('Earlier question').closest('li')).toHaveClass('is-focused');
+    expect(within(panel).getByText('Current question').closest('details')).not.toHaveAttribute(
+      'open',
+    );
+  });
+
+  it('lets a manager send a reply directly from the unified feedback card', async () => {
+    const { patch } = renderBoard({
+      path: '/tasks?taskId=4&projectId=1&feedback=6',
+      feedback: [{ ...active, taskId: 4, projectId: 1, fromId: 8 }],
+    });
+    const panel = await screen.findByRole('region', { name: 'Feedback' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Reply' }));
+    await userEvent.type(
+      within(panel).getByLabelText('Reply to member'),
+      'Use the narrower scope.',
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Send reply' }));
+    expect(await within(panel).findByText('Use the narrower scope.')).toBeVisible();
+    expect(patch).toHaveBeenCalledWith(
+      expect.stringContaining('/tasks/4/feedback/6'),
+      {
+        action: 'reply',
+        manager_response: 'Use the narrower scope.',
+      },
+      { headers: { Authorization: 'Bearer board-test-session' } },
+    );
+  });
+  it('includes the selected deadline with an offset in the feedback request', async () => {
+    const { post } = renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
+    const panel = await screen.findByRole('region', { name: 'Feedback' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Send feedback' }));
+    const form = within(panel).getByRole('form', { name: 'Send feedback' });
+    const dateInput = within(form)
+      .getByLabelText('Suggested deadline')
+      .parentElement?.querySelector('input[type="date"]');
+    fireEvent.change(dateInput!, { target: { value: '2026-12-01' } });
+    await userEvent.type(within(form).getByRole('textbox'), 'Allow time for device testing.');
+    await userEvent.click(within(form).getByRole('button', { name: 'Send feedback' }));
+    expect(await within(panel).findByText('Allow time for device testing.')).toBeVisible();
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/tasks\/1\/feedback$/),
+      {
+        reason: 'deadline',
+        member_feedback: 'Allow time for device testing.',
+        requested_due_date: expect.stringMatching(/^2026-12-01T23:59:00[+-]\d{2}:\d{2}$/),
+      },
+      expect.anything(),
+    );
+  });
+
+  it('rejects feedback with one request and keeps the task in Pending', async () => {
+    const { patch } = renderBoard({
+      path: '/tasks?taskId=11&projectId=1&feedback=6',
+      feedback: [{ ...active, taskId: 11, projectId: 1, fromId: 8 }],
+    });
+    const panel = await screen.findByRole('region', { name: 'Feedback' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }));
+    await userEvent.type(within(panel).getByRole('textbox'), 'Keep the original scope.');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Reject feedback' }));
+    expect(await within(panel).findByText('Keep the original scope.')).toBeVisible();
+    expect(await screen.findByText('Waiting for the assignee')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/tasks\/11\/feedback\/6$/),
+      { action: 'reject', manager_response: 'Keep the original scope.' },
+      expect.anything(),
+    );
+  });
+  it('resends the task and its changed metadata in one feedback request', async () => {
+    const { patch } = renderBoard({
+      path: '/tasks?taskId=11&projectId=1&feedback=6',
+      feedback: [{ ...active, taskId: 11, projectId: 1, fromId: 8 }],
+    });
+    const panel = await screen.findByRole('region', { name: 'Feedback' });
+    await userEvent.click(within(panel).getByRole('button', { name: 'Resend' }));
+    await userEvent.selectOptions(within(panel).getByLabelText('Sprint'), '');
+    await userEvent.type(
+      within(panel).getByLabelText('Note to member (optional)'),
+      'Scope clarified.',
+    );
+    await userEvent.click(within(panel).getByRole('button', { name: 'Update and resend task' }));
+    expect(await within(panel).findByText('Scope clarified.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/tasks\/11\/feedback\/6$/),
+      {
+        action: 'resend',
+        manager_response: 'Scope clarified.',
+        task: {
+          title: 'Device rollout',
+          description: 'Deliver the assigned work.',
+          user_id: 8,
+          purpose_id: 21,
+          sprint_id: null,
+          due_date: '2026-11-21T17:00:00+07:00',
+        },
+      },
+      expect.anything(),
+    );
   });
 });

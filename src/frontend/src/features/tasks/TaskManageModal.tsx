@@ -1,25 +1,31 @@
+import type { Task } from '@/types';
 import { Modal } from '@/components/modals';
-import { ManageTask, useTaskDetail } from '@/features/notifications';
+import { ManageTask } from '@/features/notifications';
 
 interface TaskManageModalProps {
   taskId: number;
+  projectId: number;
+  boardTask?: Task;
   focusFeedbackId?: number | null;
   onClose: () => void;
 }
 
-export function TaskManageModal({ taskId, focusFeedbackId, onClose }: TaskManageModalProps) {
-  const { data } = useTaskDetail(taskId);
-
+export function TaskManageModal({
+  taskId,
+  projectId,
+  boardTask,
+  focusFeedbackId,
+  onClose,
+}: TaskManageModalProps) {
   return (
-    <Modal
-      open
-      onClose={onClose}
-      icon="fileText"
-      maxWidth={880}
-      title="Task details"
-      subtitle={data ? `${data.task.id} in ${data.task.projectId}` : undefined}
-    >
-      <ManageTask taskId={taskId} focusFeedbackId={focusFeedbackId ?? null} onClose={onClose} />
+    <Modal open onClose={onClose} icon="fileText" maxWidth={880} title="Task details">
+      <ManageTask
+        taskId={taskId}
+        projectId={projectId}
+        boardTask={boardTask}
+        focusFeedbackId={focusFeedbackId ?? null}
+        onClose={onClose}
+      />
     </Modal>
   );
 }

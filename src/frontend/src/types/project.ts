@@ -56,6 +56,7 @@ export interface Member {
 
 export interface Session {
     member: Member;
+    token?: string;
     role: Role;
 }
 

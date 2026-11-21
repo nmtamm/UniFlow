@@ -1,16 +1,23 @@
-import { useMemo } from 'react';
+import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Icon, Segmented, Tag } from '@/components/ui';
-import { useProjectScope } from '@/hooks/useProjectScope';
-import { useRole } from '@/hooks/useRole';
-import { useScopeMembers } from '@/hooks/useWorkspace';
+import { Button, Icon, Segmented, Tag } from '@/components/ui';
+import { Topbar } from '@/components/layout';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
-import type { TaskStatus } from '@/types';
+import type { Task, TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
-import { filterBoardTasks, groupTasks, sprintNames, type GroupBy } from './logic';
+import {
+  canRequestRework,
+  DEFAULT_FILTERS,
+  filterBoardTasks,
+  groupTasks,
+  type GroupBy,
+} from './logic';
 import { TaskManageModal } from './TaskManageModal';
-import { useSprintState, useTasks } from './useBoard';
+import { useBoard, useBoardMoves } from './useBoard';
+import { AutoOrderSprintButton, NewTaskButton } from './BoardActions';
+import { TaskDetailModal } from './TaskDetailModal';
+import { ReworkModal } from './ReworkModal';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
@@ -18,174 +25,267 @@ const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'purpose', label: 'Purpose' },
 ];
 
-/** Filter deck, compact workflow info and the 4-column board (optionally in swimlanes). */
 export function TaskBoardView() {
-  const { role, isManager, member } = useRole();
-  const user_id = member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
+  const { member, scope, isAll, boardProjects, tasks, viewer, isLoading, hasError, retry } =
+    useBoard();
+  const { move, optimistic } = useBoardMoves(viewer, tasks);
+  const [reworkTarget, setReworkTarget] = useState<Task>();
+  const reworkTask =
+    reworkTarget &&
+    (tasks.find(
+      ({ id, projectId }) => id === reworkTarget.id && projectId === reworkTarget.projectId,
+    ) ??
+      reworkTarget);
+  const openRework = (task: Task) => {
+    if (!reworkTarget && !optimistic[task.id] && canRequestRework(task, viewer, tasks)) {
+      setReworkTarget(task);
+    }
+  };
+  const managedProjects = boardProjects.filter(({ role }) => role === 'manager');
+  const isManager = managedProjects.length > 0;
+  const members = [
+    ...new Map(
+      managedProjects.flatMap(({ members: projectMembers }) =>
+        projectMembers.map((person) => [person.id, person] as const),
+      ),
+    ).values(),
+  ];
+  const sprints = new Map(
+    boardProjects.flatMap(({ sprints: projectSprints }) =>
+      projectSprints.map((sprint) => [sprint.id, sprint.name] as const),
+    ),
+  );
+  for (const task of tasks) {
+    if (task.sprint_id != null && task.sprint) sprints.set(task.sprint_id, task.sprint);
   }
-  const { projectIds, projects, scope } = useProjectScope(user_id);
-  const members = useScopeMembers();
-  const { data: allTasks = [], isLoading } = useTasks(user_id, Number(scope));
-  const { data: sprintState } = useSprintState();
-  const filters = useTaskBoardStore((s) => s.filters);
-  const setFilters = useTaskBoardStore((s) => s.setFilters);
-  const groupBy = useTaskBoardStore((s) => s.groupBy);
-  const setGroupBy = useTaskBoardStore((s) => s.setGroupBy);
+  const sprintProjects = new Map(
+    boardProjects.flatMap(({ project, sprints: projectSprints }) =>
+      projectSprints.map((sprint) => [sprint.id, project.name] as const),
+    ),
+  );
+  const sprintOptions = [...sprints].sort(([, a], [, b]) =>
+    a.localeCompare(b, undefined, { numeric: true }),
+  );
+  const savedFilters = useTaskBoardStore((state) => state.filters);
+  const setFilters = useTaskBoardStore((state) => state.setFilters);
+  const groupBy = useTaskBoardStore((state) => state.groupBy);
+  const setGroupBy = useTaskBoardStore((state) => state.setGroupBy);
+  const assigneeFilter =
+    isManager && members.some(({ id }) => id === savedFilters.assigneeId)
+      ? savedFilters.assigneeId
+      : 'ALL';
+  const sprintFilter =
+    savedFilters.sprint === 'NONE' || sprints.has(Number(savedFilters.sprint))
+      ? savedFilters.sprint
+      : 'ALL';
+  const filters = { ...savedFilters, assigneeId: assigneeFilter, sprint: sprintFilter };
 
   const [searchParams, setSearchParams] = useSearchParams();
-  const manageTaskId = searchParams.get('taskId');
-  const focusFeedbackId = searchParams.get('feedback');
-
-  const closeManageModal = () => {
-    setSearchParams((prev) => {
-      const next = new URLSearchParams(prev);
-      next.delete('taskId');
+  const taskId = Number(searchParams.get('taskId'));
+  const projectId = Number(searchParams.get('projectId'));
+  const feedbackId = Number(searchParams.get('feedback')) || null;
+  const accessible = filterBoardTasks(tasks, viewer, DEFAULT_FILTERS);
+  const selectedTask = accessible.find(
+    (task) => task.id === taskId && (!projectId || task.projectId === projectId),
+  );
+  const updateTaskParams = (task?: Task) => {
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
       next.delete('feedback');
+      if (task) {
+        next.set('taskId', String(task.id));
+        next.set('projectId', String(task.projectId));
+      } else {
+        next.delete('taskId');
+        next.delete('projectId');
+      }
       return next;
     });
   };
 
-  const visible = useMemo(
-    () => filterBoardTasks(allTasks, { role, memberId: member.id, projectIds }, filters),
-    [allTasks, role, member.id, projectIds, filters],
+  const displayTasks = tasks.map((task) =>
+    optimistic[task.id] ? { ...task, status: optimistic[task.id] } : task,
   );
-  const purposes = useMemo(
-    () => [
-      ...new Set(projects.filter((p) => projectIds.includes(p.id)).flatMap((p) => p.purposes)),
-    ],
-    [projects, projectIds],
+  const selectedDisplayTask = displayTasks.find((task) => task.id === selectedTask?.id);
+  const selectedProject = boardProjects.find(
+    ({ project }) => project.id === selectedTask?.projectId,
   );
+  const visible = filterBoardTasks(displayTasks, viewer, filters);
+  const purposes = [
+    ...new Set(
+      boardProjects.flatMap(({ purposes }) => purposes.map((purpose) => purpose.description)),
+    ),
+  ];
   const groups = groupTasks(visible, groupBy, purposes);
-  const sprintsLocked = sprintState?.initialized ?? false;
-
-  const sprintText = isManager
-    ? sprintsLocked
-      ? 'Sprints 1 & 2 locked'
-      : 'No active sprint'
-    : sprintsLocked
-      ? 'Active: Sprints 1 & 2'
+  const boardProps = {
+    allTasks: tasks,
+    viewer,
+    projects: boardProjects,
+    move,
+    onOpen: updateTaskParams,
+    onRework: openRework,
+    optimistic,
+  };
+  const sprintText = sprintOptions.length
+    ? `${sprintOptions.length} ${sprintOptions.length === 1 ? 'sprint' : 'sprints'} scheduled`
+    : isManager
+      ? 'No active sprint'
       : 'Managed by PM';
 
-  const sprintFullHint = isManager
-    ? sprintsLocked
-      ? 'Sprints 1 & 2 locked (use "Assign new tasks to sprint" for new tasks)'
-      : 'No active sprint — click "Auto-order into sprint"'
-    : sprintsLocked
-      ? 'Active sprint: Sprints 1 & 2 (locked by manager)'
-      : 'Sprint schedule managed by project manager';
-
   return (
-    <>
-      {/* Sticky consolidated control deck */}
-      <div className="sticky top-0 z-10 bg-clay-surface/95 backdrop-blur-sm border-b border-border px-4 md:px-6 py-2 flex items-center justify-between flex-wrap gap-2.5 shadow-subtle">
-        <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
-          <select
-            aria-label="Filter by member"
-            value={filters.assigneeId}
-            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink"
-            onChange={(e) =>
-              setFilters((f) => ({
-                ...f,
-                assigneeId:
-                  e.target.value === 'ALL' ? 'ALL' : Number(e.target.value),
-              }))
-            }
-          >
-            {isManager ? (
-              <>
-                <option value="ALL">All project members</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName || m.name}
-                  </option>
-                ))}
-              </>
-            ) : (
-              <>
+    <div className="page" inert={Boolean(reworkTask)}>
+      <div className="sticky top-0 z-20 shrink-0">
+        <Topbar
+          title="Task board"
+          actions={
+            <>
+              {isManager && (
+                <AutoOrderSprintButton
+                  key={`sprint-${scope}`}
+                  projects={managedProjects}
+                  isAll={isAll}
+                  tasks={tasks}
+                  memberId={member.id}
+                  loading={isLoading}
+                />
+              )}
+              <NewTaskButton
+                key={scope}
+                projects={boardProjects}
+                isAll={isAll}
+                isManager={isManager}
+                member={member}
+                tasks={tasks}
+                loading={isLoading}
+              />
+            </>
+          }
+        />
+        <div
+          role="group"
+          aria-label="Board controls"
+          className="bg-clay-surface/95 backdrop-blur-sm border-b border-border px-4 md:px-6 py-2 flex items-center justify-between flex-wrap gap-2.5 shadow-subtle"
+        >
+          <div className="flex items-center gap-2 flex-wrap">
+            <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
+            <select
+              aria-label="Filter by member"
+              value={isManager ? filters.assigneeId : member.id}
+              disabled={!isManager}
+              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink focus:border-primary disabled:text-muted disabled:bg-clay-surface shadow-card-sm"
+              onChange={(e) =>
+                setFilters((f) => ({
+                  ...f,
+                  assigneeId: e.target.value === 'ALL' ? 'ALL' : Number(e.target.value),
+                }))
+              }
+            >
+              {isManager ? (
+                <>
+                  <option value="ALL">All project members</option>
+                  {members.map((m) => (
+                    <option key={m.id} value={m.id}>
+                      {m.fullName || m.name}
+                    </option>
+                  ))}
+                </>
+              ) : (
                 <option value={member.id}>{member.name} (you)</option>
-                <option value="ALL">All project members</option>
-                {members.map((m) => (
-                  <option key={m.id} value={m.id}>
-                    {m.fullName || m.name}
-                  </option>
-                ))}
-              </>
-            )}
-          </select>
-          <select
-            aria-label="Filter by status"
-            value={filters.status}
-            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
-            onChange={(e) =>
-              setFilters((f) => ({ ...f, status: e.target.value as TaskStatus | 'ALL' }))
-            }
-          >
-            <option value="ALL">All statuses</option>
-            {TASK_STATUSES.map((s) => (
-              <option key={s} value={s}>
-                {TASK_STATUS_LABEL[s]}
-              </option>
-            ))}
-          </select>
-          <select
-            aria-label="Filter by sprint"
-            value={filters.sprint}
-            className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
-            onChange={(e) => setFilters((f) => ({ ...f, sprint: e.target.value }))}
-          >
-            <option value="ALL">All sprints</option>
-            {sprintNames(allTasks).map((s) => (
-              <option key={s} value={s}>
-                {s}
-              </option>
-            ))}
-            <option value="NONE">Unsprinted</option>
-          </select>
+              )}
+            </select>
+            <select
+              aria-label="Filter by status"
+              value={filters.status}
+              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
+              onChange={(e) =>
+                setFilters((f) => ({ ...f, status: e.target.value as TaskStatus | 'ALL' }))
+              }
+            >
+              <option value="ALL">All statuses</option>
+              {TASK_STATUSES.map((s) => (
+                <option key={s} value={s}>
+                  {TASK_STATUS_LABEL[s]}
+                </option>
+              ))}
+            </select>
+            <select
+              aria-label="Filter by sprint"
+              value={filters.sprint}
+              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
+              onChange={(e) => setFilters((f) => ({ ...f, sprint: e.target.value }))}
+            >
+              <option value="ALL">All sprints</option>
+              {sprintOptions.map(([id, name]) => (
+                <option key={id} value={id}>
+                  {name}
+                  {sprintOptions.some(([otherId, label]) => otherId !== id && label === name)
+                    ? ` · ${sprintProjects.get(id) ?? id}`
+                    : ''}
+                </option>
+              ))}
+              <option value="NONE">Unsprinted</option>
+            </select>
 
-          {/* Integrated sprint status indicator */}
-          <div
-            className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary-wash/80 border border-primary-border/60 text-[11px] font-semibold text-primary"
-            title={sprintFullHint}
-          >
-            <Icon name="layers" size={12} className="text-primary" />
-            <span>{sprintText}</span>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Workflow guide tooltip replacing redundant banner */}
-          <div
-            className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink cursor-help transition-colors py-1 px-2 rounded-md hover:bg-clay-card border border-transparent hover:border-border"
-            title={
-              isManager
-                ? 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Manager: drag cards or use action buttons · approve reviews & request rework.'
-                : 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Member: accept pending tasks, drag cards or start tasks, submit to review & track personal tasks.'
-            }
-          >
-            <Icon name="info" size={13} className="text-muted" />
-            <span className="hidden sm:inline font-medium">Workflow help</span>
+            {/* Integrated sprint status indicator */}
+            <div
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary-wash/80 border border-primary-border/60 text-[11px] font-semibold text-primary"
+              title={sprintText}
+            >
+              <Icon name="layers" size={12} className="text-primary" />
+              <span>{sprintText}</span>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5">
-            <span className="text-xs font-semibold text-ink-secondary">Group by:</span>
-            <Segmented
-              options={GROUP_OPTIONS}
-              value={groupBy}
-              onChange={setGroupBy}
-              label="Group tasks by"
-            />
+          <div className="flex items-center gap-3 flex-wrap">
+            {/* Workflow guide tooltip replacing redundant banner */}
+            <div
+              className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink cursor-help transition-colors py-1 px-2 rounded-md hover:bg-clay-card border border-transparent hover:border-border"
+              tabIndex={0}
+              title={
+                isManager
+                  ? 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Manager: drag cards or use action buttons · approve reviews & request rework.'
+                  : 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Member: accept pending tasks, drag cards or start tasks, submit to review & track personal tasks.'
+              }
+            >
+              <Icon name="info" size={13} className="text-muted" />
+              <span className="hidden sm:inline font-medium">Workflow help</span>
+            </div>
+
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-semibold text-ink-secondary">Group by:</span>
+              <Segmented
+                options={GROUP_OPTIONS}
+                value={groupBy}
+                onChange={setGroupBy}
+                label="Group tasks by"
+              />
+            </div>
           </div>
         </div>
       </div>
 
       <div className="flex-1 px-4 md:px-6 pb-6 pt-3">
-        {isLoading && <div className="text-muted text-xs">Loading board…</div>}
+        {isLoading && (
+          <p role="status" className="text-muted text-xs">
+            Loading board…
+          </p>
+        )}
+        {hasError && (
+          <div role="alert" className="row mb-3 text-sm">
+            <span>Some board data could not be loaded.</span>
+            <Button size="xs" onClick={() => void retry()}>
+              Retry
+            </Button>
+          </div>
+        )}
+        {!isLoading && !hasError && visible.length === 0 && (
+          <p role="status" className="mb-3 text-sm text-muted">
+            {accessible.length ? 'No tasks match these filters.' : 'No tasks in this view yet.'}
+          </p>
+        )}
         {!isLoading &&
           (groupBy === 'none' ? (
-            <KanbanColumns tasks={visible} allTasks={allTasks} />
+            <KanbanColumns tasks={visible} {...boardProps} />
           ) : (
             groups.map((group) => {
               if (group.tasks.length === 0) return null;
@@ -204,20 +304,56 @@ export function TaskBoardView() {
                       {group.tasks.length} {group.tasks.length === 1 ? 'task' : 'tasks'}
                     </Tag>
                   </div>
-                  <KanbanColumns tasks={group.tasks} allTasks={allTasks} isSwimlane />
+                  <KanbanColumns tasks={group.tasks} {...boardProps} isSwimlane />
                 </section>
               );
             })
           ))}
       </div>
 
-      {manageTaskId && (
+      {taskId > 0 &&
+      (selectedTask?.status === 'pending-accept' ||
+        feedbackId ||
+        (!selectedTask && projectId > 0 && !isLoading)) ? (
         <TaskManageModal
-          taskId={Number(manageTaskId)}
-          focusFeedbackId={Number(focusFeedbackId)}
-          onClose={closeManageModal}
+          taskId={taskId}
+          projectId={selectedTask?.projectId ?? projectId}
+          boardTask={selectedTask}
+          focusFeedbackId={feedbackId}
+          onClose={() => updateTaskParams()}
+        />
+      ) : (
+        selectedProject &&
+        selectedDisplayTask && (
+          <TaskDetailModal
+            task={selectedDisplayTask}
+            allTasks={tasks}
+            project={selectedProject}
+            viewer={viewer}
+            move={move}
+            busy={Boolean(optimistic[selectedDisplayTask.id])}
+            open={!reworkTask}
+            onRework={openRework}
+            onClose={() => updateTaskParams()}
+          />
+        )
+      )}
+      {reworkTask && (
+        <ReworkModal
+          task={reworkTask}
+          tasks={tasks}
+          viewer={viewer}
+          onClose={() => setReworkTarget(undefined)}
         />
       )}
-    </>
+      {!isLoading && taskId > 0 && !projectId && !selectedTask && (
+        <div role="status" className="row px-4 pb-4 text-sm">
+          <span>This task is unavailable in the current project view.</span>
+          <Button size="xs" onClick={() => updateTaskParams()}>
+            Dismiss
+          </Button>
+        </div>
+      )}
+    </div>
   );
 }

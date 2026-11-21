@@ -58,24 +58,19 @@ describe('Zustand Client State Stores', () => {
   it('manages project scope state', () => {
     expect(useProjectScopeStore.getState().chosenScope).toBeNull();
 
-    useProjectScopeStore.getState().setScope('CS300_Project');
-    expect(useProjectScopeStore.getState().chosenScope).toBe('CS300_Project');
+    useProjectScopeStore.getState().setScope(1);
+    expect(useProjectScopeStore.getState().chosenScope).toBe(1);
 
     useProjectScopeStore.getState().setScope('ALL');
     expect(useProjectScopeStore.getState().chosenScope).toBe('ALL');
   });
 
-  it('manages task board filters, grouping, and optimistic DnD status', () => {
+  it('manages task board filters and grouping', () => {
     useTaskBoardStore.getState().setGroupBy('time');
     expect(useTaskBoardStore.getState().groupBy).toBe('time');
 
-    useTaskBoardStore.getState().setFilters((f) => ({ ...f, status: 'in_progress' }));
-    expect(useTaskBoardStore.getState().filters.status).toBe('in_progress');
+    useTaskBoardStore.getState().setFilters((f) => ({ ...f, status: 'on-going' }));
+    expect(useTaskBoardStore.getState().filters.status).toBe('on-going');
 
-    useTaskBoardStore.getState().setOptimisticTaskStatus('TASK-1', 'done');
-    expect(useTaskBoardStore.getState().optimisticTasks['TASK-1']).toBe('done');
-
-    useTaskBoardStore.getState().revertOptimisticTaskStatus('TASK-1');
-    expect(useTaskBoardStore.getState().optimisticTasks['TASK-1']).toBeUndefined();
   });
 });

@@ -49,6 +49,7 @@ export interface DeleteAccountInput {
 // Phản hồi trực tiếp từ Backend FastAPI (/api/auth/login & /api/auth/register)
 interface AuthBackendResponse {
   user: Member;
+  token?: string;
 }
 
 // =============================================================================
@@ -67,6 +68,7 @@ export async function login(input: LoginInput): Promise<Session> {
 
   return {
     member: data.user,
+    ...(data.token ? { token: data.token } : {}),
     role: 'member',
   };
 }
@@ -84,6 +86,7 @@ export async function register(input: RegisterInput): Promise<Session> {
 
   return {
     member: data.user,
+    ...(data.token ? { token: data.token } : {}),
     role: 'member',
   };
 }
@@ -171,7 +174,6 @@ export async function checkUsernameExist(username: string): Promise<boolean> {
   }
 }
 
-
 // ==========================================================================
 // KHỐI 4: MOCK HELPER FUNCTIONS (Phục vụ tạm thời cho Khối 3)
 // =============================================================================
@@ -181,7 +183,3 @@ const DEMO_MEMBER: Record<Role, number> = { manager: 4, member: 1 };
 function memberById(userId: number): Member | undefined {
   return db.members.find((m) => m.id === userId);
 }
-
-
-
-

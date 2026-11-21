@@ -1,24 +1,32 @@
 import { db } from '@/services/mock';
 import type {
   ConversationSummary,
-  DivisionFeedback,
   ExtractedTask,
   ProjectId,
   SummaryRequest,
   SummarySettings,
 } from '@/types';
-import { fail, respond } from './client';
-const API_URL = 'http://localhost:8000/api';
+import { apiRoot as API_URL, fail, respond, sessionConfig } from './client';
+import { deadlineWithOffset } from './inbox';
+import { taskBoardContractEnabled } from './tasks';
 import axios from 'axios';
-import type { ReplyDivisionFeedbackPayload } from '@/hooks/useWorkspace';
 
-export async function listExtractedTasks(user_id: number, project_id: number): Promise<ExtractedTask[]> {
-  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/extracted-tasks`);
+export async function listExtractedTasks(
+  user_id: number,
+  project_id: number,
+): Promise<ExtractedTask[]> {
+  const response = await axios.get(
+    `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks`,
+    sessionConfig(),
+  );
   const refined_response = response.data.map((task: any) => ({
     id: task.id,
     title: task.title,
     projectId: task.project_id,
     description: task.description,
+    resources: task.attachments ?? [],
+    parentRef: task.parent_ref ?? null,
+    status: null,
     assigneeId: task.user_id,
     dueDate: task.due_date,
     confirmed: false,
@@ -56,104 +64,59 @@ async function findTask(
   id: number,
   project_id: number,
 ): Promise<ExtractedTask | undefined> {
-  const response = await axios.get(
-    `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks`,
-  );
-
-  const refined_response: ExtractedTask[] = response.data.map(
-    (task: any): ExtractedTask => ({
-      id: task.id,
-      title: task.title,
-      projectId: task.project_id,
-      description: task.description,
-      assigneeId: task.user_id,
-      dueDate: task.due_date,
-      confirmed: false,
-      memberReady: false,
-      purpose_id: task.purpose_id,
-      sprint_id: task.sprint_id,
-      status: task.status,
-    }),
-  );
-
-  return refined_response.find((t) => t.id === id);
+  const candidates = await listExtractedTasks(user_id, project_id);
+  return candidates.find((task) => task.id === id);
 }
 
-export async function setExtractedAssignee(
+export async function setExtractedConfirmed(
+  userId: number,
   id: number,
-  assigneeId: number,
-  project_id: number
-): Promise<ExtractedTask> {
-  const task = await findTask(assigneeId, id, project_id);
-  if (!task) {
-    return fail('Extracted task not found.');
+  projectId: number,
+): Promise<number | null> {
+  const { data } = await axios.post<{ task_id?: number; success?: boolean; message?: string }>(
+    `${API_URL}/${userId}/projects/${projectId}/extracted-tasks/${id}/promote`,
+    undefined,
+    sessionConfig(),
+  );
+  if (data.success === false) return fail(data.message ?? 'Could not approve this candidate.');
+  if (typeof data.task_id !== 'number' || !Number.isInteger(data.task_id) || data.task_id < 1) {
+    if (!taskBoardContractEnabled() && data.success === true) return null;
+    return fail('The server did not return the approved task ID.');
   }
-
-  task.assigneeId = assigneeId;
-  return respond(task);
+  return data.task_id;
 }
 
-export async function setExtractedConfirmed(user_id: number, id: number, confirmed: boolean, project_id: number): Promise<void> {
-  const task = await findTask(user_id, id, project_id);
-  if (!task) return fail('Extracted task not found.');
-  task.confirmed = confirmed;
-  task.memberReady = confirmed;
-  if (confirmed) {
-    const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${id}/promote`);
-    if (!response.data.success) {
-      return fail(response.data.message || 'Failed to promote extracted task.');
-    }
+export async function confirmAllExtracted(userId: number, projectId: number): Promise<number> {
+  const candidates = await listExtractedTasks(userId, projectId);
+  if (candidates.some((task) => task.assigneeId === null)) {
+    return fail('Select an assignee for every candidate before approving all.');
   }
-}
-
-export function confirmAllExtracted(projectIds: ProjectId[]): Promise<number> {
-  const pending = db.extractedTasks.filter((t) => projectIds.includes(t.projectId) && !t.confirmed);
-  pending.forEach((t) => {
-    t.confirmed = true;
-  });
-  const readyAndConfirmed = db.extractedTasks.filter((t) => t.confirmed && t.memberReady);
-  for (const rc of readyAndConfirmed) {
-    const idx = db.extractedTasks.findIndex((t) => t.id === rc.id);
-    if (idx !== -1) {
-      db.extractedTasks.splice(idx, 1);
-    }
+  for (const task of candidates) {
+    await setExtractedConfirmed(userId, task.id, projectId);
   }
-  return respond(pending.length);
-}
-
-export async function setMemberReady(user_id: number, id: number, ready: boolean, project_id: number): Promise<ExtractedTask> {
-  const task = await findTask(user_id, id, project_id);
-  if (!task) return fail('Extracted task not found.');
-  task.memberReady = ready;
-  if (task.confirmed && ready) {
-    const idx = db.extractedTasks.findIndex((t) => t.id === id);
-    if (idx !== -1) {
-      db.extractedTasks.splice(idx, 1);
-    }
-  }
-  return respond(task);
-}
-
-export async function setExtractedDueDate(user_id: number, id: number, dueDate: string | null, project_id: number): Promise<ExtractedTask> {
-  const task = await findTask(user_id, id, project_id);
-  if (!task) return fail('Extracted task not found.');
-  task.dueDate = dueDate;
-  return respond(task);
+  return candidates.length;
 }
 
 export interface UpdateExtractedTaskInput {
   id: number;
   title?: string;
   description?: string;
-  assigneeId?: string | null;
+  assigneeId?: number | null;
+  purpose_id?: number | null;
+  sprint_id?: number | null;
   dueDate?: string | null;
 }
 
 export async function updateExtractedTask(
   id: number,
-  updates: Partial<Pick<ExtractedTask, 'title' | 'description' | 'assigneeId' | 'dueDate' | 'purpose_id' | 'sprint_id'>>,
+  updates: Partial<
+    Pick<
+      ExtractedTask,
+      'title' | 'description' | 'assigneeId' | 'dueDate' | 'purpose_id' | 'sprint_id'
+    >
+  >,
   project_id: number,
-  user_id: number
+  user_id: number,
 ): Promise<any> {
   const task = await findTask(user_id, id, project_id);
   if (!task) return fail('Extracted task not found.');
@@ -171,19 +134,20 @@ export async function updateExtractedTask(
   if (updates.dueDate !== undefined) {
     task.dueDate = updates.dueDate;
   }
-  if (updates.purpose_id !== undefined) {
-    task.purpose_id = updates.purpose_id;
-  }
-  if (updates.sprint_id !== undefined) {
-    task.sprint_id = updates.sprint_id;
-  }
-
-  // Tam: No need to return fail here since in editExtractedTask, we already handle the failure case and return a proper error message.
+  if (updates.purpose_id !== undefined) task.purpose_id = updates.purpose_id;
+  if (updates.sprint_id !== undefined) task.sprint_id = updates.sprint_id;
   await editExtractedTask(user_id, project_id, task);
 }
 
-export async function discardExtractedTask(user_id: number, project_id: number, task_id: number): Promise<any> {
-  const response = await axios.delete(`${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task_id}`);
+export async function discardExtractedTask(
+  user_id: number,
+  project_id: number,
+  task_id: number,
+): Promise<any> {
+  const response = await axios.delete(
+    `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task_id}`,
+    sessionConfig(),
+  );
   if (!response.data.success) {
     return fail(response.data.message || 'Failed to discard extracted task.');
   }
@@ -247,29 +211,6 @@ export function runSummary(
   return respond(summary, 600);
 }
 
-export async function listFeedback(user_id: number, project_id: number): Promise<DivisionFeedback[]> {
-  const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/feedbacks`);
-  const refined_response: DivisionFeedback[] = response.data.map((feedback: any) => ({
-    id: feedback.id,
-    memberId: feedback.requester_id,
-    status: "",
-    note: feedback.member_feedback,
-    reply: feedback.manager_feedback,
-    taskId: feedback.task_id,
-  }));
-  return refined_response;
-}
-
-export async function replyFeedback(user_id: number, project_id: number, assignment_feedback_id: number, payload: ReplyDivisionFeedbackPayload): Promise<void> {
-  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/feedbacks/${assignment_feedback_id}/reply`, {
-    manager_feedback: payload.reply,
-    status: 'resent'
-  });
-  if (!response.data.success) {
-    return fail(response.data.message || 'Failed to reply to feedback.');
-  }
-}
-
 export function acceptFeedback(id: number): Promise<void> {
   const item = db.divisionFeedback.find((f) => f.id === id);
   if (item) item.status = 'adjustment_accepted';
@@ -279,25 +220,30 @@ export function acceptFeedback(id: number): Promise<void> {
 export async function extractTaskRequest(user_id: number, server_id: number): Promise<any> {
   const response = await axios.post(
     `${API_URL}/${user_id}/projects/${server_id}/extracted-tasks`,
+    undefined,
+    sessionConfig(),
   );
-  if (!response.data.success) {
-    return fail(response.data.message || 'Failed to extract tasks from the project.');
-  }
+  return response.data;
 }
 
-export async function editExtractedTask(user_id: number, project_id: number, task: ExtractedTask): Promise<any> {
+export async function editExtractedTask(
+  user_id: number,
+  project_id: number,
+  task: ExtractedTask,
+): Promise<void> {
   const refined_task = {
     id: task.id,
     title: task.title,
     description: task.description,
     user_id: task.assigneeId,
-    due_date: task.dueDate,
+    due_date: deadlineWithOffset(task.dueDate),
     purpose_id: task.purpose_id,
     sprint_id: task.sprint_id,
-  }
+  };
   const response = await axios.post(
     `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task.id}`,
-    refined_task
+    refined_task,
+    sessionConfig(),
   );
   if (!response.data.success) {
     return fail(response.data.message || 'Failed to edit extracted task.');

@@ -1,61 +1,93 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui';
-import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
+import { personalTaskEnabled, sprintProposalEnabled } from '@/services/api/tasks';
+import type { Task, Member } from '@/types';
 import { NewTaskModal } from './NewTaskModal';
-import { useSprintState, useTaskActions } from './useBoard';
+import { SprintProposalModal } from './SprintProposalModal';
+import type { BoardProject } from './useBoard';
 
-/** Manager only: first run creates sprints, later runs only place new tasks. */
-export function AutoOrderSprintButton() {
-  const { data: sprintState } = useSprintState();
-  const { autoOrderSprints } = useTaskActions();
+export function AutoOrderSprintButton({
+  projects,
+  isAll,
+  tasks,
+  memberId,
+  loading,
+}: {
+  projects: BoardProject[];
+  isAll: boolean;
+  tasks: Task[];
+  memberId: number;
+  loading: boolean;
+}) {
+  const [open, setOpen] = useState(false);
   const showToast = useToast();
-  const initialized = sprintState?.initialized ?? false;
-
-  const run = () =>
-    autoOrderSprints.mutate(undefined, {
-      onSuccess: (result) => {
-        if (result.mode === 'initial') {
-          showToast(
-            'Initial sprint creation complete! All project tasks organized into Sprint 1 & Sprint 2.',
-            'success',
-          );
-        } else if (result.mode === 'incremental') {
-          showToast(
-            `Assigned ${result.assignedCount} newly added task(s) to ${result.sprint} without reordering existing sprint tasks.`,
-            'success',
-          );
-        } else {
-          showToast(
-            'All project tasks already have a sprint. Add a new project task first.',
-            'info',
-          );
-        }
-      },
-    });
-
+  const reason = sprintProposalEnabled()
+    ? undefined
+    : 'Automatic sprint assignment is currently unavailable.';
+  const title = projects.some(({ sprints }) => sprints.length > 0)
+    ? 'Assign new tasks to sprint'
+    : 'Auto-order into sprint';
   return (
-    <Button
-      variant="ghost"
-      icon="layers"
-      onClick={run}
-      disabled={autoOrderSprints.isPending}
-      title="First run creates sprints; later runs only assign new tasks"
-    >
-      {initialized ? 'Assign new tasks to sprint' : 'Auto-order into sprint'}
-    </Button>
+    <>
+      <Button
+        variant="ghost"
+        icon="layers"
+        disabled={loading}
+        aria-disabled={reason ? true : undefined}
+        title={reason}
+        className={reason ? 'opacity-70 cursor-not-allowed' : undefined}
+        onClick={() => (reason ? showToast(reason, 'info') : setOpen(true))}
+      >
+        {title}
+      </Button>
+      {open && projects.length > 0 && (
+        <SprintProposalModal
+          title={title}
+          projects={projects}
+          isAll={isAll}
+          tasks={tasks}
+          memberId={memberId}
+          onClose={() => setOpen(false)}
+        />
+      )}
+    </>
   );
 }
 
-export function NewTaskButton() {
-  const { isManager } = useRole();
+export function NewTaskButton({
+  projects,
+  isAll,
+  isManager,
+  member,
+  tasks,
+  loading,
+}: {
+  projects: BoardProject[];
+  isAll: boolean;
+  isManager: boolean;
+  member: Member;
+  tasks: Task[];
+  loading: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const personalEnabled = personalTaskEnabled();
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>
+      <Button variant="primary" icon="plus" disabled={loading} onClick={() => setOpen(true)}>
         {isManager ? 'New project task' : 'New personal task'}
       </Button>
-      {open && <NewTaskModal onClose={() => setOpen(false)} />}
+      {open && (
+        <NewTaskModal
+          projects={projects}
+          isAll={isAll}
+          isManager={isManager}
+          personalEnabled={personalEnabled}
+          member={member}
+          tasks={tasks}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

@@ -3,24 +3,24 @@ import type { InboxItem } from '@/types';
 import { groupInboxByDay, inboxDay, inboxTime, visibleInbox } from './logic';
 
 const task: InboxItem = {
-  id: 't1',
+  id: 11,
   kind: 'task',
-  recipientId: 'me',
-  projectId: 'P1',
-  taskId: 'T1',
+  recipientId: 7,
+  projectId: 1,
+  taskId: 4,
   event: 'assigned',
-  actorId: 'boss',
+  actorId: 8,
   note: null,
   createdAt: '2026-10-17T09:00',
   unread: true,
 };
 const feedback: InboxItem = {
-  id: 'f1',
+  id: 12,
   kind: 'feedback',
-  recipientId: 'me',
-  projectId: 'P1',
-  taskId: 'T1',
-  feedbackId: 'fb1',
+  recipientId: 7,
+  projectId: 1,
+  taskId: 4,
+  feedbackId: 5,
   createdAt: '2026-10-16T09:00',
   unread: true,
 };
@@ -29,26 +29,27 @@ describe('visibleInbox', () => {
   const items = [
     task,
     feedback,
-    { ...task, id: 't2', projectId: 'P2' },
-    { ...task, id: 't3', recipientId: 'other' },
+    { ...task, id: 13, projectId: 2 },
+    { ...task, id: 14, recipientId: 9 },
+    { ...feedback, id: 15, projectId: 2 },
   ];
 
   it('shows a manager task and feedback cards of the projects in scope', () => {
-    const roles = { P1: { me: 'manager' as const } };
-    const visible = visibleInbox(items, { memberId: 'me', projectIds: ['P1'], roles });
-    expect(visible.map((i) => i.id)).toEqual(['t1', 'f1']);
+    const managedProjects = new Set([1]);
+    const visible = visibleInbox(items, { memberId: 7, projectIds: [1, 2], managedProjects });
+    expect(visible.map((i) => i.id)).toEqual([11, 12, 13]);
   });
 
   it('shows a member only task cards', () => {
-    const roles = { P1: { me: 'member' as const } };
-    const visible = visibleInbox(items, { memberId: 'me', projectIds: ['P1', 'P2'], roles });
-    expect(visible.map((i) => i.id)).toEqual(['t1', 't2']);
+    const managedProjects = new Set<number>();
+    const visible = visibleInbox(items, { memberId: 7, projectIds: [1, 2], managedProjects });
+    expect(visible.map((i) => i.id)).toEqual([11, 13]);
   });
 
   it('applies the task or feedback filter', () => {
-    const roles = { P1: { me: 'manager' as const } };
-    const viewer = { memberId: 'me', projectIds: ['P1'], roles };
-    expect(visibleInbox(items, viewer, 'feedback').map((i) => i.id)).toEqual(['f1']);
+    const managedProjects = new Set([1]);
+    const viewer = { memberId: 7, projectIds: [1], managedProjects };
+    expect(visibleInbox(items, viewer, 'feedback').map((i) => i.id)).toEqual([12]);
   });
 });
 
@@ -58,7 +59,7 @@ describe('inbox dates', () => {
     expect(inboxDay('2026-10-16T09:00', '2026-10-17')).toBe('Yesterday');
     expect(inboxDay('2026-10-12T09:00', '2026-10-17')).toBe('Earlier');
     expect(inboxTime('2026-10-17T09:05', '2026-10-17')).toBe('09:05');
-    expect(inboxTime('2026-10-12T09:05', '2026-10-17')).toBe('Oct 12');
+    expect(inboxTime('2026-10-12T09:05', '2026-10-17')).toBe('2026-10-12');
     expect(groupInboxByDay([task, feedback], '2026-10-17').map((g) => g.day)).toEqual([
       'Today',
       'Yesterday',

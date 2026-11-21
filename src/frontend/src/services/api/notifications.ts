@@ -1,18 +1,46 @@
-import { db, nextId } from '@/services/mock';
-import type { AppNotification, CheckInResponse, PendingCheckIn, Role } from '@/types';
-import { formatDue } from '@/utils/date';
-import { respond } from './client';
-const API_URL = 'http://localhost:8000/api';
+import type {
+  AppNotification,
+  CheckInResponse,
+  FeedbackReason,
+  PendingCheckIn,
+  Role,
+  TaskInboxEvent,
+} from '@/types';
+import { apiRoot as API_URL, respond, sessionConfig } from './client';
 import axios from 'axios';
-import { fail } from './client';
+
+interface NotificationResponse {
+  id: number;
+  user_id: number;
+  project_id: number;
+  task_id: number | null;
+  created_at: string;
+  unread: boolean;
+  task_title: string;
+  due_date: string | null;
+  kind: 'task' | 'feedback';
+  event: TaskInboxEvent | 'feedback_received' | 'project_summary';
+  actor_id: number | null;
+  note: string;
+  feedback_id: number | null;
+  feedback_reason?: FeedbackReason | null;
+}
+
+export async function readNotifications(userId: number): Promise<NotificationResponse[]> {
+  const { data } = await axios.get<
+    | NotificationResponse[]
+    | { success: boolean; notifications?: NotificationResponse[]; message?: string }
+  >(`${API_URL}/${userId}/notifications`, sessionConfig());
+  if (Array.isArray(data)) return data;
+  if (!data.success || !Array.isArray(data.notifications)) {
+    throw new Error(data.message || 'Failed to fetch notifications.');
+  }
+  return data.notifications;
+}
 
 export async function listNotifications(user_id: number): Promise<AppNotification[]> {
-  const response = await axios.get(`${API_URL}/${user_id}/notifications`);
-  if (!response.data.success) {
-    throw new Error(response.data.message || 'Failed to fetch notifications');
-  }
-  const result = response.data.notifications;
-  const refinedNotifications: AppNotification[] = result.map((notification: any) => ({
+  const notifications = await readNotifications(user_id);
+  return notifications.map((notification) => ({
     id: notification.id,
     type: 'info',
     unread: notification.unread,
@@ -23,16 +51,17 @@ export async function listNotifications(user_id: number): Promise<AppNotificatio
     project_id: notification.project_id,
     task_id: notification.task_id,
   }));
-  return refinedNotifications;
 }
 
-export async function markAllRead(user_id: number, project_id: number): Promise<any> {
-  const response = await axios.post(`${API_URL}/${user_id}/projects/${project_id}/notifications/mark-all-read`);
-  if (!response.data.success) {
-    return fail(response.data.message || 'Failed to mark all notifications as read.');
-  }
+export async function markAllRead(user_id: number, project_id: number): Promise<void> {
+  const response = await axios.post<{ success?: boolean; message?: string }>(
+    `${API_URL}/${user_id}/projects/${project_id}/notifications/mark-all-read`,
+    undefined,
+    sessionConfig(),
+  );
+  if (!response.data.success)
+    throw new Error(response.data.message || 'Failed to mark all notifications as read.');
 }
-
 
 /**
  * The task waiting for an activity check-in. A manager previews the first one in the team;

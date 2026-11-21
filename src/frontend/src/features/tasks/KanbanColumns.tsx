@@ -1,133 +1,68 @@
-import { useMemo } from 'react';
 import { DragDropContext, Droppable, Draggable, type DropResult } from '@hello-pangea/dnd';
 import { Icon, type IconName } from '@/components/ui';
-import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
-import { useTaskBoardStore } from '@/stores/taskBoardStore';
 import type { Task, TaskStatus } from '@/types';
 import { cn } from '@/utils/cn';
 import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
 import { TaskCard } from './TaskCard';
-import { useTaskActions } from './useBoard';
+import { canMoveTask, type BoardViewer } from './logic';
+import type { BoardProject, MoveTask } from './useBoard';
 
 const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
-  "pending-accept": 'text-amber',
-  "to-do": 'text-ink-secondary',
-  "on-going": 'text-primary',
-  "in-review": 'text-amber',
+  'pending-accept': 'text-amber',
+  'to-do': 'text-ink-secondary',
+  'on-going': 'text-primary',
+  'in-review': 'text-amber',
   done: 'text-green',
 };
 
 const STATUS_ICONS: Record<TaskStatus, IconName> = {
-  "pending-accept": 'clock',
-  "to-do": 'circleDashed',
-  "on-going": 'clock',
-  "in-review": 'eye',
+  'pending-accept': 'clock',
+  'to-do': 'circleDashed',
+  'on-going': 'clock',
+  'in-review': 'eye',
   done: 'checkCircle2',
 };
 
 export function KanbanColumns({
   tasks,
   allTasks,
-  isSwimlane = false,
+  isSwimlane,
+  projects,
+  viewer,
+  move,
+  onOpen,
+  onRework,
+  optimistic,
 }: {
   tasks: Task[];
   allTasks: Task[];
   isSwimlane?: boolean;
+  projects: BoardProject[];
+  viewer: BoardViewer;
+  move: MoveTask;
+  onOpen: (task: Task) => void;
+  onRework?: (task: Task) => void;
+  optimistic: Record<number, TaskStatus>;
 }) {
-  const { isManager, member } = useRole();
   const showToast = useToast();
-  const { move } = useTaskActions();
-  const optimisticTasks = useTaskBoardStore((s) => s.optimisticTasks);
-  const setOptimisticTaskStatus = useTaskBoardStore((s) => s.setOptimisticTaskStatus);
-  const revertOptimisticTaskStatus = useTaskBoardStore((s) => s.revertOptimisticTaskStatus);
-
-  // Synchronously compute tasks with Zustand optimistic status overlays
-  const displayTasks = useMemo(
-    () => tasks.map((t) => (optimisticTasks[t.id] ? { ...t, status: optimisticTasks[t.id] } : t)),
-    [tasks, optimisticTasks],
-  );
-
-  const handleDragEnd = (result: DropResult) => {
-    const { destination, source, draggableId } = result;
-    const taskId = Number(draggableId);
-
-    if (!destination) return;
-    if (destination.droppableId === source.droppableId && destination.index === source.index) {
-      return;
-    }
-
-    const targetStatus = destination.droppableId as TaskStatus;
-    if (destination.droppableId === source.droppableId) {
-      return;
-    }
-
-    const task = allTasks.find((t) => t.id === taskId);
+  const handleDragEnd = ({ destination, source, draggableId }: DropResult) => {
+    if (!destination || destination.droppableId === source.droppableId) return;
+    const task = allTasks.find((item) => String(item.id) === draggableId);
     if (!task) return;
-
-    if (source.droppableId === 'pending') {
-      showToast('Pending tasks must be accepted by the assignee before moving to To do.', 'warn');
+    const target = destination.droppableId as TaskStatus;
+    if (!canMoveTask(task, target, viewer, allTasks)) {
+      showToast('Choose the next available column for this task.', 'warn');
       return;
     }
-    if (targetStatus === 'pending-accept') {
-      showToast('Tasks cannot be moved back to Pending.', 'warn');
-      return;
-    }
-
-    // Check rework dependencies: cannot finish parent if rework child is pending
-    const child = task.childId ? allTasks.find((t) => t.id === task.childId) : undefined;
-    const childPending = child !== undefined && child.status !== 'done';
-
-    if (targetStatus === 'done' && childPending) {
-      showToast(
-        `Cannot move "${task.title}" to Done because it is waiting on child rework task ${task.childId}.`,
-        'warn',
-      );
-      return;
-    }
-
-    // Role check: Only manager can approve team review tasks to Done
-    if (targetStatus === 'done' && !isManager && !task.isPersonal) {
-      showToast('Only a project manager can approve review tasks and move them to Done.', 'warn');
-      return;
-    }
-
-    // Role check: Members can only move tasks assigned to them or personal tasks
-    if (!isManager && !task.isPersonal && task.assigneeId !== member.id) {
-      showToast('You can only move tasks assigned to you.', 'warn');
-      return;
-    }
-
-    // 1. Immediately & synchronously update Zustand store on frame 0
-    setOptimisticTaskStatus(taskId, targetStatus);
-
-    showToast(`Moved "${task.title}" to ${TASK_STATUS_LABEL[targetStatus]}.`, 'info');
-    move.mutate(
-      { taskId: task.id, status: targetStatus },
-      {
-        onSuccess: ({ finishedParent }) => {
-          revertOptimisticTaskStatus(taskId);
-          if (finishedParent) {
-            showToast(
-              `Child task ${task.id} finished! Parent task ${finishedParent.id} ("${finishedParent.title}") automatically moved to Done.`,
-              'success',
-            );
-          }
-        },
-        onError: (err) => {
-          // Revert Zustand store on error
-          revertOptimisticTaskStatus(taskId);
-          showToast(err instanceof Error ? err.message : 'Failed to move task.', 'warn');
-        },
-      },
-    );
+    void move(task, target);
   };
 
   return (
     <DragDropContext onDragEnd={handleDragEnd}>
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-5 gap-3 items-start">
         {TASK_STATUSES.map((status) => {
-          const column = displayTasks.filter((t) => t.status === status);
+          const column = tasks.filter((t) => t.status === status);
           const label = TASK_STATUS_LABEL[status];
           return (
             <section
@@ -161,7 +96,7 @@ export function KanbanColumns({
                       'flex flex-col gap-2 rounded-lg transition-colors duration-150',
                       isSwimlane ? 'min-h-[48px]' : 'min-h-[120px]',
                       snapshot.isDraggingOver &&
-                      'bg-primary/[0.08] outline-dashed outline-2 outline-primary/45 -outline-offset-2',
+                        'bg-primary/[0.08] outline-dashed outline-2 outline-primary/45 -outline-offset-2',
                     )}
                   >
                     {column.length === 0 && !snapshot.isDraggingOver ? (
@@ -174,18 +109,41 @@ export function KanbanColumns({
                         No tasks in {label}
                       </div>
                     ) : (
-                      column.map((task, index) => (
-                        <Draggable key={task.id} draggableId={String(task.id)} index={index}>
-                          {(dragProvided, dragSnapshot) => (
-                            <TaskCard
-                              task={task}
-                              allTasks={allTasks}
-                              provided={dragProvided}
-                              isDragging={dragSnapshot.isDragging}
-                            />
-                          )}
-                        </Draggable>
-                      ))
+                      column.map((task, index) => {
+                        const project = projects.find(
+                          (entry) => entry.project.id === task.projectId,
+                        );
+                        if (!project) return null;
+                        const busy = Boolean(optimistic[task.id]);
+                        const canDrag =
+                          !busy &&
+                          TASK_STATUSES.some((target) =>
+                            canMoveTask(task, target, viewer, allTasks),
+                          );
+                        return (
+                          <Draggable
+                            key={task.id}
+                            draggableId={String(task.id)}
+                            index={index}
+                            isDragDisabled={!canDrag}
+                          >
+                            {(provided, snapshot) => (
+                              <TaskCard
+                                task={task}
+                                allTasks={allTasks}
+                                project={project}
+                                viewer={viewer}
+                                move={move}
+                                busy={busy}
+                                onOpen={() => onOpen(task)}
+                                onRework={onRework}
+                                provided={provided}
+                                isDragging={snapshot.isDragging}
+                              />
+                            )}
+                          </Draggable>
+                        );
+                      })
                     )}
                     {provided.placeholder}
                   </div>
