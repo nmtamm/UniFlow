@@ -3,13 +3,12 @@
 ## Basis and scope
 
 This API follows UC 2.7 in the
-[Use Case Specifications](../requirements/Use_Case_Specifications.pdf),
-[Architecture Scenario 7](../system-architecture/architecture.md), and
+[Use Case Specifications](../requirements/Use_Case_Specifications.pdf) and
 [`schema.sql`](../../src/backend/app/database/schema.sql).
 
-This change supplies HTTP routes, validation, response schemas, error handling,
-and service interfaces. Authentication, database writes/transactions, notification
-delivery, file uploads, and frontend wiring remain separate integrations.
+The backend registers four routes and connects a database adapter in normal execution.
+Task Board calls the create route. Task Detail still needs controls and client methods
+for metadata updates and resource changes. [Task Board integration status](task-board-api-contract.md#tình-trạng-tích-hợp-task-board)
 
 ## Endpoints
 
@@ -24,8 +23,7 @@ All paths below include the `/api` prefix.
 
 Path IDs and body IDs are positive SQL Server `INT` primary keys, maximum
 2147483647. JSON body IDs must be integers, not strings, floats, or booleans.
-Frontend demo IDs such as `u_tam`, `TASK-101`, and project names need mapping in
-the separate frontend integration.
+Task Board uses numeric IDs obtained from project and task APIs.
 
 ## Create and assign
 
@@ -51,8 +49,12 @@ list and accepts HTTP(S) links without whitespace. Link strings are preserved.
 The acting manager is supplied by trusted authentication context when the
 backend is connected. `user_id` identifies the assignee; it never identifies or
 authorizes the caller. Client fields such as `manager_id`, `role`, `status`,
-`assigned_time`, `personal`, and a separate `title` are rejected. The schema uses
-one `description` column and server-owned task state.
+`assigned_time`, `personal`, and a separate `title` are rejected by the current
+request schema. The frontend joins the title and optional description with a
+blank line. The SQL schema stores a separate required `Task.title`. To preserve
+the current request contract, the database adapter needs to map the first
+paragraph to a valid title and preserve the rest of the description, including
+handling older requests that contain a single paragraph.
 
 Example response (`201`):
 
@@ -129,37 +131,24 @@ project manager. It must enforce task access rather than allow arbitrary project
 members to modify other assignees' resources. Links are never fetched by the
 REST layer; embedded file upload/storage is a separate task.
 
-## Integration boundary and documented gaps
+## Integration gaps
 
-`ManualTaskBackend` in `app/services/manual_task_services.py` defines `create`,
-`update`, `add_resource`, and `remove_resource`. Connect an authorized backend
-using `get_manual_task_service` in `manual_task_router.py`:
-
-```python
-def get_manual_task_service():
-    return ManualTaskService(backend=authorized_assignment_backend)
-```
-
-Bind a verified actor through the factory's FastAPI dependencies. The current
-login API does not issue a verified session token. No authentication system is
-added here, and client-supplied IDs or roles cannot stand in for authentication.
-Until connected, all four routes return `503` without database writes.
+`get_manual_task_service` in `manual_task_router.py` binds
+`DatabaseManualTaskBackend` in normal execution. The adapter still needs a verified
+actor from the authentication dependency. The current login API issues no session
+token. Return `503` when the persistence service is unavailable.
 
 Before performing writes, the integration must check the assignee's membership,
 parent/sprint/purpose ownership in the same project, valid deadlines, and absence
 of parent cycles. Personal tasks must use their separate authorization/workflow.
 
-Two existing differences need resolution in those separate integrations:
-
-- Scenario 7 refers to `Project.manager_id`, but the actual schema stores roles
-  in `Project_Member` joined to `Role`. Manager authorization must use that model
-  rather than query a nonexistent column.
-- Scenario 7 creates manual tasks in `to-do`, whereas the current assignment
-  notification trigger in `trigger.sql` fires on insertion of `pending-accept`.
-  The frontend mock also uses a pending confirmation flow. This REST contract
-  follows Scenario 7; the persistence/notification integration must reconcile
-  delivery behavior before enabling a live backend. This change does not modify
-  triggers or introduce duplicate notification writes.
+- Manager authorization uses `Project_Member` joined to `Role`.
+- The adapter must supply `Task.title` and use the SQL column `Resource.url` for
+  the REST field `link`. Create the task and its initial links in one transaction.
+- The manual create route returns `to-do`. The current assignment notification
+  trigger sends notifications for insertions in `pending-accept`. Manual
+  assignment needs a notification path for its actual initial state, with one
+  notification per successful creation.
 
 The HTTP service validates integration results, including creation project and
 assignee IDs, the initial task state, valid timestamps, resource/task associations,

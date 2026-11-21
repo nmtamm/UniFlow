@@ -52,6 +52,8 @@ export interface ExtractedTask {
     description: string;
     assigneeId: number | null;
     dueDate: string | null;
+    resources?: string[];
+    parentRef?: number | null;
     confirmed: boolean;
     memberReady: boolean;
     purpose_id: number | null;
@@ -104,6 +106,8 @@ export interface ManagedTask {
     sprint: string | null;
     resources: string[];
     isRework: boolean;
+    isPersonal?: boolean;
+    parentId?: number | null;
     purpose_id: number | null;
     sprint_id: number | null;
 }

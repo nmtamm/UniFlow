@@ -1,15 +1,16 @@
+import { TaskFeedbackSection, useTaskDetail } from '@/features/notifications';
 import { Modal } from '@/components/modals';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
-import { useProjectScope } from '@/hooks/useProjectScope';
-import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatLong, today } from '@/utils/date';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 import { TaskStatusActions } from './TaskStatusActions';
-import { useSession } from "@/hooks/useSession";
+import { openChildOf, type BoardViewer } from './logic';
+import type { BoardProject, MoveTask } from './useBoard';
 function relativeDue(task: Task): string {
   if (task.status === 'done') return 'Completed';
+  if (!task.dueDate) return '';
   const days = diffDays(today(), task.dueDate);
   if (days === 0) return 'Due today';
   if (days === 1) return 'Due tomorrow';
@@ -19,45 +20,77 @@ function relativeDue(task: Task): string {
 
 /** Opened by clicking a card on the task board: everything about one task in one place. */
 export function TaskDetailModal({
-  task,
+  task: boardTask,
   allTasks,
+  project,
+  viewer,
+  move,
+  busy,
+  open,
+  onRework,
   onClose,
 }: {
   task: Task;
   allTasks: Task[];
+  project: BoardProject;
+  viewer: BoardViewer;
+  move: MoveTask;
+  busy: boolean;
+  open: boolean;
+  onRework: (task: Task) => void;
   onClose: () => void;
 }) {
-  const session = useSession();
-  const user_id = session?.session?.member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-  const { projects } = useProjectScope(user_id);
-  const memberOf = useMemberLookup();
-  const project = projects.find((p) => p.id === task.projectId);
-  const assignee = memberOf(task.assigneeId);
-  const parent = task.parentId ? allTasks.find((t) => t.id === task.parentId) : undefined;
-  const child = task.childId ? allTasks.find((t) => t.id === task.childId) : undefined;
-  const childPending = child !== undefined && child.status !== 'done';
+  const { data, isError } = useTaskDetail(boardTask.id, boardTask.projectId);
+  const task = data
+    ? {
+        ...boardTask,
+        title: data.task.title,
+        description: data.task.description,
+        assigneeId: data.task.assigneeId,
+        dueDate: data.task.dueDate ?? '',
+        parentId: data.task.parentId ?? null,
+        resources: data.task.resources,
+        purpose:
+          project.purposes.find(({ id }) => id === data.task.purpose_id)?.description ?? null,
+        sprint: project.sprints.find(({ id }) => id === data.task.sprint_id)?.name ?? null,
+      }
+    : boardTask;
+  const assignee = project.members.find((member) => member.id === task.assigneeId);
+  const parent = allTasks.find(
+    (item) => item.id === task.parentId && item.projectId === task.projectId,
+  );
+  const openChild = openChildOf(task, allTasks);
+  const child =
+    openChild ??
+    allTasks.find(
+      (item) =>
+        item.projectId === task.projectId &&
+        (item.parentId === task.id || item.id === task.childId),
+    );
   const days = diffDays(today(), task.dueDate);
-  const urgent = task.status !== 'done' && days <= 1;
+  const urgent = Boolean(task.dueDate) && task.status !== 'done' && days <= 1;
 
   return (
     <Modal
-      open
+      open={open}
       onClose={onClose}
       icon="fileText"
       maxWidth={600}
       title={task.title}
-      subtitle={
-        task.isPersonal ? 'Personal task' : `${task.id} in ${project?.name ?? task.projectId}`
-      }
+      subtitle={task.isPersonal ? 'Personal task' : `${task.id} in ${project.project.name}`}
       footer={
         <>
           <Button variant="ghost" onClick={onClose}>
             Close
           </Button>
-          <TaskStatusActions task={task} childPending={childPending} />
+          <TaskStatusActions
+            task={task}
+            allTasks={allTasks}
+            viewer={viewer}
+            move={move}
+            busy={busy}
+            onRework={onRework}
+          />
         </>
       }
     >
@@ -66,7 +99,6 @@ export function TaskDetailModal({
           <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
           {task.isPersonal && <Tag tone="purple">Personal</Tag>}
           {task.sprint && <Tag tone="ghost">{task.sprint}</Tag>}
-          {task.parentId && <Tag tone="red">Rework</Tag>}
         </div>
 
         {task.description && (
@@ -85,7 +117,9 @@ export function TaskDetailModal({
         >
           <Icon name="calendar" size={18} />
           <div className="flex flex-col">
-            <span className="text-[15px] font-bold text-ink">{formatLong(task.dueDate)}</span>
+            <span className="text-[15px] font-bold text-ink">
+              {task.dueDate ? formatLong(task.dueDate) : 'No deadline yet'}
+            </span>
             <span className={cn('text-[12.5px] font-semibold', urgent ? 'text-red' : 'text-muted')}>
               {relativeDue(task)}
             </span>
@@ -103,22 +137,24 @@ export function TaskDetailModal({
           {!task.isPersonal && (
             <div>
               <dt className="text-[12px] font-semibold text-muted">Purpose</dt>
-              <dd className="m-0 mt-1 text-[13.5px] font-semibold text-ink">{task.purpose}</dd>
+              <dd className="m-0 mt-1 text-[13.5px] font-semibold text-ink">
+                {task.purpose ?? 'No purpose'}
+              </dd>
             </div>
           )}
-          {parent && (
+          {task.parentId !== null && (
             <div>
-              <dt className="text-[12px] font-semibold text-muted">Rework of</dt>
+              <dt className="text-[12px] font-semibold text-muted">Parent task</dt>
               <dd className="m-0 mt-1 text-[13.5px] font-semibold text-ink">
-                {parent.id}: {parent.title}
+                {parent ? `${parent.id}: ${parent.title}` : task.parentId}
               </dd>
             </div>
           )}
           {child && (
             <div>
-              <dt className="text-[12px] font-semibold text-muted">Rework task</dt>
+              <dt className="text-[12px] font-semibold text-muted">Child task</dt>
               <dd className="m-0 mt-1 text-[13.5px] font-semibold text-ink">
-                {child.id}: {childPending ? 'still open' : 'finished'}
+                {child.id}: {openChild ? 'still open' : 'finished'}
               </dd>
             </div>
           )}
@@ -144,6 +180,16 @@ export function TaskDetailModal({
             </ul>
           </div>
         )}
+        {data && (
+          <TaskFeedbackSection
+            task={data.task}
+            feedback={data.feedback}
+            unavailable={data.feedbackUnavailable}
+            isManager={project.role === 'manager'}
+            user_id={viewer.memberId}
+          />
+        )}
+        {isError && <p role="status">Could not load the latest task details and feedback.</p>}
       </div>
     </Modal>
   );

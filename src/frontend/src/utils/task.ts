@@ -11,7 +11,7 @@ export const TASK_STATUSES: TaskStatus[] = [
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   "pending-accept": 'Pending',
   "to-do": 'To do',
-  "on-going": 'On going',
+  "on-going": 'In progress',
   "in-review": 'In review',
   done: 'Done',
 };
@@ -30,9 +30,10 @@ export const TASK_STATUS_TONE: Record<TaskStatus, Tone> = {
  */
 export function isRelatedToMember(task: Task, allTasks: Task[], memberId: number): boolean {
   if (task.assigneeId === memberId) return true;
-  const byId = (id: number | null) => (id ? allTasks.find((t) => t.id === id) : undefined);
-  return (
-    byId(task.parentId)?.assigneeId === memberId || byId(task.childId)?.assigneeId === memberId
+  return allTasks.some((related) =>
+    related.projectId === task.projectId && !related.isPersonal &&
+    related.assigneeId === memberId &&
+    (related.id === task.parentId || related.id === task.childId || related.parentId === task.id),
   );
 }
 

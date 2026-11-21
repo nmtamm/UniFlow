@@ -66,19 +66,6 @@ describe('role-based views', () => {
     expect(await screen.findByText(/Conversation is up to date/i)).toBeInTheDocument();
   });
 
-  it('lets a manager request rework, which creates a linked task', async () => {
-    renderApp('/tasks', 'manager');
-    const reviewColumn = await screen.findByRole('region', { name: 'In review column' });
-    const card = within(reviewColumn)
-      .getByText('Draft Tools Setup section for PA0')
-      .closest('article')!;
-    await userEvent.click(within(card).getByRole('button', { name: 'Request rework' }));
-    expect(
-      await screen.findByText('[Rework] Revise & fix: Draft Tools Setup section for PA0'),
-    ).toBeInTheDocument();
-    expect(within(card).getByText('Waiting on TASK-105-R1')).toBeInTheDocument();
-  });
-
   it('renders Tam as a manager in CS300_Project and as a member in AI_Research_Lab', async () => {
     renderApp('/tasks', 'manager');
     expect(await screen.findByRole('heading', { name: 'Task board' })).toBeInTheDocument();

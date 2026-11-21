@@ -1,8 +1,14 @@
-// Stand-in transport. Every call resolves after a short delay with a copy of the data, so
-// callers cannot mutate the store and the UI behaves as it will against a real backend.
-// Replace these helpers with fetch calls to import.meta.env.VITE_API_BASE_URL later.
+import { useSessionStore } from '@/stores/sessionStore';
 
 const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
+const backendUrl = (BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+export const apiRoot = backendUrl.endsWith('/api') ? backendUrl : `${backendUrl}/api`;
+
+export function sessionConfig() {
+  const token = useSessionStore.getState().session?.token ?? localStorage.getItem('auth_token');
+  const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
+  return { headers };
+}
 
 export class ApiError extends Error {
   status?: number;
@@ -14,16 +20,17 @@ export class ApiError extends Error {
 }
 
 export async function request<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
-  const token = localStorage.getItem('auth_token');
+  const { headers: sessionHeaders } = sessionConfig();
 
-  const headers: HeadersInit = {
-    'Content-Type': 'application/json',
-    ...(token ? { Authorization: `Bearer ${token}` } : {}),
-    ...options.headers,
-  };
+  const headers = new Headers({ 'Content-Type': 'application/json', ...sessionHeaders });
+  new Headers(options.headers).forEach((value, key) => headers.set(key, value));
 
   try {
-    const response = await fetch(`${BASE_URL}${endpoint}`, {
+    const url =
+      endpoint.startsWith('/api/') && BASE_URL
+        ? `${apiRoot}${endpoint.slice(4)}`
+        : `${BASE_URL}${endpoint}`;
+    const response = await fetch(url, {
       ...options,
       headers,
     });

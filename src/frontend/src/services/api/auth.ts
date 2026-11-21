@@ -49,6 +49,7 @@ export interface DeleteAccountInput {
 // Phản hồi trực tiếp từ Backend FastAPI (/api/auth/login & /api/auth/register)
 interface AuthBackendResponse {
   user: Member;
+  token?: string;
 }
 
 // =============================================================================
@@ -66,29 +67,11 @@ export async function login(input: LoginInput): Promise<Session> {
       }),
     });
 
-    return {
-      member: data.user,
-      role: 'member',
-    };
-  } catch (err) {
-    const norm = input.username.trim().toLowerCase().replace(/^@/, '');
-    const found = db.members.find(
-      (m) =>
-        m.name.toLowerCase() === norm ||
-        m.fullName.toLowerCase() === norm ||
-        m.id.toLowerCase() === norm,
-    );
-    if (found) {
-      return respond({ member: found, role: found.id === 'u_tam' ? 'manager' : 'member' });
-    }
-    if (norm === 'minhtam_lead' || norm === 'minh tam') {
-      return respond({ member: db.members[0], role: 'manager' });
-    }
-    if (norm === 'tuananh_qa' || norm === 'tuan anh') {
-      return respond({ member: db.members[1], role: 'member' });
-    }
-    throw err;
-  }
+  return {
+    member: data.user,
+    ...(data.token ? { token: data.token } : {}),
+    role: 'member',
+  };
 }
 
 /** Đăng ký tài khoản mới qua Backend */
@@ -104,6 +87,7 @@ export async function register(input: RegisterInput): Promise<Session> {
 
   return {
     member: data.user,
+    ...(data.token ? { token: data.token } : {}),
     role: 'member',
   };
 }
@@ -191,7 +175,6 @@ export async function checkUsernameExist(username: string): Promise<boolean> {
   }
 }
 
-
 // ==========================================================================
 // KHỐI 4: MOCK HELPER FUNCTIONS (Phục vụ tạm thời cho Khối 3)
 // =============================================================================
@@ -201,7 +184,3 @@ const DEMO_MEMBER: Record<Role, number> = { manager: 4, member: 1 };
 function memberById(userId: number): Member | undefined {
   return db.members.find((m) => m.id === userId);
 }
-
-
-
-

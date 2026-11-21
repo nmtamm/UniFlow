@@ -1,345 +1,176 @@
-import { act, cleanup, screen, within } from '@testing-library/react';
+import { fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { renderApp } from '@/test/renderApp';
-import { useProjectScopeStore } from '@/stores/projectScopeStore';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { renderBoard } from './boardTestUtils';
 
-describe('Redesigned Manual Task Creation & Assignment UI (UC 2.7 & 2.8)', () => {
-  it('allows a manager to open Manual Task Assignment modal with UC 2.7 fields and resources', async () => {
-    renderApp('/tasks', 'manager');
+afterEach(() => vi.restoreAllMocks());
 
-    // Click "New project task" button
-    const openBtn = await screen.findByRole('button', { name: /New project task/i });
-    await userEvent.click(openBtn);
-
-    // Verify modal headers and badge
-    expect(
-      await screen.findByRole('heading', { name: /Manual Task Assignment/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Project Deliverable', { selector: '.tag' })).toBeInTheDocument();
-
-    // Verify presence of all simplified attributes
-    expect(screen.getByLabelText(/Task Title/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Description/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Target Project/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Assignee/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Purpose/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Deadline/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/^Sprint/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Parent Task \(if any\)/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
-
-    // Attach a resource link
-    const resourceInput = screen.getByPlaceholderText(/Paste URL/i);
-    await userEvent.type(resourceInput, 'https://figma.com/file/uniflow-board-prototype');
-    const addLinkBtn = screen.getByRole('button', { name: /Add Link/i });
-    await userEvent.click(addLinkBtn);
-    expect(screen.getByText('https://figma.com/file/uniflow-board-prototype')).toBeInTheDocument();
-
-    // Fill in a custom deliverable
-    const titleInput = screen.getByLabelText(/Task Title/i);
-    await userEvent.clear(titleInput);
-    await userEvent.type(titleInput, 'Deploy automated CI/CD benchmark runner');
-
-    // Submit task
-    const submitBtn = screen.getByRole('button', { name: /Create & Assign Task/i });
-    await userEvent.click(submitBtn);
-
-    // Verify toast confirmation mentioning DB trigger dispatch
-    expect(
-      await screen.findByText(/Database triggers dispatched assignment notification/i),
-    ).toBeInTheDocument();
-
-    // Verify the new card is rendered on the Kanban board with the attached resource link
-    expect(await screen.findByText('Deploy automated CI/CD benchmark runner')).toBeInTheDocument();
-    expect(
-      screen.getByTitle('Resource: https://figma.com/file/uniflow-board-prototype'),
-    ).toBeInTheDocument();
-  });
-
-  it('hides Project Deliverable from a member who is not a manager of the project', async () => {
-    renderApp('/tasks', 'member');
-
-    const openBtn = await screen.findByRole('button', { name: /New personal task/i });
-    await userEvent.click(openBtn);
-
-    // Modal opens straight on Personal Task Creation (UC 2.8) with no Project Deliverable choice
-    expect(
-      await screen.findByRole('heading', { name: /Create personal tracking task \(Member\)/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Personal Checklist', { selector: '.tag' })).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Project Deliverable/i })).not.toBeInTheDocument();
-    expect(screen.queryByText('Restricted')).not.toBeInTheDocument();
-    expect(screen.getByLabelText(/Task Title/i)).toBeInTheDocument();
-    expect(screen.getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Add task to board/i })).not.toBeDisabled();
-  });
-
-  it('handles duplicate resource warning, resource removal, and subtask parent link', async () => {
-    renderApp('/tasks', 'manager');
-
-    const openBtn = await screen.findByRole('button', { name: /New project task/i });
-    await userEvent.click(openBtn);
-
-    // Add custom resource link
-    const resourceInput = screen.getByPlaceholderText(/Paste URL/i);
-    await userEvent.type(resourceInput, 'https://github.com/hcmus/uniflow/pull/99');
-    const addLinkBtn = screen.getByRole('button', { name: /Add Link/i });
-    await userEvent.click(addLinkBtn);
-
-    expect(screen.getByText('https://github.com/hcmus/uniflow/pull/99')).toBeInTheDocument();
-
-    // Try adding duplicate
-    await userEvent.type(resourceInput, 'https://github.com/hcmus/uniflow/pull/99');
-    await userEvent.click(addLinkBtn);
-    expect(screen.getByText('This resource link is already attached.')).toBeInTheDocument();
-
-    // Select Parent task link (subtask hierarchy)
-    const parentSelect = screen.getByLabelText(/Parent Task \(if any\)/i);
-    await userEvent.selectOptions(parentSelect, 'TASK-101');
-    expect(screen.getByText('Subtask Linked')).toBeInTheDocument();
-
-    // Select Sprint allocation
-    const sprintSelect = screen.getByLabelText(/^Sprint/i);
-    await userEvent.selectOptions(sprintSelect, 'Sprint 2');
-
-    // Remove the resource link
-    const removeBtn = screen.getByRole('button', {
-      name: /Remove resource https:\/\/github.com\/hcmus\/uniflow\/pull\/99/i,
-    });
-    await userEvent.click(removeBtn);
-    expect(screen.queryByText('https://github.com/hcmus/uniflow/pull/99')).not.toBeInTheDocument();
-
-    // Submit with empty title & description to verify fallback defaults
-    const submitBtn = screen.getByRole('button', { name: /Create & Assign Task/i });
-    await userEvent.click(submitBtn);
-
-    expect(await screen.findByText(/Verify Discord rate-limit retry logic/)).toBeInTheDocument();
-  });
-
-  it('hides Project Deliverable when switching to a project where the user is only a member', async () => {
-    // Tam is manager in CS300_Project and member in AI_Research_Lab
-    renderApp('/tasks', 'manager');
-    act(() => {
-      useProjectScopeStore.getState().setScope('ALL');
-    });
-
-    const openBtn = await screen.findByRole('button', { name: /New project task/i });
-    await userEvent.click(openBtn);
-
-    const dialog = screen.getByRole('dialog');
-
-    // Initial state: CS300_Project (Manager authorized)
-    expect(within(dialog).getByText('Manager')).toBeInTheDocument();
-    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Task Title/i)).toBeInTheDocument();
-
-    // Switch target project to AI_Research_Lab
-    const projectSelect = within(dialog).getByLabelText(/Target Project/i);
-    await userEvent.selectOptions(projectSelect, 'AI_Research_Lab');
-
-    // Tam is NOT manager in AI_Research_Lab: Project Deliverable disappears and the form
-    // switches to a personal task
-    expect(
-      within(dialog).queryByRole('button', { name: /Project Deliverable/i }),
-    ).not.toBeInTheDocument();
-    expect(within(dialog).queryByText('Restricted')).not.toBeInTheDocument();
-    expect(within(dialog).queryByRole('alert')).not.toBeInTheDocument();
-    expect(within(dialog).getByRole('button', { name: /Add task to board/i })).not.toBeDisabled();
-    expect(within(dialog).getByLabelText(/Task Title/i)).toBeInTheDocument();
-    expect(within(dialog).getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
-
-    // Switching back to CS300_Project brings the Project Deliverable choice back
-    await userEvent.selectOptions(
-      within(dialog).getByLabelText(/Target Project/i),
-      'CS300_Project',
+describe('Task board creation', () => {
+  it('creates a project task with selected IDs and a link, then reloads the board', async () => {
+    const { get, post } = renderBoard({ legacyTaskApi: true });
+    await userEvent.click(await screen.findByRole('button', { name: 'New project task' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByLabelText('Target Project')).toBeDisabled();
+    await userEvent.type(within(dialog).getByLabelText('Task title'), 'Add acceptance checklist');
+    await userEvent.type(within(dialog).getByLabelText('Description'), 'List review criteria.');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Assignee'), '8');
+    await userEvent.selectOptions(within(dialog).getByLabelText('Sprint'), '11');
+    await userEvent.type(
+      within(dialog).getByLabelText('Relevant resources and documents'),
+      'https://example.com/spec',
     );
-    expect(
-      within(dialog).getByRole('button', { name: /Project Deliverable/i }),
-    ).toBeInTheDocument();
-  });
-
-  it('allows authoring a personal task with attached resources and renders them on personal task cards', async () => {
-    renderApp('/tasks', 'member');
-
-    const openBtn = await screen.findByRole('button', { name: /New personal task/i });
-    await userEvent.click(openBtn);
-
-    // Modal opens on Personal Task Creation (UC 2.8)
-    expect(
-      await screen.findByRole('heading', { name: /Create personal tracking task \(Member\)/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Personal Checklist', { selector: '.tag' })).toBeInTheDocument();
-
-    // Verify presence of "Relevant resources and documents" section
-    expect(screen.getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
-
-    // Attach a resource link
-    const resourceInput = screen.getByPlaceholderText(/Paste URL/i);
-    await userEvent.type(resourceInput, 'https://notion.so/my-personal-study-notes');
-    const addLinkBtn = screen.getByRole('button', { name: /Add Link/i });
-    await userEvent.click(addLinkBtn);
-    expect(screen.getByText('https://notion.so/my-personal-study-notes')).toBeInTheDocument();
-    expect(screen.getByText('1 attached')).toBeInTheDocument();
-
-    // Attach a second resource link via Enter key (including custom URI scheme)
-    await userEvent.type(resourceInput, 'obsidian://open?vault=study{enter}');
-    expect(screen.getByText('obsidian://open?vault=study')).toBeInTheDocument();
-    expect(screen.getByText('2 attached')).toBeInTheDocument();
-
-    // Verify duplicate resource warning in personal mode
-    await userEvent.type(resourceInput, 'https://notion.so/my-personal-study-notes');
-    await userEvent.click(addLinkBtn);
-    expect(screen.getByText('This resource link is already attached.')).toBeInTheDocument();
-
-    // Remove the second resource
-    const removeSecondBtn = screen.getByRole('button', {
-      name: /Remove resource obsidian:\/\/open\?vault=study/i,
-    });
-    await userEvent.click(removeSecondBtn);
-    expect(screen.queryByText('obsidian://open?vault=study')).not.toBeInTheDocument();
-    expect(screen.getByText('1 attached')).toBeInTheDocument();
-
-    // Fill in personal task title
-    const titleInput = screen.getByLabelText(/Task Title/i);
-    await userEvent.clear(titleInput);
-    await userEvent.type(titleInput, 'Review lab 5 benchmark requirements');
-
-    // Submit personal task
-    const submitBtn = screen.getByRole('button', { name: /Add task to board/i });
-    await userEvent.click(submitBtn);
-
-    // Verify toast confirmation for personal task
-    expect(
-      await screen.findByText(
-        /Created personal task "Review lab 5 benchmark requirements" \(excluded from official project metrics\)\./i,
-      ),
-    ).toBeInTheDocument();
-
-    // Verify personal task card is rendered on the board with the attached resource link
-    expect(await screen.findByText('Review lab 5 benchmark requirements')).toBeInTheDocument();
-    expect(
-      screen.getByTitle('Resource: https://notion.so/my-personal-study-notes'),
-    ).toBeInTheDocument();
-
-    // Verify clicking the personal task card opens TaskDetailModal showing the attached link
-    await userEvent.click(screen.getByText('Review lab 5 benchmark requirements'));
-    const detailDialog = await screen.findByRole('dialog');
-    expect(within(detailDialog).getByText('Personal task')).toBeInTheDocument();
-    expect(
-      within(detailDialog).getByRole('link', {
-        name: 'https://notion.so/my-personal-study-notes',
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Create & Assign Task' }));
+    expect(await screen.findByText('Add acceptance checklist')).toBeVisible();
+    expect(get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/tasks'))).toHaveLength(
+      2,
+    );
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/1/tasks'),
+      expect.objectContaining({
+        description: 'Add acceptance checklist\n\nList review criteria.',
+        user_id: 8,
+        sprint_id: 11,
+        purpose_id: 21,
+        resources: ['https://example.com/spec'],
       }),
-    ).toBeInTheDocument();
+      expect.anything(),
+    );
   });
 
-  it('allows a manager to switch to Personal Task mode, attach resources, and persist them', async () => {
-    renderApp('/tasks', 'manager');
+  it.each(['manager', 'member'] as const)(
+    'lets a %s preview without creating a task',
+    async (role) => {
+      vi.stubEnv('VITE_TASK_PERSONAL_API', 'false');
+      const user = userEvent.setup();
+      const { post } = renderBoard({ role });
+      await screen.findByText('Build project board');
+      const createButtons = screen.getAllByRole('button', {
+        name: /^New (project|personal) task$/,
+      });
+      expect(createButtons).toHaveLength(1);
+      expect(createButtons[0]).toHaveAccessibleName(
+        role === 'manager' ? 'New project task' : 'New personal task',
+      );
+      await user.click(createButtons[0]);
+      if (role === 'manager') {
+        const projectForm = within(screen.getByRole('dialog', { name: 'Manual Task Assignment' }));
+        await user.click(projectForm.getByRole('button', { name: 'Personal Task' }));
+      }
+      const form = within(screen.getByRole('dialog', { name: 'Personal Task Creation' }));
+      expect(form.getByRole('status')).toHaveTextContent(
+        'Preview only. Personal tasks can’t be saved yet.',
+      );
+      const title = form.getByLabelText('Task title');
+      await user.type(title, 'Preview checklist');
+      await user.type(form.getByLabelText('Description'), 'Try a few steps');
+      expect(title).toHaveValue('Preview checklist');
+      expect(form.getByLabelText('Description')).toHaveValue('Try a few steps');
+      const submit = form.getByRole('button', { name: 'Add task to board' });
+      expect(submit).toBeDisabled();
+      await user.click(submit);
+      await user.click(title);
+      await user.keyboard('{Enter}');
+      fireEvent.submit(title.closest('form')!);
+      expect(post).not.toHaveBeenCalled();
+      await user.click(form.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByText('Preview checklist')).not.toBeInTheDocument();
+    },
+  );
 
-    const openBtn = await screen.findByRole('button', { name: /New project task/i });
-    await userEvent.click(openBtn);
+  it('switches modes in one dialog and keeps separate drafts and project permissions', async () => {
+    vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
+    const user = userEvent.setup();
+    renderBoard({ scope: 'ALL' });
+    await user.click(await screen.findByRole('button', { name: 'New project task' }));
+    expect(screen.queryByRole('button', { name: 'New personal task' })).not.toBeInTheDocument();
+    const dialog = screen.getByRole('dialog', { name: 'Manual Task Assignment' });
+    const form = within(dialog);
+    expect(form.getByLabelText('Target Project')).toBeEnabled();
+    expect(form.getByLabelText('Target Project')).toHaveValue('1');
+    expect(form.queryByRole('option', { name: 'Second Project' })).not.toBeInTheDocument();
+    await user.type(form.getByLabelText('Task title'), 'Project draft');
+    await user.selectOptions(form.getByLabelText('Assignee'), '8');
+    await user.selectOptions(form.getByLabelText('Sprint'), '11');
 
-    // Switch to Personal Task mode
-    const personalModeBtn = await screen.findByRole('button', { name: /Personal Task/i });
-    await userEvent.click(personalModeBtn);
+    await user.click(form.getByRole('button', { name: 'Personal Task' }));
+    expect(screen.getByRole('dialog', { name: 'Personal Task Creation' })).toBe(dialog);
+    expect(form.getByLabelText('Task title')).toHaveValue('');
+    expect(form.getByLabelText('Project')).toHaveValue('');
+    expect(form.getByLabelText('Assignee')).toHaveValue('Alex Nguyen (You)');
+    expect(form.getByLabelText('Assignee')).toHaveAttribute('readonly');
+    expect(form.queryByLabelText('Purpose')).not.toBeInTheDocument();
+    expect(form.queryByLabelText('Relevant resources and documents')).not.toBeInTheDocument();
+    await user.selectOptions(form.getByLabelText('Project'), '2');
+    await user.type(form.getByLabelText('Task title'), 'Personal draft');
 
-    expect(
-      await screen.findByRole('heading', { name: /Personal Task Creation/i }),
-    ).toBeInTheDocument();
-    expect(screen.getByText('Personal Checklist', { selector: '.tag' })).toBeInTheDocument();
-
-    // Verify "Relevant resources and documents" is present
-    expect(screen.getByLabelText(/Relevant resources and documents/i)).toBeInTheDocument();
-
-    // Attach resource
-    const resourceInput = screen.getByPlaceholderText(/Paste URL/i);
-    await userEvent.type(resourceInput, 'https://github.com/hcmus/personal-eval');
-    const addLinkBtn = screen.getByRole('button', { name: /Add Link/i });
-    await userEvent.click(addLinkBtn);
-    expect(screen.getByText('https://github.com/hcmus/personal-eval')).toBeInTheDocument();
-
-    // Fill title
-    const titleInput = screen.getByLabelText(/Task Title/i);
-    await userEvent.clear(titleInput);
-    await userEvent.type(titleInput, 'Manager personal draft notes');
-
-    // Submit
-    const submitBtn = screen.getByRole('button', { name: /Add task to board/i });
-    await userEvent.click(submitBtn);
-
-    // Verify toast and board rendering
-    expect(
-      await screen.findByText(
-        /Created personal task "Manager personal draft notes" \(excluded from official project metrics\)\./i,
-      ),
-    ).toBeInTheDocument();
-    expect(await screen.findByText('Manager personal draft notes')).toBeInTheDocument();
-    expect(
-      screen.getByTitle('Resource: https://github.com/hcmus/personal-eval'),
-    ).toBeInTheDocument();
+    await user.click(form.getByRole('button', { name: 'Project Deliverable' }));
+    expect(form.getByLabelText('Task title')).toHaveValue('Project draft');
+    expect(form.getByLabelText('Assignee')).toHaveValue('8');
+    expect(form.getByLabelText('Sprint')).toHaveValue('11');
+    await user.click(form.getByRole('button', { name: 'Personal Task' }));
+    expect(form.getByLabelText('Task title')).toHaveValue('Personal draft');
+    expect(form.getByLabelText('Project')).toHaveValue('2');
   });
 
-  it('creates task as Pending on board when assigned to employee, navigates from notifications to board popup for acceptance, and moves to To do', async () => {
-    // 1. Manager signs in and assigns a task to Tuan Anh (u_anh)
-    renderApp('/tasks', 'manager');
-
-    const openBtn = await screen.findByRole('button', { name: /New project task/i });
-    await userEvent.click(openBtn);
-
-    const titleInput = screen.getByLabelText(/Task Title/i);
-    await userEvent.clear(titleInput);
-    await userEvent.type(titleInput, 'Implement OAuth2 refresh token rotation');
-
-    // Select Tuan Anh as Assignee
-    const assigneeSelect = screen.getByLabelText(/^Assignee/i);
-    await userEvent.selectOptions(assigneeSelect, 'u_anh');
-
-    // Submit task
-    const submitBtn = screen.getByRole('button', { name: /Create & Assign Task/i });
-    await userEvent.click(submitBtn);
-
-    // Verify info toast indicating confirmation is required
-    expect(
-      await screen.findByText(
-        /Sent to their Notifications for confirmation before appearing on board/i,
-      ),
-    ).toBeInTheDocument();
-
-    // Verify the task is in the Pending column, NOT in To do column yet
-    const pendingCol = screen.getByRole('region', { name: 'Pending column' });
-    expect(
-      within(pendingCol).getByText('Implement OAuth2 refresh token rotation'),
-    ).toBeInTheDocument();
-    const todoCol = screen.getByRole('region', { name: 'To do column' });
-    expect(
-      within(todoCol).queryByText('Implement OAuth2 refresh token rotation'),
-    ).not.toBeInTheDocument();
-
-    // 2. Member (Tuan Anh) views notifications and clicks the task notification
-    cleanup();
-    renderApp('/notifications', 'member');
-
-    const notifItem = await screen.findByRole('button', {
-      name: /Implement OAuth2 refresh token rotation/i,
-    });
-    expect(notifItem).toBeInTheDocument();
-    await userEvent.click(notifItem);
-
-    // Clicking navigates to Task Board and pops up task information modal
-    const acceptBtn = await screen.findByRole('button', { name: /Accept task/i });
-    expect(acceptBtn).toBeInTheDocument();
-    expect(
-      screen.getAllByRole('heading', { name: 'Implement OAuth2 refresh token rotation' }).length,
-    ).toBeGreaterThanOrEqual(1);
-
-    // Member accepts the task
-    await userEvent.click(acceptBtn);
-    expect(await screen.findByText('Task accepted.')).toBeInTheDocument();
-
-    // 3. Now the task is in the To do column on the Task Board
-    const memberTodoCol = await screen.findByRole('region', { name: 'To do column' });
-    expect(
-      within(memberTodoCol).getByText('Implement OAuth2 refresh token rotation'),
-    ).toBeInTheDocument();
+  it('opens straight into the personal form for a member', async () => {
+    vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
+    renderBoard({ role: 'member' });
+    await screen.findByText('Build project board');
+    await userEvent.click(screen.getByRole('button', { name: 'New personal task' }));
+    expect(screen.queryByRole('button', { name: 'New project task' })).not.toBeInTheDocument();
+    const form = within(screen.getByRole('dialog', { name: 'Personal Task Creation' }));
+    expect(form.queryByRole('group', { name: 'Task type' })).not.toBeInTheDocument();
+    expect(form.getByLabelText('Project')).toBeDisabled();
+    expect(form.getByLabelText('Project')).toHaveValue('1');
   });
+
+  it.each(['project', 'personal'] as const)(
+    'locks the %s request and keeps its failed draft',
+    async (mode) => {
+      vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
+      const user = userEvent.setup();
+      const { post } = renderBoard();
+      let failRequest!: (error: Error) => void;
+      post.mockImplementationOnce(
+        () =>
+          new Promise((_, reject) => {
+            failRequest = reject;
+          }),
+      );
+      await user.click(await screen.findByRole('button', { name: 'New project task' }));
+      const dialog = screen.getByRole('dialog');
+      const form = within(dialog);
+      const personal = mode === 'personal';
+      const activeMode = personal ? 'Personal Task' : 'Project Deliverable';
+      const otherMode = personal ? 'Project Deliverable' : 'Personal Task';
+      await user.click(form.getByRole('button', { name: activeMode }));
+      await user.type(form.getByLabelText('Task title'), 'Keep this title');
+      await user.type(form.getByLabelText('Description'), 'Keep this description');
+      const submit = form.getByRole('button', {
+        name: personal ? 'Add task to board' : 'Create & Assign Task',
+      });
+      await user.click(submit);
+      expect(form.getByLabelText('Task title')).toBeDisabled();
+      expect(form.getByRole('button', { name: otherMode })).toBeDisabled();
+      expect(form.getByRole('button', { name: 'Close' })).toBeDisabled();
+      expect(form.getByRole('button', { name: 'Cancel' })).toBeDisabled();
+      expect(submit).toBeDisabled();
+      await user.keyboard('{Escape}');
+      fireEvent.mouseDown(dialog.parentElement!);
+      fireEvent.submit(form.getByLabelText('Task title').closest('form')!);
+      expect(post).toHaveBeenCalledTimes(1);
+      expect(dialog).toBeInTheDocument();
+      failRequest(new Error('Server rejected this task.'));
+      expect(await form.findByRole('alert')).toHaveTextContent('Server rejected this task.');
+      expect(form.getByLabelText('Task title')).toHaveValue('Keep this title');
+      expect(form.getByLabelText('Description')).toHaveValue('Keep this description');
+      await user.click(form.getByRole('button', { name: otherMode }));
+      expect(form.queryByRole('alert')).not.toBeInTheDocument();
+      expect(form.getByLabelText('Task title')).toHaveValue('');
+      await user.click(form.getByRole('button', { name: activeMode }));
+      expect(form.getByLabelText('Task title')).toHaveValue('Keep this title');
+    },
+  );
 });
