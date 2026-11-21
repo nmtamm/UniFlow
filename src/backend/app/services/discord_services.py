@@ -8,7 +8,7 @@ import json
 import os
 import urllib.parse
 from dotenv import load_dotenv
-from config import (
+from ..utils.config import (
     DISCORD_CLIENT_ID,
     DISCORD_CLIENT_SECRET,
     DISCORD_AUTHORIZE_ENDPOINT,
@@ -19,7 +19,13 @@ from config import (
     DISCORD_LOGIN_CALLBACK,
     DISCORD_ADD_BOT_CALLBACK,
 )
-from .database_services import add_temp_discord_servers, get_temp_discord_servers
+from .database_services import (
+    add_temp_discord_servers,
+    get_temp_discord_servers,
+    update_latest_extraction_time,
+    get_latest_extraction_time,
+)
+from .backblaze_services import backblaze_upload, get_backblaze_url
 
 load_dotenv()
 DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
@@ -49,7 +55,7 @@ async def start_discord_client():
             logger.error(f"Discord client crashed: {e}. Retrying in {backoff}s...")
             await asyncio.sleep(backoff)
             backoff = min(backoff * 2, 60)  # Cap retry delay at 60 seconds
-            
+
             # Reset the client if it was closed during the crash
             if client.is_closed():
                 client.clear()
@@ -89,7 +95,7 @@ def discord_callback(request: Request):
 
     try:
         servers = get_discord_servers(code)
-        
+
         logger.info(f"Retrieved Discord servers: {servers}")
         logger.info(f"Adding temporary Discord servers for user_id: {user_id}")
         add_temp_discord_servers(servers, user_id)
@@ -166,7 +172,6 @@ def add_bot_to_server(server_id: str):
         "guild_id": server_id,
         "redirect_uri": DISCORD_ADD_BOT_CALLBACK,
         "response_type": "code",
-
     }
     # 2. Encode parameters into a URL string
     url_params = urllib.parse.urlencode(params)
@@ -218,7 +223,7 @@ async def get_members(code: str):
         raise HTTPException(status_code=400, detail=str(e))
 
 
-def return_servers(user_id: str):
+def return_servers(user_id: int):
     try:
         servers = get_temp_discord_servers(user_id)
         logging.info(f"Retrieved temporary Discord servers: {servers}")
@@ -250,4 +255,83 @@ def addbot_callback(request: Request):
     """)
 
     except Exception as e:
+        raise HTTPException(status_code=400, detail=str(e))
+
+
+async def get_messages(server_id: str):
+    try:
+        if not client.is_ready():
+            raise Exception("Discord client is not ready. Please try again later.")
+
+        guild = client.get_guild(int(server_id))
+        if guild is None:
+            raise Exception("Guild not found or not cached.")
+
+        latest_extraction_time = get_latest_extraction_time(server_id)
+        if not latest_extraction_time:
+            logging.info(
+                f"No previous extraction time found for server {server_id}. Fetching all messages."
+            )
+
+        messages_data = []
+        for channel in guild.text_channels:
+            logging.info(f"Channel: {channel.name}, ID: {channel.id}")
+            refined_channel = client.get_channel(channel.id)
+            if refined_channel is None:
+                logging.warning(f"Channel {channel.name} not found or not cached.")
+                continue
+            try:
+                async for message in refined_channel.history(
+                    limit=None, oldest_first=True
+                ):
+                    # Check if the message is newer than the latest extraction time
+                    if latest_extraction_time:
+                        message_time = message.created_at.isoformat()
+                        if message_time <= latest_extraction_time:
+                            continue  # Skip this message
+
+                    os.makedirs("attachments", exist_ok=True)
+                    raw_attachments = [
+                        attachment.url for attachment in message.attachments
+                    ]
+                    attachments = []
+                    for index, attachment in enumerate(raw_attachments):
+                        # Go to the attachment URL and download the file
+                        response = requests.get(attachment)
+                        if response.status_code == 200:
+                            filename = os.path.basename(attachment).split("?")[0]
+
+                            # Get the file extension from the URL if it exists
+                            extension = os.path.splitext(filename)[1]
+
+                            refined_filename = f"attachments/{channel.id}_{message.id}_{index}{extension}"
+
+                            logger.info(f"Downloading attachment: {refined_filename}")
+
+                            with open(refined_filename, "wb") as f:
+                                f.write(response.content)
+                            # Upload to Backblaze and get the URL
+                            url = backblaze_upload(refined_filename)
+                            backblaze_url = get_backblaze_url(url)
+                            attachments.append(backblaze_url)
+                    messages_data.append(
+                        {
+                            "message_id": str(message.id),
+                            "sender_id": str(message.author.id),
+                            "content": message.content,
+                            "timestamp": message.created_at.isoformat(),
+                            "attachments": attachments,
+                        }
+                    )
+            except Exception as e:
+                logging.error(
+                    f"Error fetching messages from channel {channel.name}: {e}"
+                )
+                continue
+
+        # update the latest extraction time for the server in the database
+        update_latest_extraction_time(server_id)
+        return messages_data
+    except Exception as e:
+        logging.error(f"Error fetching channels: {e}")
         raise HTTPException(status_code=400, detail=str(e))

@@ -10,7 +10,7 @@ import { cn } from '@/utils/cn';
 import { diffDays, formatDue, today } from '@/utils/date';
 import { TaskDetailModal } from './TaskDetailModal';
 import { TaskStatusActions } from './TaskStatusActions';
-
+import { useSession } from "@/hooks/useSession";
 const PROJECT_DOT_COLORS: Record<string, string> = {
   klein: 'bg-primary',
   purple: 'bg-purple',
@@ -27,7 +27,12 @@ interface TaskCardProps {
 }
 
 export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps) {
-  const { projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projects } = useProjectScope(user_id);
   const memberOf = useMemberLookup();
   const [, setSearchParams] = useSearchParams();
   const [detailOpen, setDetailOpen] = useState(false);
@@ -41,10 +46,10 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
   const isToday = task.status !== 'done' && daysDiff === 0;
 
   const openTaskInfo = () => {
-    if (task.status === 'pending') {
+    if (task.status === 'pending-accept') {
       setSearchParams((prev) => {
         const next = new URLSearchParams(prev);
-        next.set('taskId', task.id);
+        next.set('taskId', String(task.id));
         return next;
       });
     } else {
@@ -74,7 +79,7 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
           task.parentId && 'border-l-[3px] border-l-red',
           task.isPersonal && 'border-l-[3px] border-l-purple',
           isDragging &&
-            'shadow-[0_14px_28px_-4px_rgba(0,0,0,0.22),0_8px_12px_-6px_rgba(0,0,0,0.12)] !cursor-grabbing opacity-[0.96] !border-primary',
+          'shadow-[0_14px_28px_-4px_rgba(0,0,0,0.22),0_8px_12px_-6px_rgba(0,0,0,0.12)] !cursor-grabbing opacity-[0.96] !border-primary',
         )}
       >
         {/* Tier 1: Top - Task ID pill + Project dot + Assignee Avatar */}
@@ -98,7 +103,7 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
 
             <span
               className="inline-flex items-center gap-1 text-[10.5px] text-muted font-medium truncate max-w-[110px]"
-              title={project?.name ?? task.projectId}
+              title={project?.name}
             >
               <span
                 className={cn(
@@ -205,7 +210,7 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
             <span>{formatDue(task.dueDate)}</span>
           </div>
 
-          {task.status === 'pending' ? (
+          {task.status === 'pending-accept' ? (
             <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
               <Icon name="clock" size={12} />
               Waiting for acceptance

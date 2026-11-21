@@ -2,6 +2,7 @@ import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import type { SocialAccount, ProjectMember, BackendRole } from '@/types';
 import { addProject } from '@/services/api/projects';
+import { fail } from '@/services/api/client';
 
 interface RoleReviewModalProps {
     serverName?: string;
@@ -16,18 +17,9 @@ interface RoleReviewModalProps {
 }
 
 async function confirmAssignments(serverName: string, serverID: string, platform: string, members: ProjectMember[], onComplete: () => void) {
-    try {
-        console.log('Confirming assignments for server:', serverName, 'with members:', members);
-        const response = await addProject(serverID, serverName, platform, members);
-        console.log('Project added successfully:', response);
-
-        if (response.success) {
-            alert('Project added successfully!');
-            onComplete();
-        }
-    } catch (error) {
-        console.error('Error adding project:', error);
-        alert('Failed to add project. Please try again.');
+    const response = await addProject(serverID, serverName, platform, members);
+    if (!response.data.success) {
+        return fail(response.data.message || 'Failed to add project.');
     }
 }
 

@@ -7,26 +7,22 @@ import { useToast } from '@/hooks/useToast';
 import type { AppNotification } from '@/types';
 import { cn } from '@/utils/cn';
 import { useMarkAllRead, useNotifications } from './useNotifications';
+import { useProjectScope } from '@/hooks/useProjectScope';
 
 export function NotificationsDrawer() {
   const { drawerOpen, setDrawerOpen, openModal } = useModals();
-  const { isManager } = useRole();
+  const { isManager, member } = useRole();
+  const user_id = member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { scope } = useProjectScope(user_id);
   const { data: notifications = [] } = useNotifications();
-  const markAllRead = useMarkAllRead();
+  const markAllRead = useMarkAllRead(user_id, Number(scope));
   const showToast = useToast();
-  const navigate = useNavigate();
 
   // Role confirmation is a manager task.
-  const visible = notifications.filter((n) => isManager || n.action.kind !== 'confirm-roles');
-
-  const runAction = (notification: AppNotification) => {
-    setDrawerOpen(false);
-    const { action } = notification;
-    if (action.kind === 'check-in') openModal({ id: 'checkIn' });
-    else if (action.kind === 'confirm-roles')
-      openModal({ id: 'addProject', confirmRolesFor: action.projectId });
-    else navigate(action.to);
-  };
+  const visible = notifications.filter((n) => isManager);
 
   return (
     <Drawer
@@ -60,9 +56,6 @@ export function NotificationsDrawer() {
             <div className="notif-body">{n.body}</div>
             <div className="row-between" style={{ marginTop: 8 }}>
               <span className="notif-time">{n.time}</span>
-              <Button size="xs" onClick={() => runAction(n)}>
-                {n.action.label}
-              </Button>
             </div>
           </div>
         </div>

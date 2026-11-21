@@ -26,7 +26,11 @@ export function AppShell() {
 function ShellLayout() {
   const { isManager, member } = useRole();
   const { signOut } = useSession();
-  const { label } = useProjectScope();
+  const user_id = member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { label } = useProjectScope(user_id);
   const showToast = useToast();
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();

@@ -11,18 +11,18 @@ import { TaskCard } from './TaskCard';
 import { useTaskActions } from './useBoard';
 
 const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
-  pending: 'text-amber',
-  todo: 'text-ink-secondary',
-  in_progress: 'text-primary',
-  in_review: 'text-amber',
+  "pending-accept": 'text-amber',
+  "to-do": 'text-ink-secondary',
+  "on-going": 'text-primary',
+  "in-review": 'text-amber',
   done: 'text-green',
 };
 
 const STATUS_ICONS: Record<TaskStatus, IconName> = {
-  pending: 'clock',
-  todo: 'circleDashed',
-  in_progress: 'clock',
-  in_review: 'eye',
+  "pending-accept": 'clock',
+  "to-do": 'circleDashed',
+  "on-going": 'clock',
+  "in-review": 'eye',
   done: 'checkCircle2',
 };
 
@@ -50,6 +50,8 @@ export function KanbanColumns({
 
   const handleDragEnd = (result: DropResult) => {
     const { destination, source, draggableId } = result;
+    const taskId = Number(draggableId);
+
     if (!destination) return;
     if (destination.droppableId === source.droppableId && destination.index === source.index) {
       return;
@@ -60,14 +62,14 @@ export function KanbanColumns({
       return;
     }
 
-    const task = allTasks.find((t) => t.id === draggableId);
+    const task = allTasks.find((t) => t.id === taskId);
     if (!task) return;
 
     if (source.droppableId === 'pending') {
       showToast('Pending tasks must be accepted by the assignee before moving to To do.', 'warn');
       return;
     }
-    if (targetStatus === 'pending') {
+    if (targetStatus === 'pending-accept') {
       showToast('Tasks cannot be moved back to Pending.', 'warn');
       return;
     }
@@ -97,14 +99,14 @@ export function KanbanColumns({
     }
 
     // 1. Immediately & synchronously update Zustand store on frame 0
-    setOptimisticTaskStatus(draggableId, targetStatus);
+    setOptimisticTaskStatus(taskId, targetStatus);
 
     showToast(`Moved "${task.title}" to ${TASK_STATUS_LABEL[targetStatus]}.`, 'info');
     move.mutate(
       { taskId: task.id, status: targetStatus },
       {
         onSuccess: ({ finishedParent }) => {
-          revertOptimisticTaskStatus(draggableId);
+          revertOptimisticTaskStatus(taskId);
           if (finishedParent) {
             showToast(
               `Child task ${task.id} finished! Parent task ${finishedParent.id} ("${finishedParent.title}") automatically moved to Done.`,
@@ -114,7 +116,7 @@ export function KanbanColumns({
         },
         onError: (err) => {
           // Revert Zustand store on error
-          revertOptimisticTaskStatus(draggableId);
+          revertOptimisticTaskStatus(taskId);
           showToast(err instanceof Error ? err.message : 'Failed to move task.', 'warn');
         },
       },
@@ -159,7 +161,7 @@ export function KanbanColumns({
                       'flex flex-col gap-2 rounded-lg transition-colors duration-150',
                       isSwimlane ? 'min-h-[48px]' : 'min-h-[120px]',
                       snapshot.isDraggingOver &&
-                        'bg-primary/[0.08] outline-dashed outline-2 outline-primary/45 -outline-offset-2',
+                      'bg-primary/[0.08] outline-dashed outline-2 outline-primary/45 -outline-offset-2',
                     )}
                   >
                     {column.length === 0 && !snapshot.isDraggingOver ? (
@@ -173,7 +175,7 @@ export function KanbanColumns({
                       </div>
                     ) : (
                       column.map((task, index) => (
-                        <Draggable key={task.id} draggableId={task.id} index={index}>
+                        <Draggable key={task.id} draggableId={String(task.id)} index={index}>
                           {(dragProvided, dragSnapshot) => (
                             <TaskCard
                               task={task}

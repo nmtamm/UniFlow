@@ -3,11 +3,16 @@ import { Button } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useToast } from '@/hooks/useToast';
 import { useFetchMessages, useIsFetchingMessages } from './useExtraction';
-
+import { useSession } from "@/hooks/useSession";
 const TITLE = 'Low-cost instant raw message sync (0 AI tokens)';
 
 function useFetchAction() {
-  const { projectIds, projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds, projects } = useProjectScope(user_id);
   const fetchMessages = useFetchMessages();
   const busy = useIsFetchingMessages();
   const showToast = useToast();

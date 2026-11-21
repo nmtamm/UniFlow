@@ -1,6 +1,7 @@
 import logging
 from typing import Optional
 import hashlib
+
 try:
     import bcrypt
 except ImportError:
@@ -58,7 +59,9 @@ def verify_password(plain_password: str, hashed_or_plain: str) -> bool:
                 )
             except Exception:
                 return False
-        return hashed_or_plain == ("$2b$12$" + hashlib.sha256(plain_password.encode("utf-8")).hexdigest())
+        return hashed_or_plain == (
+            "$2b$12$" + hashlib.sha256(plain_password.encode("utf-8")).hexdigest()
+        )
     return plain_password == hashed_or_plain
 
 
@@ -97,7 +100,7 @@ def get_initials(name: str) -> str:
 
 
 def create_member_response(
-    user_id: str, username: str, full_name: Optional[str] = None
+    user_id: int, username: str, full_name: Optional[str] = None
 ) -> MemberResponse:
     """Hàm nghiệp vụ: Bọc thông tin thô từ DB thành MemberResponse hoàn chỉnh."""
     display_name = full_name if full_name else username
@@ -106,7 +109,7 @@ def create_member_response(
         name=username,
         fullName=display_name,
         initials=get_initials(display_name),
-        avatarColor=generate_avatar_color(user_id or username),
+        avatarColor=generate_avatar_color(username),
     )
 
 
@@ -154,7 +157,7 @@ class AuthService:
                 conn.commit()
 
             user_info = create_member_response(
-                user_id=f"u_{user_row.id}",
+                user_id=user_row.id,
                 username=user_row.user_name,
                 full_name=user_row.fullname,
             )
@@ -181,7 +184,9 @@ class AuthService:
         try:
             cursor = conn.cursor()
             # Kiểm tra xem username đã tồn tại chưa
-            cursor.execute("SELECT [id] FROM [User] WHERE [user_name] = ?", cleaned_name)
+            cursor.execute(
+                "SELECT [id] FROM [User] WHERE [user_name] = ?", cleaned_name
+            )
             if cursor.fetchone():
                 raise AuthError(400, "Tài khoản này đã tồn tại!")
 
@@ -203,7 +208,7 @@ class AuthService:
             conn.commit()
 
             new_user = create_member_response(
-                user_id=f"u_{new_id}",
+                user_id=new_id,
                 username=cleaned_name,
                 full_name=cleaned_full_name,
             )
@@ -213,7 +218,9 @@ class AuthService:
         finally:
             conn.close()
 
-    def update_profile(self, user_id: str, data: UpdateProfileRequest) -> MemberResponse:
+    def update_profile(
+        self, user_id: str, data: UpdateProfileRequest
+    ) -> MemberResponse:
         cleaned_full_name = data.full_name.strip()
 
         if not cleaned_full_name:
@@ -244,7 +251,7 @@ class AuthService:
             conn.commit()
 
             return create_member_response(
-                user_id=f"u_{user_row.id}",
+                user_id=user_row.id,
                 username=user_row.user_name,
                 full_name=cleaned_full_name,
             )

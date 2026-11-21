@@ -7,7 +7,7 @@ export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
 
 export interface BoardViewer {
   role: Role;
-  memberId: string;
+  memberId: number;
   projectIds: ProjectId[];
 }
 
@@ -49,15 +49,28 @@ export function groupTasks(
   purposes: string[],
   now?: string,
 ): TaskGroup[] {
-  if (groupBy === 'none') return [{ name: 'All tasks', tasks }];
+  if (groupBy === 'none') {
+    return [{ name: 'All tasks', tasks }];
+  }
+
   if (groupBy === 'time') {
     return TIME_GROUPS.map((name) => ({
       name,
       tasks: tasks.filter((t) => timeGroupOf(t.dueDate, now) === name),
     }));
   }
-  const names = [...purposes, ...tasks.map((t) => t.purpose).filter((p) => !purposes.includes(p))];
-  return [...new Set(names)].map((name) => ({
+
+  // Exclude null purposes
+  const taskPurposes = tasks
+    .map((t) => t.purpose)
+    .filter((p): p is string => p !== null);
+
+  const names = [...new Set([
+    ...purposes,
+    ...taskPurposes.filter((p) => !purposes.includes(p)),
+  ])];
+
+  return names.map((name) => ({
     name,
     tasks: tasks.filter((t) => t.purpose === name),
   }));

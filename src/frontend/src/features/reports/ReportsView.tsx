@@ -12,9 +12,15 @@ import {
   WorkloadModule,
 } from './ReportModules';
 import type { ReportState } from './useReports';
+import { useSession } from "@/hooks/useSession";
 
 export function ReportsView({ report }: { report: ReportState }) {
-  const { isAll, label } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { isAll, label } = useProjectScope(user_id);
   const meta = MODULE_META[report.module];
 
   return (

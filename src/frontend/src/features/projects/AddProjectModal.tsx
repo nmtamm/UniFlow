@@ -20,12 +20,10 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
     window: '7d',
   });
   const session = useSession();
-  console.log('Session in AddProjectModal:', session);
 
   async function onPrimary() {
-    console.log('Selected platform:', request.platform);
     const user_id = session?.session?.member.id;
-    const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
+
 
     try {
       let returned_url: string | undefined;
@@ -33,9 +31,10 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
       if (request.platform === 'Discord') {
 
 
-        // Remove the "u_" prefix from the user_id if it exists
-
-        returned_url = await discordLogin(clean_user_id || '');
+        if (!user_id) {
+          throw new Error('User ID is not available in session');
+        }
+        returned_url = await discordLogin(user_id);
         if (returned_url) {
           window.location.href = returned_url;
         }
@@ -44,13 +43,15 @@ export function AddProjectModal({ onClose, confirmRolesFor }: AddProjectModalPro
         }
       }
       else if (request.platform === 'Telegram') {
-        returned_url = await addTelegramBot(clean_user_id || '');
+        if (!user_id) {
+          throw new Error('User ID is not available in session');
+        }
+        returned_url = await addTelegramBot(user_id);
 
         if (returned_url) {
           const token_payload = Math.random().toString(36).substring(2, 15) + Math.random().toString(36).substring(2, 15);
           returned_url += `${token_payload}`;
           sessionStorage.setItem('telegram_token_payload', token_payload);
-          console.log('Generated Telegram token payload:', token_payload);
           if (returned_url) {
             window.open(returned_url, '_blank');
           }

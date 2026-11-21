@@ -4,7 +4,10 @@ import logging
 
 logger = logging.getLogger(__name__)
 
-def save_message(message_id: int, chat_id: int, sender_id:int, content:str, timestamp:str):
+
+def save_message(
+    message_id: int, chat_id: int, sender_id: int, content: str, timestamp: str
+):
     conn = get_db_connection()
 
     if conn:
@@ -17,35 +20,44 @@ def save_message(message_id: int, chat_id: int, sender_id:int, content:str, time
 
             # Check if the message_id already exists
             if message_id in existing_message_ids:
-                logger.info(f"Message with message_id {message_id} already exists in the database. Skipping insertion.")
-                return {"success": False,
-                        "message": f"Message with message_id {message_id} already exists in the database. Skipping insertion."
-                        }
-            cursor.execute("insert into Telegram_Message (message_id, chat_id, sender_id, content, timestamp) values (?, ?, ?, ?, ?)", (message_id, chat_id, sender_id, content, timestamp))
-            return {"success": True,
-                    "message": "Message saved successfully."
-                    }
+                logger.info(
+                    f"Message with message_id {message_id} already exists in the database. Skipping insertion."
+                )
+                return {
+                    "success": False,
+                    "message": f"Message with message_id {message_id} already exists in the database. Skipping insertion.",
+                }
+            cursor.execute(
+                "insert into Telegram_Message (message_id, chat_id, sender_id, content, timestamp) values (?, ?, ?, ?, ?)",
+                (message_id, chat_id, sender_id, content, timestamp),
+            )
+            return {"success": True, "message": "Message saved successfully."}
         except Exception as e:
             print(f"Error executing query: {e}")
         finally:
             conn.close()
     conn = get_db_connection()
 
-def save_project_member(chat_id: int, chat_name, user_id:int, user_name: str, role:str):
+
+def save_project_member(
+    chat_id: int, chat_name, user_id: int, user_name: str, role: str
+):
     conn = get_db_connection()
 
     if conn:
         try:
             cursor = conn.cursor()
-            cursor.execute("insert into Temp_Telegram_Group (chat_id, chat_name, user_id, user_name, role) values (?, ?, ?, ?, ?)", (chat_id, chat_name, user_id, user_name, role))
-            return {"success": True,
-                    "message": "Project member saved successfully."
-                    }
+            cursor.execute(
+                "insert into Temp_Telegram_Group (chat_id, chat_name, user_id, user_name, role) values (?, ?, ?, ?, ?)",
+                (chat_id, chat_name, user_id, user_name, role),
+            )
+            return {"success": True, "message": "Project member saved successfully."}
         except Exception as e:
             print(f"Error executing query: {e}")
         finally:
             conn.close()
     conn = get_db_connection()
+
 
 def save_attachment(message_id: int, attachment_url: str):
     conn = get_db_connection()
@@ -53,17 +65,23 @@ def save_attachment(message_id: int, attachment_url: str):
     if conn:
         try:
             cursor = conn.cursor()
-            row = cursor.execute("SELECT id FROM Telegram_Message WHERE message_id = ?", (message_id,)).fetchone()
+            row = cursor.execute(
+                "SELECT id FROM Telegram_Message WHERE message_id = ?", (message_id,)
+            ).fetchone()
             if row is None:
-                logger.error(f"No message found with message_id {message_id}. Cannot save attachment.")
-                return {"success": False,
-                        "message": f"No message found with message_id {message_id}. Cannot save attachment."
-                        }
+                logger.error(
+                    f"No message found with message_id {message_id}. Cannot save attachment."
+                )
+                return {
+                    "success": False,
+                    "message": f"No message found with message_id {message_id}. Cannot save attachment.",
+                }
             id = row[0]
-            cursor.execute("insert into Telegram_Attachments (message_id, url) values (?, ?)", (id, attachment_url))
-            return {"success": True,
-                    "message": "Attachment saved successfully."
-                    }
+            cursor.execute(
+                "insert into Temp_Telegram_Resource (message_id, url) values (?, ?)",
+                (id, attachment_url),
+            )
+            return {"success": True, "message": "Attachment saved successfully."}
         except Exception as e:
             print(f"Error executing query: {e}")
         finally:

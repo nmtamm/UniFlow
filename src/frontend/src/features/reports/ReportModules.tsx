@@ -14,9 +14,15 @@ import {
 } from '@/utils/task';
 import type { SalaryRow } from './logic';
 import type { ReportState } from './useReports';
+import { useSession } from "@/hooks/useSession";
 
 function useProjectTasks(tasks: Task[]): Task[] {
-  const { projectIds } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds } = useProjectScope(user_id);
   return tasks.filter((t) => !t.isPersonal && projectIds.includes(t.projectId));
 }
 
@@ -25,9 +31,9 @@ function StatusTiles({ tasks, mine }: { tasks: Task[]; mine?: boolean }) {
   const p = mine ? 'My ' : '';
   return (
     <div className="stat-grid" style={{ marginBottom: 18 }}>
-      <StatTile value={c.todo} label={`${p}To do`} tone="muted" />
-      <StatTile value={c.in_progress} label={`${p}In progress`} tone="klein" />
-      <StatTile value={c.in_review} label={`${p}In review`} tone="amber" />
+      <StatTile value={c['to-do']} label={`${p}To do`} tone="muted" />
+      <StatTile value={c['on-going']} label={`${p}In progress`} tone="klein" />
+      <StatTile value={c['in-review']} label={`${p}In review`} tone="amber" />
       <StatTile value={c.done} label={`${p}Done`} tone="green" />
     </div>
   );
@@ -51,7 +57,9 @@ function TaskLine({ task }: { task: Task }) {
 
 export function VelocityModule({ report }: { report: ReportState }) {
   const { isManager, member } = useRole();
-  const { label } = useProjectScope();
+  const user_id = member.id;
+
+  const { label } = useProjectScope(user_id);
   const projectTasks = useProjectTasks(report.tasks);
   const shown = isManager ? projectTasks : projectTasks.filter((t) => t.assigneeId === member.id);
   const c = countByStatus(shown);
@@ -76,8 +84,8 @@ export function VelocityModule({ report }: { report: ReportState }) {
       <PullQuote>
         {isManager ? 'Across ' : 'Viewing your personal task velocity: '}
         <strong>{shown.length} tasks</strong> in {label}, {isManager ? 'the team has' : 'you have'}{' '}
-        completed <strong>{c.done}</strong>, with <strong>{c.in_review} in review</strong>,{' '}
-        <strong>{c.in_progress} in progress</strong>, and <strong>{c.todo} queued</strong>.
+        completed <strong>{c.done}</strong>, with <strong>{c['in-review']} in review</strong>,{' '}
+        <strong>{c['on-going']} in progress</strong>, and <strong>{c['to-do']} queued</strong>.
       </PullQuote>
       <StatusTiles tasks={shown} mine={!isManager} />
       {!isManager && (
@@ -254,7 +262,9 @@ export function DigestModule() {
 
 export function SalaryModule({ report }: { report: ReportState }) {
   const { isManager, member } = useRole();
-  const { projects } = useProjectScope();
+  const user_id = member.id;
+
+  const { projects } = useProjectScope(user_id);
   const evaluated = report.tasks.filter(
     (t) => !t.isPersonal && report.includedProjects.includes(t.projectId),
   );
@@ -266,8 +276,8 @@ export function SalaryModule({ report }: { report: ReportState }) {
     : '0.0';
   const avgIncrease = report.salaryRows.length
     ? (
-        report.salaryRows.reduce((s, r) => s + r.recommendedIncrease, 0) / report.salaryRows.length
-      ).toFixed(1)
+      report.salaryRows.reduce((s, r) => s + r.recommendedIncrease, 0) / report.salaryRows.length
+    ).toFixed(1)
     : '0.0';
 
   return (

@@ -12,8 +12,13 @@ export function CheckInModal({ onClose }: { onClose: () => void }) {
   const { data: pending, isLoading } = usePendingCheckIn();
   const respond = useRespondToCheckIn();
   const memberOf = useMemberLookup();
-  const { projects } = useProjectScope();
-  const { isManager } = useRole();
+  const { isManager, member } = useRole();
+  const user_id = member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projects } = useProjectScope(user_id);
+
   const showToast = useToast();
 
   const answer = (response: CheckInResponse) => {

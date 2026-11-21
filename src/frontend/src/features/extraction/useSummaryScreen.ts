@@ -12,6 +12,7 @@ import {
 } from './summaryScenarios';
 import { cooldownMinutesLeft } from './logic';
 import { useSummaries } from './useExtraction';
+import { useSession } from "@/hooks/useSession";
 
 export interface SummaryScreen {
   /** The project whose chat is summarized, or null when nothing has been synced yet. */
@@ -30,7 +31,12 @@ export interface SummaryScreen {
 
 /** State shared by the AI summary card and the Summarize button in the page's top bar. */
 export function useSummaryScreen(): SummaryScreen {
-  const { projectIds, projects, isAll } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds, projects, isAll } = useProjectScope(user_id);
   const { data: summaries = {} } = useSummaries();
   const showToast = useToast();
 
@@ -43,7 +49,7 @@ export function useSummaryScreen(): SummaryScreen {
 
   const project = projects.find((p) => projectIds.includes(p.id) && summaries[p.id]) ?? null;
   const { data: settings } = useQuery({
-    queryKey: queryKeys.summarySettings(project?.id ?? ''),
+    queryKey: queryKeys.summarySettings(Number(project?.id)),
     queryFn: () => api.extraction.getSummarySettings(project!.id),
     enabled: project !== null,
   });

@@ -3,7 +3,7 @@ import { diffDays, formatShort, today } from '@/utils/date';
 
 interface Viewer {
   role: Role;
-  memberId: string;
+  memberId: number;
   projectIds: ProjectId[];
 }
 
@@ -12,7 +12,7 @@ export function visibleExtractedTasks(tasks: ExtractedTask[], viewer: Viewer): E
   return tasks.filter(
     (t) =>
       viewer.projectIds.includes(t.projectId) &&
-      (viewer.role === 'manager' || t.assigneeId === viewer.memberId),
+      (viewer.role.toLowerCase() === 'manager' || t.assigneeId === viewer.memberId),
   );
 }
 
@@ -47,9 +47,9 @@ export function estimateTokens(
 
 /** A task the AI found in a conversation, as shown in the summary's deadline timeline. */
 export interface DeadlineItem {
-  id: string;
+  id: number;
   title: string;
-  assigneeId: string | null;
+  assigneeId: number | null;
   /** Null means the chat gave no deadline. */
   dueDate: string | null;
   confirmed: boolean;

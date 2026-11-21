@@ -9,10 +9,16 @@ import { api, queryKeys } from '@/services/api';
 import type { SummaryDepth, SummaryModel, SummaryRequest, SummaryScope, Tone } from '@/types';
 import { estimateTokens } from './logic';
 import { useSummaries } from './useExtraction';
+import { useSession } from "@/hooks/useSession";
 
 /** Configure and confirm an LLM summary. Fetching raw messages is free; this costs tokens. */
 export function AiSummaryModal({ onClose }: { onClose: () => void }) {
-  const { projectIds } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { projectIds } = useProjectScope(user_id);
   const { data: summaries = {} } = useSummaries();
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -55,28 +61,28 @@ export function AiSummaryModal({ onClose }: { onClose: () => void }) {
     tone: Tone;
     tokens: string;
   }> = [
-    {
-      value: 'buffer',
-      title: `Recent unread buffer (${buffered} messages in ${channels || 'no channel'})`,
-      body: 'Analyzes newly fetched Discord and Telegram chat messages.',
-      tone: 'klein',
-      tokens: '~1,200 tokens',
-    },
-    {
-      value: '24h',
-      title: 'Past 24 hours (all active channels)',
-      body: 'Full daily digest covering #general, #development, and #announcements.',
-      tone: 'purple',
-      tokens: '~2,900 tokens',
-    },
-    {
-      value: 'custom',
-      title: 'Custom time window',
-      body: 'Focus extraction on a specific sprint meeting or design review:',
-      tone: 'ink',
-      tokens: '~1,800 tokens',
-    },
-  ];
+      {
+        value: 'buffer',
+        title: `Recent unread buffer (${buffered} messages in ${channels || 'no channel'})`,
+        body: 'Analyzes newly fetched Discord and Telegram chat messages.',
+        tone: 'klein',
+        tokens: '~1,200 tokens',
+      },
+      {
+        value: '24h',
+        title: 'Past 24 hours (all active channels)',
+        body: 'Full daily digest covering #general, #development, and #announcements.',
+        tone: 'purple',
+        tokens: '~2,900 tokens',
+      },
+      {
+        value: 'custom',
+        title: 'Custom time window',
+        body: 'Focus extraction on a specific sprint meeting or design review:',
+        tone: 'ink',
+        tokens: '~1,800 tokens',
+      },
+    ];
 
   return (
     <Modal

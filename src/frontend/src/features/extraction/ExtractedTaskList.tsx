@@ -3,7 +3,7 @@ import { Avatar, Button, DateInput, EmptyState, Icon, Panel, Tag } from '@/compo
 import { useModals } from '@/hooks/useModals';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
-import { useMemberLookup, useScopeMembers } from '@/hooks/useWorkspace';
+import { useMemberLookup, useScopeMembers, usePurposeLookup, useScopePurposes, useScopeSprints, useSprintLookup } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
 import { DateBadge } from './DateBadge';
@@ -96,12 +96,23 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
   const memberOf = useMemberLookup();
   const { setConfirmed, discardTask, updateTask } = useExtractedTaskActions();
   const showToast = useToast();
-  const recommended = memberOf(task.recommendedAssigneeId);
+
+  // Purpose selection
+  const purposes = useScopePurposes();
+  const purposeOf = usePurposeLookup();
+  const purpose = purposeOf(task.purpose_id);
+  const [purposeId, setPurposeId] = useState<number | null>(task.purpose_id);
+
+  // Sprint selection
+  const sprints = useScopeSprints();
+  const sprintOf = useSprintLookup();
+  const sprint = sprintOf(task.sprint_id);
+  const [sprintId, setSprintId] = useState<number | null>(task.sprint_id);
 
   const [isEditing, setIsEditing] = useState(false);
   const [title, setTitle] = useState(task.title);
   const [description, setDescription] = useState(task.description);
-  const [assigneeId, setAssigneeId] = useState<string | null>(task.assigneeId);
+  const [assigneeId, setAssigneeId] = useState<number | null>(task.assigneeId);
   const [dueDate, setDueDate] = useState<string | null>(task.dueDate);
 
   useEffect(() => {
@@ -116,7 +127,6 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
   const currentAssigneeId = isEditing ? assigneeId : task.assigneeId;
   const currentDueDate = isEditing ? dueDate : task.dueDate;
   const currentAssignee = memberOf(currentAssigneeId);
-
   const cancelEdit = () => {
     setTitle(task.title);
     setDescription(task.description);
@@ -138,6 +148,8 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
         description: description.trim(),
         assigneeId,
         dueDate,
+        purpose_id: purposeId,
+        sprint_id: sprintId,
       },
       {
         onSuccess: () => {
@@ -158,7 +170,12 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
     }
     setConfirmed.mutate(task, {
       onSuccess: () =>
-        showToast(`Confirmed "${task.title}". It now waits for the assignee to accept.`, 'success'),
+        showToast(
+          `Confirmed "${task.title}". It now waits for the assignee to accept.`,
+          'success'
+        ),
+      onError: (error) =>
+        showToast(`Failed to confirm task: ${error.message}`, 'warn'),
     });
   };
 
@@ -166,7 +183,6 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
     discardTask.mutate(task.id, {
       onSuccess: () => showToast(`Discarded candidate task "${task.title}".`, 'info'),
     });
-
   return (
     <li className={cn('ext-card', task.confirmed && 'is-confirmed', isEditing && 'is-editing')}>
       <div className="ext-card-body">
@@ -199,14 +215,8 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
             </div>
           ) : (
             <>
-              <span className="ext-title">{task.title}</span>
+              <span className="ext-title">{task.title.trim().charAt(0).toUpperCase() + task.title.trim().slice(1)}</span>
               <p className="ext-desc">{task.description}</p>
-              {recommended && !task.confirmed && currentAssigneeId !== recommended.id && (
-                <p className="ext-why">
-                  <Icon name="sparkles" size={13} />
-                  <span>AI suggested {recommended.name}</span>
-                </p>
-              )}
             </>
           )}
         </div>
@@ -258,16 +268,52 @@ function ManagerCard({ task }: { task: ExtractedTask }) {
                 aria-label={`Assignee for ${task.title}`}
                 disabled={!isEditing}
                 value={currentAssigneeId ?? ''}
-                onChange={(e) => setAssigneeId(e.target.value || null)}
+                onChange={(e) => setAssigneeId(e.target.value ? Number(e.target.value) : null)}
               >
-                <option value="">Choose a member</option>
                 {members.map((m) => (
                   <option key={m.id} value={m.id}>
-                    {m.name}
+                    {m.fullName || m.name || `Member #${m.id}`}
                   </option>
                 ))}
               </select>
               {!currentAssigneeId && <em>No assignee in the chat</em>}
+            </label>
+            <label className={cn('ext-field', !purpose && 'is-missing')}>
+              <span>Purpose</span>
+              <select
+                value={purposeId ?? ''}
+                disabled={!isEditing}
+                onChange={(e) =>
+                  setPurposeId(e.target.value ? Number(e.target.value) : null)
+                }
+              >
+                <option value="">No purpose</option>
+
+                {purposes.map((purpose) => (
+                  <option key={purpose.id} value={purpose.id}>
+                    {purpose.description}
+                  </option>
+                ))}
+              </select>
+              {!purpose && <em>No purpose in the chat</em>}
+            </label>
+            <label className={cn('ext-field', !sprint && 'is-missing')}>
+              <span>Sprint</span>
+              <select
+                value={sprintId ?? ''}
+                disabled={!isEditing}
+                onChange={(e) =>
+                  setSprintId(e.target.value ? Number(e.target.value) : null)
+                }
+              >
+                <option value="">No sprint</option>
+                {sprints.map((sprint) => (
+                  <option key={sprint.id} value={sprint.id}>
+                    {sprint.name}
+                  </option>
+                ))}
+              </select>
+              {!sprint && <em>No sprint in the chat</em>}
             </label>
             <div className={cn('ext-field', !currentDueDate && 'is-missing')}>
               <span>Deadline</span>

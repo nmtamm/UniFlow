@@ -7,7 +7,7 @@
 export const DEMO_TODAY = '2026-10-17';
 
 export function today(): string {
-  return DEMO_TODAY;
+  return toIsoDate(new Date());
 }
 
 const MONTHS = [
@@ -27,7 +27,9 @@ const MONTHS = [
 const WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 
 export function parseDate(iso: string): Date {
-  const [y, m, d] = iso.split('-').map(Number);
+  const datePart = iso.slice(0, 10);
+  const [y, m, d] = datePart.split('-').map(Number);
+
   return new Date(y, m - 1, d);
 }
 
@@ -55,9 +57,10 @@ export function monthName(month: number): string {
 }
 
 /** "Oct 17" */
-export function formatShort(iso: string): string {
-  const date = parseDate(iso);
-  return `${MONTHS[date.getMonth()].slice(0, 3)} ${date.getDate()}`;
+export function formatShort(date?: string | null): string {
+  if (!date) return 'No due date';
+
+  return date.slice(0, 10);
 }
 
 /** "Saturday, October 17, 2026" */

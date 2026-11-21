@@ -2,7 +2,11 @@
 -- UniFlow Database Schema (MS SQL Server)
 -- Generated based on the Latest ERD & Relational Schema
 -- ==========================================================
+create database UniFlowDB
+GO
 
+USE UniFlowDB
+GO
 -- 1. User Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'User')
 BEGIN
@@ -31,10 +35,11 @@ BEGIN
     CREATE TABLE [Project] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [name] NVARCHAR(100) NOT NULL,
-        [server_id] NVARCHAR(100) NOT NULL,
+        [server_id] NVARCHAR(100) NOT NULL UNIQUE,
         [platform] NVARCHAR(50) NOT NULL,
         [latest_summarization_time] DATETIME NULL,
         [latest_summary] NVARCHAR(MAX) NULL,
+        [latest_extraction_time] DATETIME NULL,
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram'))
     );
 END;
@@ -89,6 +94,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Task')
 BEGIN
     CREATE TABLE [Task] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [title] NVARCHAR(100) NOT NULL,
         [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NOT NULL,
         [due_date] DATETIME NOT NULL,
@@ -117,7 +123,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Resource')
 BEGIN
     CREATE TABLE [Resource] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [link] NVARCHAR(MAX) NOT NULL,
+        [url] NVARCHAR(MAX) NOT NULL,
         [task_id] INT NOT NULL,
         CONSTRAINT [FK_Resource_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
@@ -133,6 +139,8 @@ BEGIN
         [date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
         [task_id] INT NULL,
+        [event] NVARCHAR(50) NOT NULL DEFAULT 'assigned',
+        CONSTRAINT [CK_Notification_Event] CHECK ([event] IN ('assigned', 'resent','feedback_rejected')),
         CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
         CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
@@ -173,14 +181,104 @@ END;
 GO
 
 -- 12. AssignmentFeedback Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'AssignmentFeedback')
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Assignment_Feedback')
 BEGIN
-    CREATE TABLE [AssignmentFeedback] (
+    CREATE TABLE [Assignment_Feedback] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [task_id] INT NOT NULL,
         [member_feedback] NVARCHAR(MAX) NULL,
         [manager_response] NVARCHAR(MAX) NULL,
+        [reason] NVARCHAR (50) NOT NULL DEFAULT 'deadline',
+        [requested_due_date] DATETIME NULL,
+        [status] NVARCHAR(20) NOT NULL DEFAULT 'open',
+
+        CHECK ([reason] IN ('deadline', 'scope','assignee', 'other')),
+        CHECK ([status] IN ('open', 'resent','rejected')),
         CONSTRAINT [FK_AssignmentFeedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
 END;
 GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Telegram_Message')
+BEGIN
+    CREATE TABLE [Telegram_Message](
+        [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
+        [message_id] BIGINT NOT NULL,
+        [chat_id] BIGINT NOT NULL,
+        [sender_id] BIGINT NOT NULL,
+        [content] NVARCHAR(255) NOT NULL,
+        [timestamp] NVARCHAR(30) NOT NULL,
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Group')
+BEGIN
+    CREATE TABLE [Temp_Telegram_Group](
+        [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
+        [chat_id] BIGINT NOT NULL,
+        [chat_name] NVARCHAR(50) NOT NULL,
+        [user_id] BIGINT NOT NULL,
+        [user_name] NVARCHAR(30) NOT NULL,
+        [role] NVARCHAR(30) NOT NULL, 
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Discord_Server')
+BEGIN
+    CREATE TABLE [Temp_Discord_Server](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [user_id] INT,
+        [server_id] NVARCHAR(30) NOT NULL,
+        [server_name] NVARCHAR(30) NOT NULL,
+
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id])        
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Resource')
+BEGIN
+    CREATE TABLE [Temp_Telegram_Resource](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [message_id] BIGINT NOT NULL,
+        [url] NVARCHAR(255),
+        FOREIGN KEY ([message_id]) REFERENCES [Telegram_Message]([id])
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task')
+BEGIN
+    CREATE TABLE [Temp_Extracted_Task](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [title] NVARCHAR(100) NOT NULL,
+        [project_id] INT NOT NULL,
+        [description] NVARCHAR(MAX) NULL,
+        [assigned_time] DATETIME NULL,
+        [due_date] DATETIME NOT NULL,
+        [user_id] INT NULL,
+        [sprint_id] INT NULL,
+        [purpose_id] INT NULL,
+
+        CONSTRAINT [CK_Temp_Extracted_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
+
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
+        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
+        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]),
+        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id])
+    );
+END;
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task_Resource')
+BEGIN
+    CREATE TABLE [Temp_Extracted_Task_Resource](
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [extracted_task_id] INT NOT NULL,
+        [url] NVARCHAR(255) NOT NULL,
+
+        FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id])
+    );
+END;
+
+INSERT INTO Role
+VALUES
+('Manager'),('Member');

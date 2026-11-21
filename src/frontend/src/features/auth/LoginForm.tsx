@@ -26,7 +26,7 @@ export function LoginForm() {
       )}
       <div>
         <label className="field-label" htmlFor="login-username">
-          Name
+          Username
         </label>
         <input
           id="login-username"

@@ -15,7 +15,11 @@ const MAX_CHIPS = 2;
 /** Month calendar of on-going and to-do tasks by due date. */
 export function DashboardCalendar() {
   const { isManager, member } = useRole();
-  const { isAll, projects } = useProjectScope();
+  const user_id = member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { isAll, projects } = useProjectScope(user_id);
   const navigate = useNavigate();
   const tasks = useCalendarTasks();
   const now = today();
@@ -31,7 +35,7 @@ export function DashboardCalendar() {
     return map;
   }, [tasks]);
   const cells = monthGrid(month.year, month.month);
-  const ongoing = tasks.filter((t) => t.status === 'in_progress').length;
+  const ongoing = tasks.filter((t) => t.status === 'on-going').length;
 
   const shiftMonth = (delta: number) =>
     setMonth(({ year, month: m }) => {
@@ -45,9 +49,9 @@ export function DashboardCalendar() {
     setSelected(date);
   };
 
-  const shortName = (projectId: string) =>
+  const shortName = (projectId: number) =>
     projects.find((p) => p.id === projectId)?.shortName ?? projectId;
-  const isAltProject = (projectId: string) =>
+  const isAltProject = (projectId: number) =>
     projects.find((p) => p.id === projectId)?.tone === 'purple';
 
   return (
@@ -163,7 +167,7 @@ export function DashboardCalendar() {
                       'cal-ev',
                       isAll && isAltProject(task.projectId)
                         ? 'alt-project'
-                        : task.status === 'in_progress'
+                        : task.status === 'on-going'
                           ? 'ongoing'
                           : 'todo',
                     )}

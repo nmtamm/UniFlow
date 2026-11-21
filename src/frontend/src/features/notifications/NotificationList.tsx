@@ -8,6 +8,7 @@ import { cn } from '@/utils/cn';
 import { diffDays, formatShort, today } from '@/utils/date';
 import { groupInboxByDay, inboxTime, type InboxFilter, REASON_LABEL } from './logic';
 import { useInbox, useInboxActions, useTaskFeedbackList } from './useInbox';
+import { useSession } from "@/hooks/useSession";
 
 /** The Notifications screen: task cards for everyone, feedback cards for project managers. */
 export function NotificationList() {
@@ -23,13 +24,13 @@ export function NotificationList() {
     { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
     ...(managesAny
       ? [
-          {
-            value: 'feedback' as const,
-            label: 'Feedback',
-            icon: 'chat' as IconName,
-            count: count('feedback'),
-          },
-        ]
+        {
+          value: 'feedback' as const,
+          label: 'Feedback',
+          icon: 'chat' as IconName,
+          count: count('feedback'),
+        },
+      ]
       : []),
   ];
 
@@ -111,14 +112,19 @@ function InboxCard({
 }: {
   item: InboxEntry;
   feedback: TaskFeedback | undefined;
-  memberOf: (id: string | null | undefined) => Member | undefined;
+  memberOf: (id: number | null) => Member | undefined;
 }) {
   const navigate = useNavigate();
-  const { isAll, projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { isAll, projects } = useProjectScope(user_id);
   const { markRead } = useInboxActions();
 
   const isFeedback = item.kind === 'feedback';
-  const person = memberOf(isFeedback ? feedback?.fromId : item.actorId);
+  const person = isFeedback ? memberOf(feedback?.fromId ?? null) : memberOf(item.actorId);
   const isSelf = person?.id === item.recipientId;
   const look = isFeedback
     ? { icon: 'chat' as IconName, tone: 'is-feedback', text: 'sent feedback on a task' }

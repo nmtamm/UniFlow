@@ -20,8 +20,9 @@ export function downloadText(fileName: string, content: string, format: ExportFo
 }
 
 /** Quotes a value for a CSV cell. */
-export function csvCell(value: string | number): string {
-  return `"${String(value).replace(/"/g, '""')}"`;
+export function csvCell(value: string | number | null): string {
+  const str = value == null ? '' : String(value);
+  return `"${str.replace(/"/g, '""')}"`;
 }
 
 /** Escapes LaTeX special characters in plain text. */

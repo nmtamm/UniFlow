@@ -13,7 +13,6 @@ interface ServerModalProps {
 async function addBot(selectedServerId: string) {
     try {
         const url = await addDiscordBot('discord', selectedServerId);
-        console.log('Bot invitation URL:', url);
         if (url) {
             window.location.href = url;
         } else {
@@ -31,19 +30,22 @@ export function ServerModal({
 }: ServerModalProps) {
     const [selectedServer, setSelectedServer] = useState<Server | null>(null);
     const session = useSession();
-    console.log('Session in ServerModal:', session);
     const user_id = session?.session?.member.id;
-    const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
 
+    if (!user_id) {
+        throw new Error('User ID is not available in session');
+    }
     const serversQuery = useQuery({
         queryKey: ['discord', 'servers'],
-        queryFn: () => discordServers(clean_user_id || ''),
+        queryFn: () => discordServers(user_id),
     });
-    console.log('Selected Server', selectedServer?.id, selectedServer?.name)
     async function handleClose() {
         onClose();
         setSelectedServer(null);
-        await clearTempDiscordServers(clean_user_id || '');
+        if (!user_id) {
+            throw new Error('User ID is not available in session');
+        }
+        await clearTempDiscordServers(user_id);
     }
 
     return (

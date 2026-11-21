@@ -17,10 +17,12 @@ export interface ProjectScopeValue {
   label: string;
 }
 
-export function useProjectScope(userId?: string | number): ProjectScopeValue {
-  const { data: projects = [] } = useQuery<Project[]>({
+export function useProjectScope(user_id: number): ProjectScopeValue {
+  const clean_user_id = Number(user_id)
+  const { data: projects = [] } = useQuery({
     queryKey: queryKeys.projects,
-    queryFn: () => api.projects.listProjects(userId !== undefined && userId !== '' ? (typeof userId === 'number' ? userId : Number(userId) || 1) : undefined),
+    queryFn: () => api.projects.listProjects(clean_user_id),
+    enabled: !Number.isNaN(clean_user_id) && clean_user_id > 0,
   });
   const chosen = useProjectScopeStore((s) => s.chosenScope);
   const setScope = useProjectScopeStore((s) => s.setScope);
@@ -37,7 +39,7 @@ export function useProjectScope(userId?: string | number): ProjectScopeValue {
       activeProject,
       projectIds: isAll ? projects.map((p) => p.id) : [scope],
       projects,
-      label: isAll ? 'All Projects' : scope,
+      label: isAll ? 'All Projects' : (activeProject?.name ?? String(scope)),
     };
   }, [chosen, projects, setScope]);
 }

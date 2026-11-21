@@ -34,7 +34,7 @@ export function ProfileCard() {
 
   const copyId = async () => {
     try {
-      await navigator.clipboard.writeText(userId);
+      await navigator.clipboard.writeText(String(userId));
       showToast('User ID copied.', 'success');
     } catch {
       showToast('Copy is blocked here. Select the ID instead.', 'warn');

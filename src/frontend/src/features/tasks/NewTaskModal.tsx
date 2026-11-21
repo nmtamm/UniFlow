@@ -26,22 +26,24 @@ interface NewTaskModalProps {
 export function NewTaskModal({ onClose }: NewTaskModalProps) {
   const { isManager, member, role } = useRole();
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_') ? user_id.slice(2) : user_id;
-  const { activeProject, projects, isAll, scope } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { activeProject, projects, isAll, scope } = useProjectScope(user_id);
   const memberOf = useMemberLookup();
   const showToast = useToast();
   const { create } = useTaskActions();
-  const { data: allTasks = [] } = useTasks();
+  const { data: allTasks = [] } = useTasks(user_id, Number(scope));
 
   const { data: projectRole } = useQuery({
     queryKey: queryKeys.projectRoles,
-    queryFn: () => api.projects.listProjectRoles(Number(clean_user_id), Number(scope)), // Make sure () is included to invoke it
+    queryFn: () => api.projects.getProjectRole(user_id, Number(scope)), // Make sure () is included to invoke it
   });
 
   const { data: allMembers = [] } = useMembers();
   const { data: projectMembers } = useQuery({
     queryKey: queryKeys.projectMembers,
-    queryFn: api.projects.listProjectMembers,
+    queryFn: () => api.projects.listProjectMembers(user_id, Number(scope)),
   });
 
   // Selected project state
@@ -52,7 +54,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
 
   // Specific role authorization check for the targeted project (Scenario 7 / UC 2.7 Alternative 2)
   const isManagerOf = useCallback(
-    (_id: ProjectId) => {
+    (id: ProjectId) => {
       if (projectRole) {
         return projectRole === 'manager';
       }
@@ -84,11 +86,13 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
 
   // Target project members for assignee delegation
   const targetProjectMembers = useMemo(() => {
-    if (!projectMembers || !projectId) return allMembers;
-    const memberIds = new Set(projectMembers[projectId] ?? []);
+    if (!projectMembers || projectMembers.length === 0) return allMembers;
+
+    const memberIds = new Set(projectMembers);
     const filtered = allMembers.filter((m) => memberIds.has(m.id));
     return filtered.length > 0 ? filtered : allMembers;
-  }, [allMembers, projectMembers, projectId]);
+  }, [allMembers, projectMembers]);
+
 
   // Sprints and parent tasks
   const projectTasks = allTasks.filter((t) => !t.isPersonal && t.projectId === projectId);
@@ -409,7 +413,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
                   className="w-full text-xs"
                   value={projectId}
                   disabled={!isAll}
-                  onChange={(e) => handleProjectChange(e.target.value)}
+                  onChange={(e) => handleProjectChange(Number(e.target.value))}
                 >
                   {projects.map((p) => (
                     <option key={p.id} value={p.id}>
@@ -431,7 +435,7 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
                   className="w-full text-xs font-medium"
                   value={mode === 'project' ? assigneeId : member.id}
                   disabled={!isManagerOfTarget || mode === 'personal'}
-                  onChange={(e) => setAssigneeId(e.target.value)}
+                  onChange={(e) => setAssigneeId(Number(e.target.value))}
                 >
                   {mode === 'project' && isManagerOfTarget ? (
                     targetProjectMembers.map((m) => (
@@ -557,43 +561,27 @@ export function NewTaskModal({ onClose }: NewTaskModalProps) {
             </div>
 
             {/* Input & Add Button */}
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Icon
-                  name="link"
-                  size={13}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"
-                />
-                <input
-                  id="new-resource-input"
-                  type="text"
-                  className="w-full text-xs pl-8 placeholder:text-muted2"
-                  placeholder="Paste URL (e.g. https://github.com/hcmus/uniflow/pull/42)"
-                  value={customResourceUrl}
-                  onChange={(e) => {
-                    setCustomResourceUrl(e.target.value);
-                    setResourceInputError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddResource();
-                    }
-                  }}
-                />
-              </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                icon="plus"
-                disabled={!customResourceUrl.trim()}
-                onClick={() => handleAddResource()}
-                className="cursor-pointer"
-              >
-                Add Link
-              </Button>
+            <div className="flex flex-1 items-center gap-2.5 px-2.5 rounded">
+              <Icon name="link" size={13} className="text-muted shrink-0" />
+              <input
+                id="new-resource-input"
+                type="text"
+                className="w-full text-xs bg-transparent outline-none placeholder:text-muted2"
+                placeholder="Paste URL (e.g. https://github.com/hcmus/uniflow/pull/42)"
+                value={customResourceUrl}
+                onChange={(e) => {
+                  setCustomResourceUrl(e.target.value);
+                  setResourceInputError('');
+                }}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter') {
+                    e.preventDefault();
+                    handleAddResource();
+                  }
+                }}
+              />
             </div>
+
 
             {resourceInputError && (
               <div className="text-red text-[11px] font-medium">{resourceInputError}</div>

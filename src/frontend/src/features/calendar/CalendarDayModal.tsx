@@ -6,6 +6,7 @@ import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { formatDue, formatLong, formatShort, today } from '@/utils/date';
+import { useSession } from "@/hooks/useSession";
 
 interface CalendarDayModalProps {
   date: string;
@@ -15,10 +16,15 @@ interface CalendarDayModalProps {
 
 /** Read-only list of the tasks due on one day. */
 export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps) {
-  const { label, projects } = useProjectScope();
+  const session = useSession();
+  const user_id = session?.session?.member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { label, projects } = useProjectScope(user_id);
   const memberOf = useMemberLookup();
   const navigate = useNavigate();
-  const ongoing = tasks.filter((t) => t.status === 'in_progress').length;
+  const ongoing = tasks.filter((t) => t.status === 'on-going').length;
 
   return (
     <Modal
@@ -50,7 +56,7 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
         </EmptyState>
       )}
       {tasks.map((task) => {
-        const isOngoing = task.status === 'in_progress';
+        const isOngoing = task.status === 'on-going';
         const assignee = memberOf(task.assigneeId);
         const projectName = projects.find((p) => p.id === task.projectId)?.name ?? task.projectId;
         return (

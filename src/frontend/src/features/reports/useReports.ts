@@ -12,12 +12,16 @@ import { buildReportExport, computeSalaryReview } from './logic';
 /** State shared by the Reports page's top bar and body. */
 export function useReports() {
   const { role, member } = useRole();
-  const { isAll, activeProject, projects } = useProjectScope();
+  const user_id = member.id;
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { isAll, activeProject, projects, scope } = useProjectScope(user_id);
   const showToast = useToast();
   const { data: members = [] } = useMembers();
   const { data: tasks = [] } = useQuery({
     queryKey: queryKeys.tasks,
-    queryFn: api.tasks.listTasks,
+    queryFn: () => api.tasks.listTasks(user_id, Number(scope)),
   });
   const { data: profiles = [] } = useQuery({
     queryKey: queryKeys.salaryProfiles,

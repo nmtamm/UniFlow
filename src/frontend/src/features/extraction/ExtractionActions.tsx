@@ -38,17 +38,16 @@ export function ExtractTasksButton() {
   const [isExtracting, setIsExtracting] = useState(false);
 
   const user_id = member.id;
-  const clean_user_id = user_id?.startsWith('u_')
-    ? user_id.slice(2)
-    : user_id;
-
-  const { scope } = useProjectScope(clean_user_id || '');
+  if (!user_id) {
+    throw new Error('User ID is not available in session');
+  }
+  const { scope } = useProjectScope(user_id);
 
   async function handleExtractTasksClick(project_id: number) {
     setIsExtracting(true);
 
     try {
-      const result = await extractTaskRequest(project_id);
+      const result = await extractTaskRequest(user_id, project_id);
 
       // Refresh the extracted tasks query
       await queryClient.invalidateQueries({
@@ -71,8 +70,8 @@ export function ExtractTasksButton() {
       console.error('Task extraction failed:', error);
 
       showToast(
-        'Failed to extract tasks. Please try again.',
-        'warn',
+        'Task extraction failed. Please try again later.',
+        'error',
       );
 
     } finally {

@@ -33,3 +33,21 @@ def get_backblaze_url(r2_object_key: str):
     )
     logger.info(f"Generated presigned URL for {r2_object_key}: {url}")
     return url
+
+
+def backblaze_upload(local_file_path: str):
+    try:
+        r2_object_key = os.path.basename(local_file_path)
+        s3_client.upload_file(
+            Filename=local_file_path, Bucket=bucket_name, Key=r2_object_key
+        )
+
+        # Delete the local file after successful upload
+        os.remove(local_file_path)
+        logger.info(
+            f"Success: {local_file_path} uploaded to {bucket_name}/{r2_object_key} and local file deleted."
+        )
+
+        return r2_object_key
+    except ClientError as e:
+        print(f"Logging error: {e}")
