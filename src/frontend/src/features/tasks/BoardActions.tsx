@@ -71,26 +71,13 @@ export function NewTaskButton({
   loading: boolean;
 }) {
   const [open, setOpen] = useState(false);
-  const showToast = useToast();
   const personalEnabled = personalTaskEnabled();
-  const reason =
-    isManager || (personalEnabled && projects.length)
-      ? undefined
-      : 'Personal task creation is currently unavailable.';
   return (
     <>
-      <Button
-        variant="primary"
-        icon="plus"
-        disabled={loading}
-        aria-disabled={reason ? true : undefined}
-        title={reason}
-        className={reason ? 'opacity-70 cursor-not-allowed' : undefined}
-        onClick={() => (reason ? showToast(reason, 'info') : setOpen(true))}
-      >
+      <Button variant="primary" icon="plus" disabled={loading} onClick={() => setOpen(true)}>
         {isManager ? 'New project task' : 'New personal task'}
       </Button>
-      {open && projects.length > 0 && (
+      {open && (
         <NewTaskModal
           projects={projects}
           isAll={isAll}

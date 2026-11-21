@@ -367,7 +367,7 @@ describe('Sprint proposals', () => {
   });
 });
 
-it('keeps rework, sprint proposals and the personal mode unavailable by default', async () => {
+it('opens the personal preview while rework and sprint proposals are unavailable by default', async () => {
   const user = userEvent.setup();
   const { get, post } = renderBoard({ legacyTaskApi: true });
   await card('Review prototype');
@@ -377,9 +377,12 @@ it('keeps rework, sprint proposals and the personal mode unavailable by default'
   }
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
   await user.click(button('New project task'));
-  expect(
-    modal('Manual Task Assignment').getByRole('button', { name: 'Personal Task Unavailable' }),
-  ).toBeDisabled();
+  await user.click(modal('Manual Task Assignment').getByRole('button', { name: 'Personal Task' }));
+  const form = modal('Personal Task Creation');
+  expect(form.getByRole('status')).toHaveTextContent(
+    'Preview only. Personal tasks can’t be saved yet.',
+  );
+  expect(form.getByRole('button', { name: 'Add task to board' })).toBeDisabled();
   expect(post).not.toHaveBeenCalled();
   expect(get).toHaveBeenCalledWith(expect.stringContaining('/api/7/projects/1/tasks'), auth);
 });

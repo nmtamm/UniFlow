@@ -48,10 +48,10 @@ export function NewTaskModal({
   const [link, setLink] = useState('');
   const [invalidLink, setInvalidLink] = useState('');
 
-  const [personalProjectId, setPersonalProjectId] = useState(
-    isAll ? '' : String(projects[0].project.id),
-  );
-  const personalTarget = projects.find(({ project }) => String(project.id) === personalProjectId);
+  const [personalProjectId, setPersonalProjectId] = useState('');
+  const personalTarget = isAll
+    ? projects.find(({ project }) => String(project.id) === personalProjectId)
+    : projects[0];
   const [deadline, setDeadline] = useState('');
   const [drafts, setDrafts] = useState({
     project: { title: '', description: '' },
@@ -67,6 +67,7 @@ export function NewTaskModal({
   const refresh = useBoardRefresh(member.id);
   const showToast = useToast();
   const personal = mode === 'personal';
+  const preview = personal && !personalEnabled;
   const busy = projectRequest.busy || personalRequest.busy;
   const error = personal ? personalRequest.error : projectRequest.error;
   const errorRef = useRef<HTMLParagraphElement>(null);
@@ -179,6 +180,7 @@ export function NewTaskModal({
             variant="dark"
             type="submit"
             form={formId}
+            aria-describedby={preview ? `${formId}-preview` : undefined}
             disabled={busy || !canSubmit}
           >
             {busy ? 'Creating task…' : personal ? 'Add task to board' : 'Create & Assign Task'}
@@ -201,14 +203,19 @@ export function NewTaskModal({
             type="button"
             className="personal"
             aria-pressed={personal}
-            disabled={busy || !personalEnabled}
+            disabled={busy}
             onClick={() => setMode('personal')}
           >
             <Icon name="checkCircle2" size={14} />
             Personal Task
-            {!personalEnabled && <span className="task-creation-unavailable">Unavailable</span>}
           </button>
         </div>
+      )}
+      {preview && (
+        <p className="task-creation-preview" id={`${formId}-preview`} role="status">
+          <Icon name="info" size={16} />
+          Preview only. Personal tasks can’t be saved yet.
+        </p>
       )}
       <form id={formId} onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy} className="task-creation-fields">
@@ -247,12 +254,12 @@ export function NewTaskModal({
                 <span className="field-label">Project</span>
                 <select
                   required
-                  value={personalTarget ? personalProjectId : ''}
-                  disabled={!isAll}
+                  value={personalTarget?.project.id ?? ''}
+                  disabled={!isAll || projects.length === 0}
                   onChange={(event) => setPersonalProjectId(event.target.value)}
                 >
                   <option value="" disabled>
-                    Select a project
+                    {projects.length ? 'Select a project' : 'No projects available'}
                   </option>
                   {projects.map(({ project }) => (
                     <option key={project.id} value={project.id}>

@@ -38,19 +38,46 @@ describe('Task board creation', () => {
     );
   });
 
-  it('shows unavailable operations without writing demo data', async () => {
-    vi.stubEnv('VITE_TASK_PERSONAL_API', 'false');
-    const { post } = renderBoard({ role: 'member' });
-    await screen.findByText('Build project board');
-    const button = screen.getByRole('button', { name: 'New personal task' });
-    expect(button).toHaveAttribute('aria-disabled', 'true');
-    await userEvent.click(button);
-    expect(
-      await screen.findByText('Personal task creation is currently unavailable.'),
-    ).toBeVisible();
-    expect(post).not.toHaveBeenCalled();
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  });
+  it.each(['manager', 'member'] as const)(
+    'lets a %s preview without creating a task',
+    async (role) => {
+      vi.stubEnv('VITE_TASK_PERSONAL_API', 'false');
+      const user = userEvent.setup();
+      const { post } = renderBoard({ role });
+      await screen.findByText('Build project board');
+      const createButtons = screen.getAllByRole('button', {
+        name: /^New (project|personal) task$/,
+      });
+      expect(createButtons).toHaveLength(1);
+      expect(createButtons[0]).toHaveAccessibleName(
+        role === 'manager' ? 'New project task' : 'New personal task',
+      );
+      await user.click(createButtons[0]);
+      if (role === 'manager') {
+        const projectForm = within(screen.getByRole('dialog', { name: 'Manual Task Assignment' }));
+        await user.click(projectForm.getByRole('button', { name: 'Personal Task' }));
+      }
+      const form = within(screen.getByRole('dialog', { name: 'Personal Task Creation' }));
+      expect(form.getByRole('status')).toHaveTextContent(
+        'Preview only. Personal tasks can’t be saved yet.',
+      );
+      const title = form.getByLabelText('Task title');
+      await user.type(title, 'Preview checklist');
+      await user.type(form.getByLabelText('Description'), 'Try a few steps');
+      expect(title).toHaveValue('Preview checklist');
+      expect(form.getByLabelText('Description')).toHaveValue('Try a few steps');
+      const submit = form.getByRole('button', { name: 'Add task to board' });
+      expect(submit).toBeDisabled();
+      await user.click(submit);
+      await user.click(title);
+      await user.keyboard('{Enter}');
+      fireEvent.submit(title.closest('form')!);
+      expect(post).not.toHaveBeenCalled();
+      await user.click(form.getByRole('button', { name: 'Cancel' }));
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+      expect(screen.queryByText('Preview checklist')).not.toBeInTheDocument();
+    },
+  );
 
   it('switches modes in one dialog and keeps separate drafts and project permissions', async () => {
     vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
