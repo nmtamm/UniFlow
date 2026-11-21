@@ -170,7 +170,7 @@ describe('New personal task', () => {
     async ({ role, scope, project }) => {
       vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
       const user = userEvent.setup();
-      const { rows, post, unmount } = renderBoard({ role, scope });
+      const { rows, get, post, unmount } = renderBoard({ role, scope });
       post.mockImplementation(async (_, data) => {
         const task = {
           ...rows[0],
@@ -195,8 +195,14 @@ describe('New personal task', () => {
       }
       const form = modal('Personal Task Creation');
       const select = form.getByLabelText('Project');
+      expect(form.queryByRole('status')).not.toBeInTheDocument();
       if (scope === 'ALL') {
         expect(select).toHaveValue('');
+        expect(
+          within(select)
+            .getAllByRole('option')
+            .map(({ textContent }) => textContent),
+        ).toEqual(['Select a project', 'First Project', 'Second Project']);
         expect(form.getByRole('button', { name: 'Add task to board' })).toBeDisabled();
         await user.selectOptions(select, project);
       } else {
@@ -205,13 +211,28 @@ describe('New personal task', () => {
       }
       await user.type(form.getByLabelText('Task title'), 'My private checklist');
       await user.type(form.getByLabelText('Description'), 'Review notes');
+      if (role === 'manager') {
+        fireEvent.change(form.getByLabelText('Deadline (optional)'), {
+          target: { value: '2026-12-05' },
+        });
+      }
       await user.click(form.getByRole('button', { name: 'Add task to board' }));
       expect(await card('My private checklist')).toHaveTextContent('Personal');
       expect(post).toHaveBeenCalledExactlyOnceWith(
         expect.stringContaining(`/api/projects/${project}/personal-tasks`),
-        { title: 'My private checklist', description: 'Review notes', due_date: null },
+        {
+          title: 'My private checklist',
+          description: 'Review notes',
+          due_date:
+            role === 'manager'
+              ? expect.stringMatching(/^2026-12-05T23:59:00[+-]\d{2}:\d{2}$/)
+              : null,
+        },
         auth,
       );
+      expect(
+        get.mock.calls.filter(([url]) => url.endsWith(`/api/projects/${project}/tasks`)),
+      ).toHaveLength(2);
       unmount();
       vi.restoreAllMocks();
       renderBoard({ scope: 'ALL', memberId: 8, extraTasks: rows.filter(({ id }) => id === 25) });
@@ -223,10 +244,13 @@ describe('New personal task', () => {
   it('retains inputs after a failed request and can retry', async () => {
     vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
     const user = userEvent.setup();
-    const { post, get } = renderBoard({ role: 'member', legacyTaskApi: true });
+    const { post, get, rows } = renderBoard({ role: 'member', legacyTaskApi: true });
     post
       .mockRejectedValueOnce(new ApiError('The project changed. Try again.', 409))
-      .mockResolvedValue({ data: { id: 26 } });
+      .mockResolvedValue({
+        status: 201,
+        data: { ...rows[1], id: 26, title: 'Keep this title', personal: true },
+      });
     await card('Build project board');
     await user.click(button('New personal task'));
     const form = modal('Personal Task Creation');

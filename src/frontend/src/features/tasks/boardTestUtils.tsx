@@ -225,7 +225,7 @@ export function renderBoard(
       const fresh = task(10, body?.description?.split('\n\n')[0] ?? '', 'to-do', 1, body?.user_id);
       fresh.attachments = body?.resources ?? [];
       rows.push(fresh);
-      return response(fresh);
+      return Promise.resolve({ status: 201, data: fresh });
     }
     return Promise.reject(new Error(`Unexpected POST ${url}`));
   });

@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSessionStore } from '@/stores/sessionStore';
 import {
   acceptBoardTask,
+  createPersonalTask,
   createProjectTask,
   getBoardTask,
   listTasks,
@@ -174,8 +175,7 @@ describe('task board API', () => {
   });
 
   it('preserves the manual creation contract', async () => {
-    const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: source });
-    await createProjectTask({
+    const input = {
       projectId: 3,
       title: 'Title',
       description: 'Details',
@@ -185,7 +185,12 @@ describe('task board API', () => {
       sprintId: 8,
       purposeId: 5,
       resources: source.attachments,
-    });
+    };
+    const post = vi
+      .spyOn(axios, 'post')
+      .mockResolvedValueOnce({ status: 201, data: source })
+      .mockResolvedValueOnce({ status: 200, data: '<html>Unexpected page</html>' });
+    await createProjectTask(input);
     expect(post).toHaveBeenCalledWith(
       expect.stringContaining('/projects/3/tasks'),
       {
@@ -197,6 +202,36 @@ describe('task board API', () => {
         purpose_id: 5,
         resources: source.attachments,
       },
+      expect.anything(),
+    );
+    await expect(createProjectTask(input)).rejects.toThrow(
+      'The server did not confirm task creation.',
+    );
+  });
+
+  it('only attempts personal creation on enabled deployments and reports the missing route', async () => {
+    const input = { title: 'Personal checklist', description: '', due_date: null };
+    const unavailable = new AxiosError('Not found');
+    unavailable.response = {
+      status: 404,
+      data: { detail: 'Not Found' },
+    } as typeof unavailable.response;
+    const post = vi
+      .spyOn(axios, 'post')
+      .mockRejectedValueOnce(unavailable)
+      .mockResolvedValueOnce({ status: 201, data: { ...source, personal: false } });
+    vi.stubEnv('VITE_TASK_PERSONAL_API', 'false');
+    await expect(createPersonalTask(3, input)).rejects.toThrow('currently unavailable');
+    expect(post).not.toHaveBeenCalled();
+
+    vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
+    await expect(createPersonalTask(3, input)).rejects.toThrow('unavailable on this server');
+    await expect(createPersonalTask(3, input)).rejects.toThrow(
+      'The server did not confirm task creation.',
+    );
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/projects\/3\/personal-tasks$/),
+      input,
       expect.anything(),
     );
   });

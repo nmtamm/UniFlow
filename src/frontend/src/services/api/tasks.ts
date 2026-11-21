@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { type AxiosResponse } from 'axios';
 import type { Purpose, Sprint, Task, TaskStatus } from '@/types';
 
 import { ApiError, apiRoot as API_URL, sessionConfig } from './client';
@@ -48,6 +48,32 @@ export const taskReworkEnabled = () => import.meta.env.VITE_TASK_REWORK_API === 
 export const personalTaskEnabled = () => import.meta.env.VITE_TASK_PERSONAL_API === 'true';
 export const sprintProposalEnabled = () => import.meta.env.VITE_TASK_SPRINT_API === 'true';
 
+type CreatedTaskReceipt = Pick<
+  TaskResponse,
+  'id' | 'project_id' | 'user_id' | 'status' | 'personal'
+>;
+
+function confirmCreatedTask(
+  { status, data }: AxiosResponse<CreatedTaskReceipt>,
+  projectId: number,
+  personal: boolean,
+  assigneeId?: number,
+) {
+  if (
+    status !== 201 ||
+    !Number.isInteger(data?.id) ||
+    data.id <= 0 ||
+    data.project_id !== projectId ||
+    data.status !== 'to-do' ||
+    data.personal !== personal ||
+    (assigneeId !== undefined && data.user_id !== assigneeId)
+  ) {
+    throw new ApiError(
+      'The server did not confirm task creation. Check the board before retrying.',
+    );
+  }
+}
+
 export async function requestRework(
   taskId: number,
   input: { feedback: string; due_date: string | null },
@@ -67,12 +93,20 @@ export async function createPersonalTask(
 ): Promise<Task> {
   if (!personalTaskEnabled())
     throw new ApiError('Personal task creation is currently unavailable.');
-  const { data } = await axios.post<TaskResponse>(
-    `${API_URL}/projects/${projectId}/personal-tasks`,
-    input,
-    sessionConfig(),
-  );
-  return toTask(data);
+  const response = await axios
+    .post<TaskResponse>(`${API_URL}/projects/${projectId}/personal-tasks`, input, sessionConfig())
+    .catch((error: unknown) => {
+      if (
+        axios.isAxiosError(error) &&
+        error.response?.status === 404 &&
+        error.response.data?.detail === 'Not Found'
+      ) {
+        throw new ApiError('Personal task creation is unavailable on this server.', 404);
+      }
+      throw error;
+    });
+  confirmCreatedTask(response, projectId, true);
+  return toTask(response.data);
 }
 
 export interface SprintProposalDraft {
@@ -225,7 +259,7 @@ export interface CreateProjectTaskInput {
 
 export async function createProjectTask(input: CreateProjectTaskInput): Promise<void> {
   const description = [input.title, input.description].filter(Boolean).join('\n\n');
-  await axios.post(
+  const response = await axios.post<CreatedTaskReceipt>(
     `${API_URL}/projects/${input.projectId}/tasks`,
     {
       description,
@@ -238,6 +272,7 @@ export async function createProjectTask(input: CreateProjectTaskInput): Promise<
     },
     sessionConfig(),
   );
+  confirmCreatedTask(response, input.projectId, false, input.assigneeId);
 }
 
 export async function listPurposes(userId: number, projectId: number): Promise<Purpose[]> {
