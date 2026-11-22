@@ -52,6 +52,15 @@ export interface SprintProposal extends SprintProposalDraft {
   proposal_id: string;
 }
 
+export interface PurposeProposalDraft {
+  purposes: Array<{ purpose_key: string; purpose_id: number | null; description: string }>;
+  assignments: Array<{ task_id: number; purpose_key: string | null }>;
+}
+
+export interface PurposeProposal extends PurposeProposalDraft {
+  proposal_id: string;
+}
+
 export interface ProjectTaskScope {
   userId: number;
   projectId: number;

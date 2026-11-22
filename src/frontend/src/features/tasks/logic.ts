@@ -1,6 +1,5 @@
 import type { ProjectId, Role, Task, TaskStatus } from '@/types';
 import { TIME_GROUPS, timeGroupOf } from '@/utils/date';
-import { isRelatedToMember } from '@/utils/task';
 import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskBoardStore';
 
 export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
@@ -16,10 +15,11 @@ export function filterBoardTasks(
   filters: BoardFilters,
 ): Task[] {
   return tasks.filter((task) => {
-    const role = viewer.roles.get(task.projectId);
-    if (!role || (task.isPersonal && task.assigneeId !== viewer.memberId)) return false;
-    if (role === 'member' && !isRelatedToMember(task, tasks, viewer.memberId)) return false;
-    if (filters.assigneeId !== 'ALL' && task.assigneeId !== filters.assigneeId) return false;
+    if (!viewer.roles.has(task.projectId)) return false;
+    if (task.isPersonal && task.assigneeId !== viewer.memberId) return false;
+    if (filters.assigneeId === 'PROJECT' && task.isPersonal) return false;
+    if (typeof filters.assigneeId === 'number' && task.assigneeId !== filters.assigneeId)
+      return false;
     if (filters.status !== 'ALL' && task.status !== filters.status) return false;
     if (filters.sprint === 'NONE') return task.sprint_id == null && !task.sprint;
     return filters.sprint === 'ALL' || String(task.sprint_id) === filters.sprint;
@@ -58,6 +58,14 @@ export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer,
   return (
     target !== 'done' || ((task.isPersonal || role === 'manager') && !openChildOf(task, tasks))
   );
+}
+
+export function getTaskDropTarget(task: Task, viewer: BoardViewer, tasks: Task[]) {
+  const target = nextStatus[task.status];
+  if (!target || (target === 'done' && viewer.roles.get(task.projectId) !== 'manager')) {
+    return undefined;
+  }
+  return canMoveTask(task, target, viewer, tasks) ? target : undefined;
 }
 
 export interface TaskGroup {
