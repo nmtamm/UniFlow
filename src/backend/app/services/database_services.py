@@ -1,4 +1,4 @@
-from ....database.database_connection import get_db_connection
+from ..database.database_connection import get_db_connection
 import pandas as pd
 import logging
 from datetime import datetime, timedelta

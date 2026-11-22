@@ -8,7 +8,7 @@ except ImportError:
     bcrypt = None
 import pyodbc
 
-from ....database.database_connection import get_db_connection
+from ..database.database_connection import get_db_connection
 from ..schemas.auth import (
     LoginRequest,
     LoginResponse,

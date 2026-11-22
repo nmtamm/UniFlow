@@ -39,7 +39,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            from ....database.database_connection import get_db_connection
+            from ..database.database_connection import get_db_connection
 
             factory = get_db_connection
         conn = factory()
