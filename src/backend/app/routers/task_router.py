@@ -1,4 +1,5 @@
-from ..services.task_services import auto_extract_task
+from typing import Optional
+from ..services.task_services import auto_extract_task, accept_task_service
 from ..services.database_services import (
     get_project_id,
     get_extracted_tasks,
@@ -18,7 +19,7 @@ from ..schemas.assignment_feedback import (
     AssignmentFeedbackResponse,
     ReplyAssignmentFeedbackRequest,
 )
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Request, HTTPException, Query, status
 from google import genai
 from dotenv import load_dotenv
 
@@ -222,6 +223,28 @@ def edit_task_router(
         return {"success": True, "message": "Task edited successfully."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
+
+
+@router.post(
+    "/tasks/{task_id}/accept",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Accept a task (transition from pending-accept to to-do)",
+)
+def accept_task_router(
+    task_id: int,
+    user_id: Optional[int] = Query(
+        None, description="ID of the user accepting the task to verify permissions"
+    ),
+):
+    try:
+        logger.info(f"User {user_id} accepting task {task_id}")
+        return accept_task_service(task_id, user_id)
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Error in accept_task_router for task {task_id}: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
 @router.post(

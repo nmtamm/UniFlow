@@ -3,6 +3,7 @@ import pandas as pd
 import logging
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
+from fastapi import HTTPException
 from ..schemas.project import ProjectMember
 from .extraction_repository import ExtractionRepository
 from ..schemas.task import (
@@ -323,6 +324,45 @@ def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
     """
     with _extraction_repo.connection() as conn:
         return _extraction_repo.accept_extracted_task(conn, task_id, user_id)
+
+
+def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
+    """
+    [PLACEHOLDER] Truy vấn thông tin chi tiết một task theo task_id từ cơ sở dữ liệu.
+
+    Hàm này nên làm gì:
+    1. Kết nối Database (sử dụng get_db_connection()).
+    2. Thực hiện câu lệnh SQL:
+       SELECT
+           t.id, t.title, t.description, t.due_date,
+           t.personal, t.user_id, t.project_id,
+           t.sprint_id, t.purpose_id, t.status,
+           t.assigned_time,
+           r.url,
+           t.parent_task_id
+       FROM [Task] t
+       LEFT JOIN [Resource] r ON r.task_id = t.id
+       WHERE t.id = ?
+    3. Nếu không tìm thấy, trả về None.
+    4. Nếu tìm thấy, tổng hợp danh sách attachments từ Resource và khởi tạo trả về đối tượng TaskResponse.
+    """
+    pass
+
+
+def update_task_status_to_todo(task_id: int) -> bool:
+    """
+    [PLACEHOLDER] Cập nhật trạng thái của task từ 'pending-accept' sang 'to-do'.
+
+    Hàm này nên làm gì:
+    1. Kết nối Database (sử dụng get_db_connection()).
+    2. Thực hiện câu lệnh SQL có điều kiện:
+       UPDATE [Task]
+       SET [status] = 'to-do'
+       WHERE [id] = ? AND [status] = 'pending-accept'
+    3. Kiểm tra cursor.rowcount: nếu > 0 commit giao dịch và trả về True.
+    4. Nếu thất bại hoặc có lỗi xảy ra, rollback và trả về False.
+    """
+    pass
 
 
 def get_project_tasks(
@@ -1186,7 +1226,8 @@ def get_project_tasks(project_id: int):
                     t.personal, t.user_id, t.project_id,
                     t.sprint_id, t.purpose_id, t.status,
                     t.assigned_time,
-                    r.url
+                    r.url,
+                    t.parent_task_id
                 FROM Task t
                 LEFT JOIN Resource r ON r.task_id = t.id
                 WHERE t.project_id = ?
@@ -1213,6 +1254,7 @@ def get_project_tasks(project_id: int):
                         "purpose_id": row[8],
                         "status": row[9],
                         "assigned_time": row[10].isoformat() if row[10] else None,
+                        "parent_task_id": row[12] if len(row) > 12 else None,
                         "attachments": [],
                     }
 

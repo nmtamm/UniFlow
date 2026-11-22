@@ -93,37 +93,6 @@ def save_extracted_tasks_endpoint(
             raise HTTPException(500, f"Lỗi cơ sở dữ liệu: {str(exc)}") from exc
 
 
-@router.post(
-    "/tasks/{task_id}/accept",
-    status_code=status.HTTP_200_OK,
-    summary="Thành viên xác nhận nhận task",
-)
-def accept_extracted_task_endpoint(
-    task_id: int,
-    user_id: Optional[int] = Query(
-        None, description="ID của người dùng nhận task để kiểm tra quyền"
-    ),
-    repo: Annotated[ExtractionRepository, Depends(get_extraction_repository)] = None,
-):
-    """
-    Thành viên xác nhận nhận việc (Phê duyệt Vòng 2):
-    Chuyển trạng thái task từ 'pending-accept' thành 'to-do'.
-    """
-    with repo.connection() as conn:
-        try:
-            repo.accept_extracted_task(conn, task_id, user_id)
-            return {
-                "message": "Task đã được chấp nhận thành công.",
-                "task_id": task_id,
-                "status": "to-do",
-            }
-        except ExtractionError as exc:
-            raise HTTPException(exc.status_code, exc.detail) from exc
-        except Exception as exc:
-            logger.exception("Lỗi khi chấp nhận task")
-            raise HTTPException(500, f"Lỗi cơ sở dữ liệu: {str(exc)}") from exc
-
-
 @router.get(
     "/projects/{project_id}/extracted-tasks",
     response_model=List[Dict[str, Any]],

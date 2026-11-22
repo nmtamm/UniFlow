@@ -56,6 +56,16 @@ class TaskResponse(BaseModel):
         ..., description="List of attachment URLs associated with the task"
     )
     status: str | None = Field(..., description="Status of the task")
+    parent_task_id: int | None = Field(
+        None, description="ID of the parent task if this is a subtask"
+    )
+    task_id: int | None = Field(
+        None, description="Alias of id for backward compatibility"
+    )
+
+    def model_post_init(self, __context):
+        if self.task_id is None and self.id is not None:
+            self.task_id = self.id
 
 
 class ExtractedTaskResponse(BaseModel):
