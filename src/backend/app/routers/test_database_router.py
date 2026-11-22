@@ -1,4 +1,4 @@
-from ..database.test import test_database_connection, add_user
+from ....database.test import test_database_connection, add_user
 
 from fastapi import FastAPI, APIRouter
 import logging
