@@ -327,58 +327,115 @@ def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
 
 
 def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
-    """
-    [PLACEHOLDER] Retrieve task details by task_id from the database.
+    """Retrieve task details and attached resources by task_id."""
+    conn = get_db_connection()
+    if not conn:
+        return None
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT
+                t.[id], t.[title], t.[description], t.[due_date],
+                t.[personal], t.[user_id], t.[project_id],
+                t.[sprint_id], t.[purpose_id], t.[status],
+                t.[assigned_time], r.[url], t.[parent_task_id]
+            FROM [Task] t
+            LEFT JOIN [Resource] r ON r.[task_id] = t.[id]
+            WHERE t.[id] = ?
+            """,
+            task_id,
+        )
+        rows = cursor.fetchall()
+        if not rows:
+            return None
 
-    What this function should do:
-    1. Connect to Database (using get_db_connection()).
-    2. Execute SQL query:
-       SELECT
-           t.id, t.title, t.description, t.due_date,
-           t.personal, t.user_id, t.project_id,
-           t.sprint_id, t.purpose_id, t.status,
-           t.assigned_time,
-           r.url,
-           t.parent_task_id
-       FROM [Task] t
-       LEFT JOIN [Resource] r ON r.task_id = t.id
-       WHERE t.id = ?
-    3. Return None if no record is found.
-    4. If found, aggregate resource URLs and return an initialized TaskResponse instance.
-    """
-    pass
+        first = rows[0]
+        attachments = [r[11] for r in rows if r[11]]
+        assigned_time = first[10].isoformat() if hasattr(first[10], "isoformat") else first[10]
+        due_date = first[3].isoformat() if hasattr(first[3], "isoformat") else str(first[3])
+        return TaskResponse(
+            id=int(first[0]),
+            title=first[1] or "",
+            description=first[2] or "",
+            assigned_time=assigned_time,
+            due_date=due_date,
+            personal=bool(first[4]) if first[4] is not None else False,
+            user_id=int(first[5]),
+            project_id=int(first[6]),
+            sprint_id=first[7],
+            purpose_id=first[8],
+            attachments=attachments,
+            status=first[9],
+            parent_task_id=first[12],
+        )
+    except Exception as e:
+        logger.error(f"Error retrieving task {task_id}: {e}")
+        return None
+    finally:
+        conn.close()
 
 
 def update_task_status_to_todo(task_id: int) -> bool:
-    """
-    [PLACEHOLDER] Update task status from 'pending-accept' to 'to-do'.
-
-    What this function should do:
-    1. Connect to Database (using get_db_connection()).
-    2. Execute conditional SQL update:
-       UPDATE [Task]
-       SET [status] = 'to-do'
-       WHERE [id] = ? AND [status] = 'pending-accept'
-    3. Check cursor.rowcount: if > 0, commit transaction and return True.
-    4. If no rows affected or error occurs, rollback and return False.
-    """
-    pass
+    """Update task status from 'pending-accept' to 'to-do'."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    conn.autocommit = False
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE [Task]
+            SET [status] = 'to-do'
+            WHERE [id] = ? AND [status] = 'pending-accept'
+            """,
+            task_id,
+        )
+        if cursor.rowcount > 0:
+            conn.commit()
+            return True
+        conn.rollback()
+        return False
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error updating task {task_id} to to-do: {e}")
+        return False
+    finally:
+        conn.close()
 
 
 def update_task_status_atomic(task_id: int, expected_status: str, new_status: str) -> bool:
-    """
-    [PLACEHOLDER] Atomically update task status checking expected_status for optimistic locking.
-
-    What this function should do:
-    1. Connect to Database (using get_db_connection()).
-    2. Execute SQL update with optimistic precondition check:
-       UPDATE [Task]
-       SET [status] = ?
-       WHERE [id] = ? AND [status] = ?
-    3. Commit and return True if cursor.rowcount > 0.
-    4. If rowcount == 0 (concurrent modification conflict), rollback and return False.
-    """
-    pass
+    """Atomically update task status checking expected_status for optimistic locking."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    conn.autocommit = False
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE [Task]
+            SET [status] = ?,
+                [complete_time] = CASE WHEN ? = 'done' THEN GETDATE() ELSE [complete_time] END
+            WHERE [id] = ? AND [status] = ?
+            """,
+            new_status,
+            new_status,
+            task_id,
+            expected_status,
+        )
+        if cursor.rowcount > 0:
+            conn.commit()
+            return True
+        conn.rollback()
+        return False
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error atomically updating task {task_id} status: {e}")
+        return False
+    finally:
+        conn.close()
 
 
 def get_project_tasks(
