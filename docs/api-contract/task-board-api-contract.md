@@ -190,6 +190,8 @@ API chi tiết trả task theo ID và áp dụng quyền xem tương ứng. Feed
 
 Chủ sở hữu thực hiện các bước chuyển của task cá nhân. Dùng endpoint Accept cho bước `pending-accept → to-do`. Các bước thực thi đi lần lượt.
 
+Khi kéo thả, Board chỉ đánh dấu cột kế tiếp hợp lệ và gửi request khi thả đúng cột đó. Member kéo task được giao đến tối đa **In review**. Manager của project có thể kéo từ **In review** sang **Done** nếu task không còn rework đang mở. **Pending** dùng nút **Accept**, và Member có thể hoàn tất task cá nhân bằng nút **Complete**. Thả cùng cột, kéo lùi, nhảy cột hoặc hủy thao tác đều không phát sinh request. Kéo thả và nút chuyển trạng thái dùng chung REST client.
+
 Backend kiểm tra quyền và đối chiếu `expected_status` với trạng thái hiện tại trong cùng thao tác ghi. Nếu trạng thái đã thay đổi hoặc bước chuyển không hợp lệ, trả `409`. Frontend dùng task trả về để cập nhật thẻ. Khi gặp `409`, frontend khôi phục thẻ và tải lại danh sách. Khi task nhóm chuyển thành công sang `in-review`, lưu trạng thái và thông báo cho Manager trong cùng giao dịch. Gửi lại yêu cầu sau khi lần ghi trước đã thành công không được tạo thông báo review thứ hai.
 
 ## Request rework
@@ -393,6 +395,7 @@ Lỗi nghiệp vụ nên trả `detail` dạng chuỗi để frontend hiển th�
 - [ ] Assignee chấp nhận cùng task sang To do. Gửi lại Accept vẫn thành công. Người khác nhận `403`.
 - [ ] Member gửi task nhóm vào In review, Manager nhận đúng một thông báo kể cả khi client gửi lại yêu cầu, và Member nhận `403` nếu tự duyệt task nhóm sang Done.
 - [ ] Hai client cập nhật dựa trên cùng trạng thái cũ. Yêu cầu xung đột nhận `409` và board tải lại trạng thái đã lưu.
+- [ ] Kéo một task qua cột liền sau và đọc lại sau khi tải trang. Thử kéo lùi, nhảy cột hoặc kéo sang Done bằng Member, kiểm tra frontend không gửi request ghi.
 - [ ] Scope gửi ngày đề xuất bằng `null`. Deadline nhận timestamp có offset. Manager và Member nhìn thấy đúng feedback theo quyền. Thông báo mở đúng feedback.
 - [ ] Reply giữ trạng thái, Resend lưu feedback và sửa task cùng nhau, Reject giữ Pending khi task chưa được chấp nhận.
 - [ ] Sau khi bật `VITE_TASK_BOARD_API=contract`, mở Task Detail bằng tài khoản assignee, dùng Send, rồi dùng tài khoản Manager cùng project để thử Reply, Resend và Reject. Kiểm tra phản hồi và dữ liệu sau khi tải lại.

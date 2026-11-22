@@ -31,6 +31,11 @@ const projects = [
 const token = (userId: number) => `sprint-demo-user-${userId}`;
 const canManage = (userId: number | undefined, projectId: number) =>
   userId === 7 && (projectId === 1 || projectId === 2);
+const nextTaskStatus: Partial<Record<string, string>> = {
+  'to-do': 'on-going',
+  'on-going': 'in-review',
+  'in-review': 'done',
+};
 
 function addDays(date: string, days: number) {
   const value = new Date(`${date}T00:00:00Z`);
@@ -172,6 +177,35 @@ export function sprintDemo(): Plugin {
     }
 
     const actor = accounts.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`);
+    const taskStatus = /^\/api\/tasks\/(\d+)\/status$/.exec(path);
+    if (taskStatus && req.method === 'PATCH') {
+      if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+      const item = tasks.find(({ id }) => id === Number(taskStatus[1]));
+      if (!item || (item.personal && item.user_id !== actor.id))
+        return problem(res, 404, 'Task not found.');
+      const manager = canManage(actor.id, item.project_id);
+      const { expected_status, status } = await readBody(req);
+      if (
+        (item.user_id !== actor.id && !manager) ||
+        (status === 'done' && !manager && !item.personal)
+      )
+        return problem(res, 403, 'You cannot move this task to that status.');
+      const next = nextTaskStatus[item.status];
+      if (item.status !== expected_status || !next || status !== next)
+        return problem(res, 409, 'Choose the next available status for this task.');
+      if (
+        status === 'done' &&
+        tasks.some(
+          ({ parent_task_id, status, project_id }) =>
+            project_id === item.project_id && parent_task_id === item.id && status !== 'done',
+        )
+      ) {
+        return problem(res, 409, 'Complete open rework before approving this task.');
+      }
+      item.status = next;
+      return reply(res, 200, taskResponse(item));
+    }
+
     if (req.method === 'GET') {
       if (/^\/api\/(7|8)\/projects$/.test(path)) return reply(res, 200, projects);
       if (/^\/api\/(7|8)\/notifications$/.test(path)) return reply(res, 200, []);

@@ -249,8 +249,8 @@ export function TaskBoardView() {
               tabIndex={0}
               title={
                 isManager
-                  ? 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Manager: drag cards or use action buttons · approve reviews & request rework.'
-                  : 'Workflow: 5-stage flow (Pending → To do → In progress → In review → Done). Member: accept pending tasks, drag cards or start tasks, submit to review & track personal tasks.'
+                  ? 'Drag cards one column forward. Approve a task to move it from In review to Done, or request rework.'
+                  : 'Accept pending tasks to move them to To do. Drag your tasks one column forward up to In review.'
               }
             >
               <Icon name="info" size={13} className="text-muted" />

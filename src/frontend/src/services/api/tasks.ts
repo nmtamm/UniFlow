@@ -346,6 +346,9 @@ export async function updateTaskStatus(
       { expected_status: task.status, status },
       config,
     );
+    if (data?.id !== task.id || data.project_id !== task.projectId || data.status !== status) {
+      throw new ApiError('The server did not confirm the requested task status.');
+    }
     return toTask(data);
   }
 

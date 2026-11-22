@@ -1,13 +1,16 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { AxiosError } from 'axios';
-import type { DropResult, OnDragEndResponder } from '@hello-pangea/dnd';
+import type { DropResult, OnDragEndResponder, OnDragStartResponder } from '@hello-pangea/dnd';
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import { renderBoard } from './boardTestUtils';
 
-const drag = vi.hoisted(() => ({ end: null as OnDragEndResponder | null }));
+const drag = vi.hoisted(() => ({
+  start: null as OnDragStartResponder | null,
+  end: null as OnDragEndResponder | null,
+}));
 
 vi.mock('@hello-pangea/dnd', async (importOriginal) => {
   const dnd = await importOriginal<typeof import('@hello-pangea/dnd')>();
@@ -15,6 +18,7 @@ vi.mock('@hello-pangea/dnd', async (importOriginal) => {
     ...dnd,
     DragDropContext: (props: ComponentProps<typeof dnd.DragDropContext>) => {
       drag.end = props.onDragEnd;
+      drag.start = props.onDragStart ?? null;
       return <dnd.DragDropContext {...props} />;
     },
   };
@@ -41,6 +45,9 @@ describe('Interactive Task Board', () => {
     expect(await screen.findAllByRole('region', { name: / column$/ })).toHaveLength(5);
     const todo = screen.getByRole('region', { name: 'To do column' });
     expect(within(todo).getAllByTitle('Drag to move card')).toHaveLength(2);
+    expect(within(todo).getByRole('button', { name: 'Drag handle for task 2' })).toContainElement(
+      within(todo).getByRole('heading', { name: 'Build project board' }),
+    );
     await userEvent.selectOptions(screen.getByLabelText('Filter by sprint'), 'NONE');
     expect(screen.queryByText('Build project board')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Purpose' }));
@@ -156,6 +163,63 @@ describe('Interactive Task Board', () => {
     expect(
       within(screen.getByRole('region', { name: 'In review column' })).getByText('Connect APIs'),
     ).toBeVisible();
+  });
+
+  it('highlights only the next column and rejects skip and backward drops', async () => {
+    const { post, patch } = renderBoard({ legacyTaskApi: true });
+    await screen.findByText('Connect APIs');
+    act(() =>
+      drag.start!(
+        {
+          draggableId: '3',
+          source: { droppableId: 'on-going', index: 0 },
+          mode: 'FLUID',
+          type: 'DEFAULT',
+        },
+        { announce: () => undefined },
+      ),
+    );
+    expect(
+      within(screen.getByRole('region', { name: 'In review column' })).getByText('Drop here'),
+    ).toBeVisible();
+    expect(screen.getAllByText('Drop here')).toHaveLength(1);
+    dropTask(3, 'on-going', 'done');
+    expect(screen.queryByText('Drop here')).not.toBeInTheDocument();
+    dropTask(3, 'on-going', 'to-do');
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole('region', { name: 'In progress column' })).getByText('Connect APIs'),
+    ).toBeVisible();
+  });
+
+  it('saves a member drop into In review and sends no write for a drop into Done', async () => {
+    const { patch } = renderBoard({ role: 'member' });
+    await screen.findByText('Connect APIs');
+    dropTask(3, 'on-going', 'in-review');
+    expect(await screen.findByText('Moved "Connect APIs" to In review.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/tasks\/3\/status$/),
+      { expected_status: 'on-going', status: 'in-review' },
+      expect.anything(),
+    );
+    dropTask(3, 'in-review', 'done');
+    expect(patch).toHaveBeenCalledTimes(1);
+    const review = screen.getByRole('region', { name: 'In review column' });
+    expect(within(review).getByText('Connect APIs')).toBeVisible();
+    expect(within(review).queryByRole('button', { name: 'Drag handle for task 3' })).toBeNull();
+  });
+
+  it('lets the project manager drag a reviewed task to Done', async () => {
+    const { patch } = renderBoard();
+    await screen.findByText('Review prototype');
+    dropTask(4, 'in-review', 'done');
+    expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/tasks\/4\/status$/),
+      { expected_status: 'in-review', status: 'done' },
+      expect.anything(),
+    );
   });
 
   it.each([
