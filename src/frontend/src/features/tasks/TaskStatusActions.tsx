@@ -1,96 +1,90 @@
 import { Button, Icon } from '@/components/ui';
-import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
-import type { Task, TaskStatus } from '@/types';
-import { TASK_STATUS_LABEL } from '@/utils/task';
-import { useTaskActions } from './useBoard';
+import { taskReworkEnabled } from '@/services/api/tasks';
+import type { Task } from '@/types';
+import { canMoveTask, canRequestRework, openChildOf, type BoardViewer } from './logic';
+import type { MoveTask } from './useBoard';
 
-/** The status buttons shown on a card and in its detail dialog. */
-export function TaskStatusActions({ task, childPending }: { task: Task; childPending: boolean }) {
-  const { isManager } = useRole();
+export function TaskStatusActions({
+  task,
+  allTasks,
+  viewer,
+  move,
+  busy,
+  onRework,
+}: {
+  task: Task;
+  allTasks: Task[];
+  viewer: BoardViewer;
+  move: MoveTask;
+  busy: boolean;
+  onRework?: (task: Task) => void;
+}) {
   const showToast = useToast();
-  const { move, requestRework } = useTaskActions();
-
-  const moveTo = (status: TaskStatus) => {
-    showToast(`Moved "${task.title}" to ${TASK_STATUS_LABEL[status]}.`, 'info');
-    move.mutate(
-      { taskId: task.id, status },
-      {
-        onSuccess: ({ finishedParent }) => {
-          if (finishedParent) {
-            showToast(
-              `Child task ${task.id} finished! Parent task ${finishedParent.id} ("${finishedParent.title}") automatically moved to Done.`,
-              'success',
-            );
-          }
-        },
-        onError: () => {
-          showToast(`Failed to move "${task.title}".`, 'warn');
-        },
-      },
-    );
-  };
-
-  const rework = () =>
-    requestRework.mutate(task.id, {
-      onSuccess: (created) =>
-        showToast(
-          `Created rework task ${created.id} (parent: ${task.id}). ${task.id} will finish once ${created.id} finishes.`,
-          'warn',
-        ),
-    });
-
-  const busy = move.isPending || requestRework.isPending;
+  const openChild = openChildOf(task, allTasks);
+  const can = (status: Task['status']) => canMoveTask(task, status, viewer, allTasks);
+  const canRework = taskReworkEnabled() && Boolean(onRework);
+  const reworkUnavailable = 'Requesting rework is currently unavailable.';
 
   return (
     <div className="flex items-center gap-1 flex-wrap">
-      {task.status === 'todo' && (
-        <Button
-          size="xs"
-          variant="primary"
-          icon="play"
-          disabled={busy}
-          onClick={() => moveTo('in_progress')}
-        >
+      {busy && (
+        <span role="status" className="text-[11px] text-muted">
+          Saving…
+        </span>
+      )}
+      {!busy && can('on-going') && (
+        <Button size="xs" variant="primary" icon="play" onClick={() => void move(task, 'on-going')}>
           Start task
         </Button>
       )}
-      {task.status === 'in_progress' && (
+      {!busy && can('in-review') && (
         <Button
           size="xs"
           variant="amber"
           icon="arrowUpRight"
-          disabled={busy}
-          onClick={() => moveTo('in_review')}
+          onClick={() => void move(task, 'in-review')}
         >
           Send to review
         </Button>
       )}
-      {task.status === 'in_review' &&
-        (childPending ? (
+      {!busy &&
+        task.status === 'in-review' &&
+        (openChild ? (
           <span className="text-[10.5px] font-mono text-amber">
-            Resolving rework ({task.childId})
+            Resolving rework ({openChild.id})
           </span>
-        ) : isManager ? (
+        ) : can('done') ? (
           <>
             <Button
               size="xs"
               variant="green"
               icon="check"
-              aria-label="✓ Approve"
-              disabled={busy}
-              onClick={() => moveTo('done')}
+              aria-label={task.isPersonal ? 'Complete task' : '✓ Approve'}
+              onClick={() => void move(task, 'done')}
             >
-              Approve
+              {task.isPersonal ? 'Complete' : 'Approve'}
             </Button>
-            <Button size="xs" variant="red" icon="rotateCcw" disabled={busy} onClick={rework}>
-              Request rework
-            </Button>
+            {canRequestRework(task, viewer, allTasks) && (
+              <Button
+                size="xs"
+                variant="red"
+                icon="rotateCcw"
+                aria-disabled={canRework ? undefined : true}
+                title={canRework ? undefined : reworkUnavailable}
+                className={canRework ? undefined : 'opacity-70 cursor-not-allowed'}
+                onClick={() =>
+                  canRework ? onRework?.(task) : showToast(reworkUnavailable, 'info')
+                }
+              >
+                Request rework
+              </Button>
+            )}
           </>
         ) : (
           <span className="text-muted font-medium text-[11px]">In manager review</span>
         ))}
-      {task.status === 'done' && (
+      {!busy && task.status === 'done' && (
         <span
           className="inline-flex items-center text-green"
           title="Completed"

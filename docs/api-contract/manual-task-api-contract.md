@@ -3,13 +3,11 @@
 ## Basis and scope
 
 This API follows UC 2.7 in the
-[Use Case Specifications](../requirements/Use_Case_Specifications.pdf),
-[Architecture Scenario 7](../system-architecture/architecture.md), and
-[`schema.sql`](../../src/backend/app/database/schema.sql).
+[Use Case Specifications](../requirements/Use_Case_Specifications.pdf) and
+[`schema.sql`](../../src/database/schema.sql).
 
-This change supplies HTTP routes, validation, response schemas, error handling,
-and service interfaces. Authentication, database writes/transactions, notification
-delivery, file uploads, and frontend wiring remain separate integrations.
+The backend registers four routes and connects a database adapter in normal execution.
+Task Board calls the create route. The frontend has link add/remove clients. Task Detail still needs editing controls, a metadata client, and an API to list links with their IDs. [Task Board integration status](task-board-api-contract.md#tình-trạng-tích-hợp-task-board)
 
 ## Endpoints
 
@@ -17,42 +15,63 @@ All paths below include the `/api` prefix.
 
 | Method | Path | Success |
 | --- | --- | --- |
-| POST | `/projects/{project_id}/tasks` | `201` with the created project task. |
+| POST | `/projects/{project_id}/tasks` | `201` with the created official or personal task under the proposed create contract. |
 | PATCH | `/tasks/{task_id}` | `200` with updated core metadata. |
 | POST | `/tasks/{task_id}/resources` | `201` with the added resource association. |
 | DELETE | `/tasks/{task_id}/resources/{resource_id}` | `204`, empty body. |
 
 Path IDs and body IDs are positive SQL Server `INT` primary keys, maximum
 2147483647. JSON body IDs must be integers, not strings, floats, or booleans.
-Frontend demo IDs such as `u_tam`, `TASK-101`, and project names need mapping in
-the separate frontend integration.
+Task Board uses numeric IDs obtained from project and task APIs.
 
 ## Create and assign
 
-`POST /api/projects/1/tasks`
+`POST /api/projects/{project_id}/tasks`
+
+The current frontend sends **`application/json`** without binary files and **`multipart/form-data`** when files are attached. The payloads below are the target contract. The registered backend route currently accepts a narrower JSON schema and does not parse multipart. See [Integration gaps](#integration-gaps) for the exact mismatch.
+
+### 1. JSON Request (No binary files attached)
+`Content-Type: application/json`
 
 ```json
 {
-  "description": "Write manual assignment API tests.",
-  "due_date": "2026-11-16T23:59:00+07:00",
+  "title": "Compile SAD",
+  "description": "Compile SAD\n\nDetermine architecture patterns and draw C1/C2 diagrams.",
+  "due_date": "2026-11-25T23:59:00+07:00",
   "user_id": 2,
+  "personal": false,
   "parent_task_id": null,
-  "sprint_id": null,
-  "purpose_id": null,
+  "sprint_id": 8,
+  "purpose_id": 5,
   "resources": ["https://files.example.com/spec.pdf"]
 }
 ```
 
-`description`, `due_date`, and `user_id` are required. Description must not be
-blank. The deadline must be a datetime with an explicit UTC offset. The three
-relationship IDs are optional and nullable. `resources` defaults to an empty
-list and accepts HTTP(S) links without whitespace. Link strings are preserved.
+JSON requires `title`, `due_date`, and `user_id`. `description` is optional. The current client sends the title as the first paragraph of `description`. Normalize that legacy representation by removing the exact title prefix when followed by a blank line, or storing an empty description when the value equals the title. Use the separate `title` field as the canonical title. Omitted relationship IDs and explicit `null` both mean no relationship. `resources` defaults to an empty array. Each URL must be HTTP(S) and contain no whitespace.
 
-The acting manager is supplied by trusted authentication context when the
-backend is connected. `user_id` identifies the assignee; it never identifies or
-authorizes the caller. Client fields such as `manager_id`, `role`, `status`,
-`assigned_time`, `personal`, and a separate `title` are rejected. The schema uses
-one `description` column and server-owned task state.
+### 2. Multipart Form-Data Request (With binary files attached)
+`Content-Type: multipart/form-data`
+
+* **`title`** (text, required): Task title (mapped to `Task.title NVARCHAR(100) NOT NULL`).
+* **`description`** (text, optional): Task description without a title prefix.
+* **`due_date`** (text, required): Datetime with explicit UTC offset (`due_date >= assigned_time`).
+* **`user_id`** (integer, required): Assignee ID. For personal tasks (`personal=true`), must be the authenticated user.
+* **`personal`** (boolean, optional, default `false`): Differentiates between official project tasks (`false`) and personal tasks (`true`).
+* **`parent_task_id`** (integer, optional): Parent task ID in the same project.
+* **`sprint_id`** (integer, optional): Sprint ID in the same project.
+* **`purpose_id`** (integer, optional): Purpose ID in the same project.
+* **`resources`** (repeated text fields): List of external web URLs (`https://...`).
+* **`files`** (repeated file fields): Binary attachment files uploaded by the user.
+
+The caller must be a project Manager to create an official task, and the assignee must belong to the project. Manager and Member can create a personal task for themselves. For a personal task, take the owner from the verified session and reject a conflicting `user_id` with `403`. Validate all relationship IDs against the project before writing.
+
+### Persistence and response
+1. **Task Insertion**: Inserts into `[Task]` table with `title`, `description`, `assigned_time = GETDATE()`, `due_date`, `user_id`, `project_id`, `personal`, `parent_task_id`, `sprint_id`, `purpose_id`.
+   * For personal tasks (`personal = true`), initial status is `'to-do'`.
+   * For official project tasks (`personal = false`), initial status is `'pending-accept'` (which fires the database notification trigger to notify the assignee).
+2. **Web Links**: Iterates through `resources` and inserts into `[Resource] ([url], [task_id])`.
+3. **Binary Files**: Iterates through `files`, streams each file to the configured Backblaze B2 bucket, generates the object download URL, and inserts the URL into `[Resource] ([url], [task_id])`.
+4. All database operations and file link associations occur atomically in one unified workflow.
 
 Example response (`201`):
 
@@ -60,25 +79,26 @@ Example response (`201`):
 {
   "id": 10,
   "project_id": 1,
-  "description": "Write manual assignment API tests.",
-  "assigned_time": "2026-11-13T12:00:00Z",
-  "due_date": "2026-11-16T23:59:00+07:00",
+  "title": "Compile SAD",
+  "description": "Determine architecture patterns and draw C1/C2 diagrams.",
+  "assigned_time": "2026-11-22T12:00:00Z",
+  "due_date": "2026-11-25T23:59:00+07:00",
   "user_id": 2,
-  "status": "to-do",
+  "status": "pending-accept",
   "personal": false,
   "parent_task_id": null,
-  "sprint_id": null,
-  "purpose_id": null,
+  "sprint_id": 8,
+  "purpose_id": 5,
+  "attachments": [
+    "https://files.example.com/spec.pdf",
+    "https://f000.backblazeb2.com/file/uniflow-bucket/tasks/10/arch_spec.pdf"
+  ],
   "resources": [
-    {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"}
+    {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"},
+    {"id": 21, "task_id": 10, "link": "https://f000.backblazeb2.com/file/uniflow-bucket/tasks/10/arch_spec.pdf"}
   ]
 }
 ```
-
-The separate persistence integration must assign `assigned_time`, ensure
-`due_date >= assigned_time`, and save the task plus initial resource associations
-atomically. Following Scenario 7, manual creation returns `status: "to-do"` and
-`personal: false`; it does not use the extracted-task approval workflow.
 
 ## Core metadata edits
 
@@ -129,37 +149,18 @@ project manager. It must enforce task access rather than allow arbitrary project
 members to modify other assignees' resources. Links are never fetched by the
 REST layer; embedded file upload/storage is a separate task.
 
-## Integration boundary and documented gaps
+## Integration gaps
 
-`ManualTaskBackend` in `app/services/manual_task_services.py` defines `create`,
-`update`, `add_resource`, and `remove_resource`. Connect an authorized backend
-using `get_manual_task_service` in `manual_task_router.py`:
+`get_manual_task_service` in `manual_task_router.py` binds
+`DatabaseManualTaskBackend` in normal execution. The adapter still needs a verified
+actor from the authentication dependency. The current login API issues no session
+token. Return `503` when the persistence service is unavailable.
 
-```python
-def get_manual_task_service():
-    return ManualTaskService(backend=authorized_assignment_backend)
-```
-
-Bind a verified actor through the factory's FastAPI dependencies. The current
-login API does not issue a verified session token. No authentication system is
-added here, and client-supplied IDs or roles cannot stand in for authentication.
-Until connected, all four routes return `503` without database writes.
-
-Before performing writes, the integration must check the assignee's membership,
-parent/sprint/purpose ownership in the same project, valid deadlines, and absence
-of parent cycles. Personal tasks must use their separate authorization/workflow.
-
-Two existing differences need resolution in those separate integrations:
-
-- Scenario 7 refers to `Project.manager_id`, but the actual schema stores roles
-  in `Project_Member` joined to `Role`. Manager authorization must use that model
-  rather than query a nonexistent column.
-- Scenario 7 creates manual tasks in `to-do`, whereas the current assignment
-  notification trigger in `trigger.sql` fires on insertion of `pending-accept`.
-  The frontend mock also uses a pending confirmation flow. This REST contract
-  follows Scenario 7; the persistence/notification integration must reconcile
-  delivery behavior before enabling a live backend. This change does not modify
-  triggers or introduce duplicate notification writes.
+- The mounted `POST /api/projects/{project_id}/tasks` only accepts a JSON `ManualTaskCreate`. Its schema requires `description`, `due_date`, and `user_id` and allows optional relationship IDs and URL resources. It rejects the frontend’s `title` and `personal` fields with `422`. The adapter still tries to read `request.title`.
+- The current create response schema enforces `personal: false`, omits `title` and `attachments`, and represents links as objects in `resources`. The service forces an initial `to-do`. The target above returns the saved title and `attachments` as URLs consumed by Task Board, with `pending-accept` for an official task and `to-do` for a personal task. The frontend accepts both initial status values during migration.
+- The adapter writes `Resource.link`, but the repository schema stores the URL in `Resource.url`. Fix the mapping for create and resource operations. Bind a verified actor and check project membership, relationship ownership and permissions before writes.
+- Multipart parsing, upload handling and rollback cleanup for `Create task` have no registered backend implementation. The existing Discord and Telegram attachment handling is a separate ingestion path.
+- Restrict all task reads by project access and require ownership to read a personal task before enabling personal creation against the backend.
 
 The HTTP service validates integration results, including creation project and
 assignee IDs, the initial task state, valid timestamps, resource/task associations,
@@ -175,6 +176,8 @@ does not undo an integration's writes, so the backend owns transaction correctne
 | 403 | Insufficient core-edit or resource permissions. |
 | 404 | Project, task, or matching resource association not found. |
 | 409 | Conflicting task update. |
+| 413 | File or request exceeds the configured size limit. |
+| 415 | Unsupported request or file media type. |
 | 422 | Invalid request body or path IDs. |
 | 502 | Assignment integration returned an invalid result. |
 | 503 | Integration/database unavailable or not connected. |

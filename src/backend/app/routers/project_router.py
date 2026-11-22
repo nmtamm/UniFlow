@@ -141,7 +141,13 @@ def create_assignment_feedback_router(
     user_id: int, project_id: int, task_id: int, feedback: AssignmentFeedbackResponse
 ):
     try:
-        create_assignment_feedback(feedback)
+        success = create_assignment_feedback(feedback)
+        if not success:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Failed to create assignment feedback for task {task_id}.",
+            )
+        return {"success": True, "message": "Assignment feedback created successfully."}
     except Exception as e:
         logger.error(
             f"Error creating assignment feedback for user {user_id} in project {project_id}, task {task_id}: {e}"

@@ -1,91 +1,297 @@
-import { screen, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
-import { renderApp } from '@/test/renderApp';
+import { AxiosError } from 'axios';
+import type { DropResult, OnDragEndResponder, OnDragStartResponder } from '@hello-pangea/dnd';
+import type { ComponentProps } from 'react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useProjectScopeStore } from '@/stores/projectScopeStore';
+import { renderBoard } from './boardTestUtils';
 
-describe('Kanban Drag-and-Drop and Action Interactions', () => {
-  it('renders all five droppable columns with drag handles on cards', async () => {
-    renderApp('/tasks', 'manager');
+const drag = vi.hoisted(() => ({
+  start: null as OnDragStartResponder | null,
+  end: null as OnDragEndResponder | null,
+}));
 
-    // Verify all five columns are present as accessible droppable regions
-    const pendingCol = await screen.findByRole('region', { name: 'Pending column' });
-    const todoCol = screen.getByRole('region', { name: 'To do column' });
-    const inProgressCol = screen.getByRole('region', { name: 'In progress column' });
-    const inReviewCol = screen.getByRole('region', { name: 'In review column' });
-    const doneCol = screen.getByRole('region', { name: 'Done column' });
+vi.mock('@hello-pangea/dnd', async (importOriginal) => {
+  const dnd = await importOriginal<typeof import('@hello-pangea/dnd')>();
+  return {
+    ...dnd,
+    DragDropContext: (props: ComponentProps<typeof dnd.DragDropContext>) => {
+      drag.end = props.onDragEnd;
+      drag.start = props.onDragStart ?? null;
+      return <dnd.DragDropContext {...props} />;
+    },
+  };
+});
 
-    expect(pendingCol).toBeInTheDocument();
-    expect(todoCol).toBeInTheDocument();
-    expect(inProgressCol).toBeInTheDocument();
-    expect(inReviewCol).toBeInTheDocument();
-    expect(doneCol).toBeInTheDocument();
+function dropTask(id: number, source: string, target: string) {
+  const result: DropResult = {
+    draggableId: String(id),
+    source: { droppableId: source, index: 0 },
+    destination: { droppableId: target, index: 0 },
+    reason: 'DROP',
+    mode: 'FLUID',
+    type: 'DEFAULT',
+    combine: null,
+  };
+  act(() => drag.end!(result, { announce: () => undefined }));
+}
 
-    // Verify task cards have drag handles rendered
-    const dragHandles = screen.getAllByTitle('Drag to move card');
-    expect(dragHandles.length).toBeGreaterThan(0);
-  });
+afterEach(() => vi.restoreAllMocks());
 
-  it('provides both direct action buttons and drag capability on task cards', async () => {
-    renderApp('/tasks', 'manager');
-
-    // Verify action buttons exist alongside drag handles
-    const todoCol = await screen.findByRole('region', { name: 'To do column' });
-    const startButtons = within(todoCol).getAllByRole('button', { name: 'Start task' });
-    expect(startButtons.length).toBeGreaterThan(0);
-
-    const inProgressCol = await screen.findByRole('region', { name: 'In progress column' });
-    const reviewButtons = within(inProgressCol).getAllByRole('button', { name: 'Send to review' });
-    expect(reviewButtons.length).toBeGreaterThan(0);
-
-    const inReviewCol = await screen.findByRole('region', { name: 'In review column' });
-    const approveButtons = within(inReviewCol).getAllByRole('button', { name: '✓ Approve' });
-    const reworkButtons = within(inReviewCol).getAllByRole('button', { name: 'Request rework' });
-    expect(approveButtons.length).toBeGreaterThan(0);
-    expect(reworkButtons.length).toBeGreaterThan(0);
-  });
-
-  it('allows moving tasks via action buttons while preserving card state', async () => {
-    renderApp('/tasks', 'member');
-
-    // Find a task in todo column and click "Start task"
-    const todoCol = await screen.findByRole('region', { name: 'To do column' });
-    const taskCard = within(todoCol)
-      .getByText('Review interactive prototype HTML draft')
-      .closest('article')!;
-    const startButton = within(taskCard).getByRole('button', { name: 'Start task' });
-
-    await userEvent.click(startButton);
-
-    // Verify toast notification and card move to "In progress"
+describe('Interactive Task Board', () => {
+  it('renders all five columns and filters by actual sprint and purpose', async () => {
+    renderBoard();
+    expect(await screen.findAllByRole('region', { name: / column$/ })).toHaveLength(5);
+    const todo = screen.getByRole('region', { name: 'To do column' });
+    expect(within(todo).getAllByTitle('Drag to move card')).toHaveLength(2);
+    expect(within(todo).getByRole('button', { name: 'Drag handle for task 2' })).toContainElement(
+      within(todo).getByRole('heading', { name: 'Build project board' }),
+    );
+    await userEvent.selectOptions(screen.getByLabelText('Filter by sprint'), 'NONE');
+    expect(screen.queryByText('Build project board')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Purpose' }));
     expect(
-      await screen.findByText('Moved "Review interactive prototype HTML draft" to In progress.'),
-    ).toBeInTheDocument();
-
-    const inProgressCol = await screen.findByRole('region', { name: 'In progress column' });
-    expect(
-      within(inProgressCol).getByText('Review interactive prototype HTML draft'),
-    ).toBeInTheDocument();
+      within(screen.getByRole('region', { name: 'No purpose' })).getByText('Uncategorized task'),
+    ).toBeVisible();
   });
 
-  it('renders primary CTA for new tasks and minimal check indicator in Done column', async () => {
-    renderApp('/tasks', 'manager');
+  it('uses per-project permissions and refreshes when scope changes', async () => {
+    renderBoard({ scope: 'ALL' });
+    expect(await screen.findByText('My review in second project')).toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by member')).toHaveValue('PROJECT');
+    expect(screen.getByLabelText('Filter by member')).toHaveDisplayValue('All project members');
+    expect(screen.getByRole('option', { name: 'Alex (you)' })).toHaveValue('7');
+    expect(screen.getByText('Peer task in second project')).toBeInTheDocument();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
+    const myCard = screen.getByText('My review in second project').closest('article')!;
+    expect(within(myCard).queryByRole('button', { name: '✓ Approve' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: '✓ Approve' })).toBeVisible();
 
-    // Primary CTA is present
-    const newBtn = await screen.findByRole('button', { name: /New project task/ });
-    expect(newBtn).toBeInTheDocument();
+    act(() => useProjectScopeStore.getState().setScope(2));
+    expect(await screen.findByText('My review in second project')).toBeInTheDocument();
+    expect(screen.queryByText('Review prototype')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by member')).toHaveValue('7');
+    expect(screen.queryByText('Peer task in second project')).not.toBeInTheDocument();
+  });
 
-    // Done column cards have minimal check indicator and do not have alarming overdue text
-    const doneCol = await screen.findByRole('region', { name: 'Done column' });
-    const doneCard = within(doneCol)
-      .getByText('Set up GitHub repository structure & branch rules')
-      .closest('article')!;
-    expect(doneCard).toBeInTheDocument();
+  it('defaults to the current assignee for a member and lets them read team progress', async () => {
+    renderBoard({ role: 'member', scope: 2 });
+    expect(await screen.findByText('My review in second project')).toBeVisible();
+    const filter = screen.getByLabelText('Filter by member');
+    expect(filter).toHaveDisplayValue('Alex (you)');
+    expect(screen.queryByText('Peer task in second project')).not.toBeInTheDocument();
 
-    // Completed cards must NOT display red overdue text
-    const dateElement = within(doneCard).getByTitle(/Due:/);
-    expect(dateElement.className).not.toContain('text-red');
-    // Redundant text "✓ Done" is suppressed; minimal check indicator is present
-    expect(within(doneCard).queryByText('✓ Done')).not.toBeInTheDocument();
-    expect(within(doneCard).getByLabelText('Completed')).toBeInTheDocument();
+    await userEvent.selectOptions(filter, 'PROJECT');
+    expect(screen.getByText('My review in second project')).toBeVisible();
+    const peerCard = screen.getByRole('article', {
+      name: 'Peer task in second project. Open details',
+    });
+    expect(within(peerCard).queryByTitle('Drag to move card')).not.toBeInTheDocument();
+    expect(within(peerCard).queryByRole('button', { name: '✓ Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(filter, '8');
+    expect(peerCard).toBeVisible();
+    expect(screen.queryByText('My review in second project')).not.toBeInTheDocument();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
+
+    await userEvent.click(within(peerCard).getByText('Peer task in second project'));
+    expect(
+      await screen.findByRole('dialog', { name: 'Peer task in second project' }),
+    ).toBeVisible();
+  });
+
+  it('keeps another member’s personal task private when a board link is opened', async () => {
+    renderBoard({ role: 'member', scope: 2, path: '/tasks?projectId=2&taskId=6' });
+    const dialog = await screen.findByRole('dialog', { name: 'Task details' });
+    expect(await within(dialog).findByText('Task not found')).toBeVisible();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
+  });
+
+  it('shows existing tasks on a deployment that only has the legacy task list', async () => {
+    const { get } = renderBoard({ scope: 'ALL', legacyTaskApi: true });
+    expect(await screen.findByText('Build project board')).toBeVisible();
+    expect(screen.getByText('My review in second project')).toBeVisible();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
+    const paths = get.mock.calls.map(([url]) => new URL(url).pathname);
+    expect(paths).toEqual(
+      expect.arrayContaining(['/api/7/projects/1/tasks', '/api/7/projects/2/tasks']),
+    );
+    expect(paths).not.toContain('/api/projects/1/tasks');
+  });
+
+  it('writes one status update when a card button and a drop are triggered during the same request', async () => {
+    const { rows, post, patch } = renderBoard({ legacyTaskApi: true });
+    const before = { ...rows.find(({ id }) => id === 2)! };
+    const save = post.getMockImplementation()!;
+    let finishSave!: () => void;
+    post.mockImplementationOnce(
+      (...args) =>
+        new Promise((resolve) => {
+          finishSave = () => resolve(save(...args));
+        }),
+    );
+
+    const card = (await screen.findByText(before.title)).closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
+    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    dropTask(2, 'to-do', 'on-going');
+    expect(
+      screen.queryByText('Moved "Build project board" to In progress.'),
+    ).not.toBeInTheDocument();
+    act(finishSave);
+    expect(await screen.findByText('Moved "Build project board" to In progress.')).toBeVisible();
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/2$/),
+      { task: { ...before, status: 'on-going' } },
+      expect.anything(),
+    );
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('uses the existing REST API when a task is dropped into the next column', async () => {
+    const { post } = renderBoard({ legacyTaskApi: true });
+    await screen.findByText('Connect APIs');
+    dropTask(3, 'on-going', 'in-review');
+    expect(await screen.findByText('Moved "Connect APIs" to In review.')).toBeVisible();
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3$/),
+      { task: expect.objectContaining({ id: 3, status: 'in-review' }) },
+      expect.anything(),
+    );
+    expect(
+      within(screen.getByRole('region', { name: 'In review column' })).getByText('Connect APIs'),
+    ).toBeVisible();
+  });
+
+  it('highlights only the next column and rejects skip and backward drops', async () => {
+    const { post, patch } = renderBoard({ legacyTaskApi: true });
+    await screen.findByText('Connect APIs');
+    act(() =>
+      drag.start!(
+        {
+          draggableId: '3',
+          source: { droppableId: 'on-going', index: 0 },
+          mode: 'FLUID',
+          type: 'DEFAULT',
+        },
+        { announce: () => undefined },
+      ),
+    );
+    expect(
+      within(screen.getByRole('region', { name: 'In review column' })).getByText('Drop here'),
+    ).toBeVisible();
+    expect(screen.getAllByText('Drop here')).toHaveLength(1);
+    dropTask(3, 'on-going', 'done');
+    expect(screen.queryByText('Drop here')).not.toBeInTheDocument();
+    dropTask(3, 'on-going', 'to-do');
+    expect(post).not.toHaveBeenCalled();
+    expect(patch).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole('region', { name: 'In progress column' })).getByText('Connect APIs'),
+    ).toBeVisible();
+  });
+
+  it('saves a member drop into In review and sends no write for a drop into Done', async () => {
+    const { patch } = renderBoard({ role: 'member' });
+    await screen.findByText('Connect APIs');
+    dropTask(3, 'on-going', 'in-review');
+    expect(await screen.findByText('Moved "Connect APIs" to In review.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3\/status$/),
+      { expected_status: 'on-going', status: 'in-review' },
+      expect.anything(),
+    );
+    dropTask(3, 'in-review', 'done');
+    expect(patch).toHaveBeenCalledTimes(1);
+    const review = screen.getByRole('region', { name: 'In review column' });
+    expect(within(review).getByText('Connect APIs')).toBeVisible();
+    expect(within(review).queryByRole('button', { name: 'Drag handle for task 3' })).toBeNull();
+  });
+
+  it('lets the project manager drag a reviewed task to Done', async () => {
+    const { patch } = renderBoard();
+    await screen.findByText('Review prototype');
+    dropTask(4, 'in-review', 'done');
+    expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4\/status$/),
+      { expected_status: 'in-review', status: 'done' },
+      expect.anything(),
+    );
+  });
+
+  it.each([
+    [
+      'server acknowledges without saving',
+      () => Promise.resolve({ data: { success: true } }),
+      'The server did not save the requested status. Try again.',
+    ],
+    [
+      'network fails',
+      () => Promise.reject(new AxiosError('Network Error')),
+      'Could not update the task. Try again.',
+    ],
+  ])('restores and reloads the board when the %s', async (_, result, message) => {
+    const { get, post } = renderBoard({ legacyTaskApi: true });
+    post.mockImplementationOnce(result);
+    const card = (await screen.findByText('Build project board')).closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
+    expect(await screen.findByText(message)).toBeVisible();
+    expect(
+      await within(screen.getByRole('region', { name: 'To do column' })).findByText(
+        'Build project board',
+      ),
+    ).toBeVisible();
+    await waitFor(() =>
+      expect(
+        get.mock.calls.filter(([url]) => new URL(url).pathname === '/api/7/projects/1/tasks'),
+      ).toHaveLength(2),
+    );
+    expect(post).toHaveBeenCalledTimes(1);
+  });
+
+  it('moves a card immediately, then restores and refetches it after a 409', async () => {
+    const { get, patch } = renderBoard();
+    const conflict = new AxiosError('This task changed. Reload and try again.');
+    conflict.response = {
+      status: 409,
+      data: { detail: conflict.message },
+    } as typeof conflict.response;
+    let rejectMove!: () => void;
+    patch.mockImplementationOnce(
+      () =>
+        new Promise((_, reject) => {
+          rejectMove = () => reject(conflict);
+        }),
+    );
+    const card = (await screen.findByText('Build project board')).closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
+    expect(
+      within(screen.getByRole('region', { name: 'In progress column' })).getByText(
+        'Build project board',
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    act(rejectMove);
+    expect(await screen.findByText('This task changed. Reload and try again.')).toBeVisible();
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('region', { name: 'To do column' })).getByText(
+          'Build project board',
+        ),
+      ).toBeVisible(),
+    );
+
+    await waitFor(() =>
+      expect(get.mock.calls.filter(([url]) => url.endsWith('/projects/1/tasks'))).toHaveLength(2),
+    );
+    await userEvent.click(
+      within(screen.getByText('Build project board').closest('article')!).getByRole('button', {
+        name: 'Start task',
+      }),
+    );
+    expect(await screen.findByText('Moved "Build project board" to In progress.')).toBeVisible();
   });
 });

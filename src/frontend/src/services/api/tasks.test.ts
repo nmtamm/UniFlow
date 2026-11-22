@@ -1,42 +1,287 @@
-import { describe, expect, it } from 'vitest';
-import { db } from '@/services/mock';
-import { autoOrderSprints, createTask, requestRework, updateTaskStatus } from './tasks';
+import axios, { AxiosError } from 'axios';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useSessionStore } from '@/stores/sessionStore';
+import {
+  acceptBoardTask,
+  createTask,
+  getBoardTask,
+  listTasks,
+  updateTaskStatus,
+} from './tasks';
 
-describe('tasks api', () => {
-  it('finishes the parent when its rework task is done', async () => {
-    const { finishedParent } = await updateTaskStatus('TASK-102-R1', 'done');
-    expect(finishedParent?.id).toBe('TASK-102');
-    expect(db.tasks.find((t) => t.id === 'TASK-102')?.status).toBe('done');
+const source = {
+  id: 7,
+  project_id: 3,
+  title: 'Implement board',
+  description: 'Add tests',
+  user_id: 2,
+  status: 'to-do',
+  due_date: null,
+  personal: false,
+  assigned_time: '2026-11-01T08:00:00Z',
+  sprint_id: 8,
+  purpose_id: 5,
+  parent_task_id: 6,
+  attachments: ['https://example.com/spec'],
+};
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  useSessionStore.getState().setSession(null);
+});
+
+describe('task board API', () => {
+  it('uses the project list URL and preserves task metadata', async () => {
+    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: [source] });
+    expect(await listTasks(2, 3)).toEqual([
+      expect.objectContaining({
+        id: 7,
+        projectId: 3,
+        assigneeId: 2,
+        status: 'to-do',
+        sprint_id: 8,
+        purpose_id: 5,
+        parentId: 6,
+        dueDate: '',
+        resources: source.attachments,
+      }),
+    ]);
+    expect(get).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/projects\/3\/tasks$/),
+      expect.anything(),
+    );
   });
 
-  it('creates a linked rework task for the same assignee', async () => {
-    const child = await requestRework('TASK-105');
-    expect(child).toMatchObject({
-      id: 'TASK-105-R1',
-      parentId: 'TASK-105',
-      status: 'todo',
-      assigneeId: 'u_chuong',
+  it('sends the expected status and updates the card with the saved task', async () => {
+    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: source });
+    const patch = vi.spyOn(axios, 'patch').mockResolvedValue({
+      data: { ...source, status: 'on-going', title: 'Saved title' },
     });
-    expect(db.tasks.find((t) => t.id === 'TASK-105')?.childId).toBe('TASK-105-R1');
+    const task = await getBoardTask(7);
+    expect(await updateTaskStatus(task, 'on-going', 2)).toMatchObject({
+      id: 7,
+      title: 'Saved title',
+      status: 'on-going',
+    });
+    expect(patch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7\/status$/),
+      { expected_status: 'to-do', status: 'on-going' },
+      expect.anything(),
+    );
   });
 
-  it('auto-assigns a new task by purpose', async () => {
-    const { task, autoAssigned } = await createTask({
-      projectId: 'CS300_Project',
-      title: 'New',
+  it('reads, updates only the status in the latest record, then verifies the saved task', async () => {
+    vi.stubEnv('VITE_TASK_BOARD_API', '');
+    const latest = { ...source, title: 'Renamed task', due_date: '2026-11-27T17:00:00+07:00' };
+    const saved = { ...latest, status: 'on-going' };
+    const get = vi
+      .spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: source })
+      .mockResolvedValueOnce({ data: latest })
+      .mockResolvedValueOnce({ data: saved });
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { success: true } });
+    const task = await getBoardTask(7, { userId: 2, projectId: 3 });
+    const url = expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7$/);
+    await expect(updateTaskStatus(task, 'on-going', 2)).resolves.toMatchObject({
+      id: 7,
+      status: 'on-going',
+      title: latest.title,
+      dueDate: latest.due_date,
+    });
+    expect(post).toHaveBeenCalledExactlyOnceWith(url, { task: saved }, expect.anything());
+    expect(get).toHaveBeenCalledTimes(3);
+    expect(get.mock.invocationCallOrder[1]).toBeLessThan(post.mock.invocationCallOrder[0]);
+    expect(get.mock.invocationCallOrder[2]).toBeGreaterThan(post.mock.invocationCallOrder[0]);
+  });
+
+  it.each([{ user_id: 4 }, { personal: true }, { status: 'in-review' }])(
+    'stops before writing when the task changed by %j',
+    async (changes) => {
+      vi.stubEnv('VITE_TASK_BOARD_API', '');
+      vi.spyOn(axios, 'get')
+        .mockResolvedValueOnce({ data: source })
+        .mockResolvedValueOnce({ data: { ...source, ...changes } });
+      const post = vi.spyOn(axios, 'post');
+      const task = await getBoardTask(7, { userId: 2, projectId: 3 });
+      await expect(updateTaskStatus(task, 'on-going', 2)).rejects.toMatchObject({ status: 409 });
+      expect(post).not.toHaveBeenCalled();
+    },
+  );
+
+  it('skips writing when the server already has the requested status', async () => {
+    vi.stubEnv('VITE_TASK_BOARD_API', '');
+    vi.spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: source })
+      .mockResolvedValueOnce({ data: { ...source, status: 'on-going' } });
+    const post = vi.spyOn(axios, 'post');
+    const task = await getBoardTask(7, { userId: 2, projectId: 3 });
+    await expect(updateTaskStatus(task, 'on-going', 2)).resolves.toMatchObject({
+      status: 'on-going',
+    });
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [401, 'Not authenticated'],
+    [403, 'Forbidden'],
+    [404, 'Not Found'],
+  ])('does not fall back on HTTP %s from the task list', async (status, detail) => {
+    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
+    const error = new AxiosError(detail);
+    error.response = { status, data: { detail } } as typeof error.response;
+    const get = vi.spyOn(axios, 'get').mockRejectedValue(error);
+    await expect(listTasks(2, 3)).rejects.toBe(error);
+    expect(get).toHaveBeenCalledTimes(1);
+  });
+
+  it('accepts using the current backend response and reads back the saved task', async () => {
+    vi.stubEnv('VITE_TASK_BOARD_API', '');
+    const post = vi
+      .spyOn(axios, 'post')
+      .mockResolvedValue({ data: { task_id: 7, status: 'to-do' } });
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: source });
+    expect(await acceptBoardTask(7, { userId: 2, projectId: 3 })).toMatchObject({
+      id: 7,
+      status: 'to-do',
+    });
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/tasks\/7\/accept$/),
+      undefined,
+      expect.objectContaining({ params: { user_id: 2 } }),
+    );
+    expect(get).toHaveBeenCalledWith(
+      expect.stringMatching(/\/2\/projects\/3\/tasks\/7$/),
+      expect.anything(),
+    );
+  });
+
+  it('uses the authenticated acceptance endpoint and returns the saved task', async () => {
+    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
+    useSessionStore.getState().setSession({
+      role: 'member',
+      token: 'test-session',
+      member: { id: 2, name: 'User', fullName: 'User', initials: 'U', avatarColor: '' },
+    });
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: source });
+    expect(await acceptBoardTask(7, { userId: 2, projectId: 3 })).toMatchObject({
+      id: 7,
+      status: 'to-do',
+    });
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7\/accept$/),
+      undefined,
+      { headers: { Authorization: 'Bearer test-session' } },
+    );
+  });
+
+  it('creates an official task using the unified createTask API', async () => {
+    const input = {
+      projectId: 3,
+      title: 'Title',
+      description: 'Details',
+      dueDate: '2026-11-25T10:00:00Z',
+      assigneeId: 2,
+      personal: false,
+      parentId: null,
+      sprintId: 8,
+      purposeId: 5,
+      resources: source.attachments,
+    };
+    const post = vi
+      .spyOn(axios, 'post')
+      .mockResolvedValueOnce({ status: 201, data: source })
+      .mockResolvedValueOnce({ status: 200, data: '<html>Unexpected page</html>' });
+    await createTask(input);
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/3/tasks'),
+      {
+        title: 'Title',
+        description: 'Title\n\nDetails',
+        due_date: '2026-11-25T10:00:00Z',
+        user_id: 2,
+        personal: false,
+        parent_task_id: null,
+        sprint_id: 8,
+        purpose_id: 5,
+        resources: source.attachments,
+      },
+      expect.anything(),
+    );
+    await expect(createTask(input)).rejects.toThrow(
+      'The server did not confirm task creation.',
+    );
+  });
+
+  it('creates a personal task using the unified createTask API with personal: true', async () => {
+    const input = {
+      projectId: 3,
+      title: 'Personal checklist',
       description: '',
-      assigneeId: 'AUTO',
-      purpose: 'DevOps & Infrastructure',
-      dueDate: '2026-10-20',
-      isPersonal: false,
-    });
-    expect(autoAssigned).toBe(true);
-    expect(task.assigneeId).toBe('u_hau');
+      dueDate: '2026-11-25T10:00:00Z',
+      assigneeId: 2,
+      personal: true,
+      resources: [],
+    };
+    const post = vi
+      .spyOn(axios, 'post')
+      .mockResolvedValueOnce({
+        status: 201,
+        data: { ...source, personal: true },
+      })
+      .mockResolvedValueOnce({
+        status: 201,
+        data: { ...source, personal: false },
+      });
+    const result = await createTask(input);
+    expect(result.id).toBe(source.id);
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/3/tasks'),
+      {
+        title: 'Personal checklist',
+        description: 'Personal checklist',
+        due_date: '2026-11-25T10:00:00Z',
+        user_id: 2,
+        personal: true,
+        parent_task_id: null,
+        sprint_id: null,
+        purpose_id: null,
+        resources: [],
+      },
+      expect.anything(),
+    );
+    await expect(createTask(input)).rejects.toThrow(
+      'The server did not confirm task creation.',
+    );
   });
 
-  it('creates sprints once, then only places unsprinted tasks', async () => {
-    expect((await autoOrderSprints()).mode).toBe('initial');
-    expect(db.tasks.every((t) => t.isPersonal || t.sprint)).toBe(true);
-    expect((await autoOrderSprints()).mode).toBe('nothing_to_assign');
+  it('creates a task with attached binary files using multipart/form-data', async () => {
+    const fakeFile = new File(['mock content'], 'spec.pdf', { type: 'application/pdf' });
+    const input = {
+      projectId: 3,
+      title: 'Task with files',
+      description: 'Upload test',
+      dueDate: '2026-11-25T10:00:00Z',
+      assigneeId: 2,
+      personal: false,
+      resources: ['https://example.com/spec'],
+      files: [fakeFile],
+    };
+    const post = vi.spyOn(axios, 'post').mockResolvedValueOnce({
+      status: 201,
+      data: source,
+    });
+    const result = await createTask(input);
+    expect(result.id).toBe(source.id);
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/3/tasks'),
+      expect.any(FormData),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'Content-Type': 'multipart/form-data',
+        }),
+      }),
+    );
   });
 });

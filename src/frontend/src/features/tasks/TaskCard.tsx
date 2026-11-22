@@ -1,16 +1,15 @@
 import type { DraggableProvided } from '@hello-pangea/dnd';
-import { useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { GripVertical } from 'lucide-react';
 import { Avatar, Icon, Tag } from '@/components/ui';
-import { useProjectScope } from '@/hooks/useProjectScope';
-import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
-import { diffDays, formatDue, today } from '@/utils/date';
-import { TaskDetailModal } from './TaskDetailModal';
+import { diffDays, parseDate, today } from '@/utils/date';
+import { openChildOf, type BoardViewer } from './logic';
+import type { BoardProject, MoveTask } from './useBoard';
 import { TaskStatusActions } from './TaskStatusActions';
-import { useSession } from "@/hooks/useSession";
+
+const shortDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
+
 const PROJECT_DOT_COLORS: Record<string, string> = {
   klein: 'bg-primary',
   purple: 'bg-purple',
@@ -22,76 +21,87 @@ const PROJECT_DOT_COLORS: Record<string, string> = {
 interface TaskCardProps {
   task: Task;
   allTasks: Task[];
+  project: BoardProject;
+  viewer: BoardViewer;
+  move: MoveTask;
+  busy: boolean;
+  onOpen: () => void;
+  onRework?: (task: Task) => void;
   provided?: DraggableProvided;
   isDragging?: boolean;
 }
 
-export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps) {
-  const session = useSession();
-  const user_id = session?.session?.member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-  const { projects } = useProjectScope(user_id);
-  const memberOf = useMemberLookup();
-  const [, setSearchParams] = useSearchParams();
-  const [detailOpen, setDetailOpen] = useState(false);
-  const child = task.childId ? allTasks.find((t) => t.id === task.childId) : undefined;
-  const childPending = child !== undefined && child.status !== 'done';
-  const project = projects.find((p) => p.id === task.projectId);
-  const assignee = memberOf(task.assigneeId);
-
+export function TaskCard({
+  task,
+  allTasks,
+  project,
+  viewer,
+  move,
+  busy,
+  onOpen,
+  onRework,
+  provided,
+  isDragging,
+}: TaskCardProps) {
+  const dragHandle = provided?.dragHandleProps;
+  const openChild = openChildOf(task, allTasks);
+  const child =
+    openChild ??
+    allTasks.find(
+      (item) =>
+        item.projectId === task.projectId &&
+        (item.parentId === task.id || item.id === task.childId),
+    );
+  const assignee = project.members.find((member) => member.id === task.assigneeId);
   const daysDiff = diffDays(today(), task.dueDate);
   const isOverdue = task.status !== 'done' && daysDiff < 0;
   const isToday = task.status !== 'done' && daysDiff === 0;
-
-  const openTaskInfo = () => {
-    if (task.status === 'pending') {
-      setSearchParams((prev) => {
-        const next = new URLSearchParams(prev);
-        next.set('taskId', task.id);
-        return next;
-      });
-    } else {
-      setDetailOpen(true);
-    }
-  };
+  const dueLabel = Number.isFinite(daysDiff)
+    ? `${shortDate.format(parseDate(task.dueDate))}${daysDiff === 0 ? ' (Today)' : ''}`
+    : 'No due date';
 
   return (
-    <>
-      <article
-        ref={provided?.innerRef}
-        {...provided?.draggableProps}
-        {...provided?.dragHandleProps}
-        style={provided?.draggableProps.style}
-        aria-label={`${task.title}. Open details`}
-        onClick={(e) => {
-          // Buttons and links on the card do their own thing.
-          if ((e.target as HTMLElement).closest('button, a')) return;
-          openTaskInfo();
-        }}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' && e.target === e.currentTarget) openTaskInfo();
-        }}
-        className={cn(
-          'cursor-pointer',
-          'bg-clay-card rounded-[11px] p-2.5 md:p-3 shadow-card-sm border border-border transition-[border-color,box-shadow] duration-150 hover:border-primary/35 hover:shadow-card',
-          task.parentId && 'border-l-[3px] border-l-red',
-          task.isPersonal && 'border-l-[3px] border-l-purple',
-          isDragging &&
+    <article
+      ref={provided?.innerRef}
+      {...provided?.draggableProps}
+      tabIndex={0}
+      style={provided?.draggableProps.style}
+      aria-label={`${task.title}. Open details`}
+      onClick={(e) => {
+        // Buttons and links on the card do their own thing.
+        if (e.defaultPrevented || (e.target as HTMLElement).closest('button, a')) return;
+        onOpen();
+      }}
+      onKeyDown={(e) => {
+        if (
+          e.key === 'Enter' &&
+          (e.target === e.currentTarget ||
+            (e.target as HTMLElement).hasAttribute('data-rfd-drag-handle-draggable-id'))
+        ) {
+          onOpen();
+        }
+      }}
+      className={cn(
+        'cursor-pointer',
+        'bg-clay-card rounded-[11px] p-2.5 md:p-3 shadow-card-sm border border-border transition-[border-color,box-shadow] duration-150 hover:border-primary/35 hover:shadow-card',
+        task.parentId && 'border-l-[3px] border-l-red',
+        task.isPersonal && 'border-l-[3px] border-l-purple',
+        isDragging &&
           'shadow-[0_14px_28px_-4px_rgba(0,0,0,0.22),0_8px_12px_-6px_rgba(0,0,0,0.12)] !cursor-grabbing opacity-[0.96] !border-primary',
-        )}
+      )}
+    >
+      <div
+        {...dragHandle}
+        aria-label={dragHandle ? `Drag handle for task ${task.id}` : undefined}
+        title={dragHandle ? 'Drag to move card' : undefined}
+        className={cn(dragHandle && (isDragging ? 'cursor-grabbing' : 'cursor-grab'))}
       >
         {/* Tier 1: Top - Task ID pill + Project dot + Assignee Avatar */}
         <div className="flex items-center justify-between gap-1.5 mb-2">
           <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-            <span
-              className="inline-flex items-center justify-center cursor-grab text-muted2 hover:text-ink transition-colors shrink-0"
-              title="Drag to move card"
-              aria-label={`Drag handle for task ${task.id}`}
-            >
-              <GripVertical size={13} className="text-muted" />
-            </span>
+            {dragHandle && (
+              <GripVertical size={15} className="shrink-0 text-muted" aria-hidden="true" />
+            )}
 
             {task.isPersonal ? (
               <Tag tone="purple">Personal</Tag>
@@ -103,15 +113,15 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
 
             <span
               className="inline-flex items-center gap-1 text-[10.5px] text-muted font-medium truncate max-w-[110px]"
-              title={project?.name ?? task.projectId}
+              title={project.project.name}
             >
               <span
                 className={cn(
                   'w-1.5 h-1.5 rounded-full shrink-0 inline-block',
-                  project?.tone ? (PROJECT_DOT_COLORS[project.tone] ?? 'bg-purple') : 'bg-purple',
+                  PROJECT_DOT_COLORS[project.project.tone] ?? 'bg-purple',
                 )}
               />
-              <span className="truncate">{project?.name ?? task.projectId}</span>
+              <span className="truncate">{project.project.name}</span>
             </span>
 
             {task.sprint && (
@@ -146,84 +156,86 @@ export function TaskCard({ task, allTasks, provided, isDragging }: TaskCardProps
           </div>
         )}
 
-        {task.childId && (
+        {child && (
           <div className="mb-2">
-            {childPending ? (
+            {openChild ? (
               <Tag tone="amber">
                 <span className="inline-flex items-center gap-1">
                   <Icon name="lock" size={10} className="shrink-0" />
-                  <span>Waiting on {task.childId}</span>
+                  <span>Waiting on {child.id}</span>
                 </span>
               </Tag>
             ) : (
               <Tag tone="green">
                 <span className="inline-flex items-center gap-1">
                   <Icon name="check" size={10} className="shrink-0" />
-                  <span>Child {task.childId} finished</span>
+                  <span>Child {child.id} finished</span>
                 </span>
               </Tag>
             )}
           </div>
         )}
+      </div>
 
-        {task.resources && task.resources.length > 0 && (
-          <div className="flex items-center gap-1.5 flex-wrap mb-2">
-            {task.resources.map((link, idx) => {
-              let label = link;
-              try {
-                const u = new URL(link);
-                label =
-                  u.hostname + (u.pathname !== '/' && u.pathname.length < 20 ? u.pathname : '');
-              } catch {
-                label = link.length > 25 ? `${link.slice(0, 22)}...` : link;
-              }
-              return (
-                <a
-                  key={idx}
-                  href={link}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  title={`Resource: ${link}`}
-                  className="inline-flex items-center gap-1 font-mono text-[10px] text-primary hover:text-primary-hover bg-primary-light/70 hover:bg-primary-light px-1.5 py-0.5 rounded border border-primary-border/60 transition-colors max-w-[180px] truncate"
-                  onClick={(e) => e.stopPropagation()}
-                >
-                  <Icon name="externalLink" size={9} className="shrink-0" />
-                  <span className="truncate">{label}</span>
-                </a>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Tier 3: Bottom - Due date + action buttons */}
-        <div className="mt-2 pt-2 border-t border-border/70 flex items-center justify-between gap-1.5 flex-wrap">
-          <div
-            className={cn(
-              'flex items-center gap-1 font-mono text-[10.5px] font-semibold tabular-nums',
-              isOverdue && 'text-red font-bold',
-              isToday && 'text-amber-ink font-bold',
-              !isOverdue && !isToday && 'text-muted',
-            )}
-            title={`Due: ${task.dueDate}`}
-          >
-            <Icon name="calendar" size={11} className="opacity-70 shrink-0" />
-            <span>{formatDue(task.dueDate)}</span>
-          </div>
-
-          {task.status === 'pending' ? (
-            <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
-              <Icon name="clock" size={12} />
-              Waiting for acceptance
-            </span>
-          ) : (
-            <TaskStatusActions task={task} childPending={childPending} />
-          )}
+      {task.resources && task.resources.length > 0 && (
+        <div className="flex items-center gap-1.5 flex-wrap mb-2">
+          {task.resources.map((link, idx) => {
+            let label = link;
+            try {
+              const u = new URL(link);
+              label = u.hostname + (u.pathname !== '/' && u.pathname.length < 20 ? u.pathname : '');
+            } catch {
+              label = link.length > 25 ? `${link.slice(0, 22)}...` : link;
+            }
+            return (
+              <a
+                key={idx}
+                href={link}
+                target="_blank"
+                rel="noopener noreferrer"
+                title={`Resource: ${link}`}
+                className="inline-flex items-center gap-1 font-mono text-[10px] text-primary hover:text-primary-hover bg-primary-light/70 hover:bg-primary-light px-1.5 py-0.5 rounded border border-primary-border/60 transition-colors max-w-[180px] truncate"
+                onClick={(e) => e.stopPropagation()}
+              >
+                <Icon name="externalLink" size={9} className="shrink-0" />
+                <span className="truncate">{label}</span>
+              </a>
+            );
+          })}
         </div>
-      </article>
-      {/* Outside the card so clicks in the dialog don't bubble to the card and reopen it */}
-      {detailOpen && (
-        <TaskDetailModal task={task} allTasks={allTasks} onClose={() => setDetailOpen(false)} />
       )}
-    </>
+
+      {/* Tier 3: Bottom - Due date + action buttons */}
+      <div className="mt-2 pt-2 border-t border-border/70 flex items-center justify-between gap-1.5 flex-wrap">
+        <div
+          className={cn(
+            'flex items-center gap-1 font-mono text-[10.5px] font-semibold tabular-nums',
+            isOverdue && 'text-red font-bold',
+            isToday && 'text-amber-ink font-bold',
+            !isOverdue && !isToday && 'text-muted',
+          )}
+          title={task.dueDate ? `Due: ${task.dueDate}` : undefined}
+        >
+          <Icon name="calendar" size={11} className="opacity-70 shrink-0" />
+          <span>{dueLabel}</span>
+        </div>
+
+        {task.status === 'pending-accept' ? (
+          <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
+            <Icon name="clock" size={12} />
+            Waiting for acceptance
+          </span>
+        ) : (
+          <TaskStatusActions
+            onRework={onRework}
+            task={task}
+            allTasks={allTasks}
+            viewer={viewer}
+            move={move}
+            busy={busy}
+          />
+        )}
+      </div>
+    </article>
   );
 }

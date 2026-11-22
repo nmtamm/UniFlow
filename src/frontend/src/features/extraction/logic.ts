@@ -47,9 +47,9 @@ export function estimateTokens(
 
 /** A task the AI found in a conversation, as shown in the summary's deadline timeline. */
 export interface DeadlineItem {
-  id: string;
+  id: number;
   title: string;
-  assigneeId: string | null;
+  assigneeId: number | null;
   /** Null means the chat gave no deadline. */
   dueDate: string | null;
   confirmed: boolean;
@@ -103,4 +103,29 @@ export function cooldownMinutesLeft(
   if (lastSummarizedAt === null) return 0;
   const leftMs = lastSummarizedAt + cooldownMinutes * 60_000 - now;
   return leftMs > 0 ? Math.ceil(leftMs / 60_000) : 0;
+}
+
+/**
+ * Renders the backend's UTC checkpoint in the reader's local time.
+ * Returns an empty string before the first summary exists.
+ */
+export function formatCheckpoint(iso: string | null | undefined): string {
+  if (!iso) return '';
+  const at = new Date(iso);
+  if (Number.isNaN(at.getTime())) return '';
+  return at.toLocaleString(undefined, {
+    month: 'short',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}
+
+/** `90` -> `1m 30s`, for the Retry-After countdown. */
+export function formatRetryDelay(seconds: number): string {
+  const whole = Math.max(0, Math.ceil(seconds));
+  const minutes = Math.floor(whole / 60);
+  const rest = whole % 60;
+  if (!minutes) return `${rest}s`;
+  return rest ? `${minutes}m ${rest}s` : `${minutes}m`;
 }

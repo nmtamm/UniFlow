@@ -4,13 +4,25 @@
 !.env.sample
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 draft/
-draft/
-__pycache__/
-*.pyc
+
+# Node & Frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
 # Local agent skills and instructions
 .agents/
 .claude/
 skills-lock.json
 CLAUDE.md
+
+# Phat's local scripts
+pathwa_scripts/

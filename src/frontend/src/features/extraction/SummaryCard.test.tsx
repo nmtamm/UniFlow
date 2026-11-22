@@ -3,7 +3,8 @@ import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/types';
 import { SummarizeButton, SummaryCard } from './SummaryCard';
-import { SCENARIOS } from './summaryScenarios';
+import { extractLede, parseSummaryMarkdown, sectionsFromScenario } from './summaryMarkdown';
+import { SCENARIOS, formatSyncTime, type ScenarioState } from './summaryScenarios';
 import type { SummaryScreen } from './useSummaryScreen';
 
 const mockProject: Project = {
@@ -17,15 +18,28 @@ const mockProject: Project = {
   tone: 'klein',
 };
 
-function createMockScreen(overrides: Partial<SummaryScreen> = {}): SummaryScreen {
+/** `summary` stays accepted so these cases read as "this scenario, rendered". */
+type MockOptions = Partial<SummaryScreen> & { summary?: ScenarioState };
+
+function createMockScreen({ summary, ...overrides }: MockOptions = {}): SummaryScreen {
+  const state = summary ?? SCENARIOS.up_to_date;
   return {
     project: mockProject,
     isAll: false,
-    activeScript: 'up_to_date',
-    summary: { ...SCENARIOS.up_to_date },
-    hasNew: false,
+    isLive: false,
+    sections: sectionsFromScenario(state),
+    headline: state.synthesisTitle,
+    latestTime: formatSyncTime(state.latestTime),
+    model: state.model,
+    newMessagesCount: state.newMessagesCount,
+    hasNew: state.newMessagesCount > 0,
+    hasSummary: true,
+    isLoading: false,
     isSummarizing: false,
-    quotaExceeded: false,
+    reason: null,
+    failure: null,
+    retrySeconds: 0,
+    activeScript: 'up_to_date',
     settings: {
       cooldownMinutes: 30,
       minNewMessages: 10,
@@ -111,17 +125,22 @@ describe('SummaryCard', () => {
     expect(screen.getByText('14 new messages since the last summary')).toBeInTheDocument();
   });
 
-  it('renders the Gemini quota warning when quota is exceeded', () => {
+  it('renders the Gemini quota warning, which the server sends as a throttled 429', () => {
     const screenState = createMockScreen({
-      quotaExceeded: true,
-      summary: {
-        ...SCENARIOS.over_quota,
+      summary: { ...SCENARIOS.over_quota },
+      failure: {
+        kind: 'throttled',
+        message: 'Gemini is over its quota, so the 14 new messages were not summarized.',
+        retryAfterSeconds: 300,
       },
+      retrySeconds: 300,
     });
     render(<SummaryCard screen={screenState} />);
 
-    expect(screen.getByText('Gemini is over its quota.')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Gemini is over its quota');
+    expect(screen.getByRole('status')).toHaveTextContent('You can try again in 5m.');
+    // The previous summary must survive the failure.
+    expect(screen.getByText(/Sprint 1/)).toBeInTheDocument();
   });
 
   it('handles progressive disclosure expand/collapse when keyPoints exceeds 3', async () => {
@@ -240,5 +259,125 @@ describe('SummarizeButton', () => {
 
     const btn = screen.getByRole('button');
     expect(btn).toBeDisabled();
+  });
+});
+
+describe('SummaryCard against the real backend', () => {
+  const MARKDOWN =
+    '## Overview\nSprint scope agreed.\n\n## Key Decisions\n- **Architecture:** adopt view 1\n\n## Open questions\n- Who owns deploys?';
+
+  function liveScreen(overrides: Partial<SummaryScreen> = {}): SummaryScreen {
+    const { headline, sections } = extractLede(parseSummaryMarkdown(MARKDOWN));
+    return createMockScreen({
+      isLive: true,
+      sections,
+      headline,
+      latestTime: 'Nov 13, 12:30',
+      model: 'configured-model-name',
+      newMessagesCount: 0,
+      hasNew: false,
+      hasSummary: true,
+      reason: 'cached',
+      ...overrides,
+    });
+  }
+
+  it('renders the model markdown through the existing sections', () => {
+    render(<SummaryCard screen={liveScreen()} />);
+
+    expect(screen.getByRole('heading', { name: 'Sprint scope agreed.' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Key Decisions/ })).toBeInTheDocument();
+    expect(screen.getByText('Architecture')).toBeInTheDocument();
+    expect(screen.getByText('adopt view 1')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Open questions/ })).toBeInTheDocument();
+    expect(screen.getByText('Who owns deploys?')).toBeInTheDocument();
+  });
+
+  it('hides the demo scenario switcher', () => {
+    render(<SummaryCard screen={liveScreen()} />);
+
+    expect(screen.queryByRole('group', { name: 'Demo scenario' })).not.toBeInTheDocument();
+  });
+
+  it('prompts a retry but keeps the saved summary on screen when the generator fails', () => {
+    render(
+      <SummaryCard
+        screen={liveScreen({
+          failure: { kind: 'generator-failed', message: 'The AI provider could not produce a summary.' },
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('The AI provider could not produce a summary.');
+    expect(screen.getByText(/last one that saved successfully/i)).toBeInTheDocument();
+    // UC 2.5 alternative 2: the previous summary must still be readable.
+    expect(screen.getByText('adopt view 1')).toBeInTheDocument();
+  });
+
+  it('counts down a throttled retry', () => {
+    render(
+      <SummaryCard
+        screen={liveScreen({
+          failure: { kind: 'throttled', message: 'Summaries are rate limited right now.', retryAfterSeconds: 90 },
+          retrySeconds: 90,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('You can try again in 1m 30s.');
+  });
+
+  it('says plainly when the server has no AI integration connected', () => {
+    render(
+      <SummaryCard
+        screen={liveScreen({
+          failure: { kind: 'not-connected', message: 'AI summarization is not connected on the server yet.' },
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('status')).toHaveTextContent('not connected on the server yet');
+    expect(screen.getByText(/Reading the stored summary still works/i)).toBeInTheDocument();
+  });
+
+  it('explains an insufficient_messages outcome', () => {
+    render(<SummaryCard screen={liveScreen({ reason: 'insufficient_messages', newMessagesCount: 3 })} />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Not enough new messages yet.');
+    expect(screen.getByRole('status')).toHaveTextContent('counted 3');
+  });
+
+  it('invites a first run when the project has no summary yet', () => {
+    render(<SummaryCard screen={liveScreen({ sections: [], headline: '', hasSummary: false })} />);
+
+    expect(screen.getByText(/No summary has been generated for this project yet/i)).toBeInTheDocument();
+  });
+
+  it('shows a loading state while the stored summary is read', () => {
+    render(<SummaryCard screen={liveScreen({ isLoading: true })} />);
+
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the saved summary…');
+  });
+
+  it('omits the timestamp before the first summary exists', () => {
+    const { container } = render(<SummaryCard screen={liveScreen({ latestTime: '' })} />);
+
+    expect(container.querySelector('.summary-meta-time')).toBeNull();
+  });
+});
+
+describe('SummarizeButton against the real backend', () => {
+  it('blocks and counts down while throttled', async () => {
+    const summarize = vi.fn();
+    render(
+      <SummarizeButton
+        screen={createMockScreen({ isLive: true, retrySeconds: 90, summarize })}
+      />,
+    );
+
+    const button = screen.getByRole('button', { name: 'Retry in 1m 30s' });
+    expect(button).toBeDisabled();
+    await userEvent.click(button).catch(() => undefined);
+    expect(summarize).not.toHaveBeenCalled();
   });
 });

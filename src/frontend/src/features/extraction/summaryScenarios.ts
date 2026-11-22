@@ -1,9 +1,14 @@
 // Demo content for the AI summary screen (Scenario 5). Replace with summaries from services/api
 // once the backend serves them.
-import { formatShort } from '@/utils/date';
+import { monthName } from '@/utils/date';
 import type { DeadlineItem } from './logic';
 
-export type ScenarioScript = 'up_to_date' | 'new_gemini' | 'over_quota';
+export type ScenarioScript =
+  | 'up_to_date'
+  | 'new_gemini'
+  | 'few_messages'
+  | 'over_quota'
+  | 'not_connected';
 
 interface KeyPoint {
   title: string;
@@ -49,41 +54,41 @@ const UP_TO_DATE: ScenarioState = {
   ],
   deadlines: [
     {
-      id: 'up-1',
+      id: 1,
       title: 'Add Development View 1 diagram to SAD section 3.2.1',
-      assigneeId: 'u_phat',
+      assigneeId: 1,
       dueDate: '2026-10-17',
       confirmed: true,
       memberReady: false,
     },
     {
-      id: 'up-2',
+      id: 2,
       title: 'Run SQL Server schema migrations on the Tailscale host',
-      assigneeId: 'u_hau',
+      assigneeId: 2,
       dueDate: '2026-10-18',
       confirmed: false,
       memberReady: false,
     },
     {
-      id: 'up-3',
+      id: 3,
       title: 'Check Zustand drag-and-drop on tablet widths',
-      assigneeId: 'u_anh',
+      assigneeId: 3,
       dueDate: '2026-10-18',
       confirmed: false,
       memberReady: false,
     },
     {
-      id: 'up-4',
+      id: 4,
       title: 'Fix duplicate BibTeX warnings in the PA0 draft',
-      assigneeId: 'u_chuong',
+      assigneeId: 4,
       dueDate: '2026-10-20',
       confirmed: true,
       memberReady: false,
     },
     {
-      id: 'up-5',
+      id: 5,
       title: 'Watch Discord crawl rate limits on backlogs over 200 messages',
-      assigneeId: 'u_tam',
+      assigneeId: 5,
       dueDate: null,
       confirmed: false,
       memberReady: false,
@@ -93,6 +98,10 @@ const UP_TO_DATE: ScenarioState = {
 
 export const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
   up_to_date: UP_TO_DATE,
+  // These two differ only in how the server answers a summarize request, so the stored summary
+  // they show is the same one.
+  few_messages: UP_TO_DATE,
+  not_connected: UP_TO_DATE,
   new_gemini: {
     model: 'Gemini 1.5 Flash',
     latestTime: '2026-10-21 14:30',
@@ -120,17 +129,17 @@ export const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
     ],
     deadlines: [
       {
-        id: 'ng-1',
+        id: 1,
         title: 'Review interactive prototype HTML draft',
-        assigneeId: 'u_anh',
+        assigneeId: 3,
         dueDate: '2026-10-17',
         confirmed: false,
         memberReady: false,
       },
       {
-        id: 'ng-2',
+        id: 2,
         title: 'Write the Discord crawler cursor pagination spec',
-        assigneeId: 'u_tam',
+        assigneeId: 5,
         dueDate: '2026-10-19',
         confirmed: true,
         memberReady: false,
@@ -169,41 +178,41 @@ export const AFTER_NEW_MESSAGES: ScenarioState = {
   unresolvedIssues: ['Monitor Discord bot webhook connection stability across network reconnects.'],
   deadlines: [
     {
-      id: 'ng-a1',
+      id: 1,
       title: 'Finish prototype review (3-hour extension granted)',
-      assigneeId: 'u_anh',
+      assigneeId: 3,
       dueDate: '2026-10-17',
       confirmed: true,
       memberReady: false,
     },
     {
-      id: 'ng-a2',
+      id: 2,
       title: 'Close TASK-102-R1 interview rework',
-      assigneeId: 'u_phat',
+      assigneeId: 2,
       dueDate: '2026-10-17',
       confirmed: true,
       memberReady: true,
     },
     {
-      id: 'ng-a3',
+      id: 3,
       title: 'Ship crawler cursor pagination with backoff',
-      assigneeId: 'u_tam',
+      assigneeId: 5,
       dueDate: '2026-10-18',
       confirmed: true,
       memberReady: false,
     },
     {
-      id: 'ng-a4',
+      id: 4,
       title: 'Test the Discord bot webhook across network reconnects',
-      assigneeId: 'u_hau',
+      assigneeId: 2,
       dueDate: '2026-10-21',
       confirmed: false,
       memberReady: false,
     },
     {
-      id: 'ng-a5',
+      id: 5,
       title: 'Lock Sprint 1 scope on the task board',
-      assigneeId: 'u_chuong',
+      assigneeId: 4,
       dueDate: null,
       confirmed: false,
       memberReady: false,
@@ -223,14 +232,27 @@ export const DEMO_SCRIPTS: Array<{ value: ScenarioScript; label: string; hint: s
     hint: 'Scenario 5, flow B: new messages summarized by Gemini Flash',
   },
   {
+    value: 'few_messages',
+    label: 'Below threshold',
+    hint: 'Scenario 5, flow C: fewer new messages than the server requires, so the summary is kept',
+  },
+  {
     value: 'over_quota',
     label: 'Gemini over quota',
     hint: 'Scenario 5, alternative flow: Gemini is over its quota, so nothing changes until it resets',
+  },
+  {
+    value: 'not_connected',
+    label: 'AI not connected',
+    hint: 'Scenario 5, alternative flow: the server has no summary generator wired up yet',
   },
 ];
 
 /** "2026-10-21 14:30" becomes "Oct 21 at 14:30"; anything else ("Just now") is shown as is. */
 export function formatSyncTime(value: string): string {
-  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(value);
-  return match ? `${formatShort(match[1])} at ${match[2]}` : value;
+  // `formatShort` only slices the ISO date, so build the "Oct 21" form here.
+  const match = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(value);
+  if (!match) return value;
+  const [, month, day, time] = match;
+  return `${monthName(Number(month) - 1).slice(0, 3)} ${Number(day)} at ${time}`;
 }

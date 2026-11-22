@@ -8,7 +8,7 @@ import type {
   ProjectId,
   Role,
 } from '@/types';
-import { fail, respond } from './client';
+import { apiRoot as API_URL, fail, respond } from './client';
 import axios from 'axios';
 import type { ProjectMember, Tone } from '@/types';
 
@@ -19,7 +19,7 @@ function getRandomTone(): Tone {
   return TONES[randomIndex];
 }
 
-const API_URL = 'http://localhost:8000/api';
+
 
 const CRAWL_COUNTS: Record<CrawlRequest['window'], number> = { '7d': 148, '24h': 36, all: 412 };
 
@@ -40,13 +40,20 @@ export async function listProjects(user_id: number): Promise<Project[]> {
 
 export async function listMembers(user_id: number, project_id: number): Promise<Member[]> {
   const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/members`);
-  const refined_members = response.data.map((member: any) => ({
-    id: member.user_id,
-    name: member.username,
-    fullName: member.fullname,
-    initials: "",
-    avatarColor: "",
-  }));
+  const refined_members = response.data.map((member: {
+    user_id: number; username: string; fullname: string | null;
+  }) => {
+    const name = member.fullname || member.username;
+    const initials = name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
+    const colors = ['#183153', '#4361ee', '#7c3aed', '#077c71', '#9b4a0b'];
+    return {
+      id: member.user_id,
+      name: member.username,
+      fullName: name,
+      initials: initials || '?',
+      avatarColor: colors[member.user_id % colors.length],
+    };
+  });
   return refined_members;
 }
 
@@ -108,7 +115,8 @@ export async function addDiscordBot(type: string, serverId: string): Promise<any
 }
 
 export async function discordMembers(type: string, serverId: string): Promise<any> {
-  if (type === 'discord') {    const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
+  if (type === 'discord') {
+    const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
     return response.data.members;
   }
 }
@@ -137,22 +145,19 @@ export async function addProject(
   platform: string,
   members: ProjectMember[]
 ): Promise<any> {
-  try {
-    const response = await axios.post(
-      `${API_URL}/add-project`,
-      { members },
-      {
-        params: {
-          name,
-          server_id,
-          platform,
-        },
-      }
-    );
-    return response.data;
-  } catch (error) {
-    console.error('addProject error:', error);
-    return undefined;
+  const response = await axios.post(
+    `${API_URL}/add-project`,
+    { members },
+    {
+      params: {
+        name,
+        server_id,
+        platform,
+      },
+    }
+  );
+  if (!response.data.success) {
+    return fail(response.data.message || 'Failed to add project.');
   }
 }
 

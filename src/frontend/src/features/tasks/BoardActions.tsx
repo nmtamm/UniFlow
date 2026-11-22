@@ -1,61 +1,92 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Button } from '@/components/ui';
-import { useRole } from '@/hooks/useRole';
-import { useToast } from '@/hooks/useToast';
+import { personalTaskEnabled } from '@/services/api/tasks';
+import type { Task, Member } from '@/types';
 import { NewTaskModal } from './NewTaskModal';
-import { useSprintState, useTaskActions } from './useBoard';
+import { TaskAssignmentModal } from './TaskAssignmentModal';
+import type { BoardProject } from './useBoard';
 
-/** Manager only: first run creates sprints, later runs only place new tasks. */
-export function AutoOrderSprintButton() {
-  const { data: sprintState } = useSprintState();
-  const { autoOrderSprints } = useTaskActions();
-  const showToast = useToast();
-  const initialized = sprintState?.initialized ?? false;
-
-  const run = () =>
-    autoOrderSprints.mutate(undefined, {
-      onSuccess: (result) => {
-        if (result.mode === 'initial') {
-          showToast(
-            'Initial sprint creation complete! All project tasks organized into Sprint 1 & Sprint 2.',
-            'success',
-          );
-        } else if (result.mode === 'incremental') {
-          showToast(
-            `Assigned ${result.assignedCount} newly added task(s) to ${result.sprint} without reordering existing sprint tasks.`,
-            'success',
-          );
-        } else {
-          showToast(
-            'All project tasks already have a sprint. Add a new project task first.',
-            'info',
-          );
-        }
-      },
-    });
-
+export function TaskAssignmentButton({
+  projects,
+  isAll,
+  tasks,
+  memberId,
+  loading,
+}: {
+  projects: BoardProject[];
+  isAll: boolean;
+  tasks: Task[];
+  memberId: number;
+  loading: boolean;
+}) {
+  const [open, setOpen] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
   return (
-    <Button
-      variant="ghost"
-      icon="layers"
-      onClick={run}
-      disabled={autoOrderSprints.isPending}
-      title="First run creates sprints; later runs only assign new tasks"
-    >
-      {initialized ? 'Assign new tasks to sprint' : 'Auto-order into sprint'}
-    </Button>
+    <>
+      <Button
+        ref={trigger}
+        variant="ghost"
+        icon="layers"
+        disabled={loading}
+        onClick={() => setOpen(true)}
+      >
+        Assign tasks
+      </Button>
+      {open && projects.length > 0 && (
+        <TaskAssignmentModal
+          projects={projects}
+          isAll={isAll}
+          tasks={tasks}
+          memberId={memberId}
+          onClose={() => {
+            setOpen(false);
+            trigger.current?.focus();
+          }}
+        />
+      )}
+    </>
   );
 }
 
-export function NewTaskButton() {
-  const { isManager } = useRole();
+export function NewTaskButton({
+  projects,
+  isAll,
+  isManager,
+  member,
+  tasks,
+  loading,
+}: {
+  projects: BoardProject[];
+  isAll: boolean;
+  isManager: boolean;
+  member: Member;
+  tasks: Task[];
+  loading: boolean;
+}) {
   const [open, setOpen] = useState(false);
+  const personalEnabled = personalTaskEnabled();
   return (
     <>
-      <Button variant="primary" icon="plus" onClick={() => setOpen(true)}>
-        {isManager ? 'New project task' : 'New personal task'}
+      <Button
+        variant="primary"
+        icon="plus"
+        iconSize={16}
+        disabled={loading}
+        onClick={() => setOpen(true)}
+      >
+        Create task
       </Button>
-      {open && <NewTaskModal onClose={() => setOpen(false)} />}
+      {open && (
+        <NewTaskModal
+          projects={projects}
+          isAll={isAll}
+          isManager={isManager}
+          personalEnabled={personalEnabled}
+          member={member}
+          tasks={tasks}
+          onClose={() => setOpen(false)}
+        />
+      )}
     </>
   );
 }

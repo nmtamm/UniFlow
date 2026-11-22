@@ -1,11 +1,9 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
+import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { api, queryKeys, type SendFeedbackInput } from '@/services/api';
-import { type InboxFilter, isManagerOf, visibleInbox } from './logic';
-import { useMarkAllRead, useNotifications } from './useNotifications';
-import type { Task } from '@/types';
+import { taskBoardContractEnabled } from '@/services/api/tasks';
+import { isManagerRole, visibleInbox, type InboxFilter } from './logic';
 
 function useSignedInId(): number {
   const { session } = useSession();
@@ -14,28 +12,32 @@ function useSignedInId(): number {
 }
 
 export function useProjectRoles(user_id: number, project_id: number) {
-  return useQuery({ queryKey: queryKeys.projectRoles, queryFn: () => api.projects.getProjectRole(user_id, project_id) });
+  return useQuery({
+    queryKey: [...queryKeys.projectRoles, user_id, project_id],
+    queryFn: () => api.projects.getProjectRole(user_id, project_id),
+    enabled: project_id > 0,
+  });
 }
 
 /** Cards for the signed-in person in the current project scope. */
 export function useInbox(filter: InboxFilter = 'all') {
   const memberId = useSignedInId();
-  const session = useSession();
-  const user_id = session?.session?.member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-  const { projectIds, scope } = useProjectScope(user_id);
-  const { data: roles } = useProjectRoles(user_id, Number(scope));
+  const { projectIds } = useProjectScope(memberId);
+  const roles = useQueries({
+    queries: projectIds.map((projectId) => ({
+      queryKey: [...queryKeys.projectRoles, memberId, projectId],
+      queryFn: () => api.projects.getProjectRole(memberId, projectId),
+    })),
+  });
   const query = useQuery({
     queryKey: [...queryKeys.inbox, memberId],
     queryFn: () => api.inbox.listInbox(memberId),
   });
-  const items = useMemo(
-    () => visibleInbox(query.data ?? [], { memberId, projectIds, roles }, filter),
-    [query.data, memberId, projectIds, roles, filter],
+  const managedProjects = new Set(
+    projectIds.filter((_, index) => isManagerRole(roles[index]?.data)),
   );
-  const managesAny = projectIds.some((id) => isManagerOf(roles, id, memberId));
+  const items = visibleInbox(query.data ?? [], { memberId, projectIds, managedProjects }, filter);
+  const managesAny = managedProjects.size > 0;
   return { ...query, items, managesAny };
 }
 
@@ -43,26 +45,34 @@ export function useInboxUnreadCount(): number {
   return useInbox().items.filter((item) => item.unread).length;
 }
 
-export function useTaskFeedbackList() {
-  const session = useSession();
-  const user_id = session?.session?.member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-  return useQuery({ queryKey: queryKeys.taskFeedback, queryFn: () => api.inbox.listTaskFeedback(user_id) });
-}
-
-export function useTaskDetail(taskId: number) {
-  const session = useSession();
-  const user_id = session?.session?.member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-  const { scope } = useProjectScope(user_id);
+export function useTaskDetail(taskId: number, projectId?: number) {
+  const memberId = useSignedInId();
+  const { activeProject, projects, isLoading } = useProjectScope(memberId);
+  const resolvedProjectId =
+    projectId ?? (taskBoardContractEnabled() ? undefined : activeProject?.id);
 
   return useQuery({
-    queryKey: queryKeys.taskDetail(taskId),
-    queryFn: () => api.inbox.getTaskDetail(user_id, Number(scope), taskId),
+    queryKey: [...queryKeys.taskDetail(taskId), memberId, resolvedProjectId],
+    queryFn: async () => {
+      if (
+        !taskBoardContractEnabled() &&
+        resolvedProjectId !== undefined &&
+        !projects.some(({ id }) => id === resolvedProjectId)
+      ) {
+        throw new Error('This project is unavailable in your workspace.');
+      }
+      const scope =
+        resolvedProjectId === undefined
+          ? undefined
+          : { userId: memberId, projectId: resolvedProjectId };
+      const detail = await api.inbox.getTaskDetail(taskId, scope);
+      if (resolvedProjectId !== undefined && detail.task.projectId !== resolvedProjectId) {
+        throw new Error('This task does not belong to the selected project.');
+      }
+      return detail;
+    },
+    enabled:
+      Number.isSafeInteger(taskId) && taskId > 0 && (taskBoardContractEnabled() || !isLoading),
     retry: false,
   });
 }
@@ -74,103 +84,50 @@ export function useInboxMutation<TInput, TResult>(fn: (input: TInput) => Promise
     mutationFn: fn,
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
     },
   });
 }
 
-
-export function useInboxActions() {
+export function useInboxActions(projectId: number) {
   const memberId = useSignedInId();
-  const session = useSession();
-  const user_id = session?.session?.member.id;
+  type FeedbackAction = Parameters<typeof api.inbox.answerFeedback>[0];
+  type FeedbackTarget = Pick<FeedbackAction, 'taskId' | 'feedbackId' | 'note'>;
 
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-
-  const { scope } = useProjectScope(user_id);
-  const projectId = Number(scope);
-
-  // Declare mutations independently
-  const markRead = useInboxMutation((ids: number[]) =>
-    api.inbox.markInboxRead(user_id, Number(scope), ids)
-  );
-
+  const markRead = useInboxMutation(() => api.inbox.markInboxRead(memberId, projectId));
   const accept = useInboxMutation((taskId: number) =>
-    api.inbox.acceptTask(user_id, projectId, taskId)
+    api.tasks.acceptBoardTask(taskId, { userId: memberId, projectId }),
   );
-
-  const sendFeedback = useInboxMutation(
-    (input: Omit<SendFeedbackInput, 'fromId'>) =>
-      api.inbox.sendTaskFeedback(user_id, projectId, {
-        ...input,
-        fromId: memberId,
-      })
+  const sendFeedback = useInboxMutation((input: SendFeedbackInput) =>
+    api.inbox.sendTaskFeedback(input),
   );
-
+  const reply = useInboxMutation((input: FeedbackTarget) =>
+    api.inbox.answerFeedback({ ...input, action: 'reply' }),
+  );
+  const reject = useInboxMutation((input: FeedbackTarget) =>
+    api.inbox.answerFeedback({ ...input, action: 'reject' }),
+  );
   const resend = useInboxMutation(
-    (v: {
-      feedbackId: number;
-      taskId: number;
-      title: string;
-      description: string;
-      assigneeId: number;
-      purpose_id: number;
-      sprint_id: number;
-      dueDate: string;
-      note: string;
-    }) =>
-      api.inbox.resendTask(
-        v.feedbackId,
-        memberId,
-        {
-          title: v.title,
-          description: v.description,
-          assigneeId: v.assigneeId,
-          purpose_id: v.purpose_id,
-          sprint_id: v.sprint_id,
-          dueDate: v.dueDate,
-          note: v.note,
-        },
-        projectId,
-        v.taskId
-      )
+    (input: FeedbackTarget & NonNullable<FeedbackAction['changes']>) => {
+      const { taskId, feedbackId, note, ...changes } = input;
+      return api.inbox.answerFeedback({ taskId, feedbackId, note, action: 'resend', changes });
+    },
   );
-
-  const reject = useInboxMutation(
-    (v: {
-      feedbackId: number;
-      taskId: number;
-      note: string;
-    }) =>
-      api.inbox.rejectFeedback(
-        v.feedbackId,
-        memberId,
-        v.note,
-        projectId,
-        v.taskId
-      )
-  );
-
-  return {
-    markRead,
-    accept,
-    sendFeedback,
-    resend,
-    reject,
-  };
+  return { markRead, accept, sendFeedback, reply, resend, reject };
 }
-
 
 /** Marks every visible unread card as read. */
 export function useMarkInboxAllRead() {
+  const memberId = useSignedInId();
   const { items } = useInbox();
-  const { markRead } = useInboxActions();
-  const unread = items.filter((item) => item.unread).map((item) => item.id);
-  return {
-    run: () => markRead.mutateAsync(unread),
-    unread: unread.length,
-  };
+  const unread = items.filter((item) => item.unread);
+  const mark = useInboxMutation(async () => {
+    const projects = new Set(unread.map((item) => item.projectId));
+    await Promise.all(
+      [...projects].map((projectId) => api.inbox.markInboxRead(memberId, projectId)),
+    );
+  });
+  return { run: () => mark.mutateAsync(), unread: unread.length };
 }

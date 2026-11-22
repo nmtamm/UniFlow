@@ -1,27 +1,23 @@
 import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useMemo } from 'react';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { api, mutationKeys, queryKeys, type Scenario6Key } from '@/services/api';
 import type { ExtractedTask } from '@/types';
-import { pendingCount, visibleExtractedTasks } from './logic';
+import { pendingCount } from './logic';
 
 export function useVisibleExtractedTasks() {
-  const { role, member } = useRole();
+  const { isManager, member } = useRole();
   const user_id = member.id;
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { projectIds, scope } = useProjectScope(user_id);
+  const { scope } = useProjectScope(user_id);
   const query = useQuery({
-    queryKey: queryKeys.extractedTasks,
+    queryKey: [...queryKeys.extractedTasks, user_id, scope],
     queryFn: () => api.extraction.listExtractedTasks(user_id, Number(scope)),
+    enabled: isManager && Number(scope) > 0,
   });
-  const tasks = useMemo(
-    () => visibleExtractedTasks(query.data ?? [], { role, memberId: member.id, projectIds }),
-    [query.data, role, member.id, projectIds],
-  );
-  return { ...query, tasks };
+  return { ...query, tasks: isManager ? (query.data ?? []) : [] };
 }
 
 /** Count for the "Task extraction" nav badge. */
@@ -40,11 +36,12 @@ export function useExtractionMutation<TInput, TResult>(fn: (input: TInput) => Pr
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: fn,
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       // Confirming a task sends its assignee a notification.
       queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
     },
   });
 }
@@ -64,22 +61,30 @@ export function useExtractedTaskActions() {
         description?: string;
         assigneeId?: number | null;
         dueDate?: string | null;
+        purpose_id?: number | null;
+        sprint_id?: number | null;
       }) => api.extraction.updateExtractedTask(v.id, v, Number(scope), user_id),
     ),
     setAssignee: useExtractionMutation((v: { id: number; assigneeid: number }) =>
-      api.extraction.setExtractedAssignee(v.id, v.assigneeid, Number(scope)),
+      api.extraction.updateExtractedTask(
+        v.id,
+        { assigneeId: v.assigneeid },
+        Number(scope),
+        user_id,
+      ),
     ),
     setDueDate: useExtractionMutation((v: { id: number; dueDate: string | null }) =>
-      api.extraction.setExtractedDueDate(user_id, v.id, v.dueDate, Number(scope)),
+      api.extraction.updateExtractedTask(v.id, { dueDate: v.dueDate }, Number(scope), user_id),
     ),
-    discardTask: useExtractionMutation((id: number) => api.extraction.discardExtractedTask(user_id, Number(scope), id)),
+    discardTask: useExtractionMutation((id: number) =>
+      api.extraction.discardExtractedTask(user_id, Number(scope), id),
+    ),
     setConfirmed: useExtractionMutation((task: ExtractedTask) =>
-      api.extraction.setExtractedConfirmed(user_id, task.id, !task.confirmed, Number(scope)),
+      api.extraction.setExtractedConfirmed(user_id, task.id, task.projectId),
     ),
-    setReady: useExtractionMutation((task: ExtractedTask) =>
-      api.extraction.setMemberReady(user_id, task.id, !task.memberReady, Number(scope)),
+    confirmAll: useExtractionMutation(() =>
+      api.extraction.confirmAllExtracted(user_id, Number(scope)),
     ),
-    confirmAll: useExtractionMutation(api.extraction.confirmAllExtracted),
     setScenario: useExtractionMutation((scenario: Scenario6Key) =>
       api.extraction.setScenario6Preset(scenario),
     ),

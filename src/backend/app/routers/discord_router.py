@@ -54,9 +54,16 @@ def discord_addbot_callback(request: Request):
 def delete_temp_servers(user_id: int):
     try:
         # Call the service function to delete temporary servers for the user
-
-        delete_temp_discord_servers(user_id)
-        return {"message": "Temporary Discord servers deleted successfully."}
+        success = delete_temp_discord_servers(user_id)
+        if not success:
+            raise HTTPException(
+                status_code=404,
+                detail=f"No temporary Discord servers found for user_id {user_id}.",
+            )
+        return {
+            "success": True,
+            "message": "Temporary Discord servers deleted successfully.",
+        }
     except Exception as e:
         logging.error(f"Error deleting temporary Discord servers: {e}")
         raise HTTPException(

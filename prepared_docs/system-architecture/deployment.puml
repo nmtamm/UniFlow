@@ -1,0 +1,80 @@
+@startuml
+!include <C4/C4_Container>
+hide stereotype
+
+LAYOUT_TOP_DOWN()
+
+UpdateBoundaryStyle("system", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC")
+
+UpdateElementStyle("container", $bgColor="#FFFFFF", $fontColor="#0066CC", $borderColor="#0066CC", $shape=RoundedBoxShape(),$borderThickness=1.2)
+
+UpdateElementStyle("external_system", $bgColor="#FFFFFF", $fontColor="#E67E00", $borderColor="#E67E00", $shape=RoundedBoxShape())
+
+<style>
+rectangle {
+    BackgroundColor #FFFFFF
+    LineColor #000000
+    .Blue {
+        LineColor #0066CC
+        LineStyle 5-5
+        LineThickness 1.2
+        BackgroundColor transparent
+    }
+}
+</style>
+
+System_Boundary(uniflow_boundary, "UniFlow System"){
+Boundary(backblaze, "Backblaze B2") {
+    ContainerDb(storage, "Object Storage","Backblaze B2","Stores uploaded files and objects.")
+}
+
+Boundary(database_server, "Remote Database Server") {
+    ContainerDb(db, "SQL Server","Microsoft SQL Server","Stores application data and user information.")
+}
+
+Container(tailscale, "Tailscale","Host network service","Provides private connectivity between the application and database servers.")
+
+
+
+Boundary(app_server, "Application Server") {
+    Boundary(telegram_bot_runtime, "Docker Runtime") {
+        Container(telegram_bot, "Telegram Bot Server","Python, FastAPI","Receives frequent Telegram updates and calls backend services.")
+    }
+    Boundary(backend_docker_runtime, "Docker Runtime") {
+        Container(backend, "Backend","Python, FastAPI","Provides task management services and REST APIs.")
+    }
+    
+}
+
+Boundary(browser_device, "User Device") {
+    Container(spa, "Single-Page Application","React, TypeScript","Runs in the user's browser.")
+}
+
+' Lay_L(tailscale, backblaze)
+' Lay_R(tailscale, db)
+
+' ' 3. Relationships
+Rel_R(spa, backend, "Calls REST APIs", "JSON / HTTPS")
+Rel_L(telegram_bot, backend, "Call Rest APIs", "JSON / HTTPS")
+
+Rel_L(tailscale, db, "Connects through Tailscale", "TDS / TCP")
+
+' ' Push tailscale and db to the northeast / right
+Rel(backend, tailscale, "Uses private network route", "Tailscale")
+Rel(telegram_bot, tailscale, "Uses private network route", "Tailscale")
+
+' ' Push storage (Backblaze B2) to the southeast / right
+Rel(backend, storage, "Uploads or downloads files", "S3-compatible API / HTTPS")
+Rel(telegram_bot, storage, "Uploads files", "S3-compatible API / HTTPS")
+}
+
+System_Ext(discord, "Discord", "An external chat platform used for team communication.","")
+System_Ext(telegram, "Telegram", "An external chat platform used for team communication.","")
+System_Ext(llm, "LLM Providers", "Cloud and local AI models")
+
+BiRel_D(discord, backend, "Chat events &\nnotifications", "WSS / HTTPS", $tags="dashed_line")
+BiRel_D(telegram, backend, "Chat events &\nnotifications", "WSS / HTTPS", $tags="dashed_line")
+BiRel_D(telegram, telegram_bot, "Sends events &\ngets alerts", "WSS / HTTPS", $tags="dashed_line")
+Rel_U(backend, llm, "Sends prompts", "HTTPS", $tags="dashed_line")
+
+@enduml

@@ -1,0 +1,73 @@
+import type { TaskStatus } from '@/types';
+
+/** Direct payload received from backend for a task */
+export interface TaskResponse {
+  id: number;
+  project_id: number;
+  title: string;
+  description: string | null;
+  user_id: number | null;
+  status: TaskStatus;
+  due_date: string | null;
+  personal: boolean | null;
+  assigned_time: string | null;
+  sprint_id: number | null;
+  purpose_id: number | null;
+  parent_task_id?: number | null;
+  attachments: string[];
+}
+
+export type CreatedTaskReceipt = Pick<
+  TaskResponse,
+  'id' | 'project_id' | 'user_id' | 'status' | 'personal'
+>;
+
+/** Unified payload for creating any task (official or personal) */
+export interface CreateTaskInput {
+  projectId: number;
+  title: string;
+  description?: string;
+  assigneeId: number;
+  dueDate: string;
+  personal?: boolean;
+  parentId?: number | null;
+  sprintId?: number | null;
+  purposeId?: number | null;
+  resources?: string[];
+  files?: File[];
+}
+
+export interface SprintProposalDraft {
+  sprints: Array<{
+    sprint_key: string;
+    sprint_id: number | null;
+    name: string;
+    start_date: string;
+    end_date: string;
+  }>;
+  assignments: Array<{ task_id: number; sprint_key: string | null }>;
+}
+
+export interface SprintProposal extends SprintProposalDraft {
+  proposal_id: string;
+}
+
+export interface PurposeProposalDraft {
+  purposes: Array<{ purpose_key: string; purpose_id: number | null; description: string }>;
+  assignments: Array<{ task_id: number; purpose_key: string | null }>;
+}
+
+export interface PurposeProposal extends PurposeProposalDraft {
+  proposal_id: string;
+}
+
+export interface ProjectTaskScope {
+  userId: number;
+  projectId: number;
+}
+
+export interface TaskResource {
+  id: number;
+  task_id: number;
+  link: string;
+}

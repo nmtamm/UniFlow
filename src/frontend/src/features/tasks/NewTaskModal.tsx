@@ -1,640 +1,553 @@
-import { useCallback, useMemo, useState, type FormEvent } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
-import { Button, Icon, Tag } from '@/components/ui';
-import { useProjectScope } from '@/hooks/useProjectScope';
-import { useRole } from '@/hooks/useRole';
+import { Button, Icon } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
-import { useMemberLookup, useMembers } from '@/hooks/useWorkspace';
-import { api, queryKeys } from '@/services/api';
-import type { ProjectId } from '@/types';
-import { cn } from '@/utils/cn';
+import { api } from '@/services/api';
+import { deadlineWithOffset } from '@/services/api/inbox';
+import { isTaskConflict } from '@/services/api/tasks';
+import type { Member, Task } from '@/types';
 import { today } from '@/utils/date';
-import { useTaskActions, useTasks } from './useBoard';
+import { useBoardRefresh, useCreateTask, type BoardProject } from './useBoard';
+import { useBoardRequest } from './useBoardRequest';
+import './taskCreation.css';
 
-interface NewTaskModalProps {
-  onClose: () => void;
+function defaultAssignee(members: Member[], memberId: number) {
+  return members.find(({ id }) => id === memberId)?.id ?? members[0]?.id ?? 0;
 }
 
-/**
- * Redesigned Task Creation Modal conforming to:
- * - Architecture Scenario 7: Manual Task Creation & Assignment
- * - Use Case 2.7: Manual Task Assignment (Manager flow + Alternative 2 non-manager authorization guard)
- * - Use Case 2.8: Personal Task Creation (Member self-tracking flow)
- * - UI/UX Pro Max guidelines (Claymorphic design system, tactile controls, WCAG AA contrast, SVG icons)
- */
-export function NewTaskModal({ onClose }: NewTaskModalProps) {
-  const { isManager, member, role } = useRole();
-  const user_id = member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-  const { activeProject, projects, isAll, scope } = useProjectScope(user_id);
-  const memberOf = useMemberLookup();
-  const showToast = useToast();
-  const { create } = useTaskActions();
-  const { data: allTasks = [] } = useTasks(user_id, Number(scope));
+interface AttachedFileItem {
+  id: string;
+  file: File;
+  name: string;
+  size: string;
+}
 
-  const { data: projectRole } = useQuery({
-    queryKey: queryKeys.projectRoles,
-    queryFn: () => api.projects.getProjectRole(user_id, Number(scope)), // Make sure () is included to invoke it
-  });
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
 
-  const { data: allMembers = [] } = useMembers();
-  const { data: projectMembers } = useQuery({
-    queryKey: queryKeys.projectMembers,
-    queryFn: () => api.projects.listProjectMembers(user_id, Number(scope)),
-  });
+export function NewTaskModal({
+  projects,
+  isAll,
+  isManager,
+  personalEnabled,
+  member,
+  tasks,
+  onClose,
+}: {
+  projects: BoardProject[];
+  isAll: boolean;
+  isManager: boolean;
+  personalEnabled: boolean;
+  member: Member;
+  tasks: Task[];
+  onClose: () => void;
+}) {
+  const formId = useId();
+  // Manager defaults to unchecked (Official), Non-manager always checked (Personal) and cannot uncheck
+  const [personal, setPersonal] = useState(!isManager);
 
-  // Selected project state
-  const [projectId, setProjectId] = useState<ProjectId>(
-    activeProject?.id ?? projects[0]?.id ?? 'CS300_Project',
-  );
-  const targetProject = projects.find((p) => p.id === projectId) ?? projects[0];
+  // Managed projects preferred if manager, otherwise all member projects
+  const managed = projects.filter(({ role }) => role === 'manager');
+  const availableProjects = isManager && managed.length > 0 ? managed : projects;
+  const [projectId, setProjectId] = useState(availableProjects[0]?.project.id ?? projects[0]?.project.id ?? 0);
+  const target = projects.find(({ project }) => project.id === projectId) ?? projects[0];
 
-  // Specific role authorization check for the targeted project (Scenario 7 / UC 2.7 Alternative 2)
-  const isManagerOf = useCallback(
-    (id: ProjectId) => {
-      if (projectRole) {
-        return projectRole === 'manager';
-      }
-      return isAll ? isManager : role === 'manager';
-    },
-    [projectRole, isAll, isManager, role],
-  );
-  const isManagerOfTarget = useMemo(() => isManagerOf(projectId), [isManagerOf, projectId]);
+  const [assigneeId, setAssigneeId] = useState(defaultAssignee(target?.members ?? [], member.id));
+  const [purposeId, setPurposeId] = useState(target?.purposes[0]?.id ?? 0);
+  const [sprintId, setSprintId] = useState(0);
+  const [parentId, setParentId] = useState(0);
+  const [dueDate, setDueDate] = useState(today);
+  const [resources, setResources] = useState<string[]>([]);
+  const [link, setLink] = useState('');
+  const [invalidLink, setInvalidLink] = useState('');
+  const [resourceType, setResourceType] = useState<'link' | 'file'>('link');
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const linkInputRef = useRef<HTMLInputElement>(null);
 
-  // Mode: Manager defaults to project deliverable (UC 2.7); Member defaults to personal task (UC 2.8)
-  const [mode, setMode] = useState<'project' | 'personal'>(
-    isManagerOfTarget ? 'project' : 'personal',
-  );
-
-  // Form Fields
+  // Shared title and description across Personal / Official modes
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
-  const [assigneeId, setAssigneeId] = useState(member.id);
-  const purposes = targetProject?.purposes ?? [];
-  const [purpose, setPurpose] = useState(purposes[0] ?? 'UI/UX & Frontend');
-  const [dueDate, setDueDate] = useState(today());
-  const [sprint, setSprint] = useState<string>('NONE');
-  const [parentId, setParentId] = useState<string>('NONE');
 
-  // Attached Resources (Resource.link - UC 2.7 step 2)
-  const [resources, setResources] = useState<string[]>([]);
-  const [customResourceUrl, setCustomResourceUrl] = useState('');
-  const [resourceInputError, setResourceInputError] = useState('');
+  const createTaskMutation = useCreateTask();
+  const taskRequest = useBoardRequest('The server could not create the task. Try again.');
+  const refresh = useBoardRefresh(member.id);
+  const showToast = useToast();
+  const busy = taskRequest.busy || createTaskMutation.isPending;
+  const error = taskRequest.error;
+  const errorRef = useRef<HTMLParagraphElement>(null);
 
-  // Target project members for assignee delegation
-  const targetProjectMembers = useMemo(() => {
-    if (!projectMembers || !projectId) return allMembers;
-    const memberIds = new Set(projectMembers[projectId] ?? []);
-    const filtered = allMembers.filter((m) => memberIds.has(m.id));
-    return filtered.length > 0 ? filtered : allMembers;
-  }, [allMembers, projectMembers, projectId]);
+  useEffect(() => {
+    if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
+  }, [error]);
 
-  // Sprints and parent tasks
-  const projectTasks = allTasks.filter((t) => !t.isPersonal && t.projectId === projectId);
+  const canSubmit = Boolean(
+    title.trim() &&
+    target &&
+    dueDate &&
+    (personal
+      ? true
+      : target.members.some(({ id }) => id === assigneeId)),
+  );
 
-  // Alternative 2 Guard: Non-manager attempts to author/assign project tasks
-  const isUnauthorizedProjectMode = mode === 'project' && !isManagerOfTarget;
-
-  const handleProjectChange = (newProjectId: ProjectId) => {
-    setProjectId(newProjectId);
-    // Only managers of a project can create its deliverables, so others fall back to a personal task
-    if (!isManagerOf(newProjectId)) setMode('personal');
-    const newProj = projects.find((p) => p.id === newProjectId);
-    if (newProj && newProj.purposes.length > 0) {
-      setPurpose(newProj.purposes[0]);
-    }
+  const changeProject = (id: number) => {
+    const next = projects.find(({ project }) => project.id === id);
+    if (!next) return;
+    setProjectId(id);
+    setAssigneeId(defaultAssignee(next.members, member.id));
+    setPurposeId(next.purposes[0]?.id ?? 0);
+    setSprintId(0);
+    setParentId(0);
   };
 
-  const handleAddResource = (urlToAdd?: string) => {
-    const raw = (urlToAdd ?? customResourceUrl).trim();
-    if (!raw) return;
-
-    if (raw === 'http://' || raw === 'https://') {
-      setResourceInputError('Please enter a complete URL or reference.');
-      return;
-    }
-
-    let normalized = raw;
+  const addLink = () => {
     try {
-      // First try parsing directly (supports valid schemes like http:, https:, ftp:, obsidian:, etc.)
-      normalized = new URL(raw).toString();
-    } catch {
-      try {
-        // Fall back to prepending https:// for bare domains (e.g. github.com/repo)
-        normalized = new URL(`https://${raw}`).toString();
-      } catch {
-        // Allow non-strict link if user enters custom reference string
-        normalized = raw;
+      const candidate = link.trim();
+      if (!candidate) return;
+      const url = new URL(candidate);
+      if (!['https:', 'http:'].includes(url.protocol) || /\s/.test(candidate)) throw new Error();
+      if (resources.includes(candidate)) {
+        setInvalidLink('This link is already attached.');
+        return;
       }
+      setResources((previous) => [...previous, candidate]);
+      setLink('');
+      setInvalidLink('');
+    } catch {
+      setInvalidLink('Enter a complete HTTP or HTTPS link.');
     }
-
-    if (resources.includes(normalized) || resources.includes(raw)) {
-      setResourceInputError('This resource link is already attached.');
-      return;
-    }
-
-    setResources([...resources, normalized]);
-    setCustomResourceUrl('');
-    setResourceInputError('');
   };
 
-  const handleRemoveResource = (index: number) => {
-    setResources(resources.filter((_, i) => i !== index));
+  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+
+    const newItems: AttachedFileItem[] = Array.from(files).map((f) => ({
+      id: `${f.name}-${f.size}-${Date.now()}-${Math.random()}`,
+      file: f,
+      name: f.name,
+      size: formatFileSize(f.size),
+    }));
+
+    setAttachedFiles((prev) => [...prev, ...newItems]);
+    showToast(`Attached ${newItems.length} file(s) for Backblaze upload.`, 'info');
+    event.target.value = '';
   };
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-
-    if (isUnauthorizedProjectMode) {
-      showToast(
-        'HTTP 403 Forbidden: You are not the manager of this project. Operation aborted.',
-        'warn',
-      );
+    if (busy || !canSubmit || !target) return;
+    if (link.trim()) {
+      setInvalidLink('Add or clear this link before creating the task.');
       return;
     }
 
-    const finalTitle =
-      title.trim() ||
-      (mode === 'project'
-        ? 'Verify Discord rate-limit retry logic'
-        : 'Personal checklist: test edge cases before lab');
+    const projectId = target.project.id;
+    const taskDueDate = deadlineWithOffset(dueDate) ?? new Date().toISOString();
 
-    const finalDescription =
-      description.trim() ||
-      (mode === 'project'
-        ? 'Deliverables conforming to PA0 specification. Ready for sprint execution.'
-        : 'Private tracking item to break down workload.');
+    void taskRequest.run(async () => {
+      try {
+        await createTaskMutation.mutateAsync({
+          projectId,
+          title: title.trim(),
+          description: description.trim(),
+          assigneeId: personal ? member.id : assigneeId,
+          dueDate: taskDueDate,
+          personal,
+          purposeId: purposeId || null,
+          sprintId: sprintId || null,
+          parentId: parentId || null,
+          resources,
+          files: attachedFiles.map((item) => item.file),
+        });
 
-    create.mutate(
-      {
-        projectId,
-        title: finalTitle,
-        description: finalDescription,
-        assigneeId: mode === 'project' ? assigneeId : member.id,
-        purpose: purpose || purposes[0] || 'Other',
-        dueDate,
-        isPersonal: mode === 'personal',
-        sprint: mode === 'project' && sprint !== 'NONE' ? sprint : null,
-        parentId: mode === 'project' && parentId !== 'NONE' ? parentId : null,
-        resources,
-        actorId: member.id,
-      },
-      {
-        onSuccess: ({ task, autoAssigned, requiresConfirmation }) => {
-          const assigneeName = memberOf(task.assigneeId)?.name ?? 'the team';
-          if (mode === 'personal') {
-            showToast(
-              `Created personal task "${task.title}" (excluded from official project metrics).`,
-              'success',
-            );
-          } else if (requiresConfirmation) {
-            showToast(
-              autoAssigned
-                ? `AI auto-assigned "${task.title}" to ${assigneeName}. Sent to their Notifications for confirmation before appearing on board.`
-                : `Created & assigned project task "${task.title}" for ${assigneeName}. Sent to their Notifications for confirmation before appearing on board.`,
-              'info',
-            );
-          } else {
-            showToast(
-              autoAssigned
-                ? `AI auto-assigned "${task.title}" to ${assigneeName} (best fit for ${task.purpose}). Database triggers dispatched assignment notification.`
-                : `Created & assigned project task "${task.title}" for ${assigneeName}. Database triggers dispatched assignment notification.`,
-              'success',
-            );
-          }
-          onClose();
-        },
-        onError: () => {
-          showToast('Failed to create task. Please verify your connection.', 'warn');
-        },
-      },
-    );
+        const fileNotice =
+          attachedFiles.length > 0 ? ` with ${attachedFiles.length} file(s)` : '';
+        showToast(
+          personal
+            ? `Personal task created${fileNotice}.`
+            : `Created "${title.trim()}"${fileNotice}.`,
+          'success',
+        );
+
+        await refresh(projectId);
+        onClose();
+      } catch (err) {
+        if (isTaskConflict(err)) await refresh(projectId);
+        throw err;
+      }
+    });
   };
 
   return (
     <Modal
       open
       onClose={onClose}
+      closeDisabled={busy}
+      className="task-creation"
       icon="plus"
       maxWidth={680}
-      title={
-        isManagerOfTarget
-          ? mode === 'project'
-            ? 'Manual Task Assignment'
-            : 'Personal Task Creation'
-          : mode === 'project'
-            ? 'Project Task Assignment (Restricted)'
-            : 'Create personal tracking task (Member)'
-      }
-      subtitle={
-        isUnauthorizedProjectMode
-          ? undefined
-          : mode === 'project'
-            ? 'Visible to all project members and counted in official project metrics'
-            : 'Private self-tracking task — does not count toward official project task metrics'
-      }
+      title="Create task"
       badge={
-        mode === 'project' ? (
-          <Tag tone="klein">Project Deliverable</Tag>
-        ) : (
-          <Tag tone="purple">Personal Checklist</Tag>
-        )
+        <span className={personal ? 'task-creation-badge personal' : 'task-creation-badge'}>
+          {personal ? 'Personal' : 'Official'}
+        </span>
       }
       footer={
         <>
-          <Button onClick={onClose} variant="ghost" className="cursor-pointer">
+          <Button size="md" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          {!isUnauthorizedProjectMode && (
-            <Button
-              variant="dark"
-              type="submit"
-              form="new-task-form"
-              disabled={create.isPending}
-              className="cursor-pointer"
-            >
-              {create.isPending
-                ? 'Persisting to SQL Server...'
-                : mode === 'project'
-                  ? 'Create & Assign Task'
-                  : 'Add task to board'}
-            </Button>
-          )}
-        </>
-      }
-    >
-      {/* Scope Mode Selector (Segmented Buttons): only managers of the target project can choose
-          Project Deliverable, so non-managers create personal tasks without a choice */}
-      {isManagerOfTarget && (
-        <div
-          role="group"
-          aria-label="Task creation mode"
-          className="bg-surface2/80 p-1 rounded-xl border border-border flex items-center gap-1 shadow-inset"
-        >
-          <button
-            type="button"
-            aria-pressed={mode === 'project'}
-            onClick={() => setMode('project')}
-            className={cn(
-              'flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary',
-              mode === 'project'
-                ? 'bg-clay-card text-primary shadow-card-sm border border-primary/20'
-                : 'text-ink-secondary hover:text-ink hover:bg-clay-card/50',
-            )}
-          >
-            <Icon
-              name="layers"
-              size={13}
-              className={mode === 'project' ? 'text-primary' : 'text-muted'}
-            />
-            <span>Project Deliverable</span>
-            <span className="text-[10px] bg-primary-light text-primary font-mono px-1.5 py-0.2 rounded font-bold">
-              Manager
-            </span>
-          </button>
-
-          <button
-            type="button"
-            aria-pressed={mode === 'personal'}
-            onClick={() => setMode('personal')}
-            className={cn(
-              'flex-1 flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-xs font-semibold transition-all cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-purple',
-              mode === 'personal'
-                ? 'bg-clay-card text-purple shadow-card-sm border border-purple/20'
-                : 'text-ink-secondary hover:text-ink hover:bg-clay-card/50',
-            )}
-          >
-            <Icon
-              name="checkCircle2"
-              size={13}
-              className={mode === 'personal' ? 'text-purple' : 'text-muted'}
-            />
-            <span>Personal Task</span>
-            <span className="text-[10px] bg-purple-light text-purple font-mono px-1.5 py-0.2 rounded font-bold">
-              Private
-            </span>
-          </button>
-        </div>
-      )}
-
-      {/* Alternative 2: Non-Manager Notice (Scenario 7 / UC 2.7) */}
-      {isUnauthorizedProjectMode ? (
-        <div
-          role="alert"
-          className="callout bg-red-light/70 border border-red-border text-red flex items-start gap-3 rounded-xl p-4 shadow-card-sm animate-fadeIn my-4"
-        >
-          <Icon name="shieldAlert" size={18} className="shrink-0 text-red mt-0.5" />
-          <div className="flex-1 text-xs">
-            <strong className="block text-sm font-bold text-red mb-1">Notice</strong>
-            <p className="text-red leading-relaxed mb-3">
-              This feature is only available to manager members.
-            </p>
-            <Button
-              size="xs"
-              variant="red"
-              onClick={() => setMode('personal')}
-              className="font-semibold shadow-sm cursor-pointer"
-            >
-              Switch to Personal Task
-            </Button>
-          </div>
-        </div>
-      ) : (
-        /* Main Authoring Form */
-        <form
-          id="new-task-form"
-          aria-labelledby={mode === 'project' ? 'tab-project' : 'tab-personal'}
-          className="space-y-4"
-          onSubmit={submit}
-        >
-          {/* Section 1: Core Deliverable Specification */}
-          <div className="bg-clay-card p-3.5 rounded-xl border border-border shadow-card-sm space-y-3">
-            <div>
-              <div className="field-row">
-                <label className="field-label text-ink font-bold text-xs" htmlFor="new-task-title">
-                  Task Title <span className="text-red">*</span>
-                </label>
-                <span className="text-[10.5px] font-mono text-muted">{title.length}/100 chars</span>
-              </div>
-              <input
-                id="new-task-title"
-                type="text"
-                maxLength={100}
-                className="w-full text-xs font-semibold placeholder:font-normal placeholder:text-muted"
-                placeholder={
-                  mode === 'project'
-                    ? 'e.g. Implement webhook retry queue for Discord rate limits'
-                    : 'e.g. Personal checklist: test edge cases before lab'
-                }
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                autoFocus
-              />
-            </div>
-
-            <div>
-              <div className="field-row">
-                <label className="field-label text-ink font-bold text-xs" htmlFor="new-task-desc">
-                  Description
-                </label>
-              </div>
-              <textarea
-                id="new-task-desc"
-                rows={3}
-                className="w-full text-xs leading-relaxed placeholder:text-muted"
-                placeholder={
-                  mode === 'project'
-                    ? 'Describe deliverables, acceptance criteria, verification steps, and expected outcome...'
-                    : 'Private notes, breakdown sub-steps, or self-reminders...'
-                }
-                value={description}
-                onChange={(e) => setDescription(e.target.value)}
-              />
-            </div>
-          </div>
-
-          {/* Section 2: Scope, Delegation & Scheduling */}
-          <div className="bg-clay-card p-3.5 rounded-xl border border-border shadow-card-sm">
-            <div className="form-grid-2">
-              {/* Target Project */}
-              <div>
-                <div className="field-row">
-                  <label className="field-label text-xs" htmlFor="new-task-project">
-                    Target Project
-                  </label>
-                </div>
-                <select
-                  id="new-task-project"
-                  className="w-full text-xs"
-                  value={projectId}
-                  disabled={!isAll}
-                  onChange={(e) => handleProjectChange(e.target.value)}
-                >
-                  {projects.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.platform})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Assignee */}
-              <div>
-                <div className="field-row">
-                  <label className="field-label text-xs" htmlFor="new-task-assignee">
-                    Assignee
-                  </label>
-                </div>
-                <select
-                  id="new-task-assignee"
-                  className="w-full text-xs font-medium"
-                  value={mode === 'project' ? assigneeId : member.id}
-                  disabled={!isManagerOfTarget || mode === 'personal'}
-                  onChange={(e) => setAssigneeId(e.target.value)}
-                >
-                  {mode === 'project' && isManagerOfTarget ? (
-                    targetProjectMembers.map((m) => (
-                      <option key={m.id} value={m.id}>
-                        {m.name} ({m.fullName})
-                      </option>
-                    ))
-                  ) : (
-                    <option value={member.id}>{member.name} (You)</option>
-                  )}
-                </select>
-              </div>
-
-              {/* Purpose */}
-              <div>
-                <label className="field-label text-xs" htmlFor="new-task-purpose">
-                  Purpose
-                </label>
-                <select
-                  id="new-task-purpose"
-                  className="w-full text-xs"
-                  value={purpose}
-                  onChange={(e) => setPurpose(e.target.value)}
-                >
-                  {purposes.map((p) => (
-                    <option key={p} value={p}>
-                      {p}
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              {/* Deadline */}
-              <div>
-                <div className="field-row">
-                  <label className="field-label text-xs" htmlFor="new-task-due">
-                    Deadline <span className="text-red">*</span>
-                  </label>
-                </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div className="task-personal-checkbox-wrapper">
+              <label className={`task-personal-checkbox-label ${!isManager ? 'disabled' : ''}`}>
                 <input
-                  id="new-task-due"
-                  type="date"
-                  className="w-full text-xs font-mono font-medium"
-                  value={dueDate}
-                  min={today()}
-                  onChange={(e) => setDueDate(e.target.value)}
-                  required
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* Section 3: Sprint Alignment & Parent Task Hierarchy (Scenario 7) */}
-          {mode === 'project' && (
-            <div className="bg-clay-card p-3.5 rounded-xl border border-border shadow-card-sm">
-              <div className="form-grid-2">
-                {/* Sprint */}
-                <div>
-                  <div className="field-row">
-                    <label className="field-label text-xs" htmlFor="new-task-sprint">
-                      Sprint
-                    </label>
-                  </div>
-                  <select
-                    id="new-task-sprint"
-                    className="w-full text-xs font-medium"
-                    value={sprint}
-                    onChange={(e) => setSprint(e.target.value)}
-                  >
-                    <option value="NONE">Backlog (Unsprinted / Pending auto-order)</option>
-                    <option value="Sprint 1">Sprint 1</option>
-                    <option value="Sprint 2">Sprint 2</option>
-                  </select>
-                </div>
-
-                {/* Subtask / Parent Task Link */}
-                <div>
-                  <div className="field-row">
-                    <label className="field-label text-xs" htmlFor="new-task-parent">
-                      Parent Task (if any)
-                    </label>
-                    {parentId !== 'NONE' && (
-                      <Tag tone="purple" style={{ fontSize: 9 }}>
-                        Subtask Linked
-                      </Tag>
-                    )}
-                  </div>
-                  <select
-                    id="new-task-parent"
-                    className="w-full text-xs font-medium"
-                    value={parentId}
-                    onChange={(e) => setParentId(e.target.value)}
-                  >
-                    <option value="NONE">None (Top-level deliverable)</option>
-                    {projectTasks.map((t) => (
-                      <option key={t.id} value={t.id}>
-                        {t.id}: {t.title.length > 36 ? `${t.title.slice(0, 36)}...` : t.title}
-                      </option>
-                    ))}
-                  </select>
-                </div>
-              </div>
-            </div>
-          )}
-
-          {/* Section 4: Relevant resources and documents */}
-          <div className="bg-clay-card p-3.5 rounded-xl border border-border shadow-card-sm space-y-2.5">
-            <div className="field-row">
-              <div>
-                <label
-                  className="field-label text-xs font-bold text-ink"
-                  htmlFor="new-resource-input"
-                >
-                  Relevant resources and documents
-                </label>
-                <div className="text-[11px] text-muted">
-                  Attach initial embedded documents, specs, Figma files, or Overleaf draft links
-                </div>
-              </div>
-              <span className="text-[10px] font-mono text-primary font-semibold">
-                {resources.length} attached
-              </span>
-            </div>
-
-            {/* Input & Add Button */}
-            <div className="flex items-center gap-2">
-              <div className="relative flex-1">
-                <Icon
-                  name="link"
-                  size={13}
-                  className="absolute left-2.5 top-1/2 -translate-y-1/2 text-muted"
-                />
-                <input
-                  id="new-resource-input"
-                  type="text"
-                  className="w-full text-xs pl-8 placeholder:text-muted2"
-                  placeholder="Paste URL (e.g. https://github.com/hcmus/uniflow/pull/42)"
-                  value={customResourceUrl}
+                  type="checkbox"
+                  checked={personal}
+                  disabled={!isManager || busy}
                   onChange={(e) => {
-                    setCustomResourceUrl(e.target.value);
-                    setResourceInputError('');
-                  }}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter') {
-                      e.preventDefault();
-                      handleAddResource();
+                    if (isManager) {
+                      setPersonal(e.target.checked);
                     }
                   }}
                 />
+                <span>Personal task</span>
+              </label>
+              <div className="task-info-tooltip-wrapper">
+                <button
+                  type="button"
+                  className="task-info-btn"
+                  aria-label="Task type information"
+                  tabIndex={-1}
+                >
+                  <Icon name="info" size={15} />
+                </button>
+                <div className="task-info-tooltip-content" role="tooltip">
+                  <div className="tooltip-item">
+                    <strong>Official:</strong> Logged and evaluated in performance reviews.
+                  </div>
+                  <div className="tooltip-item">
+                    <strong>Personal:</strong> Self-tracked checklist; excluded from performance reviews.
+                  </div>
+                </div>
               </div>
-              <Button
-                type="button"
-                size="sm"
-                variant="ghost"
-                icon="plus"
-                disabled={!customResourceUrl.trim()}
-                onClick={() => handleAddResource()}
-                className="cursor-pointer"
-              >
-                Add Link
-              </Button>
             </div>
 
-            {resourceInputError && (
-              <div className="text-red text-[11px] font-medium">{resourceInputError}</div>
+            <Button
+              size="md"
+              variant="dark"
+              type="submit"
+              form={formId}
+              disabled={busy || !canSubmit}
+            >
+              {busy
+                ? attachedFiles.length > 0
+                  ? 'Creating task & uploading files…'
+                  : 'Creating task…'
+                : 'Create task'}
+            </Button>
+          </div>
+        </>
+      }
+    >
+      <form id={formId} onSubmit={submit} aria-busy={busy}>
+        <fieldset disabled={busy} className="task-creation-fields">
+          <div className="task-creation-section">
+            <label>
+              <span className="field-label">Task title</span>
+              <input
+                type="text"
+                value={title}
+                maxLength={100}
+                placeholder={
+                  'e.g. Compile SAD'
+                }
+                required
+                onChange={(event) => setTitle(event.target.value)}
+              />
+            </label>
+            <label>
+              <span className="field-label">Description</span>
+              <textarea
+                value={description}
+                placeholder={
+                  'e.g. Determine the architecture patterns, draw logical view, C1, C2 diagrams, ...'
+                }
+                rows={3}
+                onChange={(event) => setDescription(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="task-creation-section task-creation-grid">
+            <label>
+              <span className="field-label">Target Project</span>
+              <select
+                value={target?.project.id ?? ''}
+                disabled={!isAll || projects.length === 0}
+                onChange={(event) => changeProject(Number(event.target.value))}
+              >
+                {projects.map(({ project }) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="field-label">Assignee</span>
+              {personal ? (
+                <input type="text" readOnly value={`${member.fullName || member.name} (You)`} />
+              ) : (
+                <select
+                  value={assigneeId || ''}
+                  required
+                  onChange={(event) => setAssigneeId(Number(event.target.value))}
+                >
+                  <option value="">Choose a project member</option>
+                  {target?.members.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.fullName || person.name}
+                    </option>
+                  ))}
+                </select>
+              )}
+            </label>
+            <label>
+              <span className="field-label">Purpose</span>
+              <select
+                value={purposeId}
+                onChange={(event) => setPurposeId(Number(event.target.value))}
+              >
+                <option value={0}>No purpose</option>
+                {target?.purposes.map((purpose) => (
+                  <option key={purpose.id} value={purpose.id}>
+                    {purpose.description}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="field-label">Deadline</span>
+              <input
+                type="date"
+                required={!personal}
+                min={today()}
+                value={dueDate}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+            </label>
+          </div>
+
+          <div className="task-creation-section task-creation-grid">
+            <label>
+              <span className="field-label">Sprint</span>
+              <select
+                value={sprintId}
+                onChange={(event) => setSprintId(Number(event.target.value))}
+              >
+                <option value={0}>Unsprinted</option>
+                {target?.sprints.map((sprint) => (
+                  <option key={sprint.id} value={sprint.id}>
+                    {sprint.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="field-label">Parent Task (if any)</span>
+              <select
+                value={parentId}
+                onChange={(event) => setParentId(Number(event.target.value))}
+              >
+                <option value={0}>None</option>
+                {tasks
+                  .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
+                  .map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
+
+          <div className="task-creation-section">
+            <div className="task-resource-header">
+              <label className="field-label" htmlFor={`${formId}-link`}>
+                Relevant resources and documents
+              </label>
+              <div className="task-resource-actions" role="toolbar" aria-label="Add resources">
+                <button
+                  type="button"
+                  className={`task-resource-icon-btn ${resourceType === 'link' ? 'active' : ''}`}
+                  onClick={() => {
+                    if (link.trim()) {
+                      addLink();
+                    } else {
+                      setResourceType('link');
+                      setInvalidLink('');
+                      setTimeout(() => linkInputRef.current?.focus(), 50);
+                    }
+                  }}
+                  title="Add link"
+                  aria-label="Add link"
+                >
+                  <Icon name="link" size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={`task-resource-icon-btn ${resourceType === 'file' ? 'active' : ''}`}
+                  onClick={() => {
+                    setResourceType('file');
+                    setInvalidLink('');
+                    fileInputRef.current?.click();
+                  }}
+                  title="Attach file"
+                  aria-label="Attach file"
+                >
+                  <Icon name="paperclip" size={15} />
+                </button>
+              </div>
+            </div>
+
+            {resourceType === 'link' ? (
+              <div className="task-resource-link-input-wrapper">
+                <div className="task-creation-link">
+                  <div className="task-resource-input-box">
+                    <Icon name="link" size={14} className="task-resource-leading-icon" />
+                    <input
+                      ref={linkInputRef}
+                      id={`${formId}-link`}
+                      type="text"
+                      value={link}
+                      placeholder="Paste URL (e.g. https://...) and press Enter"
+                      aria-invalid={Boolean(invalidLink)}
+                      aria-describedby={invalidLink ? `${formId}-link-error` : undefined}
+                      onChange={(event) => {
+                        setLink(event.target.value);
+                        setInvalidLink('');
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          addLink();
+                        }
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="task-resource-add-icon-btn"
+                    onClick={addLink}
+                    title="Add URL"
+                    aria-label="Add link"
+                  >
+                    <Icon name="plus" size={15} />
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div
+                className="task-file-dropzone-placeholder"
+                onClick={() => fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                title="Click to browse files (Storage: Backblaze B2)"
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={handleFileSelect}
+                />
+                <div className="task-file-dropzone-inner">
+                  <div className="task-file-dropzone-icon">
+                    <Icon name="fileUp" size={18} />
+                  </div>
+                  <div className="task-file-dropzone-text">
+                    <span className="task-file-primary-text">
+                      <strong>Click to upload files</strong> or drag and drop
+                    </span>
+                    <span className="task-file-sub-text">
+                      Files will be stored on Backblaze B2 (Placeholder ready to connect)
+                    </span>
+                  </div>
+                </div>
+              </div>
             )}
 
-            {/* List of currently attached resources */}
-            {resources.length > 0 && (
-              <div className="space-y-1.5 pt-1">
-                {resources.map((url, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-center justify-between gap-2 p-1.5 px-2.5 rounded-lg bg-surface2/60 border border-border text-xs"
-                  >
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="flex items-center gap-1.5 text-primary hover:underline font-mono text-[11px] truncate flex-1"
-                      title={url}
-                    >
-                      <Icon name="externalLink" size={11} className="shrink-0" />
-                      <span className="truncate">{url}</span>
-                    </a>
+            {invalidLink && (
+              <p id={`${formId}-link-error`} className="form-error" role="alert">
+                {invalidLink}
+              </p>
+            )}
+
+            {/* List of attached resources (both links and files) */}
+            {(resources.length > 0 || attachedFiles.length > 0) && (
+              <div className="flex flex-col gap-1.5 w-full mt-1">
+                {resources.map((resource) => (
+                  <div key={resource} className="task-resource-item">
+                    <div className="task-resource-item-info">
+                      <Icon name="link" size={13} className="shrink-0 text-primary" />
+                      <span className="task-resource-name">{resource}</span>
+                      <span className="task-resource-badge link-badge">Link</span>
+                    </div>
                     <button
                       type="button"
-                      onClick={() => handleRemoveResource(idx)}
-                      className="text-muted hover:text-red transition-colors p-1 cursor-pointer"
-                      title="Remove resource"
-                      aria-label={`Remove resource ${url}`}
+                      className="task-resource-remove-btn"
+                      aria-label={`Remove ${resource}`}
+                      onClick={() =>
+                        setResources((previous) => previous.filter((item) => item !== resource))
+                      }
+                      title="Remove link"
                     >
-                      <Icon name="trash" size={12} />
+                      <Icon name="close" size={13} />
+                    </button>
+                  </div>
+                ))}
+
+                {attachedFiles.map((item) => (
+                  <div key={item.id} className="task-resource-item">
+                    <div className="task-resource-item-info">
+                      <Icon name="paperclip" size={13} className="shrink-0 text-amber-600" />
+                      <span className="task-resource-name">{item.name}</span>
+                      <span className="task-resource-meta">{item.size}</span>
+                      <span className="task-resource-badge b2-badge">Backblaze File</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="task-resource-remove-btn"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={() =>
+                        setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
+                      }
+                      title="Remove file"
+                    >
+                      <Icon name="close" size={13} />
                     </button>
                   </div>
                 ))}
               </div>
             )}
           </div>
-        </form>
-      )}
+        </fieldset>
+        {error && (
+          <p ref={errorRef} className="form-error task-creation-error" role="alert">
+            {error}
+          </p>
+        )}
+      </form>
     </Modal>
   );
 }

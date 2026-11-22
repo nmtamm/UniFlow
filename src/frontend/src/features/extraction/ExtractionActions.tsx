@@ -70,7 +70,7 @@ export function ExtractTasksButton() {
       console.error('Task extraction failed:', error);
 
       showToast(
-        'Failed to extract tasks. Please try again.',
+        'Task extraction failed. Please try again later.',
         'error',
       );
 

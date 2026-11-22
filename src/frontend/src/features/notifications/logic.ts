@@ -1,21 +1,11 @@
-import type { FeedbackReason, InboxItem, ProjectId, Role, TaskFeedbackStatus, Tone } from '@/types';
+import type { FeedbackReason, InboxItem, ProjectId, TaskFeedbackStatus, Tone } from '@/types';
 import { diffDays, formatShort, today } from '@/utils/date';
 
 export type InboxFilter = 'all' | 'task' | 'feedback';
 export type InboxDay = 'Today' | 'Yesterday' | 'Earlier';
 
-export type ProjectRoles = string;
-
-export function isManagerOf(
-  roles: ProjectRoles,
-  projectId: ProjectId,
-  memberId: number,
-): boolean {
-  if (!roles) {
-    console.warn(`No roles found for member ${memberId} in project ${projectId}`);
-    return false;
-  }
-  return roles.toLocaleLowerCase() === 'manager';
+export function isManagerRole(role: string | { role?: string } | null | undefined): boolean {
+  return (typeof role === 'string' ? role : role?.role)?.toLowerCase() === 'manager';
 }
 
 /**
@@ -24,14 +14,14 @@ export function isManagerOf(
  */
 export function visibleInbox<T extends InboxItem>(
   items: T[],
-  viewer: { memberId: number; projectIds: ProjectId[]; roles: ProjectRoles },
+  viewer: { memberId: number; projectIds: ProjectId[]; managedProjects: ReadonlySet<ProjectId> },
   filter: InboxFilter = 'all',
 ): T[] {
   return items.filter(
     (item) =>
       item.recipientId === viewer.memberId &&
       viewer.projectIds.includes(item.projectId) &&
-      (item.kind === 'task' || isManagerOf(viewer.roles, item.projectId, viewer.memberId)) &&
+      (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
       (filter === 'all' || item.kind === filter),
   );
 }
@@ -43,7 +33,7 @@ export function inboxDay(createdAt: string, now: string = today()): InboxDay {
   return 'Earlier';
 }
 
-/** "14:30" for today and yesterday, "Oct 15" for anything older. */
+/** Return the time for recent notifications and the date for older ones. */
 export function inboxTime(createdAt: string, now: string = today()): string {
   return inboxDay(createdAt, now) === 'Earlier'
     ? formatShort(createdAt.slice(0, 10))

@@ -1,98 +1,132 @@
 import { describe, expect, it } from 'vitest';
 import type { Task } from '@/types';
-import { DEFAULT_FILTERS, filterBoardTasks, groupTasks } from './logic';
+import {
+  DEFAULT_FILTERS,
+  canMoveTask,
+  filterBoardTasks,
+  groupTasks,
+  type BoardViewer,
+} from './logic';
 
 function task(overrides: Partial<Task>): Task {
   return {
-    id: 'T-1',
-    projectId: 'P1',
+    id: 1,
+    projectId: 1,
     title: 'Task',
     description: '',
-    assigneeId: 'alice',
-    status: 'todo',
+    assigneeId: 1,
+    status: 'to-do',
     dueDate: '2026-10-17',
     purpose: 'Backend',
     sprint: null,
     isPersonal: false,
     parentId: null,
     childId: null,
+    purpose_id: 1,
+    sprint_id: null,
     ...overrides,
   };
 }
 
-const tasks: Task[] = [
-  task({ id: 'A', assigneeId: 'alice', status: 'in_review', childId: 'A-R1' }),
-  task({ id: 'A-R1', assigneeId: 'bob', status: 'todo', parentId: 'A' }),
-  task({ id: 'B', assigneeId: 'bob', status: 'done', sprint: 'Sprint 1' }),
-  task({ id: 'C', assigneeId: 'carol', projectId: 'P2' }),
-  task({ id: 'SELF-1', assigneeId: 'bob', isPersonal: true }),
+const tasks = [
+  task({ id: 1, assigneeId: 2, status: 'in-review' }),
+  task({ id: 2, parentId: 1 }),
+  task({ id: 3, assigneeId: 2, sprint_id: 2, sprint: 'Sprint 2' }),
+  task({ id: 4, projectId: 2, assigneeId: 2 }),
+  task({ id: 5, assigneeId: 2, isPersonal: true }),
+  task({ id: 6, projectId: 2 }),
 ];
+const manager: BoardViewer = {
+  memberId: 1,
+  roles: new Map([
+    [1, 'manager'],
+    [2, 'member'],
+  ]),
+};
+const member: BoardViewer = {
+  memberId: 1,
+  roles: new Map([
+    [1, 'member'],
+    [2, 'member'],
+  ]),
+};
+const ids = (items: Task[]) => items.map(({ id }) => id);
 
-const manager = { role: 'manager' as const, memberId: 'alice', projectIds: ['P1'] };
-const ids = (list: Task[]) => list.map((t) => t.id);
-
-describe('filterBoardTasks', () => {
-  it('shows a manager every project task in scope but not other people’s personal tasks', () => {
-    expect(ids(filterBoardTasks(tasks, manager, DEFAULT_FILTERS))).toEqual(['A', 'A-R1', 'B']);
+describe('task board rules', () => {
+  it('shows team tasks from accessible projects and limits personal tasks to the owner', () => {
+    const list = [...tasks, task({ id: 7, projectId: 3 })];
+    const projectTasks = { ...DEFAULT_FILTERS, assigneeId: 'PROJECT' as const };
+    expect(ids(filterBoardTasks(list, manager, projectTasks))).toEqual([1, 2, 3, 4, 6]);
+    expect(ids(filterBoardTasks(list, member, projectTasks))).toEqual([1, 2, 3, 4, 6]);
+    expect(
+      ids(filterBoardTasks(list, member, { ...DEFAULT_FILTERS, assigneeId: 1 })),
+    ).toEqual([2, 6]);
+    const owner = { ...member, memberId: 2 };
+    expect(ids(filterBoardTasks(list, owner, { ...DEFAULT_FILTERS, assigneeId: 2 }))).toContain(5);
+    expect(ids(filterBoardTasks(list, owner, projectTasks))).not.toContain(5);
   });
 
-  it('shows a member only their own tasks, linked rework tasks and their personal tasks', () => {
-    const bob = { role: 'member' as const, memberId: 'bob', projectIds: ['P1', 'P2'] };
-    // A is included because its rework child A-R1 belongs to bob.
-    expect(ids(filterBoardTasks(tasks, bob, DEFAULT_FILTERS))).toEqual([
-      'A',
-      'A-R1',
-      'B',
-      'SELF-1',
+  it('filters by status, assignee and sprint ID', () => {
+    expect(ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, assigneeId: 2 }))).toEqual([
+      1, 3, 4,
     ]);
-  });
-
-  it('ignores the member filter for members', () => {
-    const carol = { role: 'member' as const, memberId: 'carol', projectIds: ['P2'] };
-    expect(ids(filterBoardTasks(tasks, carol, { ...DEFAULT_FILTERS, assigneeId: 'bob' }))).toEqual([
-      'C',
-    ]);
-  });
-
-  it('filters by assignee, status and sprint', () => {
     expect(
-      ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, assigneeId: 'bob' })),
-    ).toEqual(['A-R1', 'B']);
-    expect(
-      ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, status: 'in_review' })),
-    ).toEqual(['A']);
-    expect(
-      ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, sprint: 'Sprint 1' })),
-    ).toEqual(['B']);
+      ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, status: 'in-review' })),
+    ).toEqual([1]);
+    expect(ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, sprint: '2' }))).toEqual([3]);
     expect(ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, sprint: 'NONE' }))).toEqual([
-      'A',
-      'A-R1',
+      1, 2, 4, 6,
     ]);
   });
-});
 
-describe('groupTasks', () => {
-  it('groups by due date relative to today', () => {
+  it('groups by the deadline date with overdue and undated cards retained', () => {
     const list = [
-      task({ id: 'today', dueDate: '2026-10-17' }),
-      task({ id: 'soon', dueDate: '2026-10-20' }),
-      task({ id: 'later', dueDate: '2026-10-21' }),
+      task({ id: 1, dueDate: '2026-10-17T18:30:00+07:00' }),
+      task({ id: 2, dueDate: '2026-10-16' }),
+      task({ id: 3, dueDate: '2026-10-20' }),
+      task({ id: 4, dueDate: '2026-10-21' }),
+      task({ id: 5, dueDate: '' }),
     ];
     const groups = groupTasks(list, 'time', [], '2026-10-17');
-    expect(groups.map((g) => [g.name, ids(g.tasks)])).toEqual([
-      ['Due today', ['today']],
-      ['Due this week', ['soon']],
-      ['Upcoming / later', ['later']],
+    expect(groups.map((group) => [group.name, ids(group.tasks)])).toEqual([
+      ['Due today', [1]],
+      ['Due this week', [2, 3]],
+      ['Upcoming / later', [4, 5]],
     ]);
   });
 
-  it('groups by purpose and keeps purposes missing from the project list', () => {
-    const list = [task({ id: 'x', purpose: 'Backend' }), task({ id: 'y', purpose: 'Research' })];
-    const groups = groupTasks(list, 'purpose', ['Backend', 'Frontend']);
-    expect(groups.map((g) => [g.name, ids(g.tasks)])).toEqual([
-      ['Backend', ['x']],
-      ['Frontend', []],
-      ['Research', ['y']],
+  it('keeps work with an unknown or missing purpose visible', () => {
+    const list = [
+      task({ id: 1 }),
+      task({ id: 2, purpose: 'Research' }),
+      task({ id: 3, purpose: null }),
+    ];
+    expect(
+      groupTasks(list, 'purpose', ['Backend']).map((group) => [group.name, ids(group.tasks)]),
+    ).toEqual([
+      ['Backend', [1]],
+      ['Research', [2]],
+      ['No purpose', [3]],
     ]);
+  });
+
+  it('requires the next stage, the right actor and completion of every child', () => {
+    const pending = task({ status: 'pending-accept' });
+    const review = task({ status: 'in-review' });
+    expect(canMoveTask(pending, 'to-do', member, [])).toBe(false);
+    expect(canMoveTask(task({}), 'in-review', manager, [])).toBe(false);
+    expect(canMoveTask(task({}), 'on-going', member, [])).toBe(true);
+    expect(canMoveTask(task({ assigneeId: 2 }), 'on-going', member, [])).toBe(false);
+    expect(canMoveTask(task({ status: 'on-going' }), 'to-do', manager, [])).toBe(false);
+    expect(canMoveTask(review, 'done', member, [])).toBe(false);
+    expect(canMoveTask({ ...review, isPersonal: true }, 'done', member, [])).toBe(true);
+    expect(canMoveTask({ ...review, projectId: 2 }, 'done', manager, [])).toBe(false);
+    expect(
+      canMoveTask(review, 'done', manager, [
+        task({ id: 2, parentId: 1, status: 'done' }),
+        task({ id: 3, parentId: 1 }),
+      ]),
+    ).toBe(false);
+    expect(canMoveTask(review, 'done', manager, [])).toBe(true);
   });
 });

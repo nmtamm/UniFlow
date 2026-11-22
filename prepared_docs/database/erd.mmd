@@ -1,0 +1,177 @@
+---
+config:
+  theme: redux-color
+---
+erDiagram
+	direction LR
+	User {
+		int id PK ""  
+		nvarchar user_name UK "Not null"  
+		nvarchar password  "Not null"  
+		nvarchar fullname  "Not null"  
+	}
+
+	Project {
+		int id PK ""  
+		nvarchar name  "Not null"  
+		nvarchar server_id UK "Not null"  
+		nvarchar platform  "Not null; Values: Discord, Telegram"  
+		datetime latest_summarization_time  ""  
+		nvarchar latest_summary  ""
+		nvarchar latest_extraction_time  ""  
+	}
+
+	Sprint {
+		int id PK ""  
+		nvarchar name  "Not null"  
+		nvarchar description  ""  
+		datetime start_date  "Not null"  
+		datetime end_date  "Not null; end_date >= start_date"  
+		int project_id FK "Not null"  
+	}
+
+	Purpose {
+		int id PK ""  
+		nvarchar description  ""  
+		int project_id FK "Not null"  
+	}
+
+	Task {
+		int id PK ""  
+		nvarchar title "Not null"
+		nvarchar description  ""  
+		datetime assigned_time  "Not null"  
+		datetime due_date  "Not null; due_date >= assigned_time"  
+		datetime complete_time  "Null or complete_time >= assigned_time"  
+		nvarchar status  "Values: pending-accept, to-do, on-going, in-review, done; Default: pending-accept"  
+		boolean personal  "Not null; Default: 0"  
+		int parent_task_id FK ""  
+		int user_id FK "Not null"  
+		int project_id FK "Not null"  
+		int sprint_id FK ""  
+		int purpose_id FK ""  
+	}
+
+	Resource {
+		int id PK ""  
+		nvarchar url  "Not null"  
+		int task_id FK "Not null"  
+	}
+
+	Notification {
+		int id PK ""  
+		nvarchar content  "Not null"  
+		datetime date  "Not null"  
+		nvarchar event "Not null; Values: assigned, resent, feedback_rejected, Default: assigned"
+		int project_id FK "Not null"  
+		int task_id FK ""  
+	}
+
+	Reminder {
+		int id PK ""  
+		nvarchar content  "Not null"  
+		datetime date  "Not null"  
+		nvarchar reason  ""  
+		nvarchar response  "Values: Yes, No"  
+		int user_id FK "Not null"  
+		int task_id FK "Not null"  
+	}
+
+	Role {
+		int id PK
+		nvarchar name UK "Not null"
+	}
+
+	Notification_User {
+		int notification_id PK,FK ""  
+		int user_id PK,FK ""  
+		nvarchar status  "Values: unread, read; Default: unread"  
+	}
+
+	Assignment_Feedback {
+		int id PK ""  
+		int task_id FK "Not null"  
+		nvarchar member_feedback  ""  
+		nvarchar manager_response  ""  
+		nvarchar reason "Not null; Values: deadline, scope, assignee, other; Default: deadline"
+		datetime requested_due_date ""
+		nvarchar status "Not null; Values: open, resent, rejected; Default: open"
+	}
+
+	Project_Member {
+		int project_id PK,FK ""  
+		int user_id PK,FK ""  
+		nvarchar messaging_account_id  "Not null" 
+		int role_id FK "Not null" 
+	}
+
+	Temp_Discord_Server {
+		int id PK
+		int user_id FK
+		nvarchar server_id "Not null"
+		nvarchar server_name "Not null"
+	}
+
+	Temp_Telegram_Group {
+		bigint id PK
+		bigint chat_id "Not null"
+		nvarchar chat_name "Not null"
+		bigint user_id "Not null"
+		nvarchar user_name "Not null"
+		nvarchar role "Not null"
+	}
+
+	Telegram_Message {
+		bigint id PK
+		bigint message_id UK "Not null"
+		bigint chat_id "Not null"
+		bigint sender_id "Not null"
+		nvarchar content "Not null"
+		nvarchar timestamp "Not null"
+	}
+
+	Temp_Telegram_Resource {
+		int id PK
+		bigint message_id FK
+		nvarchar url
+	}
+
+	Temp_Extracted_Task {
+		int id PK ""  
+		nvarchar title "Not null"
+		nvarchar description  ""  
+		datetime assigned_time  ""  
+		datetime due_date  "Not null; due_date >= assigned_time"  
+		int user_id FK "Not null"  
+		int project_id FK "Not null"  
+		int sprint_id FK ""  
+		int purpose_id FK ""  
+	}
+
+	Temp_Extracted_Task_Resource {
+		int id PK ""  
+		nvarchar url  "Not null"  
+		int extracted_task_id FK "Not null"  
+	}
+
+	User||--o{Project_Member:"joins"
+	User||--o{Task:"performs"
+	User||--o{Temp_Discord_Server:"has"
+	Project||--|{Project_Member:"has"
+	Project||--o{Sprint:"has"
+	Project||--o{Purpose:"has"
+	Project||--o{Task:"contains"
+	Project||--o{Notification:"has"
+	Sprint||--|{Task:"includes"
+	Purpose||--|{Task:"includes"
+	Task||--o|Task:"has subtasks"
+	Resource}o--||Task:"related to"
+	Notification}o--o|Task:"about"
+	Notification||--|{Notification_User:""
+	Reminder}o--||User:"reminds"
+	Reminder}o--||Task:"about"
+	Assignment_Feedback}o--||Task:"about"
+	Project_Member}o--||Role:"plays"
+	Notification_User}o--||User:"notifys"
+	Temp_Telegram_Resource}o--||Telegram_Message:"attached to"
+	Temp_Extracted_Task_Resource}o--||Temp_Extracted_Task:"attached to"

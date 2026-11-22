@@ -1,4 +1,9 @@
-from ..services.task_services import auto_extract_task
+from typing import Optional, List
+from ..services.task_services import (
+    auto_extract_task,
+    accept_task_service,
+    update_task_status_service,
+)
 from ..services.database_services import (
     get_project_id,
     get_extracted_tasks,
@@ -13,12 +18,17 @@ from ..services.database_services import (
     get_assignment_feedback,
     reply_to_assignment_feedback,
 )
-from ..schemas.task import ExtractedTaskResponse, TaskResponse, EditTaskRequest
+from ..schemas.task import (
+    ExtractedTaskResponse,
+    TaskResponse,
+    EditTaskRequest,
+    TaskStatusUpdateRequest,
+)
 from ..schemas.assignment_feedback import (
     AssignmentFeedbackResponse,
     ReplyAssignmentFeedbackRequest,
 )
-from fastapi import APIRouter, Request, HTTPException
+from fastapi import APIRouter, Request, HTTPException, Query, status
 from google import genai
 from dotenv import load_dotenv
 
@@ -76,9 +86,24 @@ def promote_extracted_task_router(user_id: int, project_id: int, task_id: int):
         if extracted_task is None:
             raise HTTPException(status_code=404, detail="Extracted task not found.")
 
-        add_task(extracted_task)
-        delete_extracted_task(task_id)
-        delete_extracted_task_resource(task_id)
+        task_add_success = add_task(extracted_task)
+        if not task_add_success:
+            raise HTTPException(
+                status_code=500, detail="Failed to promote extracted task."
+            )
+        extracted_task_resource_delete_success = delete_extracted_task_resource(task_id)
+        if not extracted_task_resource_delete_success:
+            logger.info(
+                "No resource found for the extracted task, proceeding to delete the task itself."
+            )
+
+        extracted_task_delete_success = delete_extracted_task(task_id)
+        if not extracted_task_delete_success:
+            raise HTTPException(
+                status_code=500,
+                detail="Failed to delete extracted task after promotion.",
+            )
+
         return {"success": True, "message": "Extracted task promoted successfully."}
 
     except HTTPException:
@@ -100,10 +125,13 @@ def edit_extracted_task_router(
         logger.info(
             f"Editing extracted task {task_id} for user {user_id} in project {project_id} with data: {task}"
         )
-        edit_extracted_task(task)
+        success = edit_extracted_task(task)
+        if not success:
+            raise HTTPException(
+                status_code=500, detail="Failed to edit extracted task."
+            )
         return {"success": True, "message": "Extracted task edited successfully."}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+
     except Exception as e:
         logger.error(
             f"Error editing extracted task {task_id} for user {user_id} in project {project_id}: {e}"
@@ -117,8 +145,18 @@ def edit_extracted_task_router(
 )
 def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
     try:
-        delete_extracted_task(task_id)
-        delete_extracted_task_resource(task_id)
+        resource_delete_success = delete_extracted_task_resource(task_id)
+        if not resource_delete_success:
+            logger.info(
+                "No resource found for the extracted task, proceeding to delete the task itself."
+            )
+
+        task_delete_success = delete_extracted_task(task_id)
+        if not task_delete_success:
+            raise HTTPException(
+                status_code=500, detail="Failed to discard extracted task."
+            )
+
         return {"success": True, "message": "Extracted task discarded successfully."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -129,37 +167,48 @@ def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
         raise HTTPException(status_code=500, detail="Failed to discard extracted task.")
 
 
-@router.get("/{user_id}/projects/{project_id}/tasks", summary="Get tasks of a project")
+@router.get(
+    "/{user_id}/projects/{project_id}/tasks",
+    response_model=List[TaskResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Get tasks of a project",
+)
 def get_project_tasks_router(user_id: int, project_id: int):
     try:
-        tasks = get_project_tasks(project_id)
-        if tasks is None:
-            raise HTTPException(
-                status_code=404, detail="No tasks found for the project."
-            )
-        return tasks
+        tasks = get_project_tasks(project_id) or []
+        # Return empty list 200 OK if no tasks exist
+        if not tasks:
+            return []
+        # Non-manager members can see tasks of other members in the project.
+        # Personal tasks (personal=True) are strictly private to their owner (task.user_id == user_id).
+        return [t for t in tasks if not t.personal or t.user_id == user_id]
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error in get_project_tasks_router: {e}")
+        logger.error(f"Error in get_project_tasks_router for user {user_id}, project {project_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
 @router.get(
     "/{user_id}/projects/{project_id}/tasks/{task_id}",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
     summary="Get a specific task of a project",
 )
 def get_task_router(user_id: int, project_id: int, task_id: int):
     try:
-        tasks = get_project_tasks(project_id)
-        if tasks is None:
-            raise HTTPException(
-                status_code=404, detail="No tasks found for the project."
-            )
+        tasks = get_project_tasks(project_id) or []
         for task in tasks:
             if task.id == task_id:
+                # Personal tasks are only visible to their creator/owner
+                if task.personal and task.user_id != user_id:
+                    raise HTTPException(status_code=404, detail="Task not found.")
                 return task
         raise HTTPException(status_code=404, detail="Task not found.")
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error in get_task_router: {e}")
+        logger.error(f"Error in get_task_router for task {task_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
@@ -181,8 +230,16 @@ def edit_task_router(
             logger.info(
                 f"Updating assignment feedback for task {task_id} with data: {request.feedback}"
             )
-            update_assignment_feedback(request.feedback)
-        update_task(request.task)
+            assignment_feedback_update_success = update_assignment_feedback(
+                request.feedback
+            )
+            if not assignment_feedback_update_success:
+                raise HTTPException(
+                    status_code=500, detail="Failed to update assignment feedback."
+                )
+        task_update_success = update_task(request.task)
+        if not task_update_success:
+            raise HTTPException(status_code=500, detail="Failed to update task.")
         return {"success": True, "message": "Task edited successfully."}
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
@@ -190,25 +247,74 @@ def edit_task_router(
 
 @router.post(
     "/{user_id}/projects/{project_id}/tasks/{task_id}/accept",
-    summary="Accept feedback for a task",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Accept a task (transition from pending-accept to to-do)",
 )
-def accept_feedback_router(
+def accept_task_router(
     user_id: int,
     project_id: int,
-    task: TaskResponse,
+    task_id: int,
 ):
     try:
         logger.info(
-            f"Accepting feedback for task {task.id} for user {user_id} in project {project_id} with data: {task}"
+            f"User {user_id} accepting task {task_id} in project {project_id}"
         )
-        update_task(task)
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        return accept_task_service(
+            task_id=task_id, user_id=user_id, project_id=project_id
+        )
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(
-            f"Error accepting feedback for task {task.id} for user {user_id} in project {project_id}: {e}"
+        logger.exception(f"Error in accept_task_router for task {task_id}: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
+
+@router.post(
+    "/tasks/{task_id}/accept",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Accept a task (transition from pending-accept to to-do) [Deprecated legacy fallback]",
+    include_in_schema=False,
+)
+def accept_task_legacy_fallback_router(
+    task_id: int,
+    user_id: Optional[int] = Query(None),
+):
+    return accept_task_service(task_id=task_id, user_id=user_id)
+
+
+@router.patch(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/status",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update task status with optimistic locking",
+)
+def update_task_status_router(
+    user_id: int,
+    project_id: int,
+    task_id: int,
+    request: TaskStatusUpdateRequest,
+):
+    try:
+        logger.info(
+            f"User {user_id} updating status of task {task_id} in project {project_id}: "
+            f"{request.expected_status} -> {request.status}"
         )
-        raise HTTPException(status_code=500, detail="Failed to accept feedback.")
+        return update_task_status_service(
+            task_id=task_id,
+            request=request,
+            user_id=user_id,
+            project_id=project_id,
+        )
+    except HTTPException:
+        raise
+    except Exception as e:
+        logger.exception(f"Error in update_task_status_router for task {task_id}: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
+
+
 
 
 @router.get(
@@ -240,7 +346,16 @@ def reply_to_feedback_router(
     reply: ReplyAssignmentFeedbackRequest,
 ):
     try:
-        reply_to_assignment_feedback(feedback_id, reply.manager_feedback, reply.status)
+        logger.info(
+            f"Replying to feedback {feedback_id} for user {user_id} and project {project_id} with data: {reply}"
+        )
+        success = reply_to_assignment_feedback(feedback_id, reply.manager_feedback, reply.status)
+        if not success:
+            raise HTTPException(
+                status_code=500, detail="Failed to reply to assignment feedback."
+            )
+        return {"success": True, "message": "Replied to feedback successfully."}
+    
     except Exception as e:
         logger.error(
             f"Error replying to feedback {feedback_id} for user {user_id} and project {project_id}: {e}"

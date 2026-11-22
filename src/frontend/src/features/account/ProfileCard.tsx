@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Avatar, Button, Icon, Panel, Tag } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
@@ -25,7 +25,7 @@ export function ProfileCard() {
   const dirty = name.trim() !== savedName;
   const userId = account?.id ?? member.id;
 
-  const onSubmit = (event: FormEvent) => {
+  const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
     const problem = validateName(name);
     setError(problem);
@@ -34,7 +34,7 @@ export function ProfileCard() {
 
   const copyId = async () => {
     try {
-      await navigator.clipboard.writeText(userId);
+      await navigator.clipboard.writeText(String(userId));
       showToast('User ID copied.', 'success');
     } catch {
       showToast('Copy is blocked here. Select the ID instead.', 'warn');
