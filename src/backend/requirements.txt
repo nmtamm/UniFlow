@@ -11,3 +11,4 @@ requests
 boto3
 google-genai
 asyncio
+python-multipart

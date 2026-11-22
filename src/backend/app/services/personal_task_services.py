@@ -81,14 +81,21 @@ class PersonalTaskService:
         except ValidationError as exc:
             raise PersonalTaskError(502, "Personal task service returned an invalid result.") from exc
 
-    def create(self, project_id: int, request: PersonalTaskCreate) -> PersonalTaskResponse:
-        result = self.connected_backend().create(project_id, request)
+    def create(
+        self, project_id: int, request: PersonalTaskCreate, files: Optional[list] = None
+    ) -> PersonalTaskResponse:
+        backend = self.connected_backend()
+        if files:
+            result = backend.create(project_id, request, files=files)
+        else:
+            result = backend.create(project_id, request)
         task = self.validate(PersonalTaskResponse, result)
+        expected_status = "to-do" if request.personal else "pending-accept"
         if (
             task.project_id != project_id
             or task.user_id != request.user_id
-            or task.personal is not True
-            or task.status != "to-do"
+            or task.personal is not request.personal
+            or task.status != expected_status
         ):
             raise PersonalTaskError(502, "Personal task service returned an invalid result.")
         return task

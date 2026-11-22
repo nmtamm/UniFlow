@@ -123,8 +123,11 @@ class PersonalTaskApiTests(unittest.TestCase):
             self.client.get("/api/projects/1/personal-tasks?user_id=2").status_code, 502
         )
 
-    def test_repository_stub_returns_503_until_implemented(self):
-        self.app.dependency_overrides.clear()
+    def test_repository_returns_503_when_db_unavailable(self):
+        from app.services.personal_task_repository import PersonalTaskRepository
+
+        repo = PersonalTaskRepository(connection_factory=lambda: None)
+        self.app.dependency_overrides[get_personal_task_service] = lambda: PersonalTaskService(repo)
         self.assertEqual(self.create().status_code, 503)
         self.assertEqual(
             self.client.get("/api/projects/1/personal-tasks?user_id=2").status_code, 503
@@ -136,6 +139,34 @@ class PersonalTaskApiTests(unittest.TestCase):
             503,
         )
         self.assertEqual(self.client.delete("/api/personal-tasks/10?user_id=2").status_code, 503)
+
+    def test_multipart_upload_forwards_files_and_web_links(self):
+        self.backend.create.return_value = task_payload(
+            personal=False,
+            status="pending-accept",
+            resources=[
+                {"id": 1, "task_id": 10, "link": "https://example.com/spec.pdf"},
+                {"id": 2, "task_id": 10, "link": "https://b2.example.com/tasks/abc_report.txt"},
+            ],
+        )
+        res = self.client.post(
+            "/api/projects/1/personal-tasks",
+            data={
+                "title": "Break down sprint deliverable",
+                "description": "With attachment",
+                "due_date": "2026-11-22T23:59:00+07:00",
+                "user_id": "2",
+                "personal": "false",
+                "resources": "https://example.com/spec.pdf",
+            },
+            files=[("files", ("report.txt", b"hello world", "text/plain"))],
+        )
+        self.assertEqual(res.status_code, 201)
+        data = res.json()
+        self.assertFalse(data["personal"])
+        self.assertEqual(data["status"], "pending-accept")
+        self.assertEqual(len(data["resources"]), 2)
+        self.assertEqual(len(self.backend.create.call_args.kwargs["files"]), 1)
 
     def test_known_errors_propagate(self):
         self.backend.create.side_effect = PersonalTaskError(404, "Project not found.")

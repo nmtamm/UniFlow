@@ -35,6 +35,7 @@ class PersonalTaskCreate(BaseModel):
     description: Optional[StrictStr] = None
     due_date: AwareDatetime
     user_id: DatabaseId
+    personal: bool = True
     parent_task_id: Optional[DatabaseId] = None
     sprint_id: Optional[DatabaseId] = None
     purpose_id: Optional[DatabaseId] = None
@@ -122,8 +123,8 @@ class PersonalTaskResponse(BaseModel):
     assigned_time: AwareDatetime
     due_date: AwareDatetime
     user_id: DatabaseId
-    status: Literal["to-do", "on-going", "in-review", "done"]
-    personal: Literal[True]
+    status: Literal["pending-accept", "to-do", "on-going", "in-review", "done"]
+    personal: bool
     parent_task_id: Optional[DatabaseId] = None
     sprint_id: Optional[DatabaseId] = None
     purpose_id: Optional[DatabaseId] = None
