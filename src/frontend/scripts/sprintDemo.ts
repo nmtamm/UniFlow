@@ -1,0 +1,422 @@
+import type { IncomingMessage, ServerResponse } from 'node:http';
+import type { Plugin } from 'vite';
+
+type Json = Record<string, unknown>;
+type SprintDates = { name: string; start_date: string; end_date: string };
+type Sprint = SprintDates & { id: number; project_id: number; description: string };
+type Task = {
+  id: number;
+  project_id: number;
+  title: string;
+  description?: string;
+  due_date?: string | null;
+  status: string;
+  user_id: number;
+  sprint_id: number | null;
+  purpose_id: number | null;
+  parent_task_id?: number | null;
+  attachments?: string[];
+  personal: boolean;
+};
+
+const accounts = [
+  { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
+  { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
+];
+const projects = [
+  { id: 1, name: 'UniFlow Release', platform: 'Discord' },
+  { id: 2, name: 'Mobile Prototype', platform: 'Telegram' },
+  { id: 3, name: 'Design Review', platform: 'Discord' },
+];
+const token = (userId: number) => `sprint-demo-user-${userId}`;
+const canManage = (userId: number | undefined, projectId: number) =>
+  userId === 7 && (projectId === 1 || projectId === 2);
+
+function addDays(date: string, days: number) {
+  const value = new Date(`${date}T00:00:00Z`);
+  value.setUTCDate(value.getUTCDate() + days);
+  return value.toISOString().slice(0, 10);
+}
+
+function isObject(value: unknown): value is Json {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+async function readBody(req: IncomingMessage) {
+  const chunks: Buffer[] = [];
+  for await (const chunk of req) chunks.push(Buffer.from(chunk));
+  const text = Buffer.concat(chunks).toString('utf8');
+  const body: unknown = text ? JSON.parse(text) : {};
+  if (!isObject(body)) throw new Error('Expected a JSON object.');
+  return body;
+}
+
+function reply(res: ServerResponse, status: number, body?: unknown) {
+  res.statusCode = status;
+  res.setHeader('Cache-Control', 'no-store');
+  if (body === undefined) return res.end();
+  res.setHeader('Content-Type', 'application/json');
+  return res.end(JSON.stringify(body));
+}
+
+function problem(res: ServerResponse, status: number, detail: string) {
+  return reply(res, status, { detail });
+}
+
+function sprintDates(body: Json): SprintDates | undefined {
+  const { name, start_date, end_date } = body;
+  const isoDate = (date: unknown): date is string =>
+    typeof date === 'string' &&
+    /^\d{4}-\d{2}-\d{2}$/.test(date) &&
+    Number.isFinite(Date.parse(date)) &&
+    new Date(date).toISOString().slice(0, 10) === date;
+  if (
+    typeof name !== 'string' ||
+    !name.trim() ||
+    name.trim().length > 100 ||
+    !isoDate(start_date) ||
+    !isoDate(end_date) ||
+    end_date < start_date
+  )
+    return undefined;
+  return { name: name.trim(), start_date, end_date };
+}
+
+export function sprintDemo(): Plugin {
+  const today = new Date().toISOString().slice(0, 10);
+  const task = (id: number, project_id: number, title: string): Task => ({
+    id,
+    project_id,
+    title,
+    user_id: 8,
+    status: 'to-do',
+    sprint_id: null,
+    purpose_id: null,
+    personal: false,
+  });
+  const tasks: Task[] = [
+    { ...task(101, 1, 'Review Task Board API contract'), purpose_id: 21 },
+    { ...task(102, 1, 'Verify the mobile layout'), purpose_id: 23 },
+    { ...task(103, 1, 'Test sprint date validation'), purpose_id: 23 },
+    { ...task(104, 1, 'Write the release checklist'), purpose_id: 21 },
+    { ...task(105, 1, 'Review manager permissions'), status: 'on-going', user_id: 7 },
+    { ...task(106, 1, 'Ship the project landing page'), sprint_id: 11, status: 'done' },
+    { ...task(107, 1, 'Private release checklist'), personal: true, user_id: 7 },
+    task(201, 2, 'Map the onboarding flow'),
+    task(202, 2, 'Build the mobile prototype'),
+    task(203, 2, 'Validate the keyboard flow'),
+    task(301, 3, 'Review the design handoff'),
+  ];
+  const sprints: Sprint[] = [
+    {
+      id: 11,
+      project_id: 1,
+      name: 'Sprint 1',
+      description: 'Release foundations',
+      start_date: today,
+      end_date: addDays(today, 6),
+    },
+  ];
+  const purposes = [
+    { id: 21, project_id: 1, description: 'Release readiness' },
+    { id: 22, project_id: 2, description: 'Mobile usability' },
+    { id: 23, project_id: 1, description: 'QA' },
+  ];
+  const revisions = new Map<number, number>();
+  const proposals = new Map<string, { projectId: number; revision: number; taskIds: number[] }>();
+  let nextSprintId = 12;
+  let nextPurposeId = 24;
+  let nextProposalId = 1;
+  let nextTaskId = 302;
+  const revision = (id: number) => revisions.get(id) ?? 0;
+  const markChanged = (id: number) => revisions.set(id, revision(id) + 1);
+  const unsprinted = (id: number) =>
+    tasks.filter((task) => task.project_id === id && !task.personal && task.sprint_id === null);
+  const taskResponse = (item: Task) => ({
+    ...item,
+    description: item.description ?? 'Sprint planning demo task.',
+    assigned_time: null,
+    due_date: item.due_date ?? null,
+    parent_task_id: item.parent_task_id ?? null,
+    attachments: item.attachments ?? [],
+  });
+
+  async function handle(req: IncomingMessage, res: ServerResponse, path: string) {
+    if (path === '/api/auth/login' && req.method === 'POST') {
+      const input = await readBody(req);
+      const user = accounts.find(({ name }) => input.username === name);
+      if (!user || input.password !== 'demo-password') {
+        return problem(res, 401, 'Use manager or member with the demo password.');
+      }
+      return reply(res, 200, { user, token: token(user.id) });
+    }
+
+    const actor = accounts.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`);
+    if (req.method === 'GET') {
+      if (/^\/api\/(7|8)\/projects$/.test(path)) return reply(res, 200, projects);
+      if (/^\/api\/(7|8)\/notifications$/.test(path)) return reply(res, 200, []);
+      const metadata =
+        /^\/api\/(7|8)\/projects\/(\d+)\/(role|members|member-ids|sprints|purposes|extracted-tasks)$/.exec(
+          path,
+        );
+      if (metadata) {
+        const projectId = Number(metadata[2]);
+        if (!projects.some(({ id }) => id === projectId))
+          return problem(res, 404, 'Project not found.');
+        const data = {
+          role: canManage(Number(metadata[1]), projectId) ? 'manager' : 'member',
+          members: accounts.map(({ id, name, fullName }) => ({
+            user_id: id,
+            username: name,
+            fullname: fullName,
+          })),
+          'member-ids': accounts.map(({ id }) => id),
+          sprints: sprints.filter(({ project_id }) => project_id === projectId),
+          purposes: purposes.filter(({ project_id }) => project_id === projectId),
+          'extracted-tasks': [],
+        };
+        return reply(res, 200, data[metadata[3] as keyof typeof data]);
+      }
+      const board = /^\/api\/projects\/(\d+)\/tasks$/.exec(path);
+      if (board && actor) {
+        return reply(
+          res,
+          200,
+          tasks
+            .filter(
+              (item) =>
+                item.project_id === Number(board[1]) &&
+                (!item.personal || item.user_id === actor.id),
+            )
+            .map(taskResponse),
+        );
+      }
+      const detail = /^\/api\/tasks\/(\d+)(\/feedback)?$/.exec(path);
+      if (detail && actor) {
+        const item = tasks.find(({ id }) => id === Number(detail[1]));
+        if (item && (!item.personal || item.user_id === actor.id)) {
+          return reply(res, 200, detail[2] ? [] : taskResponse(item));
+        }
+      }
+    }
+
+    const projectTask = /^\/api\/projects\/(\d+)\/tasks$/.exec(path);
+    if (projectTask && req.method === 'POST') {
+      if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+      const projectId = Number(projectTask[1]);
+      if (!projects.some(({ id }) => id === projectId))
+        return problem(res, 404, 'Project not found.');
+      if (!canManage(actor.id, projectId))
+        return problem(res, 403, 'Only a project manager can create project tasks.');
+      const { description, due_date, user_id, sprint_id, purpose_id, parent_task_id, resources } =
+        await readBody(req);
+      const assignee = accounts.find(({ id }) => id === user_id);
+      if (
+        typeof description !== 'string' ||
+        !description.trim() ||
+        typeof due_date !== 'string' ||
+        !Number.isFinite(Date.parse(due_date)) ||
+        !assignee
+      ) {
+        return problem(res, 422, 'Enter a task title, valid deadline, and project assignee.');
+      }
+      const belongsToProject = (items: { id: number; project_id: number }[], id: unknown) =>
+        id == null || items.some((item) => item.id === id && item.project_id === projectId);
+      if (
+        !belongsToProject(sprints, sprint_id) ||
+        !belongsToProject(purposes, purpose_id) ||
+        !belongsToProject(
+          tasks.filter(({ personal, parent_task_id }) => !personal && parent_task_id == null),
+          parent_task_id,
+        )
+      ) {
+        return problem(res, 422, 'Select a sprint, purpose, and parent from this project.');
+      }
+      const attachments: unknown = resources ?? [];
+      if (
+        !Array.isArray(attachments) ||
+        !attachments.every((link) => typeof link === 'string' && /^https?:\/\/[^\s]+$/i.test(link))
+      ) {
+        return problem(res, 422, 'Enter HTTP or HTTPS resource links.');
+      }
+      const [title, ...paragraphs] = description.trim().split('\n\n');
+      const item: Task = {
+        ...task(nextTaskId++, projectId, title),
+        description: paragraphs.join('\n\n'),
+        due_date,
+        user_id: assignee.id,
+        sprint_id: typeof sprint_id === 'number' ? sprint_id : null,
+        purpose_id: typeof purpose_id === 'number' ? purpose_id : null,
+        parent_task_id: typeof parent_task_id === 'number' ? parent_task_id : null,
+        attachments,
+      };
+      tasks.push(item);
+      if (item.sprint_id === null) markChanged(projectId);
+      return reply(res, 201, taskResponse(item));
+    }
+
+    const operation =
+      /^\/api\/projects\/(\d+)\/(sprints|purposes|sprint-assignments|sprint-proposals)(?:\/([\w-]+)\/apply)?$/.exec(
+        path,
+      );
+    if (!operation || req.method !== 'POST')
+      return problem(res, 404, 'This route is outside the sprint demo.');
+    const projectId = Number(operation[1]);
+    if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+    if (!canManage(actor.id, projectId))
+      return problem(res, 403, 'Only a project manager can plan sprints.');
+    const input = await readBody(req);
+    const proposalId = operation[3];
+
+    switch (operation[2]) {
+      case 'sprints': {
+        const dates = sprintDates(input);
+        if (!dates) return problem(res, 422, 'Enter a sprint name and a valid date range.');
+        const description = typeof input.description === 'string' ? input.description.trim() : '';
+        const sprint = { ...dates, id: nextSprintId++, project_id: projectId, description };
+        sprints.push(sprint);
+        markChanged(projectId);
+        return reply(res, 201, sprint);
+      }
+      case 'purposes': {
+        if (typeof input.description !== 'string' || !input.description.trim()) {
+          return problem(res, 422, 'Enter a purpose description.');
+        }
+        const purpose = {
+          id: nextPurposeId++,
+          project_id: projectId,
+          description: input.description.trim(),
+        };
+        purposes.push(purpose);
+        return reply(res, 201, purpose);
+      }
+      case 'sprint-assignments': {
+        const sprint = sprints.find(
+          ({ id, project_id }) => id === input.sprint_id && project_id === projectId,
+        );
+        if (!sprint || !Array.isArray(input.task_ids) || !input.task_ids.length) {
+          return problem(res, 422, 'Choose a sprint and at least one task.');
+        }
+        const picked = new Set(input.task_ids);
+        const eligible = unsprinted(projectId).filter(({ id }) => picked.has(id));
+        if (picked.size !== input.task_ids.length || eligible.length !== picked.size) {
+          return problem(res, 409, 'One or more tasks are no longer available for assignment.');
+        }
+        for (const item of eligible) item.sprint_id = sprint.id;
+        markChanged(projectId);
+        return reply(res, 204);
+      }
+      case 'sprint-proposals': {
+        if (proposalId) {
+          const saved = proposals.get(proposalId);
+          if (saved?.projectId !== projectId || saved.revision !== revision(projectId)) {
+            return problem(res, 409, 'The sprint proposal is out of date.');
+          }
+          if (!Array.isArray(input.sprints) || !Array.isArray(input.assignments)) {
+            return problem(res, 422, 'A proposal needs sprints and assignments.');
+          }
+          const ids = new Map<string, number>();
+          const newSprints: Sprint[] = [];
+          for (const item of input.sprints) {
+            if (
+              !isObject(item) ||
+              typeof item.sprint_key !== 'string' ||
+              ids.has(item.sprint_key)
+            ) {
+              return problem(res, 422, 'Invalid sprint in proposal.');
+            }
+            if (item.sprint_id === null) {
+              const dates = sprintDates(item);
+              if (!dates) return problem(res, 422, 'Enter valid dates for the proposed sprint.');
+              const id = nextSprintId + newSprints.length;
+              ids.set(item.sprint_key, id);
+              newSprints.push({ ...dates, id, project_id: projectId, description: '' });
+            } else {
+              const current = sprints.find(
+                ({ id, project_id }) => id === item.sprint_id && project_id === projectId,
+              );
+              if (!current) return problem(res, 422, 'Sprint must belong to this project.');
+              ids.set(item.sprint_key, current.id);
+            }
+          }
+          const remaining = new Set(saved.taskIds);
+          const changes = new Map<number, number | null>();
+          for (const item of input.assignments) {
+            if (
+              !isObject(item) ||
+              typeof item.task_id !== 'number' ||
+              !remaining.delete(item.task_id)
+            ) {
+              return problem(res, 422, 'Invalid task in proposal.');
+            }
+            const sprintId = typeof item.sprint_key === 'string' ? ids.get(item.sprint_key) : null;
+            if (sprintId === undefined)
+              return problem(res, 422, 'Invalid target sprint in proposal.');
+            changes.set(item.task_id, sprintId);
+          }
+          if (remaining.size) return problem(res, 422, 'The proposal is missing tasks.');
+          nextSprintId += newSprints.length;
+          sprints.push(...newSprints);
+          for (const item of unsprinted(projectId)) item.sprint_id = changes.get(item.id) ?? null;
+          proposals.delete(proposalId);
+          markChanged(projectId);
+          return reply(res, 204);
+        }
+
+        const eligible = unsprinted(projectId);
+        const existing = sprints.filter(({ project_id }) => project_id === projectId);
+        const current = existing.at(-1);
+        const start = current ? addDays(current.end_date, 1) : today;
+        const proposed = {
+          sprint_key: 'suggested',
+          sprint_id: null,
+          name: `Sprint ${existing.length + 1}`,
+          start_date: start,
+          end_date: addDays(start, 6),
+        };
+        const currentKey = current ? `existing-${current.id}` : null;
+        const preview = current
+          ? [
+              {
+                sprint_key: currentKey,
+                sprint_id: current.id,
+                name: current.name,
+                start_date: current.start_date,
+                end_date: current.end_date,
+              },
+              proposed,
+            ]
+          : [proposed];
+        const id = `demo-${nextProposalId++}`;
+        proposals.set(id, {
+          projectId,
+          revision: revision(projectId),
+          taskIds: eligible.map(({ id }) => id),
+        });
+        return reply(res, 200, {
+          proposal_id: id,
+          sprints: eligible.length ? preview : [],
+          assignments: eligible.map((item, index) => ({
+            task_id: item.id,
+            sprint_key:
+              currentKey && index < Math.floor(eligible.length / 2)
+                ? currentKey
+                : proposed.sprint_key,
+          })),
+        });
+      }
+    }
+  }
+
+  return {
+    name: 'sprint-demo',
+    apply: 'serve',
+    configureServer(server) {
+      server.middlewares.use((req, res, next) => {
+        const path = (req.url ?? '').split('?')[0];
+        if (!path.startsWith('/api/')) return next();
+        void handle(req, res, path).catch(() => problem(res, 400, 'Invalid demo request.'));
+      });
+    },
+  };
+}

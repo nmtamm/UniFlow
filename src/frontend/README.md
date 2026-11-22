@@ -36,6 +36,17 @@ Set `VITE_API_BASE_URL` in `.env.local` to the base URL of the backend and sign 
 
 Both forms expect `201 Created` with the saved task and reload the Board on success. The project endpoint and the database compatibility issues in the current backend are documented in the [Task Board REST contract](../../docs/api-contract/task-board-api-contract.md#tạo-task-từ-task-board).
 
+### Local Sprint Assignment demo
+
+From `src/frontend`, run `npm run dev:sprint-demo` and open `http://127.0.0.1:5174/tasks`. Sign in as `manager` with password `demo-password`. The `member` account uses the same demo password and can be used to check role restrictions.
+
+- **UniFlow Release** starts with one sprint and five unassigned project tasks. Use **Manual assign** to move selected tasks into Sprint 1. Switch to **Auto assign** to review prefilled assignments and edit the proposed sprint before applying.
+- Use **Group by → Purpose** on **UniFlow Release** to see the seeded QA and Release readiness groups. To test a new label, create it in **Assign new tasks to sprint → New purpose**, then choose it under **New project task → Project Deliverable** and save the task. The new group appears when a task using that label is visible under the current filters.
+- **Mobile Prototype** starts without a sprint. The **Auto-order into sprint** button opens the same dialog. You can create a sprint or a purpose by hand, or generate a proposal from the unassigned tasks.
+- In **All Projects**, the manager can plan sprints for UniFlow Release and Mobile Prototype. Design Review is available as a member project.
+
+The demo uses a local mock API and keeps changes in memory across page reloads. Restart the demo server to restore the fixtures. The normal `npm run dev` command uses the configured backend.
+
 ## Folder structure
 
 ```
