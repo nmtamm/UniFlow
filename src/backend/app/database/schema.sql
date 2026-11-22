@@ -252,7 +252,6 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [title] NVARCHAR(100) NOT NULL,
         [project_id] INT NOT NULL,
-        [title] NVARCHAR(100) NOT NULL,
         [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NOT NULL,
         [due_date] DATETIME NOT NULL,
