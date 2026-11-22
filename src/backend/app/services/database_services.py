@@ -328,11 +328,11 @@ def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
 
 def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
     """
-    [PLACEHOLDER] Truy vấn thông tin chi tiết một task theo task_id từ cơ sở dữ liệu.
+    [PLACEHOLDER] Retrieve task details by task_id from the database.
 
-    Hàm này nên làm gì:
-    1. Kết nối Database (sử dụng get_db_connection()).
-    2. Thực hiện câu lệnh SQL:
+    What this function should do:
+    1. Connect to Database (using get_db_connection()).
+    2. Execute SQL query:
        SELECT
            t.id, t.title, t.description, t.due_date,
            t.personal, t.user_id, t.project_id,
@@ -343,24 +343,40 @@ def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
        FROM [Task] t
        LEFT JOIN [Resource] r ON r.task_id = t.id
        WHERE t.id = ?
-    3. Nếu không tìm thấy, trả về None.
-    4. Nếu tìm thấy, tổng hợp danh sách attachments từ Resource và khởi tạo trả về đối tượng TaskResponse.
+    3. Return None if no record is found.
+    4. If found, aggregate resource URLs and return an initialized TaskResponse instance.
     """
     pass
 
 
 def update_task_status_to_todo(task_id: int) -> bool:
     """
-    [PLACEHOLDER] Cập nhật trạng thái của task từ 'pending-accept' sang 'to-do'.
+    [PLACEHOLDER] Update task status from 'pending-accept' to 'to-do'.
 
-    Hàm này nên làm gì:
-    1. Kết nối Database (sử dụng get_db_connection()).
-    2. Thực hiện câu lệnh SQL có điều kiện:
+    What this function should do:
+    1. Connect to Database (using get_db_connection()).
+    2. Execute conditional SQL update:
        UPDATE [Task]
        SET [status] = 'to-do'
        WHERE [id] = ? AND [status] = 'pending-accept'
-    3. Kiểm tra cursor.rowcount: nếu > 0 commit giao dịch và trả về True.
-    4. Nếu thất bại hoặc có lỗi xảy ra, rollback và trả về False.
+    3. Check cursor.rowcount: if > 0, commit transaction and return True.
+    4. If no rows affected or error occurs, rollback and return False.
+    """
+    pass
+
+
+def update_task_status_atomic(task_id: int, expected_status: str, new_status: str) -> bool:
+    """
+    [PLACEHOLDER] Atomically update task status checking expected_status for optimistic locking.
+
+    What this function should do:
+    1. Connect to Database (using get_db_connection()).
+    2. Execute SQL update with optimistic precondition check:
+       UPDATE [Task]
+       SET [status] = ?
+       WHERE [id] = ? AND [status] = ?
+    3. Commit and return True if cursor.rowcount > 0.
+    4. If rowcount == 0 (concurrent modification conflict), rollback and return False.
     """
     pass
 

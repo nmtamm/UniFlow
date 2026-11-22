@@ -1,5 +1,6 @@
 import axios, { type AxiosResponse } from 'axios';
 import type { Purpose, Sprint, Task } from '@/types';
+import { useSessionStore } from '@/stores/sessionStore';
 
 import { ApiError, apiRoot as API_URL, sessionConfig } from './client';
 import type {
@@ -183,7 +184,7 @@ export async function updateTaskStatus(
   const config = sessionConfig();
   if (taskBoardContractEnabled()) {
     const { data } = await axios.patch<TaskResponse>(
-      `${API_URL}/tasks/${task.id}/status`,
+      `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}/status`,
       { expected_status: task.status, status },
       config,
     );
@@ -227,16 +228,23 @@ export async function updateTaskStatus(
 }
 
 export async function acceptBoardTask(taskId: number, scope?: ProjectTaskScope): Promise<Task> {
-  const url = `${API_URL}/tasks/${taskId}/accept`;
+  const session = useSessionStore.getState().session;
+  const userId = scope?.userId ?? session?.member.id;
+  const projectId = scope?.projectId;
+
+  if (!userId || !projectId) {
+    throw new ApiError('Select the task’s project before accepting it.');
+  }
+
+  const url = `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/accept`;
   const config = sessionConfig();
   if (taskBoardContractEnabled()) {
     const { data } = await axios.post<TaskResponse>(url, undefined, config);
     return toTask(data);
   }
-  if (!scope) throw new ApiError('Select the task’s project before accepting it.');
   const { data } = await axios.post<{ task_id: number; status: string }>(url, undefined, {
     ...config,
-    params: { user_id: scope.userId },
+    params: { user_id: userId },
   });
   if (data.task_id !== taskId || data.status !== 'to-do') {
     throw new ApiError('The server did not confirm task acceptance.');

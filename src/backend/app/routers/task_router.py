@@ -1,5 +1,9 @@
 from typing import Optional
-from ..services.task_services import auto_extract_task, accept_task_service
+from ..services.task_services import (
+    auto_extract_task,
+    accept_task_service,
+    update_task_status_service,
+)
 from ..services.database_services import (
     get_project_id,
     get_extracted_tasks,
@@ -14,7 +18,12 @@ from ..services.database_services import (
     get_assignment_feedback,
     reply_to_assignment_feedback,
 )
-from ..schemas.task import ExtractedTaskResponse, TaskResponse, EditTaskRequest
+from ..schemas.task import (
+    ExtractedTaskResponse,
+    TaskResponse,
+    EditTaskRequest,
+    TaskStatusUpdateRequest,
+)
 from ..schemas.assignment_feedback import (
     AssignmentFeedbackResponse,
     ReplyAssignmentFeedbackRequest,
@@ -226,20 +235,23 @@ def edit_task_router(
 
 
 @router.post(
-    "/tasks/{task_id}/accept",
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/accept",
     response_model=TaskResponse,
     status_code=status.HTTP_200_OK,
     summary="Accept a task (transition from pending-accept to to-do)",
 )
 def accept_task_router(
+    user_id: int,
+    project_id: int,
     task_id: int,
-    user_id: Optional[int] = Query(
-        None, description="ID of the user accepting the task to verify permissions"
-    ),
 ):
     try:
-        logger.info(f"User {user_id} accepting task {task_id}")
-        return accept_task_service(task_id, user_id)
+        logger.info(
+            f"User {user_id} accepting task {task_id} in project {project_id}"
+        )
+        return accept_task_service(
+            task_id=task_id, user_id=user_id, project_id=project_id
+        )
     except HTTPException:
         raise
     except Exception as e:
@@ -248,29 +260,50 @@ def accept_task_router(
 
 
 @router.post(
-    "/{user_id}/projects/{project_id}/tasks/{task_id}/accept",
-    summary="Accept feedback for a task",
+    "/tasks/{task_id}/accept",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Accept a task (transition from pending-accept to to-do) [Deprecated legacy fallback]",
+    include_in_schema=False,
 )
-def accept_feedback_router(
+def accept_task_legacy_fallback_router(
+    task_id: int,
+    user_id: Optional[int] = Query(None),
+):
+    return accept_task_service(task_id=task_id, user_id=user_id)
+
+
+@router.patch(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/status",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
+    summary="Update task status with optimistic locking",
+)
+def update_task_status_router(
     user_id: int,
     project_id: int,
-    task: TaskResponse,
+    task_id: int,
+    request: TaskStatusUpdateRequest,
 ):
     try:
         logger.info(
-            f"Accepting feedback for task {task.id} for user {user_id} in project {project_id} with data: {task}"
+            f"User {user_id} updating status of task {task_id} in project {project_id}: "
+            f"{request.expected_status} -> {request.status}"
         )
-        task_update_success = update_task(task)
-        if not task_update_success:
-            raise HTTPException(status_code=500, detail="Failed to accept feedback.")
-        return {"success": True, "message": "Feedback accepted successfully."}
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
+        return update_task_status_service(
+            task_id=task_id,
+            request=request,
+            user_id=user_id,
+            project_id=project_id,
+        )
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(
-            f"Error accepting feedback for task {task.id} for user {user_id} in project {project_id}: {e}"
-        )
-        raise HTTPException(status_code=500, detail="Failed to accept feedback.")
+        logger.exception(f"Error in update_task_status_router for task {task_id}: {e}")
+        raise HTTPException(status_code=500, detail="Internal Server Error")
+
+
+
 
 
 @router.get(

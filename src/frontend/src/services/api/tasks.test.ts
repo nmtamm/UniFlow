@@ -66,7 +66,7 @@ describe('task board API', () => {
       status: 'on-going',
     });
     expect(patch).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7\/status$/),
+      expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7\/status$/),
       { expected_status: 'to-do', status: 'on-going' },
       expect.anything(),
     );
@@ -165,9 +165,12 @@ describe('task board API', () => {
       member: { id: 2, name: 'User', fullName: 'User', initials: 'U', avatarColor: '' },
     });
     const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: source });
-    expect(await acceptBoardTask(7)).toMatchObject({ id: 7, status: 'to-do' });
+    expect(await acceptBoardTask(7, { userId: 2, projectId: 3 })).toMatchObject({
+      id: 7,
+      status: 'to-do',
+    });
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7\/accept$/),
+      expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7\/accept$/),
       undefined,
       { headers: { Authorization: 'Bearer test-session' } },
     );

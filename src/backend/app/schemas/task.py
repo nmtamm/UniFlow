@@ -112,3 +112,12 @@ class BatchSaveTasksRequest(BaseModel):
     tasks: list[ExtractedTaskItem] = Field(
         ..., description="List of tasks to be saved in batch"
     )
+
+
+class TaskStatusUpdateRequest(BaseModel):
+    expected_status: str = Field(
+        ..., description="Expected current status of the task for optimistic concurrency check"
+    )
+    status: str = Field(
+        ..., description="Target status to transition the task into"
+    )
