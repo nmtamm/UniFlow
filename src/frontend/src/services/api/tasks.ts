@@ -47,6 +47,67 @@ export function taskBoardContractEnabled(): boolean {
 export const taskReworkEnabled = () => import.meta.env.VITE_TASK_REWORK_API === 'true';
 export const personalTaskEnabled = () => import.meta.env.VITE_TASK_PERSONAL_API === 'true';
 export const sprintProposalEnabled = () => import.meta.env.VITE_TASK_SPRINT_API === 'true';
+export const sprintManagementEnabled = () =>
+  import.meta.env.VITE_TASK_SPRINT_MANAGEMENT_API === 'true';
+
+function requireSprintManagement() {
+  if (!sprintManagementEnabled()) throw new ApiError('Manual sprint management is unavailable.');
+}
+
+function confirmCreatedProjectItem(
+  response: AxiosResponse<{ id: number; project_id: number }>,
+  projectId: number,
+) {
+  if (
+    response.status !== 201 ||
+    !Number.isInteger(response.data?.id) ||
+    response.data.id <= 0 ||
+    response.data.project_id !== projectId
+  ) {
+    throw new ApiError('The server did not confirm creation. Check the project before retrying.');
+  }
+  return response.data.id;
+}
+
+export async function createSprint(
+  projectId: number,
+  input: { name: string; description: string; start_date: string; end_date: string },
+): Promise<number> {
+  requireSprintManagement();
+  const response = await axios.post<{ id: number; project_id: number }>(
+    `${API_URL}/projects/${projectId}/sprints`,
+    input,
+    sessionConfig(),
+  );
+  return confirmCreatedProjectItem(response, projectId);
+}
+
+export async function createPurpose(projectId: number, input: { description: string }) {
+  requireSprintManagement();
+  const response = await axios.post<{ id: number; project_id: number }>(
+    `${API_URL}/projects/${projectId}/purposes`,
+    input,
+    sessionConfig(),
+  );
+  confirmCreatedProjectItem(response, projectId);
+}
+
+export async function assignTasksToSprint(
+  projectId: number,
+  input: { sprint_id: number; task_ids: number[] },
+): Promise<void> {
+  requireSprintManagement();
+  const response = await axios.post(
+    `${API_URL}/projects/${projectId}/sprint-assignments`,
+    input,
+    sessionConfig(),
+  );
+  if (response.status !== 204) {
+    throw new ApiError(
+      'The server did not confirm the assignments. Check the board before retrying.',
+    );
+  }
+}
 
 type CreatedTaskReceipt = Pick<
   TaskResponse,
@@ -132,6 +193,14 @@ export async function createSprintProposal(projectId: number): Promise<SprintPro
     undefined,
     sessionConfig(),
   );
+  if (
+    typeof data?.proposal_id !== 'string' ||
+    !data.proposal_id ||
+    !Array.isArray(data.sprints) ||
+    !Array.isArray(data.assignments)
+  ) {
+    throw new ApiError('The server did not return a sprint proposal.');
+  }
   return data;
 }
 
@@ -142,11 +211,16 @@ export async function applySprintProposal(
 ): Promise<void> {
   if (!sprintProposalEnabled())
     throw new ApiError('Automatic sprint assignment is currently unavailable.');
-  await axios.post(
+  const response = await axios.post(
     `${API_URL}/projects/${projectId}/sprint-proposals/${encodeURIComponent(proposalId)}/apply`,
     draft,
     sessionConfig(),
   );
+  if (response.status !== 204) {
+    throw new ApiError(
+      'The server did not confirm the assignments. Check the board before retrying.',
+    );
+  }
 }
 
 interface ProjectTaskScope {

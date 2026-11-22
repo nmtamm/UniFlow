@@ -43,6 +43,7 @@ export function renderBoard(
     memberId?: number;
     extraTasks?: ReturnType<typeof task>[];
     sprints?: Array<{ id: number; name: string }>;
+    purposes?: Array<{ id: number; description: string }>;
   } = {},
 ) {
   const {
@@ -57,6 +58,7 @@ export function renderBoard(
     memberId = 7,
     extraTasks = [],
     sprints = [{ id: 11, name: 'Sprint 1' }],
+    purposes = [{ id: 21, description: 'Backend' }],
   } = options;
   vi.stubEnv('VITE_TASK_BOARD_API', legacyTaskApi ? '' : 'contract');
   useSessionStore.getState().setSession({
@@ -125,7 +127,7 @@ export function renderBoard(
         { user_id: 7, username: 'Alex', fullname: 'Alex Nguyen' },
         { user_id: 8, username: 'Robin', fullname: 'Robin Tran' },
       ]);
-    if (path.endsWith('/purposes')) return response([{ id: 21, description: 'Backend' }]);
+    if (path.endsWith('/purposes')) return response(purposes);
     if (path.endsWith('/sprints')) return response(sprints);
     if (path === '/api/7/notifications') {
       const notifications = feedbackRows

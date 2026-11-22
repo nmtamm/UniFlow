@@ -35,7 +35,7 @@ export function ReworkModal({
 
   const submit = () =>
     void run(async () => {
-      const refreshParent = () => refresh(task.projectId, { taskId: task.id });
+      const refreshParent = () => refresh(task.projectId, { taskIds: [task.id] });
       try {
         await api.tasks.requestRework(task.id, {
           feedback: feedback.trim(),

@@ -15,7 +15,7 @@ import {
 } from './logic';
 import { TaskManageModal } from './TaskManageModal';
 import { useBoard, useBoardMoves } from './useBoard';
-import { AutoOrderSprintButton, NewTaskButton } from './BoardActions';
+import { NewTaskButton, SprintManagementButton } from './BoardActions';
 import { TaskDetailModal } from './TaskDetailModal';
 import { ReworkModal } from './ReworkModal';
 
@@ -140,7 +140,7 @@ export function TaskBoardView() {
           actions={
             <>
               {isManager && (
-                <AutoOrderSprintButton
+                <SprintManagementButton
                   key={`sprint-${scope}`}
                   projects={managedProjects}
                   isAll={isAll}

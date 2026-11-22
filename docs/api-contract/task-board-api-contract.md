@@ -17,7 +17,7 @@ Board có năm cột. **Pending** là bước chờ người được giao xác 
 | New personal task | Có form cho Manager và Member. Mặc định ở chế độ xem trước. | Chưa có POST tạo task cá nhân. Cần bảo vệ cả danh sách lẫn chi tiết trước khi bật cờ. |
 | Feedback trong Task Detail | Có gửi, xem, Reply, Resend và Reject khi bật `VITE_TASK_BOARD_API=contract`. | Có các route feedback theo user/project. Backend chưa đăng ký các route theo task mà client dùng. |
 | Request rework | Có từ thẻ và Task Detail, khi bật cờ rework. | Chưa có POST tạo task con. API đọc đang dùng cũng cần trả liên kết cha/con để giữ quan hệ sau khi tải lại. |
-| Auto-order into sprint | Có preview, chỉnh sửa và Apply khi bật cờ sprint. | Có API đọc sprint. Chưa có hai route đề xuất và Apply. |
+| Assign new tasks to sprint | Manager chọn sprint và các task chưa được xếp. Có hai modal tạo Sprint và Purpose, cùng luồng Auto assign gồm xem trước, chỉnh sửa và Apply. | Có API đọc Sprint và Purpose. Chưa có ba route ghi thủ công và hai route tự động. |
 | Sửa metadata và quản lý tài nguyên sau khi tạo | Task Detail chỉ đọc metadata và mở link. Resend có form chỉnh metadata riêng trong luồng feedback. | Có route PATCH metadata và thêm/xóa link. Thiếu UI, client và API đọc danh sách link có ID. Tải tệp đính kèm còn thiếu UI và API. [Quản lý metadata và tài nguyên](#quản-lý-metadata-và-tài-nguyên-trong-task-detail) |
 
 Dữ liệu project cho Board lấy từ `GET /api/{user_id}/projects` và các route `GET /api/{user_id}/projects/{project_id}/role`, `/members`, `/purposes`, `/sprints` dưới cùng đường dẫn project. [Hook đọc và làm mới Board](../../src/frontend/src/features/tasks/useBoard.ts) · [API tasks](../../src/frontend/src/services/api/tasks.ts) · [API Feedback](../../src/frontend/src/services/api/inbox.ts)
@@ -30,8 +30,9 @@ Dữ liệu project cho Board lấy từ `GET /api/{user_id}/projects` và các 
 | `VITE_TASK_REWORK_API=true` | Backend hỗ trợ tạo rework, trả `parent_task_id` trên API danh sách và chi tiết đang dùng, đồng thời cập nhật task cha khi duyệt task con cuối cùng. |
 | `VITE_TASK_PERSONAL_API=true` | Backend hỗ trợ tạo task cá nhân và thực thi quyền riêng tư trên API danh sách, chi tiết và số liệu. |
 | `VITE_TASK_SPRINT_API=true` | Backend hỗ trợ cả preview và apply, và API sprint hiện có trả sprint đã lưu sau khi apply. |
+| `VITE_TASK_SPRINT_MANAGEMENT_API=true` | Backend hỗ trợ tạo Sprint, tạo Purpose và gán task vào sprint theo nhóm, cùng các API đọc trả trạng thái mới. |
 
-Ba cờ thao tác độc lập với nhau và với `VITE_TASK_BOARD_API`. Giá trị mặc định tắt. Đặt các giá trị trong môi trường Vite trước khi chạy dev server hoặc build frontend. Khi tắt cờ cá nhân, người dùng vẫn mở và chỉnh sửa form ở chế độ xem trước, còn nút lưu bị khóa. Khi tắt cờ rework hoặc sprint, nút tương ứng báo chưa khả dụng.
+Các cờ thao tác độc lập với nhau và với `VITE_TASK_BOARD_API`. Giá trị mặc định tắt. Đặt các giá trị trong môi trường Vite trước khi chạy dev server hoặc build frontend. Khi tắt cờ cá nhân hoặc quản lý sprint thủ công, form vẫn mở ở chế độ xem trước và khóa nút lưu. Khi tắt cờ sprint tự động, modal Auto assign hiển thị trạng thái chưa khả dụng và khóa Preview. Khi tắt cờ rework, nút tương ứng báo chưa khả dụng.
 
 ### Tạo task từ Task Board
 
@@ -88,7 +89,7 @@ Route hiện có ghi cả bản ghi và hai lần GET diễn ra ngoài lần ghi
 
 ## Endpoints theo hợp đồng mới
 
-Frontend đã có mã gọi cả 11 thao tác trong bảng. Backend trong repo còn thiếu 10 route theo đúng cặp method và URL. Route Accept đã đăng ký, nhưng cần nâng cấp xác thực và phản hồi. Bảng này chỉ liệt kê các hợp đồng mà frontend hiện đã có client.
+Frontend đã có mã gọi cả 14 thao tác trong bảng. Backend trong repo còn thiếu 13 route theo đúng cặp method và URL. Route Accept đã đăng ký, nhưng cần nâng cấp xác thực và phản hồi. Bảng này chỉ liệt kê các hợp đồng mà frontend hiện đã có client.
 
 | Method và URL | Backend cần bàn giao | Phản hồi thành công | Cờ frontend |
 | --- | --- | --- | --- |
@@ -103,6 +104,9 @@ Frontend đã có mã gọi cả 11 thao tác trong bảng. Backend trong repo c
 | `POST /api/projects/{project_id}/personal-tasks` | Thêm tạo task cá nhân. [New personal task](#new-personal-task) | `201`, `Task` cá nhân | `VITE_TASK_PERSONAL_API=true` |
 | `POST /api/projects/{project_id}/sprint-proposals` | Thêm tạo bản xem trước. [Đề xuất chia sprint](#đề-xuất-chia-sprint) | `200`, đề xuất sprint | `VITE_TASK_SPRINT_API=true` |
 | `POST /api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | Thêm lưu đề xuất đã duyệt. [Đề xuất chia sprint](#đề-xuất-chia-sprint) | `204`, body rỗng | `VITE_TASK_SPRINT_API=true` |
+| `POST /api/projects/{project_id}/sprints` | Thêm tạo sprint bằng tay. [Quản lý Sprint và Purpose thủ công](#quản-lý-sprint-và-purpose-thủ-công) | `201`, sprint đã lưu | `VITE_TASK_SPRINT_MANAGEMENT_API=true` |
+| `POST /api/projects/{project_id}/purposes` | Thêm tạo purpose bằng tay. [Quản lý Sprint và Purpose thủ công](#quản-lý-sprint-và-purpose-thủ-công) | `201`, purpose đã lưu | `VITE_TASK_SPRINT_MANAGEMENT_API=true` |
+| `POST /api/projects/{project_id}/sprint-assignments` | Gán nhóm task đã chọn vào sprint có sẵn. [Quản lý Sprint và Purpose thủ công](#quản-lý-sprint-và-purpose-thủ-công) | `204`, body rỗng | `VITE_TASK_SPRINT_MANAGEMENT_API=true` |
 
 Backend lấy danh tính từ phiên xác thực chung. Frontend gửi `Authorization: Bearer <token>` khi có token. Backend kiểm tra quyền trong project của từng tài nguyên. `user_id` trong task và trong payload chỉnh phân công là ID của assignee. `requester_id` trong feedback là ID do backend lấy từ phiên của người gửi. Các ID task, project, feedback và thành viên là số nguyên dương.
 
@@ -188,6 +192,8 @@ Manager và Member của project đều có quyền tạo. Chỉ chủ sở hữ
 
 ## Đề xuất chia sprint
 
+Manager mở **Assign new tasks to sprint** (hoặc **Auto-order into sprint** khi chưa có sprint) và chọn **Auto assign** trong cùng hộp thoại. Frontend tự tải đề xuất khi đã chọn project có task đủ điều kiện và cờ API bật. Bản xem trước điền sẵn theo phản hồi backend. Manager có thể chỉnh tên và ngày của sprint mới, đổi sprint của từng task hoặc để task chưa được gán. Frontend chỉ gửi Apply khi còn task được chọn sprint hợp lệ. Khi chuyển giữa hai chế độ trong cùng project, form giữ bản nháp cho mỗi chế độ.
+
 Chỉ Manager của project được preview và apply. `POST /api/projects/{project_id}/sprint-proposals` gửi body rỗng và trả một đề xuất với ID dạng chuỗi. Preview lưu dữ liệu đề xuất cần để kiểm tra xung đột, còn sprint và phân công trên Board chỉ được ghi khi Apply.
 
 ```json
@@ -208,6 +214,22 @@ Chỉ Manager của project được preview và apply. `POST /api/projects/{pro
 - `assignments` chứa mỗi task nhóm đủ điều kiện, chưa có sprint trong project đúng một lần. `sprint_key` tham chiếu một sprint trong đề xuất hoặc dùng `null` để task tiếp tục chưa có sprint. Các lần chia tiếp theo chỉ xét task chưa có sprint.
 - `POST /api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` nhận `{"sprints":[...],"assignments":[...]}` từ bản preview đã chỉnh. Backend xác minh quyền, project, ID đề xuất, tập task và sprint, trường được phép sửa, tên sprint và khoảng ngày hợp lệ. Tạo sprint và lưu các phân công trong cùng giao dịch. Các task đã có sprint giữ nguyên. Thành công trả `204`. Frontend tải lại danh sách sprint và Board sau khi Apply.
 - Trả `409` nếu đề xuất hết hạn, đã dùng hoặc dữ liệu liên quan đã đổi. Frontend tải lại dữ liệu liên quan, yêu cầu một đề xuất mới và chờ Manager xem và xác nhận lại. Hủy preview kết thúc luồng mà không gửi Apply.
+
+## Quản lý Sprint và Purpose thủ công
+
+Trong một project, Task Board chọn sẵn và khóa project. Trong **All Projects**, chỉ hiện những project mà người dùng có vai trò Manager. Ở **Manual assign**, Manager có thể tìm task theo tên, chọn tất cả kết quả đang hiển thị và kiểm tra số task đã chọn trước khi gửi. Tìm kiếm giữ lựa chọn của các task nằm ngoài kết quả hiện tại. Các route dưới đây dùng token phiên và đều yêu cầu Manager của project trong URL.
+
+| Endpoint | JSON gửi | Phản hồi |
+| --- | --- | --- |
+| `POST /api/projects/7/sprints` | `{"name":"Release Sprint","description":"","start_date":"2026-12-02","end_date":"2026-12-12"}` | `201` với `{id,project_id,name,description,start_date,end_date}` đã lưu |
+| `POST /api/projects/7/purposes` | `{"description":"Release validation"}` | `201` với `{id,project_id,description}` đã lưu |
+| `POST /api/projects/7/sprint-assignments` | `{"sprint_id":12,"task_ids":[42,43]}` | `204`, body rỗng |
+
+- Tên sprint bắt buộc và dài tối đa 100 ký tự sau khi bỏ khoảng trắng đầu cuối. Mô tả sprint có thể là chuỗi rỗng. Hai ngày dùng `YYYY-MM-DD`, với ngày kết thúc cùng ngày hoặc sau ngày bắt đầu. Mô tả purpose phải có nội dung.
+- `task_ids` gồm ít nhất một ID, không lặp. Sprint và tất cả task phải thuộc project trong URL. Chỉ gán task nhóm có `sprint_id: null`. Kiểm tra và lưu toàn bộ task trong một giao dịch. Trả `409` nếu trạng thái phân công đã thay đổi, giữ nguyên dữ liệu của cả nhóm khi có lỗi. Frontend tải lại Board và chỉ giữ lựa chọn với các task còn đủ điều kiện.
+- Sau khi tạo sprint hoặc purpose, API đọc hiện tại phải trả dữ liệu vừa tạo. Sau khi gán task, GET danh sách và chi tiết phải trả `sprint_id` mới. Frontend chọn sẵn sprint mới sau khi tạo và tải lại dữ liệu để cập nhật bộ lọc, thẻ và Task Detail. Tạo Purpose chỉ bổ sung lựa chọn cho project, còn gán task chỉ cập nhật sprint.
+- Purpose là nhãn phân loại task dự án theo [Use Case Specifications, UC 2.10, trang 12–13](../requirements/Use_Case_Specifications.pdf#page=12), ví dụ QA hoặc Backend. Manager có thể chọn nhãn khi tạo **Project Deliverable**. Khi chọn **Group by → Purpose**, Board chỉ hiện nhóm có ít nhất một task mang nhãn và thỏa bộ lọc hiện tại. Luồng tạo nhãn lưu danh mục của project, còn luồng tạo task lưu liên kết qua `purpose_id`. Trong hộp thoại gán sprint, **New purpose** nằm trong phần thiết lập project riêng.
+- Với backend trong repo, giữ `VITE_TASK_SPRINT_MANAGEMENT_API=false` và `VITE_TASK_SPRINT_API=false` cho tới khi các route tương ứng được cung cấp và nghiệm thu.
 
 ## Feedback
 
@@ -328,6 +350,7 @@ Lỗi nghiệp vụ nên trả `detail` dạng chuỗi để frontend hiển th�
 - [ ] Bật riêng rework, tạo từ card và Task Detail, kiểm tra liên kết sau khi tải lại, chặn duyệt cha khi còn con mở và đọc trạng thái cha sau khi duyệt con cuối. Thử lại với Member và Manager của project khác.
 - [ ] Bật riêng task cá nhân. Kiểm tra cả Manager lẫn Member trong phạm vi project và All Projects. Đọc lại dưới tài khoản khác và kiểm tra quyền xem chi tiết cùng số liệu project.
 - [ ] Bật riêng sprint. Hủy preview, chỉnh tên/ngày và phân công rồi Apply, thử chia tiếp theo và tạo xung đột để kiểm tra preview mới.
+- [ ] Bật riêng quản lý sprint thủ công. Tạo Sprint và Purpose, kiểm tra chúng xuất hiện trong các lựa chọn của project, rồi gán nhiều task chưa có sprint và đọc lại Board và Task Detail. Kiểm tra quyền bằng Member và thử task đã được xếp bởi một phiên khác.
 - [ ] Manager tạo project task kèm link. Sau `201`, tải lại Board và Task Detail để kiểm tra title, assignee, deadline, cha, sprint, purpose và link. Thử lại bằng tài khoản Member và với assignee ở project khác để kiểm tra server từ chối.
 - [ ] Khi cờ cá nhân tắt, Manager và Member vẫn mở và sửa form. Nút lưu bị khóa, không có POST và không xuất hiện thẻ mới.
 - [ ] Sau khi có UI quản lý metadata và tài nguyên, kiểm tra quyền sửa tiêu đề của Manager, quyền thêm/xóa link hoặc tệp của assignee, và dữ liệu sau khi tải lại Task Detail.
