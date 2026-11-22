@@ -1,0 +1,179 @@
+---
+config:
+  layout: dagre
+  theme: redux-color
+---
+flowchart LR
+
+    subgraph USR ["`**User**`"]
+    USR1["`**🔑 id**`"] ~~~
+    USR2["user_name"] ~~~
+    USR3["password"] ~~~
+    USR4["fullname"]
+    end
+
+    subgraph PRJ ["`**Project**`"]
+    PRJ1["`**🔑 id**`"] ~~~
+    PRJ2["name"] ~~~
+    PRJ4["`🌟 server_id`"] ~~~
+    PRJ5["platform"] ~~~
+    PRJ6["latest_summarization_time"] ~~~
+    PRJ7["latest_summary"]~~~
+    PRJ8["latest_extraction_time"]
+    end
+
+    subgraph PMB ["`**Project_Member**`"]
+    PMB1["`**🔑 🔗 project_id**`"] ~~~
+    PMB2["`**🔑 🔗 user_id**`"] ~~~
+    PMB3["messaging_account_id"] ~~~
+    PMB4["`*🔗 role_id*`"]
+    end
+
+    subgraph SPR ["`**Sprint**`"]
+    SPR1["`**🔑 id**`"] ~~~
+    SPR2["`*🔗 project_id*`"] ~~~
+    SPR3["name"] ~~~
+    SPR4["description"] ~~~
+    SPR5["start_date"] ~~~
+    SPR6["end_date"]
+    end
+
+    subgraph PUR ["`**Purpose**`"]
+    PUR1["`**🔑 id**`"] ~~~
+    PUR2["`*🔗 project_id*`"] ~~~
+    PUR3["description"]
+    end
+
+    subgraph TSK ["`**Task**`"]
+    TSK1["`**🔑 id**`"] ~~~
+    TSK2["`*🔗 project_id*`"] ~~~
+    TSK3["`*🔗 user_id*`"] ~~~
+    TSK4["`*🔗 sprint_id*`"] ~~~
+    TSK5["`*🔗 purpose_id*`"] ~~~
+    TSK6["`*🔗 parent_task_id*`"] ~~~
+    TSK7["title"] ~~~
+    TSK8["description"] ~~~
+    TSK9["assigned_time"] ~~~
+    TSK10["due_date"] ~~~
+    TSK11["complete_time"] ~~~
+    TSK12["status"] ~~~
+    TSK13["personal"]
+    end
+
+    subgraph RES ["`**Resource**`"]
+    RES1["`**🔑 id**`"] ~~~
+    RES2["url"] ~~~
+    RES3["`🔗 task_id`"]
+    end
+
+    subgraph NOT ["`**Notification**`"]
+    NOT1["`**🔑 id**`"] ~~~
+    NOT2["`**🔗 project_id**`"] ~~~
+    NOT3["`**🔗 task_id**`"] ~~~
+    NOT4["content"] ~~~ 
+    NOT5["date"]
+    end
+
+    subgraph REM ["`**Reminder**`"]
+    REM1["`**🔑 id**`"] ~~~
+    REM2["`*🔗 user_id*`"] ~~~
+    REM3["`*🔗 task_id*`"] ~~~
+    REM4["content"] ~~~
+    REM5["date"] ~~~
+    REM6["reason"] ~~~
+    REM7["response"]
+    end
+
+    subgraph R ["`**Role**`"]
+    R1["`**🔑 id**`"] ~~~
+    R2["name"]
+    end
+
+    subgraph NUS ["`**Notification_User**`"]
+    NUS1["`**🔑 🔗 notification_id**`"] ~~~
+    NUS2["`**🔑 🔗 user_id**`"] ~~~
+    NUS3["status"]
+    end
+
+    subgraph AF ["`**Assigment_Feedback**`"]
+    AF1["`**🔑 id**`"] ~~~
+    AF2["`*🔗 task_id*`"] ~~~
+    AF3["member_feedback"] ~~~
+    AF4["manager_response"]
+    end
+
+    subgraph TDS ["`**Temp_Discord_Server**`"]
+    TDS1["`**🔑 id**`"] ~~~
+    TDS2["`*🔗 user_id*`"] ~~~
+    TDS3["`server_id`"] ~~~
+    TDS4["`server_name`"]
+    end
+
+    subgraph TTG ["`**Temp_Telegram_Group**`"]
+    TTG1["`**🔑 id**`"] ~~~
+    TTG2["`chat_id`"] ~~~
+    TTG3["`chat_name`"] ~~~
+    TTG4["`user_id`"] ~~~
+    TTG5["`user_name`"] ~~~
+    TTG6["`role`"]
+    end
+
+    subgraph TM ["`**Telegram_Message**`"]
+    TM1["`**🔑 id**`"] ~~~
+    TM2["`🌟 message_id`"] ~~~
+    TM3["`chat_id`"] ~~~
+    TM4["`sender_id`"] ~~~
+    TM5["`content`"] ~~~
+    TM6["`timestamp`"]
+    end
+
+    subgraph TTR ["`**Temp_Telegram_Resource**`"]
+    TTR1["`**🔑 id**`"] ~~~
+    TTR2["`*🔗 message_id*`"] ~~~
+    TTR3["`url`"]
+    end
+
+    subgraph TETSK ["`**Temp_Extracted_Task**`"]
+    TETSK1["`**🔑 id**`"] ~~~
+    TETSK2["`*🔗 project_id*`"] ~~~
+    TETSK3["`*🔗 user_id*`"] ~~~
+    TETSK4["`*🔗 sprint_id*`"] ~~~
+    TETSK5["`*🔗 purpose_id*`"] ~~~
+    TETSK6["title"] ~~~
+    TETSK7["description"] ~~~
+    TETSK8["assigned_time"] ~~~
+    TETSK9["due_date"]
+    end
+
+    subgraph TETRES ["`**Temp_Extracted_Task_Resource**`"]
+    TETRES1["`**🔑 id**`"] ~~~
+    TETRES2["url"] ~~~
+    TETRES3["`🔗 extracted_task_id`"]
+    end
+
+    %% Relationships / Foreign Keys
+    PMB1 --> PRJ1
+    PMB2 --> USR1
+    PMB4 --> R1
+    SPR2 --> PRJ1
+    PUR2 --> PRJ1
+    TSK2 --> PRJ1
+    TSK3 --> USR1
+    TSK4 --> SPR1
+    TSK5 --> PUR1
+    TSK6 --> TSK1
+    NOT2 --> PRJ1
+    NOT3 --> TSK1
+    REM2 --> USR1
+    REM3 --> TSK1
+    NUS1 --> NOT1
+    NUS2 --> USR1
+    RES3 --> TSK1
+    AF2 --> TSK1
+    TTR2 --> TM2
+    TDS2 --> USR1
+    TETSK2 --> PRJ1
+    TETSK3 --> USR1
+    TETSK4 --> SPR1
+    TETSK5 --> PUR1
+    TETRES3 --> TETSK1

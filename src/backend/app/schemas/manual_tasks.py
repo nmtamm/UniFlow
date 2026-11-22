@@ -22,7 +22,6 @@ def validate_link(value):
 
 class ManualTaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
-
     description: Description
     due_date: AwareDatetime
     user_id: DatabaseId
