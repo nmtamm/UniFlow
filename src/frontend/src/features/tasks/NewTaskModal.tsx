@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button, Icon } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
@@ -7,14 +7,25 @@ import { deadlineWithOffset } from '@/services/api/inbox';
 import { isTaskConflict } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
 import { today } from '@/utils/date';
-import { useBoardRefresh, useCreateProjectTask, type BoardProject } from './useBoard';
+import { useBoardRefresh, useCreateTask, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
 import './taskCreation.css';
 
-type Mode = 'project' | 'personal';
-
 function defaultAssignee(members: Member[], memberId: number) {
   return members.find(({ id }) => id === memberId)?.id ?? members[0]?.id ?? 0;
+}
+
+interface AttachedFileItem {
+  id: string;
+  file: File;
+  name: string;
+  size: string;
+}
+
+function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function NewTaskModal({
@@ -35,10 +46,15 @@ export function NewTaskModal({
   onClose: () => void;
 }) {
   const formId = useId();
-  const [mode, setMode] = useState<Mode>(isManager ? 'project' : 'personal');
+  // Manager defaults to unchecked (Official), Non-manager always checked (Personal) and cannot uncheck
+  const [personal, setPersonal] = useState(!isManager);
+
+  // Managed projects preferred if manager, otherwise all member projects
   const managed = projects.filter(({ role }) => role === 'manager');
-  const [projectId, setProjectId] = useState(managed[0]?.project.id);
-  const target = managed.find(({ project }) => project.id === projectId);
+  const availableProjects = isManager && managed.length > 0 ? managed : projects;
+  const [projectId, setProjectId] = useState(availableProjects[0]?.project.id ?? projects[0]?.project.id ?? 0);
+  const target = projects.find(({ project }) => project.id === projectId) ?? projects[0];
+
   const [assigneeId, setAssigneeId] = useState(defaultAssignee(target?.members ?? [], member.id));
   const [purposeId, setPurposeId] = useState(target?.purposes[0]?.id ?? 0);
   const [sprintId, setSprintId] = useState(0);
@@ -47,42 +63,38 @@ export function NewTaskModal({
   const [resources, setResources] = useState<string[]>([]);
   const [link, setLink] = useState('');
   const [invalidLink, setInvalidLink] = useState('');
+  const [resourceType, setResourceType] = useState<'link' | 'file'>('link');
+  const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
+  const fileInputRef = useRef<HTMLInputElement>(null);
+  const linkInputRef = useRef<HTMLInputElement>(null);
 
-  const [personalProjectId, setPersonalProjectId] = useState('');
-  const personalTarget = isAll
-    ? projects.find(({ project }) => String(project.id) === personalProjectId)
-    : projects[0];
-  const [deadline, setDeadline] = useState('');
-  const [drafts, setDrafts] = useState({
-    project: { title: '', description: '' },
-    personal: { title: '', description: '' },
-  });
-  const { title, description } = drafts[mode];
-  const changeDraft = (field: 'title' | 'description', value: string) =>
-    setDrafts((previous) => ({ ...previous, [mode]: { ...previous[mode], [field]: value } }));
+  // Shared title and description across Personal / Official modes
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
 
-  const create = useCreateProjectTask();
-  const projectRequest = useBoardRequest('The server could not create the task. Try again.');
-  const personalRequest = useBoardRequest('Could not create the personal task. Try again.');
+  const createTaskMutation = useCreateTask();
+  const taskRequest = useBoardRequest('The server could not create the task. Try again.');
   const refresh = useBoardRefresh(member.id);
   const showToast = useToast();
-  const personal = mode === 'personal';
-  const preview = personal && !personalEnabled;
-  const busy = projectRequest.busy || personalRequest.busy;
-  const error = personal ? personalRequest.error : projectRequest.error;
+  const busy = taskRequest.busy || createTaskMutation.isPending;
+  const error = taskRequest.error;
   const errorRef = useRef<HTMLParagraphElement>(null);
+
   useEffect(() => {
     if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
+
   const canSubmit = Boolean(
     title.trim() &&
+    target &&
+    dueDate &&
     (personal
-      ? personalEnabled && personalTarget
-      : target?.members.some(({ id }) => id === assigneeId) && dueDate),
+      ? true
+      : target.members.some(({ id }) => id === assigneeId)),
   );
 
   const changeProject = (id: number) => {
-    const next = managed.find(({ project }) => project.id === id);
+    const next = projects.find(({ project }) => project.id === id);
     if (!next) return;
     setProjectId(id);
     setAssigneeId(defaultAssignee(next.members, member.id));
@@ -94,6 +106,7 @@ export function NewTaskModal({
   const addLink = () => {
     try {
       const candidate = link.trim();
+      if (!candidate) return;
       const url = new URL(candidate);
       if (!['https:', 'http:'].includes(url.protocol) || /\s/.test(candidate)) throw new Error();
       if (resources.includes(candidate)) {
@@ -108,47 +121,65 @@ export function NewTaskModal({
     }
   };
 
-  const submit = (event: FormEvent<HTMLFormElement>) => {
+  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
+    const files = event.target.files;
+    if (!files || files.length === 0) return;
+
+    const newItems: AttachedFileItem[] = Array.from(files).map((f) => ({
+      id: `${f.name}-${f.size}-${Date.now()}-${Math.random()}`,
+      file: f,
+      name: f.name,
+      size: formatFileSize(f.size),
+    }));
+
+    setAttachedFiles((prev) => [...prev, ...newItems]);
+    showToast(`Attached ${newItems.length} file(s) for Backblaze upload.`, 'info');
+    event.target.value = '';
+  };
+
+  const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || !canSubmit) return;
-    if (personal && personalTarget) {
-      void personalRequest.run(async () => {
-        const id = personalTarget.project.id;
-        try {
-          await api.tasks.createPersonalTask(id, {
-            title: title.trim(),
-            description: description.trim(),
-            due_date: deadlineWithOffset(deadline),
-          });
-        } catch (error) {
-          if (isTaskConflict(error)) await refresh(id);
-          throw error;
-        }
-        await refresh(id);
-        showToast('Personal task created.', 'success');
-        onClose();
-      });
-    } else if (!personal && target) {
-      if (link.trim()) {
-        setInvalidLink('Add or clear this link before creating the task.');
-        return;
-      }
-      void projectRequest.run(async () => {
-        await create.mutateAsync({
-          projectId: target.project.id,
+    if (busy || !canSubmit || !target) return;
+    if (link.trim()) {
+      setInvalidLink('Add or clear this link before creating the task.');
+      return;
+    }
+
+    const projectId = target.project.id;
+    const taskDueDate = deadlineWithOffset(dueDate) ?? new Date().toISOString();
+
+    void taskRequest.run(async () => {
+      try {
+        await createTaskMutation.mutateAsync({
+          projectId,
           title: title.trim(),
           description: description.trim(),
-          assigneeId,
-          dueDate: new Date(`${dueDate}T23:59:00`).toISOString(),
+          assigneeId: personal ? member.id : assigneeId,
+          dueDate: taskDueDate,
+          personal,
           purposeId: purposeId || null,
           sprintId: sprintId || null,
           parentId: parentId || null,
           resources,
+          files: attachedFiles.map((item) => item.file),
         });
-        showToast(`Created "${title.trim()}".`, 'success');
+
+        const fileNotice =
+          attachedFiles.length > 0 ? ` with ${attachedFiles.length} file(s)` : '';
+        showToast(
+          personal
+            ? `Personal task created${fileNotice}.`
+            : `Created "${title.trim()}"${fileNotice}.`,
+          'success',
+        );
+
+        await refresh(projectId);
         onClose();
-      });
-    }
+      } catch (err) {
+        if (isTaskConflict(err)) await refresh(projectId);
+        throw err;
+      }
+    });
   };
 
   return (
@@ -159,64 +190,69 @@ export function NewTaskModal({
       className="task-creation"
       icon="plus"
       maxWidth={680}
-      title={personal ? 'Personal Task Creation' : 'Manual Task Assignment'}
+      title="Create task"
       badge={
         <span className={personal ? 'task-creation-badge personal' : 'task-creation-badge'}>
-          {personal ? 'Personal Checklist' : 'Project Deliverable'}
+          {personal ? 'Personal' : 'Official'}
         </span>
-      }
-      subtitle={
-        personal
-          ? 'Private checklist for tracking your own work.'
-          : 'Visible to project members and included in project metrics.'
       }
       footer={
         <>
           <Button size="md" onClick={onClose} disabled={busy}>
             Cancel
           </Button>
-          <Button
-            size="md"
-            variant="dark"
-            type="submit"
-            form={formId}
-            aria-describedby={preview ? `${formId}-preview` : undefined}
-            disabled={busy || !canSubmit}
-          >
-            {busy ? 'Creating task…' : personal ? 'Add task to board' : 'Create & Assign Task'}
-          </Button>
+          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+            <div className="task-personal-checkbox-wrapper">
+              <label className={`task-personal-checkbox-label ${!isManager ? 'disabled' : ''}`}>
+                <input
+                  type="checkbox"
+                  checked={personal}
+                  disabled={!isManager || busy}
+                  onChange={(e) => {
+                    if (isManager) {
+                      setPersonal(e.target.checked);
+                    }
+                  }}
+                />
+                <span>Personal task</span>
+              </label>
+              <div className="task-info-tooltip-wrapper">
+                <button
+                  type="button"
+                  className="task-info-btn"
+                  aria-label="Task type information"
+                  tabIndex={-1}
+                >
+                  <Icon name="info" size={15} />
+                </button>
+                <div className="task-info-tooltip-content" role="tooltip">
+                  <div className="tooltip-item">
+                    <strong>Official:</strong> Logged and evaluated in performance reviews.
+                  </div>
+                  <div className="tooltip-item">
+                    <strong>Personal:</strong> Self-tracked checklist; excluded from performance reviews.
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <Button
+              size="md"
+              variant="dark"
+              type="submit"
+              form={formId}
+              disabled={busy || !canSubmit}
+            >
+              {busy
+                ? attachedFiles.length > 0
+                  ? 'Creating task & uploading files…'
+                  : 'Creating task…'
+                : 'Create task'}
+            </Button>
+          </div>
         </>
       }
     >
-      {isManager && (
-        <div className="task-creation-mode" role="group" aria-label="Task type">
-          <button
-            type="button"
-            aria-pressed={!personal}
-            disabled={busy}
-            onClick={() => setMode('project')}
-          >
-            <Icon name="layers" size={14} />
-            Project Deliverable
-          </button>
-          <button
-            type="button"
-            className="personal"
-            aria-pressed={personal}
-            disabled={busy}
-            onClick={() => setMode('personal')}
-          >
-            <Icon name="checkCircle2" size={14} />
-            Personal Task
-          </button>
-        </div>
-      )}
-      {preview && (
-        <p className="task-creation-preview" id={`${formId}-preview`} role="status">
-          <Icon name="info" size={16} />
-          Preview only. Personal tasks can’t be saved yet.
-        </p>
-      )}
       <form id={formId} onSubmit={submit} aria-busy={busy}>
         <fieldset disabled={busy} className="task-creation-fields">
           <div className="task-creation-section">
@@ -225,12 +261,12 @@ export function NewTaskModal({
               <input
                 type="text"
                 value={title}
-                maxLength={personal ? undefined : 100}
+                maxLength={100}
                 placeholder={
-                  personal ? 'e.g. Review my meeting notes' : 'e.g. Add acceptance checklist'
+                  'e.g. Compile SAD'
                 }
                 required
-                onChange={(event) => changeDraft('title', event.target.value)}
+                onChange={(event) => setTitle(event.target.value)}
               />
             </label>
             <label>
@@ -238,191 +274,273 @@ export function NewTaskModal({
               <textarea
                 value={description}
                 placeholder={
-                  personal
-                    ? 'Notes, next steps, or reminders…'
-                    : 'Describe the deliverable and acceptance criteria…'
+                  'e.g. Determine the architecture patterns, draw logical view, C1, C2 diagrams, ...'
                 }
                 rows={3}
-                onChange={(event) => changeDraft('description', event.target.value)}
+                onChange={(event) => setDescription(event.target.value)}
               />
             </label>
           </div>
 
-          {personal ? (
-            <div className="task-creation-section task-creation-grid">
-              <label>
-                <span className="field-label">Project</span>
-                <select
-                  required
-                  value={personalTarget?.project.id ?? ''}
-                  disabled={!isAll || projects.length === 0}
-                  onChange={(event) => setPersonalProjectId(event.target.value)}
-                >
-                  <option value="" disabled>
-                    {projects.length ? 'Select a project' : 'No projects available'}
+          <div className="task-creation-section task-creation-grid">
+            <label>
+              <span className="field-label">Target Project</span>
+              <select
+                value={target?.project.id ?? ''}
+                disabled={!isAll || projects.length === 0}
+                onChange={(event) => changeProject(Number(event.target.value))}
+              >
+                {projects.map(({ project }) => (
+                  <option key={project.id} value={project.id}>
+                    {project.name}
                   </option>
-                  {projects.map(({ project }) => (
-                    <option key={project.id} value={project.id}>
-                      {project.name}
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="field-label">Assignee</span>
+              {personal ? (
+                <input type="text" readOnly value={`${member.fullName || member.name} (You)`} />
+              ) : (
+                <select
+                  value={assigneeId || ''}
+                  required
+                  onChange={(event) => setAssigneeId(Number(event.target.value))}
+                >
+                  <option value="">Choose a project member</option>
+                  {target?.members.map((person) => (
+                    <option key={person.id} value={person.id}>
+                      {person.fullName || person.name}
                     </option>
                   ))}
                 </select>
-              </label>
-              <label>
-                <span className="field-label">Assignee</span>
-                <input type="text" readOnly value={`${member.fullName || member.name} (You)`} />
-              </label>
-              <label>
-                <span className="field-label">Deadline (optional)</span>
-                <input
-                  type="date"
-                  value={deadline}
-                  onChange={(event) => setDeadline(event.target.value)}
-                />
-              </label>
-            </div>
-          ) : (
-            <>
-              <div className="task-creation-section task-creation-grid">
-                <label>
-                  <span className="field-label">Target Project</span>
-                  <select
-                    value={target?.project.id ?? ''}
-                    disabled={!isAll}
-                    onChange={(event) => changeProject(Number(event.target.value))}
-                  >
-                    {!target && <option value="">Choose a project</option>}
-                    {managed.map(({ project }) => (
-                      <option key={project.id} value={project.id}>
-                        {project.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Assignee</span>
-                  <select
-                    value={assigneeId || ''}
-                    required
-                    onChange={(event) => setAssigneeId(Number(event.target.value))}
-                  >
-                    <option value="">Choose a project member</option>
-                    {target?.members.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.fullName || person.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Purpose</span>
-                  <select
-                    value={purposeId}
-                    onChange={(event) => setPurposeId(Number(event.target.value))}
-                  >
-                    <option value={0}>No purpose</option>
-                    {target?.purposes.map((purpose) => (
-                      <option key={purpose.id} value={purpose.id}>
-                        {purpose.description}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Deadline</span>
-                  <input
-                    type="date"
-                    required
-                    min={today()}
-                    value={dueDate}
-                    onChange={(event) => setDueDate(event.target.value)}
-                  />
-                </label>
-              </div>
+              )}
+            </label>
+            <label>
+              <span className="field-label">Purpose</span>
+              <select
+                value={purposeId}
+                onChange={(event) => setPurposeId(Number(event.target.value))}
+              >
+                <option value={0}>No purpose</option>
+                {target?.purposes.map((purpose) => (
+                  <option key={purpose.id} value={purpose.id}>
+                    {purpose.description}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="field-label">Deadline</span>
+              <input
+                type="date"
+                required={!personal}
+                min={today()}
+                value={dueDate}
+                onChange={(event) => setDueDate(event.target.value)}
+              />
+            </label>
+          </div>
 
-              <div className="task-creation-section task-creation-grid">
-                <label>
-                  <span className="field-label">Sprint</span>
-                  <select
-                    value={sprintId}
-                    onChange={(event) => setSprintId(Number(event.target.value))}
-                  >
-                    <option value={0}>Unsprinted</option>
-                    {target?.sprints.map((sprint) => (
-                      <option key={sprint.id} value={sprint.id}>
-                        {sprint.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label>
-                  <span className="field-label">Parent Task (if any)</span>
-                  <select
-                    value={parentId}
-                    onChange={(event) => setParentId(Number(event.target.value))}
-                  >
-                    <option value={0}>None</option>
-                    {tasks
-                      .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
-                      .map((task) => (
-                        <option key={task.id} value={task.id}>
-                          {task.title}
-                        </option>
-                      ))}
-                  </select>
-                </label>
-              </div>
+          <div className="task-creation-section task-creation-grid">
+            <label>
+              <span className="field-label">Sprint</span>
+              <select
+                value={sprintId}
+                onChange={(event) => setSprintId(Number(event.target.value))}
+              >
+                <option value={0}>Unsprinted</option>
+                {target?.sprints.map((sprint) => (
+                  <option key={sprint.id} value={sprint.id}>
+                    {sprint.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <label>
+              <span className="field-label">Parent Task (if any)</span>
+              <select
+                value={parentId}
+                onChange={(event) => setParentId(Number(event.target.value))}
+              >
+                <option value={0}>None</option>
+                {tasks
+                  .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
+                  .map((task) => (
+                    <option key={task.id} value={task.id}>
+                      {task.title}
+                    </option>
+                  ))}
+              </select>
+            </label>
+          </div>
 
-              <div className="task-creation-section">
-                <label className="field-label" htmlFor={`${formId}-link`}>
-                  Relevant resources and documents
-                </label>
-                <div className="task-creation-link">
-                  <input
-                    id={`${formId}-link`}
-                    type="text"
-                    value={link}
-                    placeholder="Paste URL"
-                    aria-invalid={Boolean(invalidLink)}
-                    aria-describedby={invalidLink ? `${formId}-link-error` : undefined}
-                    onChange={(event) => {
-                      setLink(event.target.value);
+          <div className="task-creation-section">
+            <div className="task-resource-header">
+              <label className="field-label" htmlFor={`${formId}-link`}>
+                Relevant resources and documents
+              </label>
+              <div className="task-resource-actions" role="toolbar" aria-label="Add resources">
+                <button
+                  type="button"
+                  className={`task-resource-icon-btn ${resourceType === 'link' ? 'active' : ''}`}
+                  onClick={() => {
+                    if (link.trim()) {
+                      addLink();
+                    } else {
+                      setResourceType('link');
                       setInvalidLink('');
-                    }}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') {
-                        event.preventDefault();
-                        addLink();
-                      }
-                    }}
-                  />
-                  <Button size="md" icon="plus" onClick={addLink}>
-                    Add link
-                  </Button>
+                      setTimeout(() => linkInputRef.current?.focus(), 50);
+                    }
+                  }}
+                  title="Add link"
+                  aria-label="Add link"
+                >
+                  <Icon name="link" size={15} />
+                </button>
+                <button
+                  type="button"
+                  className={`task-resource-icon-btn ${resourceType === 'file' ? 'active' : ''}`}
+                  onClick={() => {
+                    setResourceType('file');
+                    setInvalidLink('');
+                    fileInputRef.current?.click();
+                  }}
+                  title="Attach file"
+                  aria-label="Attach file"
+                >
+                  <Icon name="paperclip" size={15} />
+                </button>
+              </div>
+            </div>
+
+            {resourceType === 'link' ? (
+              <div className="task-resource-link-input-wrapper">
+                <div className="task-creation-link">
+                  <div className="task-resource-input-box">
+                    <Icon name="link" size={14} className="task-resource-leading-icon" />
+                    <input
+                      ref={linkInputRef}
+                      id={`${formId}-link`}
+                      type="text"
+                      value={link}
+                      placeholder="Paste URL (e.g. https://...) and press Enter"
+                      aria-invalid={Boolean(invalidLink)}
+                      aria-describedby={invalidLink ? `${formId}-link-error` : undefined}
+                      onChange={(event) => {
+                        setLink(event.target.value);
+                        setInvalidLink('');
+                      }}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') {
+                          event.preventDefault();
+                          addLink();
+                        }
+                      }}
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    className="task-resource-add-icon-btn"
+                    onClick={addLink}
+                    title="Add URL"
+                    aria-label="Add link"
+                  >
+                    <Icon name="plus" size={15} />
+                  </button>
                 </div>
-                {invalidLink && (
-                  <p id={`${formId}-link-error`} className="form-error" role="alert">
-                    {invalidLink}
-                  </p>
-                )}
+              </div>
+            ) : (
+              <div
+                className="task-file-dropzone-placeholder"
+                onClick={() => fileInputRef.current?.click()}
+                role="button"
+                tabIndex={0}
+                onKeyDown={(e) => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    fileInputRef.current?.click();
+                  }
+                }}
+                title="Click to browse files (Storage: Backblaze B2)"
+              >
+                <input
+                  ref={fileInputRef}
+                  type="file"
+                  multiple
+                  style={{ display: 'none' }}
+                  onChange={handleFileSelect}
+                />
+                <div className="task-file-dropzone-inner">
+                  <div className="task-file-dropzone-icon">
+                    <Icon name="fileUp" size={18} />
+                  </div>
+                  <div className="task-file-dropzone-text">
+                    <span className="task-file-primary-text">
+                      <strong>Click to upload files</strong> or drag and drop
+                    </span>
+                    <span className="task-file-sub-text">
+                      Files will be stored on Backblaze B2 (Placeholder ready to connect)
+                    </span>
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {invalidLink && (
+              <p id={`${formId}-link-error`} className="form-error" role="alert">
+                {invalidLink}
+              </p>
+            )}
+
+            {/* List of attached resources (both links and files) */}
+            {(resources.length > 0 || attachedFiles.length > 0) && (
+              <div className="flex flex-col gap-1.5 w-full mt-1">
                 {resources.map((resource) => (
-                  <div key={resource} className="flex items-center gap-2 text-xs">
-                    <Icon name="link" size={12} className="shrink-0" />
-                    <span className="min-w-0 flex-1 break-all">{resource}</span>
-                    <Button
-                      size="xs"
+                  <div key={resource} className="task-resource-item">
+                    <div className="task-resource-item-info">
+                      <Icon name="link" size={13} className="shrink-0 text-primary" />
+                      <span className="task-resource-name">{resource}</span>
+                      <span className="task-resource-badge link-badge">Link</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="task-resource-remove-btn"
                       aria-label={`Remove ${resource}`}
                       onClick={() =>
                         setResources((previous) => previous.filter((item) => item !== resource))
                       }
+                      title="Remove link"
                     >
-                      Remove
-                    </Button>
+                      <Icon name="close" size={13} />
+                    </button>
+                  </div>
+                ))}
+
+                {attachedFiles.map((item) => (
+                  <div key={item.id} className="task-resource-item">
+                    <div className="task-resource-item-info">
+                      <Icon name="paperclip" size={13} className="shrink-0 text-amber-600" />
+                      <span className="task-resource-name">{item.name}</span>
+                      <span className="task-resource-meta">{item.size}</span>
+                      <span className="task-resource-badge b2-badge">Backblaze File</span>
+                    </div>
+                    <button
+                      type="button"
+                      className="task-resource-remove-btn"
+                      aria-label={`Remove ${item.name}`}
+                      onClick={() =>
+                        setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
+                      }
+                      title="Remove file"
+                    >
+                      <Icon name="close" size={13} />
+                    </button>
                   </div>
                 ))}
               </div>
-            </>
-          )}
+            )}
+          </div>
         </fieldset>
         {error && (
           <p ref={errorRef} className="form-error task-creation-error" role="alert">

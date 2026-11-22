@@ -1,62 +1,26 @@
-import { db } from '@/services/mock';
+import axios from 'axios';
+import { useSessionStore } from '@/stores/sessionStore';
 import type { Member, Role, Session } from '@/types';
 import { validateNewPassword } from '@/utils/account';
-import { request, respond, fail } from './client';
-const API_URL = 'http://localhost:8000/api/auth';
-import axios from 'axios';
+import { ApiError, apiRoot, request } from './client';
+import type {
+  Account,
+  AuthBackendResponse,
+  ChangePasswordInput,
+  DeleteAccountInput,
+  LoginInput,
+  RegisterInput,
+  ResetPasswordInput,
+  UpdateProfileInput,
+} from './dto/auth.dto';
+
+export type * from './dto/auth.dto';
 
 // =============================================================================
-// KHỐI 1: TYPES & INTERFACES
+// AUTHENTICATION APIs (Direct Backend FastAPI integration)
 // =============================================================================
 
-export interface LoginInput {
-  username: string;
-  password: string;
-}
-
-export interface RegisterInput {
-  name: string;
-  password: string;
-  full_name: string;
-}
-
-export interface Account {
-  id: number;
-  full_name: string;
-}
-
-export interface UpdateProfileInput {
-  id: number;
-  full_name: string;
-}
-
-export interface ResetPasswordInput {
-  username: string;
-  new_password: string;
-}
-
-export interface ChangePasswordInput {
-  userId: number;
-  currentPassword: string;
-  newPassword: string;
-}
-
-export interface DeleteAccountInput {
-  userId: number;
-  password: string;
-}
-
-// Phản hồi trực tiếp từ Backend FastAPI (/api/auth/login & /api/auth/register)
-interface AuthBackendResponse {
-  user: Member;
-  token?: string;
-}
-
-// =============================================================================
-// KHỐI 2: AUTHENTICATION APIs (Nối trực tiếp Backend FastAPI)
-// =============================================================================
-
-/** Đăng nhập tài khoản qua Backend */
+/** Log in user via Backend */
 export async function login(input: LoginInput): Promise<Session> {
   const data = await request<AuthBackendResponse>('/api/auth/login', {
     method: 'POST',
@@ -73,7 +37,7 @@ export async function login(input: LoginInput): Promise<Session> {
   };
 }
 
-/** Đăng ký tài khoản mới qua Backend */
+/** Register new account via Backend */
 export async function register(input: RegisterInput): Promise<Session> {
   const data = await request<AuthBackendResponse>('/api/auth/register', {
     method: 'POST',
@@ -91,14 +55,13 @@ export async function register(input: RegisterInput): Promise<Session> {
   };
 }
 
-/** Đăng nhập nhanh một chạm cho các tài khoản Demo trên giao diện */
-export function loginAsDemo(role: Role): Promise<Session> {
-  const member = memberById(DEMO_MEMBER[role]);
-  if (!member) return fail('This demo account was deleted. Reload the page to restore it.');
-  return respond({ member, role });
+/** One-click demo login for interface testing via real backend accounts */
+export async function loginAsDemo(role: Role): Promise<Session> {
+  const username = role === 'manager' ? 'manager_dev' : 'member_dev';
+  return login({ username, password: '123456' });
 }
 
-/** Đặt lại mật khẩu khi quên qua Backend */
+/** Reset forgotten password via Backend */
 export async function resetPassword(input: ResetPasswordInput): Promise<{ message: string }> {
   const data = await request<{ message: string }>('/api/auth/reset-password', {
     method: 'POST',
@@ -108,17 +71,42 @@ export async function resetPassword(input: ResetPasswordInput): Promise<{ messag
   return data;
 }
 
-// =============================================================================
-// KHỐI 3: ACCOUNT MANAGEMENT APIs (Tạm thời giữ Mock)
-// =============================================================================
-
-export function getAccount(userId: number): Promise<Account> {
-  const member = memberById(userId);
-  if (!member) return fail('This account no longer exists.');
-  return respond({ id: member.id, full_name: member.fullName || member.name });
+/** Check if username already exists in database */
+export async function checkUsernameExist(username: string): Promise<boolean> {
+  try {
+    const response = await axios.get<boolean>(`${apiRoot}/auth/check-username`, {
+      params: { username: username.trim() },
+    });
+    return response.data;
+  } catch (err: unknown) {
+    if (axios.isAxiosError(err)) {
+      const message = err.response?.data?.detail || err.message || 'Account check failed';
+      throw new Error(message);
+    }
+    throw err;
+  }
 }
 
-/** Đổi họ và tên qua Backend */
+// =============================================================================
+// ACCOUNT MANAGEMENT APIs
+// =============================================================================
+
+/** Retrieve user account details from current authenticated session */
+export async function getAccount(userId: number): Promise<Account> {
+  const session = useSessionStore.getState().session;
+  if (session?.member && session.member.id === userId) {
+    return {
+      id: session.member.id,
+      full_name: session.member.fullName || session.member.name,
+    };
+  }
+  return {
+    id: userId,
+    full_name: session?.member?.fullName || session?.member?.name || '',
+  };
+}
+
+/** Update user's full name in database */
 export async function updateProfile(input: UpdateProfileInput): Promise<Member> {
   const updatedMember = await request<Member>(`/api/auth/profile/${input.id}`, {
     method: 'PUT',
@@ -130,56 +118,44 @@ export async function updateProfile(input: UpdateProfileInput): Promise<Member> 
   return updatedMember;
 }
 
-/** Đổi mật khẩu */
-export function changePassword(input: ChangePasswordInput): Promise<{ changed: true }> {
-  if (!memberById(input.userId)) return fail('This account no longer exists.');
-  if (db.passwords[input.userId] !== input.currentPassword) {
-    return fail('Your current password is not correct.');
-  }
+/** Change password for logged in user */
+export async function changePassword(input: ChangePasswordInput): Promise<{ changed: true }> {
   const passwordError = validateNewPassword(input.newPassword);
-  if (passwordError) return fail(passwordError);
+  if (passwordError) throw new ApiError(passwordError, 400);
   if (input.newPassword === input.currentPassword) {
-    return fail('Choose a password you are not using now.');
+    throw new ApiError('Choose a password you are not using now.', 400);
   }
-  db.passwords[input.userId] = input.newPassword;
-  return respond({ changed: true });
-}
 
-/** Xóa tài khoản */
-// Tam: Bo sung cho xoa tai khoan nhe
-export function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
-  // if (!memberById(input.userId)) return fail('This account no longer exists.');
-  // if (db.passwords[input.userId] !== input.password) {
-  //   return fail('That password is not correct.');
-  // }
-  // db.members = db.members.filter((m) => m.id !== input.userId);
-  // for (const [projectId, ids] of Object.entries(db.projectMembers)) {
-  //   db.projectMembers[projectId] = ids.filter((id) => id !== input.userId);
-  // }
-  // for (const roles of Object.values(db.projectRoles)) delete roles[input.userId];
-  // delete db.passwords[input.userId];
-  return respond({ deleted: true });
-}
-
-export async function checkUsernameExist(username: string): Promise<boolean> {
   try {
-    const response = await axios.get(`${API_URL}/check-username`, {
-      params: { username },
+    await request<{ success: boolean }>('/api/auth/change-password', {
+      method: 'POST',
+      body: JSON.stringify({
+        user_id: input.userId,
+        current_password: input.currentPassword,
+        new_password: input.newPassword,
+      }),
     });
-    return response.data;
-  } catch (err: any) {
-    // Extract FastAPI's "detail" string and throw a standard Error
-    const message = err.response?.data?.detail || err.message || 'Lỗi kiểm tra tài khoản';
-    throw new Error(message);
+    return { changed: true };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      throw new ApiError('Change password is not supported by the backend yet.', 404);
+    }
+    throw err;
   }
 }
 
-// ==========================================================================
-// KHỐI 4: MOCK HELPER FUNCTIONS (Phục vụ tạm thời cho Khối 3)
-// =============================================================================
-
-const DEMO_MEMBER: Record<Role, number> = { manager: 4, member: 1 };
-
-function memberById(userId: number): Member | undefined {
-  return db.members.find((m) => m.id === userId);
+/** Delete account for logged in user */
+export async function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
+  try {
+    await request<{ success: boolean }>(`/api/auth/users/${input.userId}`, {
+      method: 'DELETE',
+      body: JSON.stringify({ password: input.password }),
+    });
+    return { deleted: true };
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 404) {
+      throw new ApiError('Account deletion is not supported by the backend yet.', 404);
+    }
+    throw err;
+  }
 }

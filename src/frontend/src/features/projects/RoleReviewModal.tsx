@@ -12,7 +12,7 @@ interface RoleReviewModalProps {
     usernames: Record<string, string>;
     roles: Record<string, BackendRole>;
     onBack: () => void;
-    onConfirm: () => void;
+    onConfirm?: () => void;
     onComplete: () => void;
 }
 
@@ -31,7 +31,6 @@ export function RoleReviewModal({
     usernames,
     roles,
     onBack,
-    onConfirm,
     onComplete,
 }: RoleReviewModalProps) {
     const refined_serverID = serverID.toString();

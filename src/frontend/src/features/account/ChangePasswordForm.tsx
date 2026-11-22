@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Button, Icon, Panel, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { validateNewPassword } from '@/utils/account';
@@ -21,7 +21,7 @@ export function ChangePasswordForm() {
   const mismatch = fields.confirm.length > 0 && fields.confirm !== fields.next;
   const ready = !!fields.current && !!fields.next && !!fields.confirm;
 
-  const onSubmit = (event: FormEvent) => {
+  const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
     const problem = !fields.current
       ? 'Enter your current password.'

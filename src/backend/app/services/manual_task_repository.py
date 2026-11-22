@@ -14,7 +14,6 @@ from ..schemas.manual_tasks import (
 )
 from .manual_task_services import ManualTaskBackend, ManualTaskError
 
-
 logger = logging.getLogger(__name__)
 
 
@@ -23,7 +22,11 @@ def to_utc_datetime(value: Optional[datetime]) -> Optional[datetime]:
         return None
     if isinstance(value, str):
         value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return (
+        value.replace(tzinfo=timezone.utc)
+        if value.tzinfo is None
+        else value.astimezone(timezone.utc)
+    )
 
 
 class DatabaseManualTaskBackend(ManualTaskBackend):
@@ -41,13 +44,17 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             factory = get_db_connection
         conn = factory()
         if conn is None:
-            raise ManualTaskError(503, "Database is unavailable for manual task assignment.")
+            raise ManualTaskError(
+                503, "Database is unavailable for manual task assignment."
+            )
         try:
             yield conn
         finally:
             conn.close()
 
-    def create(self, project_id: int, request: ManualTaskCreate) -> Union[ManualTaskResponse, dict]:
+    def create(
+        self, project_id: int, request: ManualTaskCreate
+    ) -> Union[ManualTaskResponse, dict]:
         with self.connection() as conn:
             cursor = conn.cursor()
 
@@ -69,7 +76,9 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 )
                 parent_row = cursor.fetchone()
                 if not parent_row or parent_row[1] != project_id:
-                    raise ManualTaskError(400, "Parent task not found or belongs to another project.")
+                    raise ManualTaskError(
+                        400, "Parent task not found or belongs to another project."
+                    )
 
             # 4. Verify sprint if provided
             if request.sprint_id is not None:
@@ -79,7 +88,9 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 )
                 sprint_row = cursor.fetchone()
                 if not sprint_row or sprint_row[1] != project_id:
-                    raise ManualTaskError(400, "Sprint not found or belongs to another project.")
+                    raise ManualTaskError(
+                        400, "Sprint not found or belongs to another project."
+                    )
 
             # 5. Verify purpose if provided
             if request.purpose_id is not None:
@@ -89,7 +100,9 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 )
                 purpose_row = cursor.fetchone()
                 if not purpose_row or purpose_row[1] != project_id:
-                    raise ManualTaskError(400, "Purpose not found or belongs to another project.")
+                    raise ManualTaskError(
+                        400, "Purpose not found or belongs to another project."
+                    )
 
             due_utc = request.due_date.astimezone(timezone.utc).replace(tzinfo=None)
 
@@ -98,15 +111,16 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 """
                 SET NOCOUNT ON;
                 DECLARE @out TABLE (id INT, assigned_time DATETIME);
-                INSERT INTO [Task] (
+                INSERT INTO [Task] ([title],
                     [description], [assigned_time], [due_date], 
                     [status], [personal], [user_id], [project_id],
                     [parent_task_id], [sprint_id], [purpose_id]
                 )
                 OUTPUT INSERTED.id, INSERTED.assigned_time INTO @out
-                VALUES (?, GETDATE(), ?, 'to-do', 0, ?, ?, ?, ?, ?);
+                VALUES (?, ?, GETDATE(), ?, 'to-do', 0, ?, ?, ?, ?, ?);
                 SELECT id, assigned_time FROM @out;
                 """,
+                request.title,
                 request.description,
                 due_utc,
                 request.user_id,
@@ -140,11 +154,13 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                     )
                     r_row = cursor.fetchone()
                     if r_row:
-                        task_resources.append({
-                            "id": int(r_row[0]),
-                            "task_id": task_id,
-                            "link": link.strip(),
-                        })
+                        task_resources.append(
+                            {
+                                "id": int(r_row[0]),
+                                "task_id": task_id,
+                                "link": link.strip(),
+                            }
+                        )
 
             return {
                 "id": task_id,
@@ -161,7 +177,9 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 "resources": task_resources,
             }
 
-    def update(self, task_id: int, request: ManualTaskUpdate) -> Union[ManualTaskResponse, dict]:
+    def update(
+        self, task_id: int, request: ManualTaskUpdate
+    ) -> Union[ManualTaskResponse, dict]:
         with self.connection() as conn:
             cursor = conn.cursor()
 
@@ -178,38 +196,63 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             project_id = row[1]
             updates = request.model_dump(exclude_unset=True)
             if not updates:
-                raise ManualTaskError(400, "At least one field must be provided to update.")
+                raise ManualTaskError(
+                    400, "At least one field must be provided to update."
+                )
 
             # Validate relationships
             if "user_id" in updates and updates["user_id"] is not None:
-                cursor.execute("SELECT [id] FROM [User] WHERE [id] = ?", updates["user_id"])
+                cursor.execute(
+                    "SELECT [id] FROM [User] WHERE [id] = ?", updates["user_id"]
+                )
                 if not cursor.fetchone():
-                    raise ManualTaskError(400, f"User with ID {updates['user_id']} not found.")
+                    raise ManualTaskError(
+                        400, f"User with ID {updates['user_id']} not found."
+                    )
 
             if "parent_task_id" in updates and updates["parent_task_id"] is not None:
-                cursor.execute("SELECT [id], [project_id] FROM [Task] WHERE [id] = ?", updates["parent_task_id"])
+                cursor.execute(
+                    "SELECT [id], [project_id] FROM [Task] WHERE [id] = ?",
+                    updates["parent_task_id"],
+                )
                 p_row = cursor.fetchone()
                 if not p_row or p_row[1] != project_id:
-                    raise ManualTaskError(400, "Parent task not found or belongs to another project.")
+                    raise ManualTaskError(
+                        400, "Parent task not found or belongs to another project."
+                    )
 
             if "sprint_id" in updates and updates["sprint_id"] is not None:
-                cursor.execute("SELECT [id], [project_id] FROM [Sprint] WHERE [id] = ?", updates["sprint_id"])
+                cursor.execute(
+                    "SELECT [id], [project_id] FROM [Sprint] WHERE [id] = ?",
+                    updates["sprint_id"],
+                )
                 s_row = cursor.fetchone()
                 if not s_row or s_row[1] != project_id:
-                    raise ManualTaskError(400, "Sprint not found or belongs to another project.")
+                    raise ManualTaskError(
+                        400, "Sprint not found or belongs to another project."
+                    )
 
             if "purpose_id" in updates and updates["purpose_id"] is not None:
-                cursor.execute("SELECT [id], [project_id] FROM [Purpose] WHERE [id] = ?", updates["purpose_id"])
+                cursor.execute(
+                    "SELECT [id], [project_id] FROM [Purpose] WHERE [id] = ?",
+                    updates["purpose_id"],
+                )
                 pur_row = cursor.fetchone()
                 if not pur_row or pur_row[1] != project_id:
-                    raise ManualTaskError(400, "Purpose not found or belongs to another project.")
+                    raise ManualTaskError(
+                        400, "Purpose not found or belongs to another project."
+                    )
 
             set_clauses = []
             params = []
             for field, val in updates.items():
                 if field == "due_date" and val is not None:
                     set_clauses.append("[due_date] = ?")
-                    val_utc = val.astimezone(timezone.utc).replace(tzinfo=None) if hasattr(val, "astimezone") else val
+                    val_utc = (
+                        val.astimezone(timezone.utc).replace(tzinfo=None)
+                        if hasattr(val, "astimezone")
+                        else val
+                    )
                     params.append(val_utc)
                 else:
                     set_clauses.append(f"[{field}] = ?")
@@ -234,7 +277,10 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 """SELECT [id], [link], [task_id] FROM [Resource] WHERE [task_id] = ?""",
                 task_id,
             )
-            task_resources = [{"id": int(r[0]), "link": r[1], "task_id": int(r[2])} for r in cursor.fetchall()]
+            task_resources = [
+                {"id": int(r[0]), "link": r[1], "task_id": int(r[2])}
+                for r in cursor.fetchall()
+            ]
 
             return {
                 "id": updated[0],
@@ -251,7 +297,9 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 "resources": task_resources,
             }
 
-    def add_resource(self, task_id: int, request: ResourceCreate) -> Union[TaskResource, dict]:
+    def add_resource(
+        self, task_id: int, request: ResourceCreate
+    ) -> Union[TaskResource, dict]:
         with self.connection() as conn:
             cursor = conn.cursor()
 
@@ -285,11 +333,17 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
         with self.connection() as conn:
             cursor = conn.cursor()
 
-            cursor.execute("SELECT [id], [task_id] FROM [Resource] WHERE [id] = ?", resource_id)
+            cursor.execute(
+                "SELECT [id], [task_id] FROM [Resource] WHERE [id] = ?", resource_id
+            )
             row = cursor.fetchone()
             if not row:
                 raise ManualTaskError(404, f"Resource with ID {resource_id} not found.")
             if row[1] != task_id:
                 raise ManualTaskError(404, "Resource does not belong to this task.")
 
-            cursor.execute("DELETE FROM [Resource] WHERE [id] = ? AND [task_id] = ?", resource_id, task_id)
+            cursor.execute(
+                "DELETE FROM [Resource] WHERE [id] = ? AND [task_id] = ?",
+                resource_id,
+                task_id,
+            )

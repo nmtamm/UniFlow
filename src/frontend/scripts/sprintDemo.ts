@@ -208,8 +208,22 @@ export function sprintDemo(): Plugin {
         return problem(res, 404, 'Project not found.');
       if (!canManage(actor.id, projectId))
         return problem(res, 403, 'Only a project manager can create project tasks.');
-      const { description, due_date, user_id, sprint_id, purpose_id, parent_task_id, resources } =
-        await readBody(req);
+      if (req.headers['content-type']?.startsWith('multipart/form-data')) {
+        return problem(res, 422, 'Use resource links when creating a task in the sprint demo.');
+      }
+      const {
+        title,
+        description,
+        due_date,
+        user_id,
+        sprint_id,
+        purpose_id,
+        parent_task_id,
+        resources,
+        personal,
+      } = await readBody(req);
+      if (personal === true)
+        return problem(res, 422, 'Create an official task in the sprint demo.');
       const assignee = accounts.find(({ id }) => id === user_id);
       if (
         typeof description !== 'string' ||
@@ -239,10 +253,11 @@ export function sprintDemo(): Plugin {
       ) {
         return problem(res, 422, 'Enter HTTP or HTTPS resource links.');
       }
-      const [title, ...paragraphs] = description.trim().split('\n\n');
+      const [firstParagraph, ...paragraphs] = description.trim().split('\n\n');
+      const taskTitle = typeof title === 'string' && title.trim() ? title.trim() : firstParagraph;
       const item: Task = {
-        ...task(nextTaskId++, projectId, title),
-        description: paragraphs.join('\n\n'),
+        ...task(nextTaskId++, projectId, taskTitle),
+        description: firstParagraph === taskTitle ? paragraphs.join('\n\n') : description.trim(),
         due_date,
         user_id: assignee.id,
         sprint_id: typeof sprint_id === 'number' ? sprint_id : null,

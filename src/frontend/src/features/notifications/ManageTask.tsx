@@ -1,6 +1,6 @@
 import { taskApiError, taskBoardContractEnabled } from '@/services/api/tasks';
 import type { Task } from '@/types';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import {
   Avatar,
   Button,
@@ -292,7 +292,7 @@ function FeedbackComposer({
   const scopeHintId = `${messageId}-scope-hint`;
   const isScope = reason === 'scope';
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     sendFeedback.mutate(
       { taskId, reason, message, proposedDueDate: reason === 'deadline' ? proposed : null },
@@ -499,7 +499,7 @@ function FeedbackReplyForm({ feedback, onClose }: { feedback: TaskFeedback; onCl
   const { reply: mutation } = useInboxActions(feedback.projectId);
   const showToast = useToast();
 
-  const submitReply = (event: FormEvent) => {
+  const submitReply = (event: SubmitEvent) => {
     event.preventDefault();
     const message = reply.trim();
     if (!message || mutation.isPending) return;
@@ -596,7 +596,7 @@ function AnswerForm({
     feedback.proposedDueDate,
   ]);
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
 
     if (mode === 'resend') {

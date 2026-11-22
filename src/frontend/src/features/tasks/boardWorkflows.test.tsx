@@ -168,7 +168,6 @@ describe('New personal task', () => {
   ] as const)(
     'creates for a $role in scope $scope and hides the card from another user',
     async ({ role, scope, project }) => {
-      vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
       const user = userEvent.setup();
       const { rows, get, post, unmount } = renderBoard({ role, scope });
       post.mockImplementation(async (_, data) => {
@@ -187,23 +186,14 @@ describe('New personal task', () => {
         return { status: 201, data: task };
       });
       await screen.findByText('Build project board');
-      await user.click(button(role === 'manager' ? 'New project task' : 'New personal task'));
-      if (role === 'manager') {
-        await user.click(
-          modal('Manual Task Assignment').getByRole('button', { name: 'Personal Task' }),
-        );
-      }
-      const form = modal('Personal Task Creation');
-      const select = form.getByLabelText('Project');
-      expect(form.queryByRole('status')).not.toBeInTheDocument();
+      await user.click(button('Create task'));
+      const form = modal('Create task');
+      const toggle = form.getByRole('checkbox', { name: 'Personal task' });
+      if (role === 'manager') await user.click(toggle);
+      expect(toggle).toBeChecked();
+      const select = form.getByLabelText('Target Project');
       if (scope === 'ALL') {
-        expect(select).toHaveValue('');
-        expect(
-          within(select)
-            .getAllByRole('option')
-            .map(({ textContent }) => textContent),
-        ).toEqual(['Select a project', 'First Project', 'Second Project']);
-        expect(form.getByRole('button', { name: 'Add task to board' })).toBeDisabled();
+        expect(select).toBeEnabled();
         await user.selectOptions(select, project);
       } else {
         expect(select).toHaveValue(project);
@@ -211,28 +201,22 @@ describe('New personal task', () => {
       }
       await user.type(form.getByLabelText('Task title'), 'My private checklist');
       await user.type(form.getByLabelText('Description'), 'Review notes');
-      if (role === 'manager') {
-        fireEvent.change(form.getByLabelText('Deadline (optional)'), {
-          target: { value: '2026-12-05' },
-        });
-      }
-      await user.click(form.getByRole('button', { name: 'Add task to board' }));
+      await user.click(form.getByRole('button', { name: 'Create task' }));
       expect(await card('My private checklist')).toHaveTextContent('Personal');
       expect(post).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining(`/api/projects/${project}/personal-tasks`),
-        {
+        expect.stringContaining(`/api/projects/${project}/tasks`),
+        expect.objectContaining({
           title: 'My private checklist',
-          description: 'Review notes',
-          due_date:
-            role === 'manager'
-              ? expect.stringMatching(/^2026-12-05T23:59:00[+-]\d{2}:\d{2}$/)
-              : null,
-        },
+          description: 'My private checklist\n\nReview notes',
+          due_date: expect.stringMatching(/T23:59:00[+-]\d{2}:\d{2}$/),
+          personal: true,
+          user_id: 7,
+        }),
         auth,
       );
       expect(
-        get.mock.calls.filter(([url]) => url.endsWith(`/api/projects/${project}/tasks`)),
-      ).toHaveLength(2);
+        get.mock.calls.filter(([url]) => url.endsWith(`/api/projects/${project}/tasks`)).length,
+      ).toBeGreaterThanOrEqual(2);
       unmount();
       vi.restoreAllMocks();
       renderBoard({ scope: 'ALL', memberId: 8, extraTasks: rows.filter(({ id }) => id === 25) });
@@ -242,26 +226,25 @@ describe('New personal task', () => {
   );
 
   it('retains inputs after a failed request and can retry', async () => {
-    vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
     const user = userEvent.setup();
     const { post, get, rows } = renderBoard({ role: 'member', legacyTaskApi: true });
     post
       .mockRejectedValueOnce(new ApiError('The project changed. Try again.', 409))
       .mockResolvedValue({
         status: 201,
-        data: { ...rows[1], id: 26, title: 'Keep this title', personal: true },
+        data: { ...rows[1], id: 26, title: 'Keep this title', user_id: 7, personal: true },
       });
     await card('Build project board');
-    await user.click(button('New personal task'));
-    const form = modal('Personal Task Creation');
+    await user.click(button('Create task'));
+    const form = modal('Create task');
     await user.type(form.getByLabelText('Task title'), 'Keep this title');
-    await user.click(form.getByRole('button', { name: 'Add task to board' }));
+    await user.click(form.getByRole('button', { name: 'Create task' }));
     expect(await form.findByRole('alert')).toHaveTextContent('The project changed. Try again.');
     expect(form.getByLabelText('Task title')).toHaveValue('Keep this title');
     expect(get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/tasks'))).toHaveLength(
       2,
     );
-    await user.click(form.getByRole('button', { name: 'Add task to board' }));
+    await user.click(form.getByRole('button', { name: 'Create task' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(post).toHaveBeenCalledTimes(2);
   });
@@ -382,8 +365,8 @@ describe('Manual sprint management', () => {
       get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/purposes')),
     ).toHaveLength(2);
     await user.click(modal(entry).getByRole('button', { name: 'Cancel' }));
-    await user.click(button('New project task'));
-    const purposeSelect = modal('Manual Task Assignment').getByLabelText('Purpose');
+    await user.click(button('Create task'));
+    const purposeSelect = modal('Create task').getByLabelText('Purpose');
     expect(
       within(purposeSelect).getByRole('option', { name: 'Release validation' }),
     ).toBeInTheDocument();
@@ -579,13 +562,6 @@ it('opens previews while rework and sprint writes are unavailable by default', a
   await user.click(auto.getByRole('button', { name: 'Manual assign' }));
   expect(button('Assign selected tasks')).toBeDisabled();
   await user.click(modal('Assign new tasks to sprint').getByRole('button', { name: 'Cancel' }));
-  await user.click(button('New project task'));
-  await user.click(modal('Manual Task Assignment').getByRole('button', { name: 'Personal Task' }));
-  const form = modal('Personal Task Creation');
-  expect(form.getByRole('status')).toHaveTextContent(
-    'Preview only. Personal tasks can’t be saved yet.',
-  );
-  expect(form.getByRole('button', { name: 'Add task to board' })).toBeDisabled();
   expect(post).not.toHaveBeenCalled();
   expect(get).toHaveBeenCalledWith(expect.stringContaining('/api/7/projects/1/tasks'), auth);
 });

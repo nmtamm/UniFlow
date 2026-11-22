@@ -71,8 +71,14 @@ export function NewTaskButton({
   const personalEnabled = personalTaskEnabled();
   return (
     <>
-      <Button variant="primary" icon="plus" disabled={loading} onClick={() => setOpen(true)}>
-        {isManager ? 'New project task' : 'New personal task'}
+      <Button
+        variant="primary"
+        icon="plus"
+        iconSize={16}
+        disabled={loading}
+        onClick={() => setOpen(true)}
+      >
+        Create task
       </Button>
       {open && (
         <NewTaskModal

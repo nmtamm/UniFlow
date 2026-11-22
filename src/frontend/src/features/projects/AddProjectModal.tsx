@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { Modal } from '@/components/modals';
-import { Avatar, Button } from '@/components/ui';
-import type { CrawlRequest, CrawlResult, Platform, ProjectId, Role } from '@/types';
+import { Button } from '@/components/ui';
+import type { CrawlRequest, Platform, ProjectId } from '@/types';
 import { discordLogin, addTelegramBot } from '@/services/api/projects';
 import { useSession } from "@/hooks/useSession";
 

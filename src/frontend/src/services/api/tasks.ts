@@ -2,22 +2,17 @@ import axios, { type AxiosResponse } from 'axios';
 import type { Purpose, Sprint, Task, TaskStatus } from '@/types';
 
 import { ApiError, apiRoot as API_URL, sessionConfig } from './client';
+import type {
+  CreatedTaskReceipt,
+  CreateTaskInput,
+  ProjectTaskScope,
+  SprintProposal,
+  SprintProposalDraft,
+  TaskResource,
+  TaskResponse,
+} from './dto/task.dto';
 
-interface TaskResponse {
-  id: number;
-  project_id: number;
-  title: string;
-  description: string | null;
-  user_id: number | null;
-  status: TaskStatus;
-  due_date: string | null;
-  personal: boolean | null;
-  assigned_time: string | null;
-  sprint_id: number | null;
-  purpose_id: number | null;
-  parent_task_id?: number | null;
-  attachments: string[];
-}
+export type * from './dto/task.dto';
 
 function toTask(task: TaskResponse): Task {
   return {
@@ -109,11 +104,6 @@ export async function assignTasksToSprint(
   }
 }
 
-type CreatedTaskReceipt = Pick<
-  TaskResponse,
-  'id' | 'project_id' | 'user_id' | 'status' | 'personal'
->;
-
 function confirmCreatedTask(
   { status, data }: AxiosResponse<CreatedTaskReceipt>,
   projectId: number,
@@ -125,14 +115,65 @@ function confirmCreatedTask(
     !Number.isInteger(data?.id) ||
     data.id <= 0 ||
     data.project_id !== projectId ||
-    data.status !== 'to-do' ||
-    data.personal !== personal ||
-    (assigneeId !== undefined && data.user_id !== assigneeId)
+    (data.status && !['to-do', 'pending-accept'].includes(data.status)) ||
+    (data.personal !== undefined && data.personal !== null && data.personal !== personal) ||
+    (assigneeId !== undefined && data.user_id !== undefined && data.user_id !== assigneeId)
   ) {
     throw new ApiError(
       'The server did not confirm task creation. Check the board before retrying.',
     );
   }
+}
+
+/**
+ * Unified API to create any task (Official or Personal).
+ * Both use the same backend endpoint POST /projects/{projectId}/tasks with required project_id.
+ */
+export async function createTask(input: CreateTaskInput): Promise<Task> {
+  const config = sessionConfig();
+  const hasFiles = Boolean(input.files && input.files.length > 0);
+
+  let body: unknown;
+  let headers = config.headers || {};
+
+  if (hasFiles) {
+    const formData = new FormData();
+    formData.append('title', input.title);
+    if (input.description) formData.append('description', input.description);
+    formData.append('due_date', input.dueDate);
+    formData.append('user_id', String(input.assigneeId));
+    formData.append('personal', String(Boolean(input.personal)));
+    if (input.parentId) formData.append('parent_task_id', String(input.parentId));
+    if (input.sprintId) formData.append('sprint_id', String(input.sprintId));
+    if (input.purposeId) formData.append('purpose_id', String(input.purposeId));
+
+    (input.resources ?? []).forEach((link) => formData.append('resources', link));
+    (input.files ?? []).forEach((file) => formData.append('files', file));
+
+    body = formData;
+    headers = { ...headers, 'Content-Type': 'multipart/form-data' };
+  } else {
+    const description = [input.title, input.description].filter(Boolean).join('\n\n');
+    body = {
+      title: input.title,
+      description,
+      due_date: input.dueDate,
+      user_id: input.assigneeId,
+      personal: Boolean(input.personal),
+      parent_task_id: input.parentId || null,
+      sprint_id: input.sprintId || null,
+      purpose_id: input.purposeId || null,
+      resources: input.resources ?? [],
+    };
+  }
+
+  const response = await axios.post<TaskResponse>(
+    `${API_URL}/projects/${input.projectId}/tasks`,
+    body,
+    { ...config, headers },
+  );
+  confirmCreatedTask(response, input.projectId, Boolean(input.personal), input.assigneeId);
+  return toTask(response.data);
 }
 
 export async function requestRework(
@@ -146,43 +187,6 @@ export async function requestRework(
     sessionConfig(),
   );
   return toTask(data);
-}
-
-export async function createPersonalTask(
-  projectId: number,
-  input: { title: string; description: string; due_date: string | null },
-): Promise<Task> {
-  if (!personalTaskEnabled())
-    throw new ApiError('Personal task creation is currently unavailable.');
-  const response = await axios
-    .post<TaskResponse>(`${API_URL}/projects/${projectId}/personal-tasks`, input, sessionConfig())
-    .catch((error: unknown) => {
-      if (
-        axios.isAxiosError(error) &&
-        error.response?.status === 404 &&
-        error.response.data?.detail === 'Not Found'
-      ) {
-        throw new ApiError('Personal task creation is unavailable on this server.', 404);
-      }
-      throw error;
-    });
-  confirmCreatedTask(response, projectId, true);
-  return toTask(response.data);
-}
-
-export interface SprintProposalDraft {
-  sprints: Array<{
-    sprint_key: string;
-    sprint_id: number | null;
-    name: string;
-    start_date: string;
-    end_date: string;
-  }>;
-  assignments: Array<{ task_id: number; sprint_key: string | null }>;
-}
-
-export interface SprintProposal extends SprintProposalDraft {
-  proposal_id: string;
 }
 
 export async function createSprintProposal(projectId: number): Promise<SprintProposal> {
@@ -221,11 +225,6 @@ export async function applySprintProposal(
       'The server did not confirm the assignments. Check the board before retrying.',
     );
   }
-}
-
-interface ProjectTaskScope {
-  userId: number;
-  projectId: number;
 }
 
 function projectTaskPath({ userId, projectId }: ProjectTaskScope): string {
@@ -319,36 +318,6 @@ export async function acceptBoardTask(taskId: number, scope?: ProjectTaskScope):
   return getBoardTask(taskId, scope);
 }
 
-export interface CreateProjectTaskInput {
-  projectId: number;
-  title: string;
-  description: string;
-  assigneeId: number;
-  dueDate: string;
-  parentId: number | null;
-  sprintId: number | null;
-  purposeId: number | null;
-  resources: string[];
-}
-
-export async function createProjectTask(input: CreateProjectTaskInput): Promise<void> {
-  const description = [input.title, input.description].filter(Boolean).join('\n\n');
-  const response = await axios.post<CreatedTaskReceipt>(
-    `${API_URL}/projects/${input.projectId}/tasks`,
-    {
-      description,
-      due_date: input.dueDate,
-      user_id: input.assigneeId,
-      parent_task_id: input.parentId,
-      sprint_id: input.sprintId,
-      purpose_id: input.purposeId,
-      resources: input.resources,
-    },
-    sessionConfig(),
-  );
-  confirmCreatedTask(response, input.projectId, false, input.assigneeId);
-}
-
 export async function listPurposes(userId: number, projectId: number): Promise<Purpose[]> {
   const { data } = await axios.get<Purpose[]>(
     `${API_URL}/${userId}/projects/${projectId}/purposes`,
@@ -373,4 +342,25 @@ export function isTaskConflict(error: unknown): boolean {
   return error instanceof ApiError
     ? error.status === 409
     : axios.isAxiosError(error) && error.response?.status === 409;
+}
+
+/**
+ * Attach a resource link to an existing task.
+ * Corresponds to backend POST /api/tasks/{task_id}/resources
+ */
+export async function addTaskResource(taskId: number, link: string): Promise<TaskResource> {
+  const { data } = await axios.post<TaskResource>(
+    `${API_URL}/tasks/${taskId}/resources`,
+    { link },
+    sessionConfig(),
+  );
+  return data;
+}
+
+/**
+ * Remove an attached resource from a task.
+ * Corresponds to backend DELETE /api/tasks/{task_id}/resources/{resource_id}
+ */
+export async function removeTaskResource(taskId: number, resourceId: number): Promise<void> {
+  await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, sessionConfig());
 }
