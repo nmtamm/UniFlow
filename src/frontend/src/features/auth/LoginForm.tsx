@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, PasswordInput } from '@/components/ui';
 import { api, type LoginInput } from '@/services/api';
@@ -12,7 +12,7 @@ export function LoginForm() {
   const [forgotOpen, setForgotOpen] = useState(false);
   const signIn = useSignIn((input: LoginInput) => api.auth.login(input));
 
-  const onSubmit = (event: FormEvent) => {
+  const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
     signIn.mutate({ username, password });
   };

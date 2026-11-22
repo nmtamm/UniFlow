@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import { checkUsernameExist } from '@/services/api/auth';
@@ -25,7 +25,7 @@ export function CheckUsernameModal({ open, onClose }: CheckUsernameModalProps) {
         onClose();
     };
 
-    const onSubmit = async (e: FormEvent) => {
+    const onSubmit = async (e: SubmitEvent) => {
         e.preventDefault();
         setError(null);
 

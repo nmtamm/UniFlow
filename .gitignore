@@ -14,3 +14,6 @@ __pycache__/
 .claude/
 skills-lock.json
 CLAUDE.md
+
+# Phat's local scripts
+pathwa_scripts/

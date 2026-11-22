@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button, Icon, PasswordInput } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
@@ -47,7 +47,7 @@ function DeleteAccountModal({
   const [password, setPassword] = useState('');
   const confirmed = typed.trim() === name && password.length > 0;
 
-  const onSubmit = (event: FormEvent) => {
+  const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
     if (confirmed) remove.mutate({ userId, password });
   };

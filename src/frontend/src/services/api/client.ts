@@ -40,19 +40,19 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
         const errorData = await response.json();
         errorMsg = errorData.detail || errorData.message || errorMsg;
       } catch {
-        // Response không có body JSON thì giữ nguyên errorMsg
+        // Fall back to HTTP status text if response is not JSON
       }
       throw new ApiError(errorMsg, response.status);
     }
-    // Nếu là mã 204 (No Content - xóa thành công không trả dữ liệu)
+    // Handle 204 No Content (successful request with empty body)
     if (response.status === 204) {
       return {} as T;
     }
-    // Trả về dữ liệu JSON dạng Javascript Object
+    // Parse and return JSON payload
     return (await response.json()) as T;
   } catch (error) {
     if (error instanceof ApiError) throw error;
-    // Bắt lỗi rớt mạng hoặc backend chưa bật
+    // Catch connection/network drops or offline backend server
     throw new ApiError((error as Error).message || 'Cannot connect to server.');
   }
 }
