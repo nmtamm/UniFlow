@@ -137,7 +137,7 @@ class ExtractionRepository:
         cursor = conn.cursor()
         cursor.execute("SELECT [id] FROM [Project] WHERE [id] = ?", project_id)
         if not cursor.fetchone():
-            raise ExtractionError(404, f"Dự án với ID = {project_id} không tồn tại.")
+            raise ExtractionError(404, f"Project with ID = {project_id} does not exist.")
 
         created_tasks = []
         for item in tasks:
@@ -148,7 +148,7 @@ class ExtractionRepository:
             title = str(task_data.get("title", "")).strip()
             desc = str(task_data.get("description", "")).strip()
             if not title:
-                raise ExtractionError(400, "Tiêu đề công việc không được để trống.")
+                raise ExtractionError(400, "Task title cannot be empty.")
 
             full_description = f"{title}\n\n{desc}" if desc else title
 
@@ -164,7 +164,7 @@ class ExtractionRepository:
 
             if not target_user_id:
                 raise ExtractionError(
-                    400, f"Không xác định được người nhận việc cho task '{title}'."
+                    400, f"Could not resolve assignee for task '{title}'."
                 )
 
             raw_due = task_data.get("due_date")
@@ -250,21 +250,21 @@ class ExtractionRepository:
             )
             row = cursor.fetchone()
             if not row:
-                raise ExtractionError(404, f"Không tìm thấy Task ID = {task_id}.")
+                raise ExtractionError(404, f"Task ID = {task_id} not found.")
 
             task_owner_id, task_status = row[0], row[1]
             if user_id and task_owner_id != user_id:
                 raise ExtractionError(
                     403,
-                    f"Người dùng (User ID = {user_id}) không có quyền chấp nhận Task ID = {task_id} "
-                    f"(Công việc này được giao cho User ID = {task_owner_id}).",
+                    f"User (User ID = {user_id}) does not have permission to accept Task ID = {task_id} "
+                    f"(this task is assigned to User ID = {task_owner_id}).",
                 )
 
             if task_status == "to-do":
                 return True
             raise ExtractionError(
                 400,
-                f"Task ID = {task_id} đang ở trạng thái '{task_status}', không thể chấp nhận lại.",
+                f"Task ID = {task_id} is currently in '{task_status}' status and cannot be accepted again.",
             )
 
         return True

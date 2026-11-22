@@ -21,7 +21,7 @@ def get_extraction_service() -> ExtractionService:
 
 
 def get_extraction_repository() -> ExtractionRepository:
-    """Dependency injection cho ExtractionRepository kết nối cơ sở dữ liệu."""
+    """Dependency injection for ExtractionRepository database connection."""
     return ExtractionRepository()
 
 
@@ -68,15 +68,15 @@ def extract_tasks(
     "/extract/save",
     response_model=List[Dict[str, Any]],
     status_code=status.HTTP_201_CREATED,
-    summary="Lưu danh sách công việc trích xuất đã duyệt vào Database",
+    summary="Save approved extracted tasks to the database",
 )
 def save_extracted_tasks_endpoint(
     request: BatchSaveTasksRequest,
     repo: Annotated[ExtractionRepository, Depends(get_extraction_repository)],
 ):
     """
-    Quản lý phê duyệt và lưu danh sách task đã trích xuất vào Database.
-    Các task được khởi tạo với trạng thái 'pending-accept'.
+    Manager approves and saves extracted tasks to the database.
+    Tasks are initialized with status 'pending-accept'.
     """
     with repo.connection() as conn:
         conn.autocommit = False
@@ -89,31 +89,31 @@ def save_extracted_tasks_endpoint(
             raise HTTPException(exc.status_code, exc.detail) from exc
         except Exception as exc:
             conn.rollback()
-            logger.exception("Lỗi khi lưu danh sách công việc trích xuất")
-            raise HTTPException(500, f"Lỗi cơ sở dữ liệu: {str(exc)}") from exc
+            logger.exception("Failed to save extracted tasks")
+            raise HTTPException(500, f"Database error: {str(exc)}") from exc
 
 
 @router.get(
     "/projects/{project_id}/extracted-tasks",
     response_model=List[Dict[str, Any]],
-    summary="Lấy danh sách task của dự án từ Database",
+    summary="Get project tasks from the database",
 )
 def get_extracted_tasks_endpoint(
     project_id: int,
     status: Optional[str] = Query(
-        None, description="Lọc theo trạng thái, ví dụ: 'pending-accept', 'to-do'"
+        None, description="Filter by status, e.g., 'pending-accept', 'to-do'"
     ),
     repo: Annotated[ExtractionRepository, Depends(get_extraction_repository)] = None,
 ):
-    """Truy vấn danh sách công việc thuộc một dự án (kèm tài nguyên đính kèm)."""
+    """Query tasks belonging to a project (including attached resources)."""
     with repo.connection() as conn:
         try:
             return repo.get_project_tasks(conn, project_id, status)
         except ExtractionError as exc:
             raise HTTPException(exc.status_code, exc.detail) from exc
         except Exception as exc:
-            logger.exception("Lỗi khi truy vấn danh sách tasks")
-            raise HTTPException(500, f"Lỗi cơ sở dữ liệu: {str(exc)}") from exc
+            logger.exception("Failed to query project tasks")
+            raise HTTPException(500, f"Database error: {str(exc)}") from exc
 
 
 # @router.get(
