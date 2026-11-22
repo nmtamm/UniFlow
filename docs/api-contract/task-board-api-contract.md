@@ -10,12 +10,11 @@ Board có năm cột. **Pending** là bước chờ người được giao xác 
 
 | Thao tác | Frontend | Backend trong repo và phần còn thiếu |
 | --- | --- | --- |
-| Đọc Board, lọc và nhóm | Tải task và dữ liệu project theo phạm vi đã chọn. All Projects gọi theo từng project. Assignee, Status, Sprint và nhóm Time/Purpose được xử lý trong frontend. | Có API đọc hiện tại. API đọc task chưa trả `parent_task_id` và chưa giới hạn task cá nhân theo chủ sở hữu. |
+| Đọc Board, lọc và nhóm | Tải task và dữ liệu project theo phạm vi đã chọn. All Projects gọi theo từng project. Assignee, Status, Sprint và nhóm Time/Purpose được xử lý trong frontend. | Backend đã chuẩn hóa `GET /api/{user_id}/projects/{project_id}/tasks` và `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}`, trả `parent_task_id`, trả `200 []` khi dự án rỗng, cho phép mọi thành viên xem task dự án của nhau và bảo vệ riêng tư task cá nhân theo chủ sở hữu. |
 | Mở Task Detail, xem link | Đọc task và mở link đính kèm đã có. | Dữ liệu hiện tại trả URL, thiếu ID cần để xóa từng link. |
-| Accept, kéo thả và đổi trạng thái | Accept dùng route hiện tại. Kéo thả và nút trên thẻ hoặc trong Task Detail dùng chung luồng chuyển trạng thái. | Route Accept hiện nhận ID người dùng từ query. Đổi trạng thái dùng GET → POST → GET. Cần xác thực người gọi và ghi có điều kiện cùng giao dịch để thực thi đầy đủ hợp đồng mới. |
-| Create task → Official | Có form cho Manager, gửi JSON hoặc multipart. | URL đã đăng ký. Schema request từ chối `title` và `personal`, handler chưa đọc multipart, adapter đọc `request.title` dù DTO thiếu trường này và ghi sai cột resource. |
-| Create task → Personal task | Manager có thể chọn Personal task, Member mặc định dùng loại này. Gửi cùng URL với `personal: true`. | Handler hiện chỉ hỗ trợ task dự án. Còn thiếu xử lý task cá nhân, quyền riêng tư khi đọc và quyền ghi theo phiên. |
-| Attach file trong Create task | Có nút chọn tệp và client gửi các phần `files` lặp trong cùng POST. | Chưa có handler multipart/upload trên route tạo task. Link web và upload tệp là hai phần của cùng hợp đồng tạo. |
+| Accept, kéo thả và đổi trạng thái | Accept dùng route scoped. Kéo thả và nút trên thẻ hoặc trong Task Detail dùng chung luồng chuyển trạng thái PATCH với optimistic locking. | Backend đã cài đặt `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept` và `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status` với kiểm tra quyền, tiến trình tuần tự và `expected_status`. |
+| New project task | Có form Manager, gửi POST và tải lại Board khi nhận xác nhận `201`. | Có route. Ghi task với schema hiện tại còn thiếu `Task.title` và ghi sai tên cột resource. |
+| New personal task | Có form cho Manager và Member. Mặc định ở chế độ xem trước. | Chưa có POST tạo task cá nhân. Cần bảo vệ cả danh sách lẫn chi tiết trước khi bật cờ. |
 | Feedback trong Task Detail | Có gửi, xem, Reply, Resend và Reject khi bật `VITE_TASK_BOARD_API=contract`. | Có các route feedback theo user/project. Backend chưa đăng ký các route theo task mà client dùng. |
 | Request rework | Có từ thẻ và Task Detail, khi bật cờ rework. | Chưa có POST tạo task con. API đọc đang dùng cũng cần trả liên kết cha/con để giữ quan hệ sau khi tải lại. |
 | Assign tasks | Manager chọn **Sprint** để xếp lịch thủ công hoặc tự động, hoặc **Purpose** để gán nhãn hàng loạt thủ công hoặc từ đề xuất. Có thể tạo sprint và purpose ngay ở luồng tương ứng. | Đã dùng API đọc hiện có. Còn thiếu bốn route ghi thủ công và bốn route tạo/lưu đề xuất. |
@@ -53,8 +52,8 @@ Hợp đồng trả `201` kèm task đã lưu. Client xác nhận ID dương, đ
 | --- | --- | --- |
 | Danh sách task | `GET /api/{user_id}/projects/{project_id}/tasks` | Đọc danh sách theo project ngay từ lần gọi đầu. |
 | Chi tiết task | `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Dùng project từ board hoặc đường dẫn thông báo. |
-| Accept | `POST /api/tasks/{task_id}/accept?user_id={user_id}` | Đọc lại Task Detail sau phản hồi `{task_id,status}`. |
-| Chuyển trạng thái | `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Dùng cùng luồng đọc, ghi và xác nhận cho nút trên card, Task Detail và kéo thả. |
+| Accept | `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept` | Chuyển task từ `pending-accept` sang `to-do`, trả toàn bộ `TaskResponse`. |
+| Chuyển trạng thái | `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | Cập nhật trạng thái kèm `expected_status` (optimistic locking). |
 | Project và dữ liệu bộ lọc | `GET /api/{user_id}/projects` và `GET /api/{user_id}/projects/{project_id}/{role,members,purposes,sprints}` | Đọc project mà người dùng tham gia và dữ liệu của từng project. Mỗi mục trong ngoặc là một route GET riêng. |
 | Create task | `POST /api/projects/{project_id}/tasks` | Client đã gọi đúng URL. Cần nâng cấp handler để nhận [payload Create task](#tạo-task-từ-task-board). |
 | Thông báo vào Task Detail | `GET /api/{user_id}/notifications` và `POST /api/{user_id}/projects/{project_id}/notifications/mark-all-read` | Inbox đọc thông báo, đánh dấu đã đọc và mở đúng task từ liên kết. |
@@ -103,10 +102,10 @@ Frontend đã có mã gọi cả 16 thao tác trong bảng. Backend trong repo c
 
 | Method và URL | Backend cần bàn giao | Phản hồi thành công | Cờ frontend |
 | --- | --- | --- | --- |
-| `GET /api/projects/{project_id}/tasks` | Thêm danh sách task theo phiên. [Danh sách và chi tiết](#danh-sách-và-chi-tiết) | `200`, `Task[]` | `VITE_TASK_BOARD_API=contract` |
-| `GET /api/tasks/{task_id}` | Thêm chi tiết và kiểm tra quyền đọc. [Danh sách và chi tiết](#danh-sách-và-chi-tiết) | `200`, `Task` | `VITE_TASK_BOARD_API=contract` |
-| `POST /api/tasks/{task_id}/accept` | Nâng cấp route hiện tại để đối chiếu người gọi trong phiên với assignee đã lưu và trả toàn bộ task. [Accept task](#accept-task) | `200`, `Task` | `VITE_TASK_BOARD_API=contract` |
-| `PATCH /api/tasks/{task_id}/status` | Thêm cập nhật kèm `expected_status`. [Chuyển trạng thái](#chuyển-trạng-thái-theo-hợp-đồng-mới) | `200`, `Task` | `VITE_TASK_BOARD_API=contract` |
+| `GET /api/{user_id}/projects/{project_id}/tasks` | Danh sách task dự án, trả 200 `[]` khi rỗng, bảo mật task cá nhân. [Danh sách và chi tiết](#danh-sách-và-chi-tiết) | `200`, `TaskResponse[]` | Mặc định |
+| `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Chi tiết task và kiểm tra quyền đọc theo chủ sở hữu task cá nhân. [Danh sách và chi tiết](#danh-sách-và-chi-tiết) | `200`, `TaskResponse` | Mặc định |
+| `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept` | Xác nhận nhận task cho assignee, chuyển `pending-accept → to-do`. [Accept task](#accept-task) | `200`, `TaskResponse` | Mặc định |
+| `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | Cập nhật trạng thái kèm `expected_status` và khóa lạc quan. [Chuyển trạng thái](#chuyển-trạng-thái) | `200`, `TaskResponse` | Mặc định |
 | `GET /api/tasks/{task_id}/feedback` | Thêm đọc feedback theo task và quyền người gọi. [Feedback](#feedback) | `200`, `Feedback[]` | `VITE_TASK_BOARD_API=contract` |
 | `POST /api/tasks/{task_id}/feedback` | Thêm gửi feedback và thông báo Manager. [Gửi feedback](#gửi-feedback) | `201`, `Feedback` | `VITE_TASK_BOARD_API=contract` |
 | `PATCH /api/tasks/{task_id}/feedback/{feedback_id}` | Thêm Reply, Resend và Reject. [Xử lý feedback](#xử-lý-feedback) | `200`, `Feedback` | `VITE_TASK_BOARD_API=contract` |
@@ -159,21 +158,38 @@ Schema SQL hiện yêu cầu `Task.due_date` có giá trị. Để triển khai 
 
 ### Danh sách và chi tiết
 
-API danh sách trả các task người gọi được phép xem trong project, bao gồm task **Pending** đã được Manager duyệt. Project hợp lệ mà người gọi được phép truy cập nhưng không có task hiển thị trả `[]`. **All Projects** gọi endpoint theo từng project. Frontend lọc theo Assignee, Status và Sprint, rồi nhóm theo Time hoặc Purpose.
+- **Endpoint danh sách**: `GET /api/{user_id}/projects/{project_id}/tasks`
+- **Endpoint chi tiết**: `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}`
 
-Tên tài khoản hiện tại có nhãn **(you)** cho cả Member và Manager. Với Member, bộ lọc mặc định chọn tài khoản hiện tại, gồm task dự án được giao cho mình và task cá nhân của mình. Với Manager, mặc định là **All project members**, gồm toàn bộ task dự án trong phạm vi đang xem. Cả hai vai trò có thể chọn **All project members** hoặc tên một thành viên. Task cá nhân chỉ xuất hiện trên Board khi chủ sở hữu lọc theo tên mình. Việc xem task của đồng đội giữ nguyên quyền thay đổi trạng thái và duyệt theo từng project.
-
-API chi tiết trả task theo ID và áp dụng quyền xem tương ứng. Feedback được tải bằng endpoint riêng cho cùng task ID.
-
-Để hiển thị **Assigned by** như prototype, có thể bổ sung `assigned_by` vào phản hồi chi tiết với dạng `{"id":7,"full_name":"Minh Tâm"}` hoặc `null` đối với dữ liệu chưa ghi người giao. Đây là field đề xuất trên route chi tiết, chờ chốt nguồn dữ liệu và bổ sung hiển thị frontend.
+#### Quyền xem task và logic bộ lọc:
+- **Task của dự án (`personal: false`)**:
+  - Mọi thành viên trong dự án (bao gồm cả Project Manager và Non-manager Member) đều có quyền xem toàn bộ task dự án của nhau.
+  - API danh sách trả về toàn bộ task dự án thuộc `project_id`.
+  - **Bộ lọc giao diện (UI Filter)**:
+    - Đối với **Project Manager**: Bộ lọc thành viên (Assignee) mặc định là **"All"** (tất cả thành viên).
+    - Đối với **Non-manager Member**: Bộ lọc thành viên mặc định là **chính bản thân họ** (để tập trung vào công việc cá nhân), nhưng thành viên **vẫn có thể chuyển sang "All" hoặc chọn bất kỳ thành viên nào khác trong nhóm** để xem task của đồng đội.
+- **Task cá nhân (`personal: true`)**:
+  - Task cá nhân mang tính riêng tư tuyệt đối, **chỉ hiển thị cho chủ sở hữu** (`task.user_id == user_id`).
+  - Hệ thống tự động lọc bỏ task cá nhân của người khác khỏi danh sách. Nếu người dùng khác cố gắng truy cập chi tiết một task cá nhân không thuộc về mình, API chi tiết trả về **`404 Not Found`**.
+- **Xử lý dự án chưa có task**:
+  - Khi một project hợp lệ chưa có task nào, API danh sách trả về mã **`200 OK`** cùng mảng rỗng **`[]`** (không ném lỗi `404`).
+- **All Projects**:
+  - Frontend gọi endpoint danh sách theo từng project người dùng tham gia rồi tổng hợp lại.
 
 ### Accept task
 
-`POST /api/tasks/42/accept` không có body hay tham số nhận diện người gọi. Chỉ assignee được chuyển chính task đó từ `pending-accept` sang `to-do`. Trả toàn bộ task đã lưu, giữ nguyên ID. Nếu assignee gửi lại yêu cầu khi task đã ở `to-do`, trả task hiện tại với `200` và giữ nguyên dữ liệu. Với trạng thái khác, trả `409`.
+`POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept`
 
-### Chuyển trạng thái theo hợp đồng mới
+- Endpoint dành cho thành viên xác nhận nhận task đã được giao (từ trích xuất hoặc giao thủ công).
+- **Quyền**: Chỉ assignee (`task.user_id == user_id`) mới được phép accept task của chính mình.
+- **Tiến trình trạng thái**:
+  - Nếu task đang ở `pending-accept`: Cập nhật trạng thái thành `to-do` trong CSDL và trả về toàn bộ đối tượng `TaskResponse` với mã `200 OK`.
+  - Nếu task đã ở `to-do`: Idempotent, giữ nguyên dữ liệu và trả về `200 OK`.
+  - Nếu task ở các trạng thái khác (`on-going`, `in-review`, `done`): Trả về `409 Conflict`.
 
-`PATCH /api/tasks/42/status`
+### Chuyển trạng thái
+
+`PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status`
 
 ```json
 {
@@ -192,7 +208,7 @@ Chủ sở hữu thực hiện các bước chuyển của task cá nhân. Dùng
 
 Khi kéo thả, Board chỉ đánh dấu cột kế tiếp hợp lệ và gửi request khi thả đúng cột đó. Member kéo task được giao đến tối đa **In review**. Manager của project có thể kéo từ **In review** sang **Done** nếu task không còn rework đang mở. **Pending** dùng nút **Accept**, và Member có thể hoàn tất task cá nhân bằng nút **Complete**. Thả cùng cột, kéo lùi, nhảy cột hoặc hủy thao tác đều không phát sinh request. Kéo thả và nút chuyển trạng thái dùng chung REST client.
 
-Backend kiểm tra quyền và đối chiếu `expected_status` với trạng thái hiện tại trong cùng thao tác ghi. Nếu trạng thái đã thay đổi hoặc bước chuyển không hợp lệ, trả `409`. Frontend dùng task trả về để cập nhật thẻ. Khi gặp `409`, frontend khôi phục thẻ và tải lại danh sách. Khi task nhóm chuyển thành công sang `in-review`, lưu trạng thái và thông báo cho Manager trong cùng giao dịch. Gửi lại yêu cầu sau khi lần ghi trước đã thành công không được tạo thông báo review thứ hai.
+Backend kiểm tra quyền và đối chiếu `expected_status` với trạng thái hiện tại trong cùng thao tác ghi (khóa lạc quan - optimistic locking). Nếu trạng thái đã thay đổi hoặc bước chuyển không hợp lệ, trả `409 Conflict`. Frontend dùng task trả về để cập nhật thẻ. Khi gặp `409`, frontend khôi phục thẻ và tải lại danh sách. Khi task nhóm chuyển thành công sang `in-review`, lưu trạng thái và thông báo cho Manager trong cùng giao dịch. Gửi lại yêu cầu sau khi lần ghi trước đã thành công không được tạo thông báo review thứ hai.
 
 ## Request rework
 
