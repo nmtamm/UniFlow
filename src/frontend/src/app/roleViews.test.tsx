@@ -29,7 +29,7 @@ describe('role-based views', () => {
       screen.queryByText('LLM evaluation: Qwen2.5-7B on local inference'),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /Auto-order into sprint/ }),
+      screen.queryByRole('button', { name: /Assign tasks/ }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
     expect(screen.getByText('Tuan Anh (you)')).toBeInTheDocument();
@@ -72,7 +72,7 @@ describe('role-based views', () => {
     expect(screen.queryByText(/Manager view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'AI auto-assign' })).not.toBeInTheDocument();
     expect(await screen.findByText('Manager · CS300_Project')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Auto-order into sprint/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Assign tasks/ })).toBeInTheDocument();
     expect(screen.getByText('Data Retrieval')).toBeInTheDocument();
 
     // Switch project scope to AI_Research_Lab
@@ -84,7 +84,7 @@ describe('role-based views', () => {
     // Tam's view in AI_Research_Lab must be non-manager (member)
     expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
     expect(
-      screen.queryByRole('button', { name: /Auto-order into sprint/ }),
+      screen.queryByRole('button', { name: /Assign tasks/ }),
     ).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
     expect(screen.getByText('Member · AI_Research_Lab')).toBeInTheDocument();

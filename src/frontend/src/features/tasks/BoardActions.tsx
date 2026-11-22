@@ -3,10 +3,10 @@ import { Button } from '@/components/ui';
 import { personalTaskEnabled } from '@/services/api/tasks';
 import type { Task, Member } from '@/types';
 import { NewTaskModal } from './NewTaskModal';
-import { SprintManagementModal } from './SprintManagementModal';
+import { TaskAssignmentModal } from './TaskAssignmentModal';
 import type { BoardProject } from './useBoard';
 
-export function SprintManagementButton({
+export function TaskAssignmentButton({
   projects,
   isAll,
   tasks,
@@ -21,9 +21,6 @@ export function SprintManagementButton({
 }) {
   const [open, setOpen] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
-  const title = projects.some(({ sprints }) => sprints.length > 0)
-    ? 'Assign new tasks to sprint'
-    : 'Auto-order into sprint';
   return (
     <>
       <Button
@@ -33,11 +30,10 @@ export function SprintManagementButton({
         disabled={loading}
         onClick={() => setOpen(true)}
       >
-        {title}
+        Assign tasks
       </Button>
       {open && projects.length > 0 && (
-        <SprintManagementModal
-          title={title}
+        <TaskAssignmentModal
           projects={projects}
           isAll={isAll}
           tasks={tasks}

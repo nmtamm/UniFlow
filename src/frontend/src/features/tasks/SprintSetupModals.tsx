@@ -13,13 +13,38 @@ type SetupProps = {
   onClose: () => void;
 };
 
-export function SprintManagementPreview() {
+function SetupNameField({
+  label,
+  value,
+  maxLength,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  maxLength?: number;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="flex flex-col gap-1">
+      <span className="field-label">{label}</span>
+      <input
+        type="text"
+        value={value}
+        maxLength={maxLength}
+        required
+        onChange={(event) => onChange(event.target.value)}
+      />
+    </label>
+  );
+}
+
+export function SprintManagementPreview({ message }: { message: string }) {
   return (
     <p
       className="rounded-lg border border-amber-border bg-amber-light px-3 py-2 text-sm text-amber-ink"
       role="status"
     >
-      Preview only. Sprint and purpose changes can’t be saved yet.
+      Preview only. {message}
     </p>
   );
 }
@@ -67,17 +92,8 @@ export function NewSprintModal({
       onClose={onClose}
       onSubmit={submit}
     >
-      {!enabled && <SprintManagementPreview />}
-      <label className="flex flex-col gap-1">
-        <span className="field-label">Sprint name</span>
-        <input
-          type="text"
-          value={name}
-          maxLength={100}
-          required
-          onChange={(e) => setName(e.target.value)}
-        />
-      </label>
+      {!enabled && <SprintManagementPreview message="Sprint creation is unavailable." />}
+      <SetupNameField label="Sprint name" value={name} maxLength={100} onChange={setName} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1">
           <span className="field-label">Start date</span>
@@ -103,48 +119,42 @@ export function NewSprintModal({
   );
 }
 
-export function NewPurposeModal({ project, memberId, enabled, onClose }: SetupProps) {
-  const [description, setDescription] = useState('');
+export function NewPurposeModal({
+  project,
+  memberId,
+  enabled,
+  onClose,
+  onCreated,
+}: SetupProps & { onCreated: (id: number) => void }) {
+  const [name, setName] = useState('');
   const { run, busy, error } = useBoardRequest('Could not create the purpose. Try again.');
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
 
   const submit = () =>
     void run(async () => {
-      await api.tasks.createPurpose(project.id, { description: description.trim() });
+      const id = await api.tasks.createPurpose(project.id, { description: name.trim() });
       await refresh(project.id, { purposes: true });
-      showToast('Purpose created. You can now select it when creating a project task.', 'success');
-      onClose();
+      showToast('Purpose created and selected for assignment.', 'success');
+      onCreated(id);
     });
 
   return (
     <BoardRequestForm
       title="New purpose"
       subtitle={project.name}
-      icon="plus"
+      icon="tag"
       className="sprint-management"
       action="Create purpose"
       cancelLabel="Back"
       busy={busy}
       error={error}
-      disabled={!enabled || !description.trim()}
+      disabled={!enabled || !name.trim()}
       onClose={onClose}
       onSubmit={submit}
     >
-      {!enabled && <SprintManagementPreview />}
-      <p className="text-sm text-ink-secondary">
-        Choose a label such as QA or Backend. It appears under Group by Purpose once a visible
-        project task uses it.
-      </p>
-      <label className="flex flex-col gap-1">
-        <span className="field-label">Purpose description</span>
-        <textarea
-          rows={3}
-          required
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-        />
-      </label>
+      {!enabled && <SprintManagementPreview message="Purpose creation is unavailable." />}
+      <SetupNameField label="Purpose name" value={name} onChange={setName} />
     </BoardRequestForm>
   );
 }

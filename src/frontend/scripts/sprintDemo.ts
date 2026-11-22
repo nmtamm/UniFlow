@@ -99,8 +99,18 @@ export function sprintDemo(): Plugin {
     { ...task(102, 1, 'Verify the mobile layout'), purpose_id: 23 },
     { ...task(103, 1, 'Test sprint date validation'), purpose_id: 23 },
     { ...task(104, 1, 'Write the release checklist'), purpose_id: 21 },
-    { ...task(105, 1, 'Review manager permissions'), status: 'on-going', user_id: 7 },
-    { ...task(106, 1, 'Ship the project landing page'), sprint_id: 11, status: 'done' },
+    {
+      ...task(105, 1, 'Review manager permissions'),
+      status: 'on-going',
+      user_id: 7,
+      description: 'Run QA checks for project manager permissions.',
+    },
+    {
+      ...task(106, 1, 'Ship the project landing page'),
+      sprint_id: 11,
+      status: 'done',
+      description: 'Confirm release readiness with the launch checklist.',
+    },
     { ...task(107, 1, 'Private release checklist'), personal: true, user_id: 7 },
     task(201, 2, 'Map the onboarding flow'),
     task(202, 2, 'Build the mobile prototype'),
@@ -124,6 +134,16 @@ export function sprintDemo(): Plugin {
   ];
   const revisions = new Map<number, number>();
   const proposals = new Map<string, { projectId: number; revision: number; taskIds: number[] }>();
+  const purposeProposals = new Map<
+    string,
+    {
+      projectId: number;
+      actorId: number;
+      taskIds: number[];
+      purposeIds: number[];
+      targets: Map<string, number | null>;
+    }
+  >();
   let nextSprintId = 12;
   let nextPurposeId = 24;
   let nextProposalId = 1;
@@ -271,7 +291,7 @@ export function sprintDemo(): Plugin {
     }
 
     const operation =
-      /^\/api\/projects\/(\d+)\/(sprints|purposes|sprint-assignments|sprint-proposals)(?:\/([\w-]+)\/apply)?$/.exec(
+      /^\/api\/projects\/(\d+)\/(sprints|purposes|sprint-assignments|purpose-assignments|sprint-proposals|purpose-proposals)(?:\/([\w-]+)\/apply)?$/.exec(
         path,
       );
     if (!operation || req.method !== 'POST')
@@ -279,7 +299,7 @@ export function sprintDemo(): Plugin {
     const projectId = Number(operation[1]);
     if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
     if (!canManage(actor.id, projectId))
-      return problem(res, 403, 'Only a project manager can plan sprints.');
+      return problem(res, 403, 'Only a project manager can make assignments.');
     const input = await readBody(req);
     const proposalId = operation[3];
 
@@ -305,6 +325,31 @@ export function sprintDemo(): Plugin {
         purposes.push(purpose);
         return reply(res, 201, purpose);
       }
+      case 'purpose-assignments': {
+        const purpose = purposes.find(
+          ({ id, project_id }) => id === input.purpose_id && project_id === projectId,
+        );
+        const ids = input.task_ids;
+        if (
+          proposalId ||
+          !purpose ||
+          !Array.isArray(ids) ||
+          !ids.length ||
+          !ids.every((id) => Number.isInteger(id) && id > 0) ||
+          new Set(ids).size !== ids.length
+        ) {
+          return problem(res, 422, 'Choose a project purpose and at least one distinct task.');
+        }
+        const picked = new Set(ids);
+        const eligible = tasks.filter(
+          ({ id, project_id, personal, purpose_id }) =>
+            picked.has(id) && project_id === projectId && !personal && purpose_id === null,
+        );
+        if (eligible.length !== picked.size)
+          return problem(res, 409, 'One or more tasks are no longer available for assignment.');
+        for (const item of eligible) item.purpose_id = purpose.id;
+        return reply(res, 204);
+      }
       case 'sprint-assignments': {
         const sprint = sprints.find(
           ({ id, project_id }) => id === input.sprint_id && project_id === projectId,
@@ -320,6 +365,130 @@ export function sprintDemo(): Plugin {
         for (const item of eligible) item.sprint_id = sprint.id;
         markChanged(projectId);
         return reply(res, 204);
+      }
+      case 'purpose-proposals': {
+        const eligible = tasks.filter(
+          (item) => item.project_id === projectId && !item.personal && item.purpose_id === null,
+        );
+        const labels = purposes.filter((purpose) => purpose.project_id === projectId);
+        if (proposalId) {
+          const saved = purposeProposals.get(proposalId);
+          const taskIds = new Set(eligible.map(({ id }) => id));
+          const labelIds = new Set(labels.map(({ id }) => id));
+          if (
+            saved?.projectId !== projectId ||
+            saved.actorId !== actor.id ||
+            saved.taskIds.length !== taskIds.size ||
+            saved.taskIds.some((id) => !taskIds.has(id)) ||
+            saved.purposeIds.length !== labelIds.size ||
+            saved.purposeIds.some((id) => !labelIds.has(id))
+          ) {
+            return problem(res, 409, 'The purpose proposal is out of date.');
+          }
+          if (!Array.isArray(input.purposes) || !Array.isArray(input.assignments))
+            return problem(res, 422, 'A proposal needs purposes and assignments.');
+          const definitions = new Map<string, { id: number | null; description: string }>();
+          for (const item of input.purposes) {
+            if (
+              !isObject(item) ||
+              typeof item.purpose_key !== 'string' ||
+              typeof item.description !== 'string' ||
+              item.purpose_id !== saved.targets.get(item.purpose_key) ||
+              !saved.targets.has(item.purpose_key) ||
+              definitions.has(item.purpose_key)
+            ) {
+              return problem(res, 422, 'Invalid purpose in proposal.');
+            }
+            const id = saved.targets.get(item.purpose_key) ?? null;
+            definitions.set(item.purpose_key, { id, description: item.description.trim() });
+          }
+          if (definitions.size !== saved.targets.size)
+            return problem(res, 422, 'The proposal is missing purposes.');
+
+          const remaining = new Set(saved.taskIds);
+          const changes = new Map<number, string>();
+          for (const item of input.assignments) {
+            if (
+              !isObject(item) ||
+              typeof item.task_id !== 'number' ||
+              !remaining.delete(item.task_id) ||
+              (item.purpose_key !== null &&
+                (typeof item.purpose_key !== 'string' || !definitions.has(item.purpose_key)))
+            ) {
+              return problem(res, 422, 'Invalid task or purpose in proposal.');
+            }
+            if (typeof item.purpose_key === 'string') changes.set(item.task_id, item.purpose_key);
+          }
+          if (remaining.size || changes.size === 0)
+            return problem(
+              res,
+              422,
+              'Include every proposed task and choose at least one purpose.',
+            );
+
+          const names = new Set(labels.map(({ description }) => description.trim().toLowerCase()));
+          const ids = new Map<string, number>();
+          const newPurposes: typeof purposes = [];
+          for (const key of new Set(changes.values())) {
+            const target = definitions.get(key)!;
+            if (target.id !== null) {
+              ids.set(key, target.id);
+              continue;
+            }
+            const name = target.description.toLowerCase();
+            if (!name || names.has(name))
+              return problem(res, 422, 'Choose a unique name for each new purpose.');
+            names.add(name);
+            const id = nextPurposeId + newPurposes.length;
+            ids.set(key, id);
+            newPurposes.push({ id, project_id: projectId, description: target.description });
+          }
+          nextPurposeId += newPurposes.length;
+          purposes.push(...newPurposes);
+          for (const item of eligible) {
+            const key = changes.get(item.id);
+            if (key) item.purpose_id = ids.get(key)!;
+          }
+          purposeProposals.delete(proposalId);
+          return reply(res, 204);
+        }
+
+        const options = new Map<string, { purpose_id: number | null; description: string }>(
+          labels.map(({ id, description }) => [`existing-${id}`, { purpose_id: id, description }]),
+        );
+        const assignments = eligible.map((item) => {
+          const text = `${item.title} ${item.description ?? ''}`.toLowerCase();
+          const suggestedName = /permissions|access control/.test(text)
+            ? 'Access & permissions'
+            : /onboarding/.test(text)
+              ? 'Onboarding'
+              : undefined;
+          const match = [...options].find(
+            ([, { description }]) =>
+              (suggestedName && description.toLowerCase() === suggestedName.toLowerCase()) ||
+              (!suggestedName && text.includes(description.toLowerCase())),
+          );
+          if (match) return { task_id: item.id, purpose_key: match[0] };
+          const description = suggestedName ?? (labels.length ? null : 'General work');
+          if (!description) return { task_id: item.id, purpose_key: null };
+          const existing = [...options].find(([, option]) => option.description === description);
+          const key = existing?.[0] ?? `new-${options.size + 1}`;
+          if (!existing) options.set(key, { purpose_id: null, description });
+          return { task_id: item.id, purpose_key: key };
+        });
+        const id = `purpose-demo-${nextProposalId++}`;
+        purposeProposals.set(id, {
+          projectId,
+          actorId: actor.id,
+          taskIds: eligible.map(({ id }) => id),
+          purposeIds: labels.map(({ id }) => id),
+          targets: new Map([...options].map(([key, item]) => [key, item.purpose_id])),
+        });
+        return reply(res, 200, {
+          proposal_id: id,
+          purposes: [...options].map(([purpose_key, item]) => ({ purpose_key, ...item })),
+          assignments,
+        });
       }
       case 'sprint-proposals': {
         if (proposalId) {

@@ -52,7 +52,10 @@ describe('Interactive Task Board', () => {
   it('uses per-project permissions and refreshes when scope changes', async () => {
     renderBoard({ scope: 'ALL' });
     expect(await screen.findByText('My review in second project')).toBeInTheDocument();
-    expect(screen.queryByText('Peer task in second project')).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Filter by member')).toHaveValue('PROJECT');
+    expect(screen.getByLabelText('Filter by member')).toHaveDisplayValue('All project members');
+    expect(screen.getByRole('option', { name: 'Alex (you)' })).toHaveValue('7');
+    expect(screen.getByText('Peer task in second project')).toBeInTheDocument();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
     const myCard = screen.getByText('My review in second project').closest('article')!;
     expect(within(myCard).queryByRole('button', { name: '✓ Approve' })).not.toBeInTheDocument();
@@ -61,7 +64,42 @@ describe('Interactive Task Board', () => {
     act(() => useProjectScopeStore.getState().setScope(2));
     expect(await screen.findByText('My review in second project')).toBeInTheDocument();
     expect(screen.queryByText('Review prototype')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Filter by member')).toBeDisabled();
+    expect(screen.getByLabelText('Filter by member')).toHaveValue('7');
+    expect(screen.queryByText('Peer task in second project')).not.toBeInTheDocument();
+  });
+
+  it('defaults to the current assignee for a member and lets them read team progress', async () => {
+    renderBoard({ role: 'member', scope: 2 });
+    expect(await screen.findByText('My review in second project')).toBeVisible();
+    const filter = screen.getByLabelText('Filter by member');
+    expect(filter).toHaveDisplayValue('Alex (you)');
+    expect(screen.queryByText('Peer task in second project')).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(filter, 'PROJECT');
+    expect(screen.getByText('My review in second project')).toBeVisible();
+    const peerCard = screen.getByRole('article', {
+      name: 'Peer task in second project. Open details',
+    });
+    expect(within(peerCard).queryByTitle('Drag to move card')).not.toBeInTheDocument();
+    expect(within(peerCard).queryByRole('button', { name: '✓ Approve' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
+
+    await userEvent.selectOptions(filter, '8');
+    expect(peerCard).toBeVisible();
+    expect(screen.queryByText('My review in second project')).not.toBeInTheDocument();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
+
+    await userEvent.click(within(peerCard).getByText('Peer task in second project'));
+    expect(
+      await screen.findByRole('dialog', { name: 'Peer task in second project' }),
+    ).toBeVisible();
+  });
+
+  it('keeps another member’s personal task private when a board link is opened', async () => {
+    renderBoard({ role: 'member', scope: 2, path: '/tasks?projectId=2&taskId=6' });
+    const dialog = await screen.findByRole('dialog', { name: 'Task details' });
+    expect(await within(dialog).findByText('Task not found')).toBeVisible();
+    expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
   });
 
   it('shows existing tasks on a deployment that only has the legacy task list', async () => {

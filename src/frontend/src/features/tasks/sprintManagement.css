@@ -2,6 +2,66 @@
   overscroll-behavior: contain;
 }
 
+.task-assignment-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.task-assignment-choices button {
+  --choice-color: var(--primary-deep);
+  --choice-background: var(--primary-tint);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--clay-card);
+  color: var(--ink);
+  text-align: left;
+}
+
+.task-assignment-choices button + button {
+  --choice-color: var(--purple);
+  --choice-background: var(--purple-light);
+}
+
+.task-assignment-choices button[aria-pressed='true'] {
+  border-color: var(--choice-color);
+  background: var(--choice-background);
+  box-shadow: inset 0 -2px var(--choice-color);
+}
+
+.task-assignment-choices button:enabled {
+  cursor: pointer;
+}
+
+.task-assignment-choices button:focus-visible {
+  outline: 2px solid var(--choice-color);
+  outline-offset: 2px;
+}
+
+.task-assignment-choices button svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--choice-color);
+}
+
+.task-assignment-choices :is(strong, small) {
+  display: block;
+}
+
+.task-assignment-choices strong {
+  font-size: 14px;
+}
+
+.task-assignment-choices small {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
 .sprint-planning-toolbar,
 .sprint-planning-columns {
   display: grid;
@@ -22,6 +82,11 @@
 .sprint-planning-field :is(input, select) {
   width: 100%;
   min-width: 0;
+}
+
+.sprint-planning-field select:disabled {
+  color: var(--ink-secondary);
+  opacity: 1;
 }
 
 .sprint-planning-modes {
@@ -252,7 +317,8 @@
 }
 
 @media (max-width: 365px) {
-  .sprint-planning-dates {
+  .sprint-planning-dates,
+  .task-assignment-choices {
     grid-template-columns: minmax(0, 1fr);
   }
 }

@@ -65,7 +65,7 @@ export function ManageTask({
   const purposes = useScopePurposes(detailProjectId ?? 0);
   const sprints = useScopeSprints(detailProjectId ?? 0);
   if (isLoading) return <div className="text-muted">Loading…</div>;
-  if (error || !data) {
+  if (error || !data || (data.task.isPersonal && data.task.assigneeId !== user_id)) {
     return (
       <Panel>
         <EmptyState title="Task not found">

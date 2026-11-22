@@ -17,6 +17,8 @@ export default defineConfig(({ mode }) => ({
           'import.meta.env.VITE_TASK_BOARD_API': JSON.stringify('contract'),
           'import.meta.env.VITE_TASK_SPRINT_API': JSON.stringify('true'),
           'import.meta.env.VITE_TASK_SPRINT_MANAGEMENT_API': JSON.stringify('true'),
+          'import.meta.env.VITE_TASK_PURPOSE_ASSIGNMENT_API': JSON.stringify('true'),
+          'import.meta.env.VITE_TASK_PURPOSE_PROPOSAL_API': JSON.stringify('true'),
           'import.meta.env.VITE_TASK_PERSONAL_API': JSON.stringify('false'),
           'import.meta.env.VITE_TASK_REWORK_API': JSON.stringify('false'),
         }

@@ -15,7 +15,7 @@ import {
 } from './logic';
 import { TaskManageModal } from './TaskManageModal';
 import { useBoard, useBoardMoves } from './useBoard';
-import { NewTaskButton, SprintManagementButton } from './BoardActions';
+import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
 import { TaskDetailModal } from './TaskDetailModal';
 import { ReworkModal } from './ReworkModal';
 
@@ -24,6 +24,8 @@ const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'time', label: 'Time' },
   { value: 'purpose', label: 'Purpose' },
 ];
+
+type AssigneeSelection = number | 'PROJECT';
 
 export function TaskBoardView() {
   const { member, scope, isAll, boardProjects, tasks, viewer, isLoading, hasError, retry } =
@@ -43,13 +45,12 @@ export function TaskBoardView() {
   };
   const managedProjects = boardProjects.filter(({ role }) => role === 'manager');
   const isManager = managedProjects.length > 0;
-  const members = [
-    ...new Map(
-      managedProjects.flatMap(({ members: projectMembers }) =>
-        projectMembers.map((person) => [person.id, person] as const),
-      ),
-    ).values(),
-  ];
+  const members = new Map(
+    boardProjects.flatMap(({ members: projectMembers }) =>
+      projectMembers.map((person) => [person.id, person] as const),
+    ),
+  );
+  if (!members.has(member.id)) members.set(member.id, member);
   const sprints = new Map(
     boardProjects.flatMap(({ sprints: projectSprints }) =>
       projectSprints.map((sprint) => [sprint.id, sprint.name] as const),
@@ -70,10 +71,19 @@ export function TaskBoardView() {
   const setFilters = useTaskBoardStore((state) => state.setFilters);
   const groupBy = useTaskBoardStore((state) => state.groupBy);
   const setGroupBy = useTaskBoardStore((state) => state.setGroupBy);
+  const selectionContext = `${member.id}:${scope}:${isManager}`;
+  const [assigneeSelection, setAssigneeSelection] = useState<{
+    context: string;
+    value: AssigneeSelection;
+  }>();
+  const savedAssignee =
+    assigneeSelection?.context === selectionContext ? assigneeSelection.value : undefined;
   const assigneeFilter =
-    isManager && members.some(({ id }) => id === savedFilters.assigneeId)
-      ? savedFilters.assigneeId
-      : 'ALL';
+    savedAssignee === 'PROJECT' || (savedAssignee !== undefined && members.has(savedAssignee))
+      ? savedAssignee
+      : isManager
+        ? 'PROJECT'
+        : member.id;
   const sprintFilter =
     savedFilters.sprint === 'NONE' || sprints.has(Number(savedFilters.sprint))
       ? savedFilters.sprint
@@ -140,8 +150,8 @@ export function TaskBoardView() {
           actions={
             <>
               {isManager && (
-                <SprintManagementButton
-                  key={`sprint-${scope}`}
+                <TaskAssignmentButton
+                  key={`assign-${scope}`}
                   projects={managedProjects}
                   isAll={isAll}
                   tasks={tasks}
@@ -170,28 +180,24 @@ export function TaskBoardView() {
             <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
             <select
               aria-label="Filter by member"
-              value={isManager ? filters.assigneeId : member.id}
-              disabled={!isManager}
+              value={assigneeFilter}
+              disabled={isLoading}
               className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink focus:border-primary disabled:text-muted disabled:bg-clay-surface shadow-card-sm"
               onChange={(e) =>
-                setFilters((f) => ({
-                  ...f,
-                  assigneeId: e.target.value === 'ALL' ? 'ALL' : Number(e.target.value),
-                }))
+                setAssigneeSelection({
+                  context: selectionContext,
+                  value: e.target.value === 'PROJECT' ? 'PROJECT' : Number(e.target.value),
+                })
               }
             >
-              {isManager ? (
-                <>
-                  <option value="ALL">All project members</option>
-                  {members.map((m) => (
-                    <option key={m.id} value={m.id}>
-                      {m.fullName || m.name}
-                    </option>
-                  ))}
-                </>
-              ) : (
-                <option value={member.id}>{member.name} (you)</option>
-              )}
+              <option value="PROJECT">All project members</option>
+              {[...members.values()].map((person) => (
+                <option key={person.id} value={person.id}>
+                  {person.id === member.id
+                    ? `${member.name} (you)`
+                    : person.fullName || person.name}
+                </option>
+              ))}
             </select>
             <select
               aria-label="Filter by status"

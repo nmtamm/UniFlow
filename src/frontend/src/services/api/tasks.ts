@@ -6,6 +6,8 @@ import type {
   CreatedTaskReceipt,
   CreateTaskInput,
   ProjectTaskScope,
+  PurposeProposal,
+  PurposeProposalDraft,
   SprintProposal,
   SprintProposalDraft,
   TaskResource,
@@ -44,6 +46,10 @@ export const personalTaskEnabled = () => import.meta.env.VITE_TASK_PERSONAL_API 
 export const sprintProposalEnabled = () => import.meta.env.VITE_TASK_SPRINT_API === 'true';
 export const sprintManagementEnabled = () =>
   import.meta.env.VITE_TASK_SPRINT_MANAGEMENT_API === 'true';
+export const purposeAssignmentEnabled = () =>
+  import.meta.env.VITE_TASK_PURPOSE_ASSIGNMENT_API === 'true';
+export const purposeProposalEnabled = () =>
+  import.meta.env.VITE_TASK_PURPOSE_PROPOSAL_API === 'true';
 
 function requireSprintManagement() {
   if (!sprintManagementEnabled()) throw new ApiError('Manual sprint management is unavailable.');
@@ -84,7 +90,7 @@ export async function createPurpose(projectId: number, input: { description: str
     input,
     sessionConfig(),
   );
-  confirmCreatedProjectItem(response, projectId);
+  return confirmCreatedProjectItem(response, projectId);
 }
 
 export async function assignTasksToSprint(
@@ -100,6 +106,23 @@ export async function assignTasksToSprint(
   if (response.status !== 204) {
     throw new ApiError(
       'The server did not confirm the assignments. Check the board before retrying.',
+    );
+  }
+}
+
+export async function assignTasksToPurpose(
+  projectId: number,
+  input: { purpose_id: number; task_ids: number[] },
+): Promise<void> {
+  if (!purposeAssignmentEnabled()) throw new ApiError('Purpose assignment is unavailable.');
+  const response = await axios.post(
+    `${API_URL}/projects/${projectId}/purpose-assignments`,
+    input,
+    sessionConfig(),
+  );
+  if (response.status !== 204) {
+    throw new ApiError(
+      'The server did not confirm the purpose assignments. Check the board before retrying.',
     );
   }
 }
@@ -223,6 +246,68 @@ export async function applySprintProposal(
   if (response.status !== 204) {
     throw new ApiError(
       'The server did not confirm the assignments. Check the board before retrying.',
+    );
+  }
+}
+
+export async function createPurposeProposal(projectId: number): Promise<PurposeProposal> {
+  if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
+  const { data, status } = await axios.post<PurposeProposal>(
+    `${API_URL}/projects/${projectId}/purpose-proposals`,
+    undefined,
+    sessionConfig(),
+  );
+  const keys = new Set<string>();
+  if (
+    status !== 200 ||
+    typeof data?.proposal_id !== 'string' ||
+    !data.proposal_id.trim() ||
+    !Array.isArray(data.purposes) ||
+    !data.purposes.every(
+      (item) =>
+        item &&
+        typeof item.purpose_key === 'string' &&
+        Boolean(item.purpose_key.trim()) &&
+        typeof item.description === 'string' &&
+        (item.purpose_id === null || (Number.isInteger(item.purpose_id) && item.purpose_id > 0)),
+    ) ||
+    !Array.isArray(data.assignments) ||
+    !data.assignments.every(
+      (item) =>
+        item &&
+        Number.isInteger(item.task_id) &&
+        item.task_id > 0 &&
+        (item.purpose_key === null || typeof item.purpose_key === 'string'),
+    ) ||
+    new Set(data.assignments.map(({ task_id }) => task_id)).size !== data.assignments.length
+  ) {
+    throw new ApiError('The server did not return a valid purpose proposal.');
+  }
+  for (const { purpose_key } of data.purposes) keys.add(purpose_key);
+  if (
+    keys.size !== data.purposes.length ||
+    data.assignments.some(({ purpose_key }) => purpose_key !== null && !keys.has(purpose_key))
+  ) {
+    throw new ApiError('The server did not return a valid purpose proposal.');
+  }
+  return data;
+}
+
+export async function applyPurposeProposal(
+  projectId: number,
+  proposalId: string,
+  draft: PurposeProposalDraft,
+): Promise<void> {
+  if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
+  const { status } = await axios.post(
+    `${API_URL}/projects/${projectId}/purpose-proposals/${encodeURIComponent(proposalId)}/apply`,
+    draft,
+    sessionConfig(),
+  );
+  if (status !== 204) {
+    throw new ApiError(
+      'The server did not confirm the purpose assignments. Check the board before retrying.',
+      409,
     );
   }
 }
