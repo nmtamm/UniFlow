@@ -150,7 +150,7 @@ export function NewTaskModal({
 
     void taskRequest.run(async () => {
       try {
-        await createTaskMutation.mutateAsync({
+        const createdTask = await createTaskMutation.mutateAsync({
           projectId,
           title: title.trim(),
           description: description.trim(),
@@ -162,8 +162,34 @@ export function NewTaskModal({
           parentId: parentId || null,
           resources,
         });
+
+        // Upload attached files to Backblaze B2 using the created task ID (POST /api/tasks/{task_id}/attachments)
+        if (attachedFiles.length > 0) {
+          const uploadResults = await Promise.allSettled(
+            attachedFiles.map((item) =>
+              api.tasks.uploadTaskAttachment(createdTask.id, item.file),
+            ),
+          );
+
+          const failed = uploadResults.filter((r) => r.status === 'rejected');
+          if (failed.length > 0) {
+            showToast(
+              `Task created, but ${failed.length} file(s) failed to upload to Backblaze.`,
+              'warning',
+            );
+          } else {
+            showToast(
+              personal
+                ? `Personal task created with ${attachedFiles.length} file(s).`
+                : `Created "${title.trim()}" with ${attachedFiles.length} file(s).`,
+              'success',
+            );
+          }
+        } else {
+          showToast(personal ? 'Personal task created.' : `Created "${title.trim()}".`, 'success');
+        }
+
         await refresh(projectId);
-        showToast(personal ? 'Personal task created.' : `Created "${title.trim()}".`, 'success');
         onClose();
       } catch (err) {
         if (isTaskConflict(err)) await refresh(projectId);
@@ -233,7 +259,11 @@ export function NewTaskModal({
               form={formId}
               disabled={busy || !canSubmit}
             >
-              {busy ? 'Creating task…' : 'Create task'}
+              {busy
+                ? attachedFiles.length > 0
+                  ? 'Creating task & uploading files…'
+                  : 'Creating task…'
+                : 'Create task'}
             </Button>
           </div>
         </>
