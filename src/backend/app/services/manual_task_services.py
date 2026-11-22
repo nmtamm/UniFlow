@@ -59,10 +59,19 @@ class ManualTaskService:
         except ValidationError as exc:
             raise ManualTaskError(502, "Manual task assignment service returned an invalid result.") from exc
 
-    def create(self, project_id, request):
-        result = self.connected_backend().create(project_id, request)
+    def create(self, project_id, request, files=None):
+        backend = self.connected_backend()
+        if files:
+            result = backend.create(project_id, request, files=files)
+        else:
+            result = backend.create(project_id, request)
         task = self.validate(ManualTaskResponse, result)
-        if task.project_id != project_id or task.user_id != request.user_id or task.status != "to-do":
+        if (
+            task.project_id != project_id
+            or task.user_id != request.user_id
+            or task.personal is not request.personal
+            or task.status != "to-do"
+        ):
             raise ManualTaskError(502, "Manual task assignment service returned an invalid result.")
         return task
 

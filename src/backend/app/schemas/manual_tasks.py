@@ -22,13 +22,25 @@ def validate_link(value):
 
 class ManualTaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    title: Optional[StrictStr] = None
     description: Description
     due_date: AwareDatetime
     user_id: DatabaseId
+    personal: bool = False
     parent_task_id: Optional[DatabaseId] = None
     sprint_id: Optional[DatabaseId] = None
     purpose_id: Optional[DatabaseId] = None
     resources: list[StrictStr] = Field(default_factory=list)
+
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value):
+        if value is not None:
+            if not value.strip():
+                raise ValueError("title must not be blank")
+            if len(value) > 100:
+                raise ValueError("title must be at most 100 characters")
+        return value
 
     @field_validator("description")
     @classmethod
@@ -46,6 +58,7 @@ class ManualTaskCreate(BaseModel):
 class ManualTaskUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
+    title: Optional[StrictStr] = None
     description: Optional[Description] = None
     due_date: Optional[AwareDatetime] = None
     user_id: Optional[DatabaseId] = None
@@ -88,12 +101,13 @@ class ManualTaskResponse(BaseModel):
 
     id: DatabaseId
     project_id: DatabaseId
+    title: Optional[StrictStr] = None
     description: Description
     assigned_time: AwareDatetime
     due_date: AwareDatetime
     user_id: DatabaseId
     status: Literal["pending-accept", "to-do", "on-going", "in-review", "done"]
-    personal: Literal[False]
+    personal: bool
     parent_task_id: Optional[DatabaseId]
     sprint_id: Optional[DatabaseId]
     purpose_id: Optional[DatabaseId]
