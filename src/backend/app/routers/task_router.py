@@ -1,4 +1,4 @@
-from typing import Optional
+from typing import Optional, List
 from ..services.task_services import (
     auto_extract_task,
     accept_task_service,
@@ -167,37 +167,48 @@ def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
         raise HTTPException(status_code=500, detail="Failed to discard extracted task.")
 
 
-@router.get("/{user_id}/projects/{project_id}/tasks", summary="Get tasks of a project")
+@router.get(
+    "/{user_id}/projects/{project_id}/tasks",
+    response_model=List[TaskResponse],
+    status_code=status.HTTP_200_OK,
+    summary="Get tasks of a project",
+)
 def get_project_tasks_router(user_id: int, project_id: int):
     try:
-        tasks = get_project_tasks(project_id)
-        if tasks is None:
-            raise HTTPException(
-                status_code=404, detail="No tasks found for the project."
-            )
-        return tasks
+        tasks = get_project_tasks(project_id) or []
+        # Return empty list 200 OK if no tasks exist
+        if not tasks:
+            return []
+        # Non-manager members can see tasks of other members in the project.
+        # Personal tasks (personal=True) are strictly private to their owner (task.user_id == user_id).
+        return [t for t in tasks if not t.personal or t.user_id == user_id]
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error in get_project_tasks_router: {e}")
+        logger.error(f"Error in get_project_tasks_router for user {user_id}, project {project_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
 @router.get(
     "/{user_id}/projects/{project_id}/tasks/{task_id}",
+    response_model=TaskResponse,
+    status_code=status.HTTP_200_OK,
     summary="Get a specific task of a project",
 )
 def get_task_router(user_id: int, project_id: int, task_id: int):
     try:
-        tasks = get_project_tasks(project_id)
-        if tasks is None:
-            raise HTTPException(
-                status_code=404, detail="No tasks found for the project."
-            )
+        tasks = get_project_tasks(project_id) or []
         for task in tasks:
             if task.id == task_id:
+                # Personal tasks are only visible to their creator/owner
+                if task.personal and task.user_id != user_id:
+                    raise HTTPException(status_code=404, detail="Task not found.")
                 return task
         raise HTTPException(status_code=404, detail="Task not found.")
+    except HTTPException:
+        raise
     except Exception as e:
-        logger.error(f"Error in get_task_router: {e}")
+        logger.error(f"Error in get_task_router for task {task_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
