@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
@@ -64,7 +64,7 @@ function SummarySettingsModal({
       ? 'Enter a whole number of 1 or more.'
       : null;
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     if (cooldownError || minMessagesError) return;
     save.mutate({ cooldownMinutes: cooldownValue, minNewMessages: minMessagesValue });

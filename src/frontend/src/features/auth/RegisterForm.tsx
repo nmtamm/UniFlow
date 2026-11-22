@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Button, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
 import { api, type RegisterInput } from '@/services/api';
@@ -15,7 +15,7 @@ export function RegisterForm() {
 
   const register = useSignIn((input: RegisterInput) => api.auth.register(input));
 
-  const onSubmit = (event: FormEvent) => {
+  const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
     const error =
       validateName(name) ??
@@ -75,7 +75,7 @@ export function RegisterForm() {
             setFullName(e.target.value);
             clearError();
           }}
-          placeholder="e.g. Phan Minh Tâm"
+          placeholder="e.g. Alex Johnson"
           required
         />
       </div>
