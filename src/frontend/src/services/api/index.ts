@@ -9,6 +9,7 @@ import * as extraction from './extraction';
 import * as inbox from './inbox';
 import * as notifications from './notifications';
 import * as projects from './projects';
+import * as summary from './summary';
 import * as tasks from './tasks';
 
 const reports = {
@@ -16,7 +17,7 @@ const reports = {
   listSalaryProfiles: (): Promise<SalaryProfile[]> => respond(db.salaryProfiles),
 };
 
-export const api = { auth, projects, tasks, extraction, inbox, notifications, reports };
+export const api = { auth, projects, tasks, extraction, inbox, notifications, reports, summary };
 
 export * from './dto';
 export { ApiError } from './client';
