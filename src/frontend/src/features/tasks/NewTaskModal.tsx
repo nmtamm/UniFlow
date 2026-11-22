@@ -150,7 +150,7 @@ export function NewTaskModal({
 
     void taskRequest.run(async () => {
       try {
-        const createdTask = await createTaskMutation.mutateAsync({
+        await createTaskMutation.mutateAsync({
           projectId,
           title: title.trim(),
           description: description.trim(),
@@ -161,33 +161,17 @@ export function NewTaskModal({
           sprintId: sprintId || null,
           parentId: parentId || null,
           resources,
+          files: attachedFiles.map((item) => item.file),
         });
 
-        // Upload attached files to Backblaze B2 using the created task ID (POST /api/tasks/{task_id}/attachments)
-        if (attachedFiles.length > 0) {
-          const uploadResults = await Promise.allSettled(
-            attachedFiles.map((item) =>
-              api.tasks.uploadTaskAttachment(createdTask.id, item.file),
-            ),
-          );
-
-          const failed = uploadResults.filter((r) => r.status === 'rejected');
-          if (failed.length > 0) {
-            showToast(
-              `Task created, but ${failed.length} file(s) failed to upload to Backblaze.`,
-              'warning',
-            );
-          } else {
-            showToast(
-              personal
-                ? `Personal task created with ${attachedFiles.length} file(s).`
-                : `Created "${title.trim()}" with ${attachedFiles.length} file(s).`,
-              'success',
-            );
-          }
-        } else {
-          showToast(personal ? 'Personal task created.' : `Created "${title.trim()}".`, 'success');
-        }
+        const fileNotice =
+          attachedFiles.length > 0 ? ` with ${attachedFiles.length} file(s)` : '';
+        showToast(
+          personal
+            ? `Personal task created${fileNotice}.`
+            : `Created "${title.trim()}"${fileNotice}.`,
+          'success',
+        );
 
         await refresh(projectId);
         onClose();

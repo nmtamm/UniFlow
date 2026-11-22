@@ -27,34 +27,48 @@ Task Board uses numeric IDs obtained from project and task APIs.
 
 ## Create and assign
 
-`POST /api/projects/1/tasks`
+`POST /api/projects/{project_id}/tasks`
+
+This endpoint supports both **`application/json`** (when only web links are provided) and **`multipart/form-data`** (when binary files are attached alongside task metadata).
+
+### 1. JSON Request (No binary files attached)
+`Content-Type: application/json`
 
 ```json
 {
-  "description": "Write manual assignment API tests.",
-  "due_date": "2026-11-16T23:59:00+07:00",
+  "title": "Compile SAD",
+  "description": "Determine architecture patterns and draw C1/C2 diagrams.",
+  "due_date": "2026-11-25T23:59:00+07:00",
   "user_id": 2,
+  "personal": false,
   "parent_task_id": null,
-  "sprint_id": null,
-  "purpose_id": null,
+  "sprint_id": 8,
+  "purpose_id": 5,
   "resources": ["https://files.example.com/spec.pdf"]
 }
 ```
 
-`description`, `due_date`, and `user_id` are required. Description must not be
-blank. The deadline must be a datetime with an explicit UTC offset. The three
-relationship IDs are optional and nullable. `resources` defaults to an empty
-list and accepts HTTP(S) links without whitespace. Link strings are preserved.
+### 2. Multipart Form-Data Request (With binary files attached)
+`Content-Type: multipart/form-data`
 
-The acting manager is supplied by trusted authentication context when the
-backend is connected. `user_id` identifies the assignee; it never identifies or
-authorizes the caller. Client fields such as `manager_id`, `role`, `status`,
-`assigned_time`, `personal`, and a separate `title` are rejected by the current
-request schema. The frontend joins the title and optional description with a
-blank line. The SQL schema stores a separate required `Task.title`. To preserve
-the current request contract, the database adapter needs to map the first
-paragraph to a valid title and preserve the rest of the description, including
-handling older requests that contain a single paragraph.
+* **`title`** (text, required): Task title (mapped to `Task.title NVARCHAR(100) NOT NULL`).
+* **`description`** (text, optional): Task description.
+* **`due_date`** (text, required): Datetime with explicit UTC offset (`due_date >= assigned_time`).
+* **`user_id`** (integer, required): Assignee ID. For personal tasks (`personal=true`), must be the authenticated user.
+* **`personal`** (boolean, optional, default `false`): Differentiates between official project tasks (`false`) and personal tasks (`true`).
+* **`parent_task_id`** (integer, optional): Parent task ID in the same project.
+* **`sprint_id`** (integer, optional): Sprint ID in the same project.
+* **`purpose_id`** (integer, optional): Purpose ID in the same project.
+* **`resources`** (repeated text fields): List of external web URLs (`https://...`).
+* **`files`** (repeated file fields): Binary attachment files uploaded by the user.
+
+### Backend Execution & Backblaze B2 Storage
+1. **Task Insertion**: Inserts into `[Task]` table with `title`, `description`, `assigned_time = GETDATE()`, `due_date`, `user_id`, `project_id`, `personal`, `parent_task_id`, `sprint_id`, `purpose_id`.
+   * For personal tasks (`personal = true`), initial status is `'to-do'`.
+   * For official project tasks (`personal = false`), initial status is `'pending-accept'` (which fires the database notification trigger to notify the assignee).
+2. **Web Links**: Iterates through `resources` and inserts into `[Resource] ([url], [task_id])`.
+3. **Binary Files**: Iterates through `files`, streams each file to the configured Backblaze B2 bucket, generates the object download URL, and inserts the URL into `[Resource] ([url], [task_id])`.
+4. All database operations and file link associations occur atomically in one unified workflow.
 
 Example response (`201`):
 
@@ -62,25 +76,22 @@ Example response (`201`):
 {
   "id": 10,
   "project_id": 1,
-  "description": "Write manual assignment API tests.",
-  "assigned_time": "2026-11-13T12:00:00Z",
-  "due_date": "2026-11-16T23:59:00+07:00",
+  "title": "Compile SAD",
+  "description": "Determine architecture patterns and draw C1/C2 diagrams.",
+  "assigned_time": "2026-11-22T12:00:00Z",
+  "due_date": "2026-11-25T23:59:00+07:00",
   "user_id": 2,
-  "status": "to-do",
+  "status": "pending-accept",
   "personal": false,
   "parent_task_id": null,
-  "sprint_id": null,
-  "purpose_id": null,
+  "sprint_id": 8,
+  "purpose_id": 5,
   "resources": [
-    {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"}
+    {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"},
+    {"id": 21, "task_id": 10, "link": "https://f000.backblazeb2.com/file/uniflow-bucket/tasks/10/arch_spec.pdf"}
   ]
 }
 ```
-
-The separate persistence integration must assign `assigned_time`, ensure
-`due_date >= assigned_time`, and save the task plus initial resource associations
-atomically. Following Scenario 7, manual creation returns `status: "to-do"` and
-`personal: false`; it does not use the extracted-task approval workflow.
 
 ## Core metadata edits
 

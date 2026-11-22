@@ -194,6 +194,7 @@ describe('task board API', () => {
     expect(post).toHaveBeenCalledWith(
       expect.stringContaining('/projects/3/tasks'),
       {
+        title: 'Title',
         description: 'Title\n\nDetails',
         due_date: '2026-11-25T10:00:00Z',
         user_id: 2,
@@ -235,6 +236,7 @@ describe('task board API', () => {
     expect(post).toHaveBeenCalledWith(
       expect.stringContaining('/projects/3/tasks'),
       {
+        title: 'Personal checklist',
         description: 'Personal checklist',
         due_date: '2026-11-25T10:00:00Z',
         user_id: 2,
@@ -248,6 +250,35 @@ describe('task board API', () => {
     );
     await expect(createTask(input)).rejects.toThrow(
       'The server did not confirm task creation.',
+    );
+  });
+
+  it('creates a task with attached binary files using multipart/form-data', async () => {
+    const fakeFile = new File(['mock content'], 'spec.pdf', { type: 'application/pdf' });
+    const input = {
+      projectId: 3,
+      title: 'Task with files',
+      description: 'Upload test',
+      dueDate: '2026-11-25T10:00:00Z',
+      assigneeId: 2,
+      personal: false,
+      resources: ['https://example.com/spec'],
+      files: [fakeFile],
+    };
+    const post = vi.spyOn(axios, 'post').mockResolvedValueOnce({
+      status: 201,
+      data: source,
+    });
+    const result = await createTask(input);
+    expect(result.id).toBe(source.id);
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/3/tasks'),
+      expect.any(FormData),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'Content-Type': 'multipart/form-data',
+        }),
+      }),
     );
   });
 });

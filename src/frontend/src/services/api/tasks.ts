@@ -1,12 +1,10 @@
-import axios, { type AxiosProgressEvent, type AxiosResponse } from 'axios';
+import axios, { type AxiosResponse } from 'axios';
 import type { Purpose, Sprint, Task } from '@/types';
 
 import { ApiError, apiRoot as API_URL, sessionConfig } from './client';
 import type {
   CreatedTaskReceipt,
   CreateTaskInput,
-  FileUploadResponse,
-  PresignedUploadResponse,
   ProjectTaskScope,
   SprintProposal,
   SprintProposalDraft,
@@ -71,10 +69,32 @@ function confirmCreatedTask(
  * Both use the same backend endpoint POST /projects/{projectId}/tasks with required project_id.
  */
 export async function createTask(input: CreateTaskInput): Promise<Task> {
-  const description = [input.title, input.description].filter(Boolean).join('\n\n');
-  const response = await axios.post<TaskResponse>(
-    `${API_URL}/projects/${input.projectId}/tasks`,
-    {
+  const config = sessionConfig();
+  const hasFiles = Boolean(input.files && input.files.length > 0);
+
+  let body: unknown;
+  let headers = config.headers || {};
+
+  if (hasFiles) {
+    const formData = new FormData();
+    formData.append('title', input.title);
+    if (input.description) formData.append('description', input.description);
+    formData.append('due_date', input.dueDate);
+    formData.append('user_id', String(input.assigneeId));
+    formData.append('personal', String(Boolean(input.personal)));
+    if (input.parentId) formData.append('parent_task_id', String(input.parentId));
+    if (input.sprintId) formData.append('sprint_id', String(input.sprintId));
+    if (input.purposeId) formData.append('purpose_id', String(input.purposeId));
+
+    (input.resources ?? []).forEach((link) => formData.append('resources', link));
+    (input.files ?? []).forEach((file) => formData.append('files', file));
+
+    body = formData;
+    headers = { ...headers, 'Content-Type': 'multipart/form-data' };
+  } else {
+    const description = [input.title, input.description].filter(Boolean).join('\n\n');
+    body = {
+      title: input.title,
       description,
       due_date: input.dueDate,
       user_id: input.assigneeId,
@@ -83,8 +103,13 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
       sprint_id: input.sprintId || null,
       purpose_id: input.purposeId || null,
       resources: input.resources ?? [],
-    },
-    sessionConfig(),
+    };
+  }
+
+  const response = await axios.post<TaskResponse>(
+    `${API_URL}/projects/${input.projectId}/tasks`,
+    body,
+    { ...config, headers },
   );
   confirmCreatedTask(response, input.projectId, Boolean(input.personal), input.assigneeId);
   return toTask(response.data);
@@ -264,87 +289,4 @@ export async function addTaskResource(taskId: number, link: string): Promise<Tas
  */
 export async function removeTaskResource(taskId: number, resourceId: number): Promise<void> {
   await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, sessionConfig());
-}
-
-/**
- * Upload a binary attachment file for a task to Backblaze B2 via backend service.
- * Corresponds to backend POST /api/tasks/{task_id}/attachments (multipart/form-data)
- */
-export async function uploadTaskAttachment(
-  taskId: number,
-  file: File,
-  onProgress?: (percent: number) => void,
-): Promise<FileUploadResponse> {
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('task_id', String(taskId));
-
-  const config = sessionConfig();
-  const { data } = await axios.post<FileUploadResponse>(
-    `${API_URL}/tasks/${taskId}/attachments`,
-    formData,
-    {
-      ...config,
-      headers: {
-        ...(config.headers || {}),
-        'Content-Type': 'multipart/form-data',
-      },
-      onUploadProgress: (progressEvent: AxiosProgressEvent) => {
-        if (progressEvent.total && onProgress) {
-          const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-          onProgress(percent);
-        }
-      },
-    },
-  );
-  return data;
-}
-
-/**
- * Pre-upload a file to Backblaze B2 before task creation or independently.
- * Corresponds to backend POST /api/resources/upload (multipart/form-data)
- */
-export async function uploadResourceFile(
-  file: File,
-  projectId?: number,
-  onProgress?: (percent: number) => void,
-): Promise<FileUploadResponse> {
-  const formData = new FormData();
-  formData.append('file', file);
-  if (projectId) formData.append('project_id', String(projectId));
-
-  const config = sessionConfig();
-  const { data } = await axios.post<FileUploadResponse>(
-    `${API_URL}/resources/upload`,
-    formData,
-    {
-      ...config,
-      headers: {
-        ...(config.headers || {}),
-        'Content-Type': 'multipart/form-data',
-      },
-      onUploadProgress: (progressEvent: AxiosProgressEvent) => {
-        if (progressEvent.total && onProgress) {
-          const percent = Math.round((progressEvent.loaded * 100) / progressEvent.total);
-          onProgress(percent);
-        }
-      },
-    },
-  );
-  return data;
-}
-
-/**
- * Request a presigned URL to view/download a file stored in Backblaze B2.
- * Corresponds to backend GET /api/resources/download-url
- */
-export async function getBackblazeDownloadUrl(storageKey: string): Promise<string> {
-  const { data } = await axios.get<{ url: string }>(
-    `${API_URL}/resources/download-url`,
-    {
-      ...sessionConfig(),
-      params: { key: storageKey },
-    },
-  );
-  return data.url;
 }

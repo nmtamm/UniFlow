@@ -34,6 +34,7 @@ export interface CreateTaskInput {
   sprintId?: number | null;
   purposeId?: number | null;
   resources?: string[];
+  files?: File[];
 }
 
 export interface SprintProposalDraft {
@@ -60,20 +61,4 @@ export interface TaskResource {
   id: number;
   task_id: number;
   link: string;
-}
-
-export interface FileUploadResponse {
-  id?: number;
-  task_id?: number;
-  url: string;
-  filename: string;
-  size?: number;
-  storage_key?: string;
-  content_type?: string;
-}
-
-export interface PresignedUploadResponse {
-  upload_url: string;
-  download_url: string;
-  storage_key: string;
 }

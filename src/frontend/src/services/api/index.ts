@@ -33,6 +33,5 @@ export type { FetchResult, Scenario6Key, UpdateExtractedTaskInput } from './extr
 export type { SendFeedbackInput, TaskDetail } from './inbox';
 export type {
   CreateTaskInput,
-  FileUploadResponse,
   TaskResource,
 } from './tasks';
