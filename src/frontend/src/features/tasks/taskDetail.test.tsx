@@ -10,11 +10,16 @@ describe('Task board details', () => {
   it('saves a status change from the task detail via the current backend', async () => {
     const { post } = renderBoard({ path: '/tasks?taskId=4&projectId=1', legacyTaskApi: true });
     const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: '✓ Approve' }));
+    const reviewBox = await within(dialog).findByRole('textbox', { name: 'Your review' });
+    const submitBtn = within(dialog).getByRole('button', { name: 'Submit review' });
+    expect(submitBtn).toBeDisabled();
+    await userEvent.type(reviewBox, 'Looks solid and ready.');
+    expect(submitBtn).toBeEnabled();
+    await userEvent.click(submitBtn);
     expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
     expect(post).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/),
-      { task: expect.objectContaining({ id: 4, status: 'done' }) },
+      { task: expect.objectContaining({ id: 4, status: 'done', review: 'Looks solid and ready.' }) },
       expect.anything(),
     );
   });
@@ -51,9 +56,11 @@ describe('Task board details', () => {
     await userEvent.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Assignee')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Request rework' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(within(dialog).getByRole('region', { name: 'Evaluation' })).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Submit review' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Feedback' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
     );
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();

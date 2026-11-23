@@ -16,8 +16,8 @@ import {
 import { TaskManageModal } from './TaskManageModal';
 import { useBoard, useBoardMoves } from './useBoard';
 import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
+import { NewTaskModal } from './NewTaskModal';
 import { TaskDetailModal } from './TaskDetailModal';
-import { ReworkModal } from './ReworkModal';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
@@ -345,11 +345,18 @@ export function TaskBoardView() {
         )
       )}
       {reworkTask && (
-        <ReworkModal
-          task={reworkTask}
+        <NewTaskModal
+          projects={boardProjects}
+          isAll={isAll}
+          isManager={isManager}
+          personalEnabled={false}
+          member={member}
           tasks={tasks}
-          viewer={viewer}
-          onClose={() => setReworkTarget(undefined)}
+          reworkFrom={reworkTask}
+          onClose={() => {
+            setReworkTarget(undefined);
+            updateTaskParams();
+          }}
         />
       )}
       {!isLoading && taskId > 0 && !projectId && !selectedTask && (

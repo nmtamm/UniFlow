@@ -121,7 +121,11 @@ export function useBoard() {
   };
 }
 
-export type MoveTask = (task: Task, status: TaskStatus) => Promise<void>;
+export type MoveTask = (
+  task: Task,
+  status: TaskStatus,
+  options?: { review?: string },
+) => Promise<void>;
 
 export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
   const queryClient = useQueryClient();
@@ -129,13 +133,18 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
   const pending = useRef(new Set<number>());
   const [optimistic, setOptimistic] = useState<Record<number, TaskStatus>>({});
 
-  const move: MoveTask = async (task, status) => {
+  const move: MoveTask = async (task, status, options) => {
     if (pending.current.has(task.id) || !canMoveTask(task, status, viewer, tasks)) return;
     pending.current.add(task.id);
     setOptimistic((previous) => ({ ...previous, [task.id]: status }));
     const queryKey = projectTasksKey(viewer.memberId, task.projectId);
     try {
-      const saved = await api.tasks.updateTaskStatus(task, status, viewer.memberId);
+      const saved = await api.tasks.updateTaskStatus(
+        task,
+        status,
+        viewer.memberId,
+        options?.review,
+      );
       if (saved.status === 'done' && task.parentId !== null) {
         // The server can also complete the parent. Reload before unlocking its actions.
         await Promise.all([

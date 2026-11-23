@@ -12,6 +12,7 @@ export function TaskStatusActions({
   move,
   busy,
   onRework,
+  onOpen,
 }: {
   task: Task;
   allTasks: Task[];
@@ -19,6 +20,7 @@ export function TaskStatusActions({
   move: MoveTask;
   busy: boolean;
   onRework?: (task: Task) => void;
+  onOpen?: () => void;
 }) {
   const showToast = useToast();
   const openChild = openChildOf(task, allTasks);
@@ -55,32 +57,38 @@ export function TaskStatusActions({
             Resolving rework ({openChild.id})
           </span>
         ) : can('done') ? (
-          <>
-            <Button
-              size="xs"
-              variant="green"
-              icon="check"
-              aria-label={task.isPersonal ? 'Complete task' : '✓ Approve'}
-              onClick={() => void move(task, 'done')}
-            >
-              {task.isPersonal ? 'Complete' : 'Approve'}
+          onOpen ? (
+            <Button size="xs" variant="primary" icon="eye" onClick={onOpen}>
+              Review task
             </Button>
-            {canRequestRework(task, viewer, allTasks) && (
+          ) : (
+            <>
               <Button
                 size="xs"
-                variant="red"
-                icon="rotateCcw"
-                aria-disabled={canRework ? undefined : true}
-                title={canRework ? undefined : reworkUnavailable}
-                className={canRework ? undefined : 'opacity-70 cursor-not-allowed'}
-                onClick={() =>
-                  canRework ? onRework?.(task) : showToast(reworkUnavailable, 'info')
-                }
+                variant="green"
+                icon="check"
+                aria-label={task.isPersonal ? 'Complete task' : '✓ Approve'}
+                onClick={() => void move(task, 'done')}
               >
-                Request rework
+                {task.isPersonal ? 'Complete' : 'Approve'}
               </Button>
-            )}
-          </>
+              {canRequestRework(task, viewer, allTasks) && (
+                <Button
+                  size="xs"
+                  variant="red"
+                  icon="rotateCcw"
+                  aria-disabled={canRework ? undefined : true}
+                  title={canRework ? undefined : reworkUnavailable}
+                  className={canRework ? undefined : 'opacity-70 cursor-not-allowed'}
+                  onClick={() =>
+                    canRework ? onRework?.(task) : showToast(reworkUnavailable, 'info')
+                  }
+                >
+                  Request rework
+                </Button>
+              )}
+            </>
+          )
         ) : (
           <span className="text-muted font-medium text-[11px]">In manager review</span>
         ))}

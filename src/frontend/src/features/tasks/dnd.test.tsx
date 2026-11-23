@@ -65,8 +65,8 @@ describe('Interactive Task Board', () => {
     expect(screen.getByText('Peer task in second project')).toBeInTheDocument();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
     const myCard = screen.getByText('My review in second project').closest('article')!;
-    expect(within(myCard).queryByRole('button', { name: '✓ Approve' })).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '✓ Approve' })).toBeVisible();
+    expect(within(myCard).queryByRole('button', { name: 'Review task' })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Review task' })).toBeVisible();
 
     act(() => useProjectScopeStore.getState().setScope(2));
     expect(await screen.findByText('My review in second project')).toBeInTheDocument();

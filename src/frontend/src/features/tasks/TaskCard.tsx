@@ -228,6 +228,7 @@ export function TaskCard({
         ) : (
           <TaskStatusActions
             onRework={onRework}
+            onOpen={onOpen}
             task={task}
             allTasks={allTasks}
             viewer={viewer}
