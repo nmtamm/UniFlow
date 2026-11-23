@@ -93,6 +93,11 @@
   color: var(--purple);
 }
 
+.task-creation-badge.rework {
+  background: var(--red-light);
+  color: var(--red);
+}
+
 .task-creation-fields {
   display: grid;
   gap: 14px;
