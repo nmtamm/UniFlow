@@ -29,7 +29,7 @@ describe('Task board creation', () => {
     expect(post).toHaveBeenCalledWith(
       expect.stringContaining('/projects/1/tasks'),
       expect.objectContaining({
-        description: 'Add acceptance checklist\n\nList review criteria.',
+        description: 'List review criteria.',
         user_id: 8,
         sprint_id: 11,
         purpose_id: 21,

@@ -172,6 +172,7 @@ export function renderBoard(
   const post = vi.spyOn(axios, 'post').mockImplementation((url, data) => {
     const body = data as
       | {
+          title?: string;
           description?: string;
           user_id?: number;
           resources?: string[];
@@ -224,7 +225,9 @@ export function renderBoard(
     }
     if (path.endsWith('/notifications/mark-all-read')) return response({ success: true });
     if (path === '/api/projects/1/tasks') {
-      const fresh = task(10, body?.description?.split('\n\n')[0] ?? '', 'to-do', 1, body?.user_id);
+      // The server stores the title it was sent, and only falls back to the description.
+      const title = body?.title || (body?.description?.split('\n\n')[0] ?? '');
+      const fresh = task(10, title, 'to-do', 1, body?.user_id);
       fresh.attachments = body?.resources ?? [];
       rows.push(fresh);
       return Promise.resolve({ status: 201, data: fresh });

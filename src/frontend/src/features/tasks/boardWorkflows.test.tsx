@@ -212,7 +212,7 @@ describe('New personal task', () => {
         expect.stringContaining(`/api/projects/${project}/tasks`),
         expect.objectContaining({
           title: 'My private checklist',
-          description: 'My private checklist\n\nReview notes',
+          description: 'Review notes',
           due_date: expect.stringMatching(/T23:59:00[+-]\d{2}:\d{2}$/),
           personal: true,
           user_id: 7,

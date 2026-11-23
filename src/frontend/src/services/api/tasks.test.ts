@@ -198,7 +198,8 @@ describe('task board API', () => {
       expect.stringContaining('/projects/3/tasks'),
       {
         title: 'Title',
-        description: 'Title\n\nDetails',
+        // The title travels in its own field; repeating it here would duplicate it on the card.
+        description: 'Details',
         due_date: '2026-11-25T10:00:00Z',
         user_id: 2,
         personal: false,
