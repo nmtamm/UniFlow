@@ -635,7 +635,12 @@ function AnswerForm({
         },
         {
           onSuccess: () => {
-            showToast('Feedback rejected.', 'info');
+            showToast(
+              task.status === 'pending-accept'
+                ? 'Feedback rejected. The task moved to To do.'
+                : 'Feedback rejected.',
+              'info',
+            );
             onCancel();
           },
         },

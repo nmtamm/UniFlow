@@ -3,7 +3,11 @@ import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useExtractionBadge } from '@/features/extraction';
-import { GestureMonitorCard, useInboxUnreadCount } from '@/features/notifications';
+import {
+  GestureMonitorCard,
+  useCheckInPrompt,
+  useInboxUnreadCount,
+} from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
@@ -35,6 +39,8 @@ function ShellLayout() {
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();
   const inboxBadge = useInboxUnreadCount();
+  // Raises the activity check-in by itself when the scheduler sends a reminder (UC 2.13).
+  useCheckInPrompt();
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 

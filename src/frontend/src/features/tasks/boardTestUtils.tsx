@@ -38,6 +38,8 @@ export function renderBoard(
     feedback?: TaskFeedback[];
     showNotifications?: boolean;
     wrappedNotifications?: boolean;
+    /** Extra rows served by GET /{user}/notifications, e.g. inactivity reminders. */
+    extraNotifications?: Array<Record<string, unknown>>;
     showExtraction?: boolean;
     legacyTaskApi?: boolean;
     memberId?: number;
@@ -53,6 +55,7 @@ export function renderBoard(
     feedback = [],
     showNotifications = false,
     wrappedNotifications = false,
+    extraNotifications = [],
     showExtraction = false,
     legacyTaskApi = false,
     memberId = 7,
@@ -130,7 +133,7 @@ export function renderBoard(
     if (path.endsWith('/purposes')) return response(purposes);
     if (path.endsWith('/sprints')) return response(sprints);
     if (path === '/api/7/notifications') {
-      const notifications = feedbackRows
+      const notifications: Array<Record<string, unknown>> = feedbackRows
         .filter((entry) => entry.projectId === 1 && role === 'manager')
         .map((entry) => ({
           id: entry.id + 100,
@@ -148,15 +151,12 @@ export function renderBoard(
           feedback_id: entry.id,
           feedback_reason: entry.reason,
         }));
+      notifications.push(...extraNotifications);
       return response(wrappedNotifications ? { success: true, notifications } : notifications);
     }
-    const feedbackMatch = path.match(/\/tasks\/(\d+)\/feedback$/);
-    if (feedbackMatch) {
-      return response(
-        feedbackRows
-          .filter((entry) => entry.taskId === Number(feedbackMatch[1]))
-          .map(serializeFeedback),
-      );
+    // The server serves every feedback the person can see; the client filters by task.
+    if (path === `/api/${memberId}/feedbacks`) {
+      return response(feedbackRows.map(serializeFeedback));
     }
     const taskPath = legacyTaskApi
       ? path.match(/^\/api\/7\/projects\/(\d+)\/tasks(?:\/(\d+))?$/)
@@ -179,7 +179,20 @@ export function renderBoard(
           reason?: TaskFeedback['reason'];
           member_feedback?: string;
           requested_due_date?: string;
-          task?: { status: TaskStatus };
+          task?: {
+            status: TaskStatus;
+            title?: string;
+            description?: string;
+            due_date?: string | null;
+            user_id?: number;
+            sprint_id?: number | null;
+            purpose_id?: number | null;
+          };
+          feedback?: {
+            id: number;
+            manager_response: string | null;
+            status: TaskFeedback['status'];
+          };
         }
       | undefined;
     const path = new URL(url).pathname;
@@ -206,14 +219,14 @@ export function renderBoard(
       task.status = 'to-do';
       return response(legacyTaskApi ? { task_id: task.id, status: task.status } : task);
     }
-    const feedbackMatch = path.match(/\/tasks\/(\d+)\/feedback$/);
+    const feedbackMatch = path.match(/\/projects\/(\d+)\/tasks\/(\d+)\/feedbacks$/);
     if (feedbackMatch && body?.reason && body.member_feedback) {
-      const row = rows.find(({ id }) => id === Number(feedbackMatch[1]))!;
+      const row = rows.find(({ id }) => id === Number(feedbackMatch[2]))!;
       const item: TaskFeedback = {
         id: 20 + feedbackRows.length,
         taskId: row.id,
         projectId: row.project_id,
-        fromId: 7,
+        fromId: memberId,
         reason: body.reason,
         message: body.member_feedback,
         proposedDueDate: body.requested_due_date ?? null,
@@ -221,7 +234,45 @@ export function renderBoard(
         reply: null,
       };
       feedbackRows.push(item);
-      return response(serializeFeedback(item));
+      return response({ success: true, message: 'Assignment feedback created successfully.' });
+    }
+
+    // A manager answers: reply and reject go to the feedback, resending also saves the task.
+    const replyMatch = path.match(/\/projects\/(\d+)\/feedbacks\/(\d+)\/reply$/);
+    if (replyMatch) {
+      const item = feedbackRows.find(({ id }) => id === Number(replyMatch[2]))!;
+      const answer = body as unknown as {
+        manager_feedback: string;
+        status: TaskFeedback['status'];
+      };
+      item.reply = answer.manager_feedback || null;
+      item.status = answer.status;
+      return response({ success: true, message: 'Replied to assignment feedback.' });
+    }
+    const resendMatch = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks\/(\d+)$/);
+    if (resendMatch && body?.feedback) {
+      const item = feedbackRows.find(({ id }) => id === body.feedback!.id)!;
+      item.reply = body.feedback.manager_response ?? null;
+      item.status = body.feedback.status;
+      const row = rows.find(({ id }) => id === Number(resendMatch[2]))!;
+      const wasPending = row.status === 'pending-accept';
+      Object.assign(row, {
+        title: body.task?.title ?? row.title,
+        description: body.task?.description ?? row.description,
+        due_date: body.task?.due_date ?? row.due_date,
+        user_id: body.task?.user_id ?? row.user_id,
+        sprint_id: body.task?.sprint_id ?? row.sprint_id,
+        purpose_id: body.task?.purpose_id ?? row.purpose_id,
+        status: body.task?.status ?? row.status,
+      });
+      // trg_UniFlow_Notifications_And_Workflows section 5 clears a task's feedback once it is
+      // accepted, which is what leaving pending-accept means.
+      if (wasPending && row.status === 'to-do') {
+        for (let index = feedbackRows.length - 1; index >= 0; index -= 1) {
+          if (feedbackRows[index].taskId === row.id) feedbackRows.splice(index, 1);
+        }
+      }
+      return response({ success: true, message: 'Task edited successfully.' });
     }
     if (path.endsWith('/notifications/mark-all-read')) return response({ success: true });
     if (path === '/api/projects/1/tasks') {
@@ -236,17 +287,6 @@ export function renderBoard(
   });
   const patch = vi.spyOn(axios, 'patch').mockImplementation((url, data) => {
     const path = new URL(url).pathname;
-    const reply = path.match(/\/tasks\/(\d+)\/feedback\/(\d+)$/);
-    if (reply) {
-      const item = feedbackRows.find(
-        ({ id, taskId }) => id === Number(reply[2]) && taskId === Number(reply[1]),
-      )!;
-      const body = data as { action: string; manager_response: string };
-      item.reply = body.manager_response;
-      if (body.action === 'reject') item.status = 'rejected';
-      if (body.action === 'resend') item.status = 'resent';
-      return response(serializeFeedback(item));
-    }
     const status = path.match(/\/tasks\/(\d+)\/status$/);
     if (status) {
       const row = rows.find(({ id }) => id === Number(status[1]))!;

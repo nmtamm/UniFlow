@@ -12,6 +12,19 @@
 .notif-item.unread {
   background: var(--unread-bg);
 }
+/* A drawer row that opens a prompt, so it must look like the plain rows around it. */
+.notif-item-action {
+  width: 100%;
+  text-align: left;
+  background: none;
+  border: none;
+  border-bottom: 1px solid var(--border2);
+  font: inherit;
+  cursor: pointer;
+}
+.notif-item-action.unread {
+  background: var(--unread-bg);
+}
 .notif-dot {
   width: 10px;
   height: 10px;
@@ -53,6 +66,20 @@
   font-size: 14.5px;
   color: var(--ink);
   margin: 6px 0 4px;
+}
+/* Shown when the scheduler had to send the prompt again (UC 2.13, alt. flows 1 and 2). */
+.checkin-resent {
+  background: var(--red-light);
+  border: 1px solid var(--red-border);
+  border-radius: 12px;
+  padding: 10px 14px;
+  font-size: 12px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+.checkin-delivery {
+  font-size: 11.5px;
+  font-weight: 600;
 }
 
 /* Notifications screen */
@@ -173,6 +200,14 @@
 .inbox-icon.is-feedback {
   background: var(--amber-light);
   color: var(--amber-ink);
+}
+.inbox-icon.is-reminder {
+  background: var(--amber-light);
+  color: var(--amber);
+}
+.inbox-icon.is-reminder-resent {
+  background: var(--red-light);
+  color: var(--red);
 }
 .inbox-main {
   flex: 1;

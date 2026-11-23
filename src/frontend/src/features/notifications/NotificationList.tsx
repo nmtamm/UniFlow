@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Avatar, EmptyState, Icon, type IconName, Panel, Tag } from '@/components/ui';
+import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { InboxEntry, InboxItem } from '@/types';
@@ -88,7 +89,18 @@ const TASK_EVENT: Record<
   submitted_for_review: { icon: 'fileText', tone: 'is-task', text: 'submitted a task for review' },
   task_updated: { icon: 'refresh', tone: 'is-task', text: 'updated the task' },
   completed: { icon: 'check', tone: 'is-task', text: 'completed the task' },
+  reminder: { icon: 'alert', tone: 'is-reminder', text: 'is waiting for your check-in' },
+  reminder_resent: {
+    icon: 'alertTriangle',
+    tone: 'is-reminder-resent',
+    text: 'sent the check-in reminder again',
+  },
 };
+
+/** Reminder cards open the check-in prompt instead of the task board. */
+function isReminder(item: InboxEntry): boolean {
+  return item.kind === 'task' && (item.event === 'reminder' || item.event === 'reminder_resent');
+}
 
 function dueLabel(dueDate: string): { label: string; tone: 'red' | 'amber' | 'ghost' } {
   const days = diffDays(today(), dueDate);
@@ -100,6 +112,7 @@ function dueLabel(dueDate: string): { label: string; tone: 'red' | 'amber' | 'gh
 
 function InboxCard({ item }: { item: InboxEntry }) {
   const navigate = useNavigate();
+  const { openModal } = useModals();
   const session = useSession();
   const user_id = session?.session?.member.id;
   if (!user_id) {
@@ -120,6 +133,13 @@ function InboxCard({ item }: { item: InboxEntry }) {
 
   const open = () => {
     if (item.unread) markRead.mutate();
+    if (isReminder(item)) {
+      openModal({
+        id: 'checkIn',
+        ...(item.kind === 'task' && item.reminderId ? { reminderId: item.reminderId } : {}),
+      });
+      return;
+    }
     navigate(
       `/tasks?taskId=${item.taskId}&projectId=${item.projectId}${item.feedbackId ? `&feedback=${item.feedbackId}` : ''}`,
     );
@@ -135,7 +155,9 @@ function InboxCard({ item }: { item: InboxEntry }) {
           <span className="inbox-headline">
             <Avatar member={person} />
             <span>
-              <strong>{isSelf ? 'You' : (person?.name ?? 'Someone')}</strong>{' '}
+              <strong>
+                {isReminder(item) ? 'UniFlow' : isSelf ? 'You' : (person?.name ?? 'Someone')}
+              </strong>{' '}
               {isSelf && item.kind === 'task' && item.event === 'assigned'
                 ? 'assigned yourself a task'
                 : look.text}
