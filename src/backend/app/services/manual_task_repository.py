@@ -108,6 +108,9 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             due_utc = request.due_date.astimezone(timezone.utc).replace(tzinfo=None)
             task_title = (request.title or request.description.strip().splitlines()[0])[:100]
             personal_bit = 1 if request.personal else 0
+            # An assigned task waits for the member to accept it (UC 2.7); that status is also
+            # what the notification trigger watches for. A personal task has nobody to accept it.
+            task_status = "to-do" if request.personal else "pending-accept"
 
             # Insert task with output table
             cursor.execute(
@@ -120,12 +123,13 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                     [parent_task_id], [sprint_id], [purpose_id]
                 )
                 OUTPUT INSERTED.id, INSERTED.assigned_time INTO @out
-                VALUES (?, ?, GETDATE(), ?, 'to-do', ?, ?, ?, ?, ?, ?);
+                VALUES (?, ?, GETDATE(), ?, ?, ?, ?, ?, ?, ?, ?);
                 SELECT id, assigned_time FROM @out;
                 """,
                 task_title,
                 request.description,
                 due_utc,
+                task_status,
                 personal_bit,
                 request.user_id,
                 project_id,
@@ -208,7 +212,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 "assigned_time": assigned_time.isoformat() if assigned_time else None,
                 "due_date": request.due_date.isoformat(),
                 "user_id": request.user_id,
-                "status": "to-do",
+                "status": task_status,
                 "personal": bool(personal_bit),
                 "parent_task_id": request.parent_task_id,
                 "sprint_id": request.sprint_id,

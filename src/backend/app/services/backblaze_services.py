@@ -2,6 +2,7 @@ import boto3
 from botocore.config import Config
 from botocore.exceptions import ClientError
 import os
+from typing import Optional
 from dotenv import load_dotenv
 
 load_dotenv()
@@ -53,7 +54,7 @@ def backblaze_upload(local_file_path: str):
         print(f"Logging error: {e}")
 
 
-def upload_stream_to_backblaze(file_obj, filename: str, content_type: str | None = None) -> str:
+def upload_stream_to_backblaze(file_obj, filename: str, content_type: Optional[str] = None) -> str:
     """Stream a binary file-like object to Backblaze B2 and return its download URL."""
     import uuid
 

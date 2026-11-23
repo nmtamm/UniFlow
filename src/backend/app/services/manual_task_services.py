@@ -28,7 +28,7 @@ class ManualTaskBackend(Protocol):
     """
 
     def create(self, project_id: int, request: ManualTaskCreate) -> Union[ManualTaskResponse, dict]:
-        """Create a non-personal task with server assigned_time and status to-do."""
+        """Create a task with server assigned_time, status pending-accept (to-do when personal)."""
         ...
 
     def update(self, task_id: int, request: ManualTaskUpdate) -> Union[ManualTaskResponse, dict]:
@@ -66,11 +66,14 @@ class ManualTaskService:
         else:
             result = backend.create(project_id, request)
         task = self.validate(ManualTaskResponse, result)
+        # An assigned task starts at pending-accept so the member can accept it (UC 2.7);
+        # a personal task has no acceptance step and starts at to-do.
+        expected_status = "to-do" if request.personal else "pending-accept"
         if (
             task.project_id != project_id
             or task.user_id != request.user_id
             or task.personal is not request.personal
-            or task.status != "to-do"
+            or task.status != expected_status
         ):
             raise ManualTaskError(502, "Manual task assignment service returned an invalid result.")
         return task
