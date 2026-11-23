@@ -7,7 +7,7 @@ docker build -t telegramserver .
 
 ## Run With a Container Name:
 ```bash
-docker run --rm -it --name telegramservercontainer -p 9000:9000 -v path-to-your-root-folder\telegram_server:/app telegramserver
+docker run --rm -it --name telegramservercontainer -p 9000:9000 --network uniflow-network -v path-to-your-root-folder\telegram_server:/app telegramserver
 ```
 
 ## Copy an environment file to docker image:

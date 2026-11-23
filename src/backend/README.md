@@ -7,7 +7,7 @@ docker build -t backend .
 
 ## Run With a Container Name:
 ```bash
-docker run --rm -it --name backendcontainer -p 8000:8000 -v path-to-your-root-folder\backend:/app backend
+docker run --rm -it --name backendcontainer -p 8000:8000 --network uniflow-network -v path-to-your-root-folder\backend:/app backend
 ```
 
 ## Copy an environment file to docker image:

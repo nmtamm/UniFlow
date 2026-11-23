@@ -352,8 +352,12 @@ def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
 
         first = rows[0]
         attachments = [r[11] for r in rows if r[11]]
-        assigned_time = first[10].isoformat() if hasattr(first[10], "isoformat") else first[10]
-        due_date = first[3].isoformat() if hasattr(first[3], "isoformat") else str(first[3])
+        assigned_time = (
+            first[10].isoformat() if hasattr(first[10], "isoformat") else first[10]
+        )
+        due_date = (
+            first[3].isoformat() if hasattr(first[3], "isoformat") else str(first[3])
+        )
         return TaskResponse(
             id=int(first[0]),
             title=first[1] or "",
@@ -405,7 +409,9 @@ def update_task_status_to_todo(task_id: int) -> bool:
         conn.close()
 
 
-def update_task_status_atomic(task_id: int, expected_status: str, new_status: str) -> bool:
+def update_task_status_atomic(
+    task_id: int, expected_status: str, new_status: str
+) -> bool:
     """Atomically update task status checking expected_status for optimistic locking."""
     conn = get_db_connection()
     if not conn:
@@ -1806,5 +1812,77 @@ def reply_to_assignment_feedback(
                 f"Error replying to assignment feedback with id {assignment_feedback_id}: {e}"
             )
             return False
+        finally:
+            conn.close()
+
+
+def get_tasks(user_id: int):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Retrieving tasks for user_id: {user_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT id, title, description, due_date, status
+                FROM Task
+                WHERE user_id = ?
+                """,
+                (user_id,),
+            )
+            tasks = []
+            # return in dd-mm-yyyy format
+            for row in cursor.fetchall():
+                task = {
+                    "id": row[0],
+                    "title": row[1],
+                    "description": row[2],
+                    "due_date": row[3].strftime("%d/%m/%Y") if row[3] else None,
+                    "status": row[4],
+                }
+                tasks.append(task)
+            logger.info(f"Tasks retrieved successfully for user_id {user_id}: {tasks}")
+            return tasks
+        except Exception as e:
+            logger.error(f"Error retrieving tasks for user_id {user_id}: {e}")
+        finally:
+            conn.close()
+
+
+def get_user_id(social_account_id: str, server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(
+                f"Retrieving user_id for social_account_id: {social_account_id} and server_id: {server_id}"
+            )
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT u.id
+                FROM [User] u
+                JOIN Project_Member pm ON u.id = pm.user_id
+                JOIN Project p ON pm.project_id = p.id
+                WHERE pm.messaging_account_id = ? AND p.server_id = ?
+                """,
+                (social_account_id, server_id),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                logger.info(
+                    f"No user found with social_account_id: {social_account_id} and server_id: {server_id}"
+                )
+                return None
+            user_id = row[0]
+            logger.info(
+                f"user_id retrieved successfully for social_account_id {social_account_id} and server_id {server_id}: {user_id}"
+            )
+            return user_id
+        except Exception as e:
+            logger.error(
+                f"Error retrieving user_id for social_account_id {social_account_id} and server_id {server_id}: {e}"
+            )
         finally:
             conn.close()

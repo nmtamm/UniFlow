@@ -3,6 +3,7 @@ from ..services.task_services import (
     auto_extract_task,
     accept_task_service,
     update_task_status_service,
+    get_tasks as get_tasks_service,
 )
 from ..services.database_services import (
     get_project_id,
@@ -185,7 +186,9 @@ def get_project_tasks_router(user_id: int, project_id: int):
     except HTTPException:
         raise
     except Exception as e:
-        logger.error(f"Error in get_project_tasks_router for user {user_id}, project {project_id}: {e}")
+        logger.error(
+            f"Error in get_project_tasks_router for user {user_id}, project {project_id}: {e}"
+        )
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
@@ -257,9 +260,7 @@ def accept_task_router(
     task_id: int,
 ):
     try:
-        logger.info(
-            f"User {user_id} accepting task {task_id} in project {project_id}"
-        )
+        logger.info(f"User {user_id} accepting task {task_id} in project {project_id}")
         return accept_task_service(
             task_id=task_id, user_id=user_id, project_id=project_id
         )
@@ -314,9 +315,6 @@ def update_task_status_router(
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-
-
-
 @router.get(
     "/{user_id}/projects/{project_id}/feedbacks",
     summary="Get assignment feedbacks for a project",
@@ -349,15 +347,29 @@ def reply_to_feedback_router(
         logger.info(
             f"Replying to feedback {feedback_id} for user {user_id} and project {project_id} with data: {reply}"
         )
-        success = reply_to_assignment_feedback(feedback_id, reply.manager_feedback, reply.status)
+        success = reply_to_assignment_feedback(
+            feedback_id, reply.manager_feedback, reply.status
+        )
         if not success:
             raise HTTPException(
                 status_code=500, detail="Failed to reply to assignment feedback."
             )
         return {"success": True, "message": "Replied to feedback successfully."}
-    
+
     except Exception as e:
         logger.error(
             f"Error replying to feedback {feedback_id} for user {user_id} and project {project_id}: {e}"
         )
         raise HTTPException(status_code=500, detail="Failed to reply to feedback.")
+
+
+@router.get("/tasks", summary="Get tasks for a messaging account and server")
+def get_task(messaging_account_id: str, server_id: str, status=None):
+    try:
+        tasks = get_tasks_service(messaging_account_id, server_id, status)
+        return tasks
+    except Exception as e:
+        logger.error(
+            f"Error retrieving tasks for messaging_account_id {messaging_account_id} and server_id {server_id}: {e}"
+        )
+        raise HTTPException(status_code=500, detail="Failed to retrieve tasks.")

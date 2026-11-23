@@ -27,7 +27,7 @@ from .routers import task_router
 from .routers import project_router
 
 # Import services
-from .services.discord_services import client, start_discord_client
+from .discord_bot.bot import start_discord_client, client
 
 
 @asynccontextmanager
@@ -38,7 +38,6 @@ async def lifespan(app: FastAPI):
     yield
     logger.info("Shutting down Discord client...")
     await client.close()
-    discord_task.cancel()
     try:
         await discord_task
     except asyncio.CancelledError:

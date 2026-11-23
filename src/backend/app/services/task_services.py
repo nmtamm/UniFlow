@@ -13,6 +13,8 @@ from .database_services import (
     get_task_by_id,
     update_task_status_to_todo,
     update_task_status_atomic,
+    get_user_id,
+    get_tasks as get_tasks_service,
 )
 from ..schemas.task import TaskResponse, TaskStatusUpdateRequest
 from .discord_services import get_messages as get_discord_messages
@@ -158,7 +160,9 @@ def update_task_status_service(
                         detail="Only project managers can approve a project task to done.",
                     )
 
-    success = update_task_status_atomic(task_id, request.expected_status, request.status)
+    success = update_task_status_atomic(
+        task_id, request.expected_status, request.status
+    )
     if not success:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -213,3 +217,39 @@ async def auto_extract_task(client: genai.Client, project_id: int):
         save_extracted_task(task, project_id)
 
     return refined_tasks
+
+
+def get_tasks(messaging_account_id: str, server_id: str, status=None):
+    if server_id:
+        # Step 1: Get project ID
+        user_id = get_user_id(str(messaging_account_id), str(server_id))
+
+        if not user_id:
+            return (
+                "You are not associated with any project. Please join a project first."
+            )
+
+        # Step 2: Get tasks
+        tasks = get_tasks_service(user_id)
+
+        # Step 3: Send task information to the user
+        if tasks:
+            if status:
+                tasks = [task for task in tasks if task["status"] == status]
+            task_info = "\n".join(
+                [
+                    f"{task['id']}: {task['title']}\n{task['description']}\nDeadline: {task['due_date']}"
+                    for task in tasks
+                ]
+            )
+            if status:
+                return (
+                    f"Your {status} tasks:\n{task_info}"
+                    if task_info
+                    else f"You have no {status} tasks."
+                )
+            return f"Your tasks:\n{task_info}"
+        else:
+            return "You have no tasks assigned."
+    else:
+        return "This command can only be used in a server."
