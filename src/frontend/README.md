@@ -69,7 +69,7 @@ frontend/
     │   ├── tasks/              Task board, task cards, rework, sprints, new task dialog
     │   ├── calendar/           Deadline calendar and day details
     │   ├── reports/            Report modules, salary review, Markdown/CSV/LaTeX export
-    │   └── notifications/      Notifications drawer, activity check-in, sidebar monitor card
+    │   └── notifications/      Inbox, notifications drawer, inactivity check-in prompt, sidebar monitor card
     ├── components/
     │   ├── ui/                 Button, Tag, Avatar, Panel, StatTile, Segmented, StepTabs, Icon, Toasts
     │   ├── layout/             Sidebar, Topbar
@@ -92,6 +92,7 @@ frontend/
 - **Data.** Pages and features read and change data through TanStack Query hooks that call `api.*` from `@/services/api`. Query keys are in `services/api/queryKeys.ts`, so a change in one feature refreshes the others (for example, moving a task updates the calendar). To connect the backend, replace the function bodies in `services/api/*.ts` with HTTP calls and keep their signatures.
 - **Role and scope.** `useRole()` says whether the signed-in person is a manager or a member. `useProjectScope()` gives the active project or the "All projects" view. Both are set up in `app/providers`.
 - **Dialogs opened from several places** (AI summary, check-in, task division, add project, notifications drawer) are opened with `useModals().openModal(...)` and rendered by `app/providers/ModalsProvider.tsx`. Dialogs used in one place stay inside their feature.
+- **Inactivity check-ins (UC 2.13).** `features/notifications/useNotifications.ts` polls the pending reminders every minute; `useCheckInPrompt()`, mounted once in `AppShell`, raises the prompt by itself the first time one arrives. The client lives in `services/api/reminders.ts` and follows `docs/api-contract/proactive-notification-api-contract.md`; while `VITE_PROACTIVE_API` is off it runs `reminders.mock.ts`, which answers the same shapes.
 - **Pure logic** (board filtering, grouping, visibility rules, report figures and exports) is in each feature's `logic.ts`, next to its tests.
 
 ## Rules
