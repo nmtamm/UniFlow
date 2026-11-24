@@ -50,6 +50,7 @@ erDiagram
 		int project_id FK "Not null"  
 		int sprint_id FK ""  
 		int purpose_id FK ""  
+		navarchar review ""
 	}
 
 	Resource {
@@ -88,7 +89,7 @@ erDiagram
 		nvarchar status  "Values: unread, read; Default: unread"  
 	}
 
-	Assignment_Feedback {
+	Feedback {
 		int id PK ""  
 		int task_id FK "Not null"  
 		nvarchar member_feedback  ""  
