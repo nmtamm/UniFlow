@@ -1,52 +1,41 @@
 @startuml
-' ================= CẤU HÌNH GIAO DIỆN & CĂN CHỈNH =================
-' Ẩn toàn bộ nhãn <<BlueNode>>, <<PinkNode>>...
 hide stereotype
 
-' skinparam packageStyle Frame
 skinparam componentStyle rectangle
 skinparam linetype ortho
 skinparam shadowing false
 skinparam roundCorner 8
 skinparam defaultFontSize 12
 
-' Tinh chỉnh khoảng cách để chứa 5 cột và nhãn giao thức không bị đè chữ
 skinparam nodesep 45
 skinparam ranksep 75
 skinparam Padding 10
 
-' Cấu hình khung Package
 skinparam package {
     FontSize 13
     BackgroundColor #FFFFFF
 }
 
-' Cấu hình bảng màu cho các Component theo từng Tier
 skinparam component {
     FontStyle bold
     BorderThickness 1.2
     
-    ' Tầng Web Client & Presentation: Xanh dương (Blue)
     BackgroundColor<<BlueNode>> #ffffff
     BorderColor<<BlueNode>> #0066CC
     FontColor<<BlueNode>> #0066CC
     
-    ' Tầng Business / Application: Hồng đậm (Pink)
     BackgroundColor<<PinkNode>> #FFFFFF
     BorderColor<<PinkNode>> #EC4899
     FontColor<<PinkNode>> #EC4899
     
-    ' Các cổng Outbound Ports: Tím hồng đậm
     BackgroundColor<<PortNode>> #FFFFFF
     BorderColor<<PortNode>> #BE185D
     FontColor<<PortNode>> #BE185D
     
-    ' Tầng Infrastructure: Cam (Orange)
     BackgroundColor<<OrangeNode>> #FFFFFF
     BorderColor<<OrangeNode>> #E67E00
     FontColor<<OrangeNode>> #E67E00
 
-    ' Tầng External Systems: Xám đậm (Slate)
     BackgroundColor<<GreenNode>> #FFFFFF
     BorderColor<<GreenNode>> #1A7300
     FontColor<<GreenNode>> #1A7300
@@ -98,7 +87,7 @@ skinparam package {
 }
 
 
-package "UniFlow System" as UniflowSystem <<BrownNode>> {
+package "UniFlow System" as UniFlowSystem <<BrownNode>> {
     package "Web Client (React + Vite)" as WebClient <<BlueNode>> {
         [Views & UI Components] as UI <<BlueNode>>
         [Client State\n(Zustand)] as UI_client_state <<BlueNode>>
@@ -123,7 +112,6 @@ package "UniFlow System" as UniflowSystem <<BrownNode>> {
         }
     package "Backend Application (FastAPI)" as Backend <<BrownNode>> {
 
-        ' Tầng 1: Presentation Layer
         package "Presentation Layer" as PresLayer <<BlueNode>> {
             [API Routers / Controllers] as backend_api_routers <<BlueNode>>
             [Request / Response Schemas\n(Pydantic v2 DTOs)] as api_dto_validation <<BlueNode>>
@@ -131,7 +119,6 @@ package "UniFlow System" as UniflowSystem <<BrownNode>> {
             backend_api_routers .right.> api_dto_validation : validates DTOs
         }
 
-        ' Tầng 2: Application Layer
         package "Application Layer (Business Core)" as AppLayer <<PinkNode>> {
             [Application Services\n(Core Business Logic & Orchestration)] as app_services <<PinkNode>>
             
@@ -142,7 +129,6 @@ package "UniFlow System" as UniflowSystem <<BrownNode>> {
             app_services -down-> llm_port : uses
         }
 
-        ' Tầng 3: Infrastructure Layer
         package "Infrastructure Layer (Adapters, Clients & Repositories)" as InfraLayer <<OrangeNode>> {
             [LLM Gateway & Routing Adapters\n- Primary: FIT AI / Google AI\n- Fallback: Self-Hosted Local LLM\n- Custom: User BYOK Adapter] as llm_adapter <<OrangeNode>>
             [Discord Bot Client] as discord_infra <<OrangeNode>>
@@ -150,20 +136,16 @@ package "UniFlow System" as UniflowSystem <<BrownNode>> {
             [SQL Server Repositories] as sql_infra <<OrangeNode>>
             [Backblaze B2 Client] as b2_infra <<OrangeNode>>
 
-            ' Giữ thứ tự ngang cố định từ trái sang phải
             llm_adapter -[hidden]right- discord_infra
             discord_infra -[hidden]right- telegram_infra
             telegram_infra -[hidden]right- sql_infra
             sql_infra -[hidden]right- b2_infra
         }
 
-        ' Luồng gọi từ Presentation xuống Application
         backend_api_routers -down-> app_services : invokes use cases
 
-        ' 1. Nhánh LLM: Đảo ngược phụ thuộc (Dependency Inversion qua Port)
         llm_adapter .up.|> llm_port : <<realizes>>
 
-        ' 2. Nhánh Messaging & Data: Nối thẳng từ Application Services xuống Infrastructure
         app_services <-down-> discord_infra : dispatches events
         app_services <-down-> telegram_infra : dispatches events
         app_services -down-> sql_infra : queries / persists
@@ -186,19 +168,18 @@ package "External Systems" as ExtSys <<RedNode>> {
 }
 
 
-
-' ================= GIAO TIẾP LIÊN HỆ THỐNG =================
 frontend_api .down.> backend_api_routers : <<RESTful API / HTTPS>>
 
 llm_adapter .down.> ext_llm : <<HTTPS / REST / SSE>>
 discord_infra <.down.> ext_discord : <<WSS Gateway /\nHTTPS REST>>
-telegram_infra <.down.> ext_telegram : <<HTTPS\n(Webhook / Long Polling)>>
+telegram_infra .down.> ext_telegram : <<HTTPS\n(Webhook / Long Polling)>>
 sql_infra .down.> ext_sql : <<TCP/IP (TDS)>>
 b2_infra .down.> ext_b2 : <<HTTPS (S3 REST API)>>
 sql_server_infra .down.> ext_sql : <<TCP/IP (TDS)>>
 b2_server_infra .down.> ext_b2 : <<HTTPS (S3 REST API)>>
-server_services -down.-> ext_telegram : <<HTTPS / Webhook>>
+server_services <.-down.-> ext_telegram : <<HTTPS / Webhook>>
 ServerLayer -[hidden]down- InfraServerLayer
 server_services -down-> sql_server_infra : queries / persists
 server_services -down-> b2_server_infra : uploads / fetches
+server_services -right.->backend_api_routers : <<RESTful API / HTTPS>>
 @enduml
