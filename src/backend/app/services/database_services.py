@@ -1434,7 +1434,7 @@ def get_notifications(user_id: int):
                     ON n.task_id = t.id
                 OUTER APPLY (
                     SELECT TOP 1 af.id
-                    FROM Assignment_Feedback af
+                    FROM Feedback af
                     WHERE af.task_id = n.task_id
                     ORDER BY af.id DESC
                 ) af
@@ -1529,7 +1529,7 @@ def get_assignment_feedback():
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT id, task_id, member_feedback, manager_response, reason, requested_due_date, status
-                FROM Assignment_Feedback
+                FROM Feedback
                 """)
             feedbacks = []
             for row in cursor.fetchall():
@@ -1571,7 +1571,7 @@ def create_assignment_feedback(feedback: AssignmentFeedbackResponse):
             cursor.execute(
                 """
                 SET NOCOUNT ON;
-                INSERT INTO Assignment_Feedback (task_id, member_feedback, manager_response, reason, requested_due_date, status)
+                INSERT INTO Feedback (task_id, member_feedback, manager_response, reason, requested_due_date, status)
                 VALUES (?, ?, ?, ?, ?, ?)
                 SELECT CAST(SCOPE_IDENTITY() AS INT);
                 """,
@@ -1666,7 +1666,7 @@ def update_assignment_feedback(feedback: AssignmentFeedbackResponse):
             cursor = conn.cursor()
             cursor.execute(
                 """
-                UPDATE Assignment_Feedback
+                UPDATE Feedback
                 SET task_id = ?, member_feedback = ?, manager_response = ?, reason = ?, requested_due_date = ?, status = ?
                 WHERE id = ?
                 """,
@@ -1780,7 +1780,7 @@ def reply_to_assignment_feedback(
             cursor = conn.cursor()
             cursor.execute(
                 """
-                UPDATE Assignment_Feedback
+                UPDATE Feedback
                 SET manager_response = ?, status = ?
                 WHERE id = ?
                 """,
