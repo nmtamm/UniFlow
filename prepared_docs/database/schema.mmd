@@ -15,11 +15,11 @@ flowchart LR
     subgraph PRJ ["`**Project**`"]
     PRJ1["`**🔑 id**`"] ~~~
     PRJ2["name"] ~~~
-    PRJ4["`🌟 server_id`"] ~~~
-    PRJ5["platform"] ~~~
-    PRJ6["latest_summarization_time"] ~~~
-    PRJ7["latest_summary"]~~~
-    PRJ8["latest_extraction_time"]
+    PRJ3["`🌟 server_id`"] ~~~
+    PRJ4["platform"] ~~~
+    PRJ5["latest_summarization_time"] ~~~
+    PRJ6["latest_summary"]~~~
+    PRJ7["latest_extraction_time"]
     end
 
     subgraph PMB ["`**Project_Member**`"]
@@ -57,7 +57,8 @@ flowchart LR
     TSK10["due_date"] ~~~
     TSK11["complete_time"] ~~~
     TSK12["status"] ~~~
-    TSK13["personal"]
+    TSK13["personal"] ~~~
+    TSK14["review"]
     end
 
     subgraph RES ["`**Resource**`"]
@@ -71,7 +72,8 @@ flowchart LR
     NOT2["`**🔗 project_id**`"] ~~~
     NOT3["`**🔗 task_id**`"] ~~~
     NOT4["content"] ~~~ 
-    NOT5["date"]
+    NOT5["date"] ~~~
+    NOT6["event"]
     end
 
     subgraph REM ["`**Reminder**`"]
@@ -95,11 +97,14 @@ flowchart LR
     NUS3["status"]
     end
 
-    subgraph AF ["`**Assigment_Feedback**`"]
+    subgraph AF ["`**Feedback**`"]
     AF1["`**🔑 id**`"] ~~~
     AF2["`*🔗 task_id*`"] ~~~
     AF3["member_feedback"] ~~~
-    AF4["manager_response"]
+    AF4["manager_response"] ~~~
+    AF5["reason"] ~~~
+    AF6["requested_due_date"] ~~~
+    AF7["status"]
     end
 
     subgraph TDS ["`**Temp_Discord_Server**`"]

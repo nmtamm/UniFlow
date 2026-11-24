@@ -199,6 +199,9 @@ describe('errors', () => {
 });
 
 describe('with the flag off', () => {
+  // Pinned, so a developer's .env.local with VITE_PROACTIVE_API=true cannot flip these.
+  beforeEach(() => vi.stubEnv('VITE_PROACTIVE_API', 'false'));
+
   it('serves the in-memory reminder and never touches the network', async () => {
     const get = vi.spyOn(axios, 'get');
     const post = vi.spyOn(axios, 'post');

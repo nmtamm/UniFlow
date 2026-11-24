@@ -1,5 +1,6 @@
 @startuml
 !include <C4/C4_Container>
+hide stereotype
 
 LAYOUT_TOP_DOWN()
 SHOW_PERSON_OUTLINE()
@@ -17,16 +18,16 @@ AddRelTag("dashed_line", $lineStyle=DashedLine(), $lineColor="#444444", $textCol
 ' --- TOP TIER: Users & Chat Channels ---
 Person(member, "Team Member", "")
 Person(manager, "Team Manager", "")
-System_Ext(discord, "Discord", "")
-System_Ext(telegram, "Telegram", "")
+System_Ext(discord, "Discord", "Messaging and collaboration platform")
+System_Ext(telegram, "Telegram", "Messaging and collaboration platform")
 
 ' --- SYSTEM BOUNDARY ---
-System_Boundary(uniflow_boundary, "Uniflow System") {
-    Container(spa, "Single-Page Application", "React, TypeScript", "")
-    Container(telegram_server, "Telegram Bot Server", "Python, FastAPI", "")
-    Container(backend, "Backend Web API", "Python, FastAPI", "")
-    ContainerDb(db, "Relational Database", "Microsoft SQL Server", "")
-    ContainerDb(storage, "Object Storage", "Backblaze B2", "")
+System_Boundary(uniflow_boundary, "UniFlow System") {
+    Container(spa, "Single-Page Application", "React, TypeScript", "Runs in the user's browser.")
+    Container(telegram_server, "Telegram Bot Server", "Python, FastAPI", "Receives frequent Telegram updates and calls backend services.")
+    Container(backend, "Backend Web API", "Python, FastAPI", "Provides task management services and REST APIs.")
+    ContainerDb(db, "Relational Database", "Microsoft SQL Server", "Stores application data and user information.")
+    ContainerDb(storage, "Object Storage", "Backblaze B2", "Stores uploaded files and objects.")
 }
 
 ' --- RIGHT SIDE: AI Service ---
@@ -41,11 +42,12 @@ Rel_D(member,discord, "Uses", "HTTPS", $tags="dashed_line")
 Rel_D(manager,discord, "Uses", "HTTPS", $tags="dashed_line")
 Rel_D(member,telegram, "Uses", "HTTPS", $tags="dashed_line")
 Rel_D(manager,telegram, "Uses", "HTTPS", $tags="dashed_line")
+Rel_L(telegram_server,backend,"Makes API calls to","JSON / HTTP", $tags="dashed_line")
 
 ' Chat Channels down into System
 BiRel_R(discord, backend, "Chat events &\nnotifications", "WSS / HTTPS", $tags="dashed_line")
-BiRel_D(telegram, backend, "Chat events &\nnotifications", "WSS / HTTPS", $tags="dashed_line")
-Rel_D(telegram, telegram_server, "Sends events &\ngets alerts", "WSS / HTTPS", $tags="dashed_line")
+BiRel_R(telegram, backend, "Chat events &\nnotifications", "WSS / HTTPS", $tags="dashed_line")
+BiRel_D(telegram, telegram_server, "Sends events &\ngets alerts", "WSS / HTTPS", $tags="dashed_line")
 
 ' Internal App Flow
 Rel_D(spa, backend, "Makes API calls to", "JSON / HTTPS", $tags="dashed_line")

@@ -186,6 +186,7 @@ export function TaskFeedbackSection({
   user_id,
   unavailable,
   focusFeedbackId,
+  defaultCollapsed = false,
   onClose,
 }: {
   task: ManagedTask;
@@ -194,9 +195,11 @@ export function TaskFeedbackSection({
   user_id: number;
   unavailable?: boolean;
   focusFeedbackId?: number | null;
+  defaultCollapsed?: boolean;
   onClose?: () => void;
 }) {
   const feedbackTitleId = useId();
+  const [expanded, setExpanded] = useState(!defaultCollapsed);
   const isAssignee = task.assigneeId === user_id;
   const myFeedback = feedback.filter((item) => item.fromId === user_id);
   const orderedFeedback = [...(isManager ? feedback : myFeedback)].sort((a, b) => b.id - a.id);
@@ -221,39 +224,64 @@ export function TaskFeedbackSection({
 
   return (
     <section className="manage-feedback" aria-labelledby={feedbackTitleId}>
-      <h3 id={feedbackTitleId}>Feedback</h3>
-      {unavailable && (
-        <p role="status" className="text-muted">
-          {taskBoardContractEnabled()
-            ? 'Task feedback could not be loaded.'
-            : 'Task feedback requires the Task Board API.'}
-        </p>
-      )}
-      {primaryFeedback ? (
-        <ul>{renderFeedback(primaryFeedback)}</ul>
-      ) : (
-        !unavailable && <p className="text-muted">No feedback yet.</p>
-      )}
-      {history.length > 0 && (
-        <details className="feedback-history">
-          <summary>
-            <Icon name="chevronDown" size={13} />
-            <span>Show {history.length} more</span>
-            <span>Hide additional feedback</span>
-          </summary>
-          <ul>{history.map(renderFeedback)}</ul>
-        </details>
-      )}
-      {(canAccept || canSendFeedback) && (
-        <div className="feedback-compose">
-          <FeedbackComposer
-            taskId={task.id}
-            projectId={task.projectId}
-            canSendFeedback={canSendFeedback}
-            currentDue={task.dueDate}
-            canAccept={canAccept}
-            onClose={onClose}
-          />
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          width: '100%',
+          background: 'transparent',
+          border: 0,
+          padding: 0,
+          cursor: 'pointer',
+          textAlign: 'left',
+          color: 'var(--ink)',
+        }}
+      >
+        <h3 id={feedbackTitleId} style={{ margin: 0 }}>
+          Feedback
+        </h3>
+        <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={16} />
+      </button>
+      {expanded && (
+        <div style={{ marginTop: 10 }}>
+          {unavailable && (
+            <p role="status" className="text-muted">
+              {taskBoardContractEnabled()
+                ? 'Task feedback could not be loaded.'
+                : 'Task feedback requires the Task Board API.'}
+            </p>
+          )}
+          {primaryFeedback ? (
+            <ul>{renderFeedback(primaryFeedback)}</ul>
+          ) : (
+            !unavailable && <p className="text-muted">No feedback yet.</p>
+          )}
+          {history.length > 0 && (
+            <details className="feedback-history">
+              <summary>
+                <Icon name="chevronDown" size={13} />
+                <span>Show {history.length} more</span>
+                <span>Hide additional feedback</span>
+              </summary>
+              <ul>{history.map(renderFeedback)}</ul>
+            </details>
+          )}
+          {(canAccept || canSendFeedback) && (
+            <div className="feedback-compose">
+              <FeedbackComposer
+                taskId={task.id}
+                projectId={task.projectId}
+                canSendFeedback={canSendFeedback}
+                currentDue={task.dueDate}
+                canAccept={canAccept}
+                onClose={onClose}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>

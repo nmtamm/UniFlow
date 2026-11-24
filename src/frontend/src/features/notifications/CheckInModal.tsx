@@ -75,7 +75,7 @@ export function CheckInModal({
         {
           onSuccess: () => {
             onClose();
-            showToast('Activity check-in snoozed for 30 minutes.', 'info');
+            showToast('Snoozed for 30 minutes.', 'info');
           },
           onError: (err) => fail(err, 'Could not snooze this reminder.'),
         },
@@ -91,15 +91,13 @@ export function CheckInModal({
           if (response === 'working') {
             showToast(
               taskStatus === 'on-going'
-                ? `Confirmed active! "${pending.task.title}" is now marked On going.`
-                : `Confirmed active! "${pending.task.title}" stays ${taskStatus}.`,
+                ? `"${pending.task.title}" moved to On going.`
+                : `"${pending.task.title}" stays ${taskStatus}.`,
               'success',
             );
           } else {
-            showToast(
-              'Manager notified that you are blocked on this task and need assistance.',
-              'warn',
-            );
+            // The answer is stored; nothing notifies the manager yet, so don't claim it does.
+            showToast('Answer recorded as blocked.', 'warn');
           }
         },
         onError: (err) => fail(err, 'Could not record your answer.'),
@@ -124,24 +122,26 @@ export function CheckInModal({
         pending?.isResent ? (
           <Tag tone="red">Reminder {pending.attempt}×</Tag>
         ) : (
-          <Tag tone="amber">No gesture detected</Tag>
+          <Tag tone="amber">No activity</Tag>
         )
       }
-      subtitle="UniFlow detected no response or status update since this task was assigned"
-      footerAlign="end"
       footer={
         pending &&
         (isMine ? (
+          /* The question shares the footer row with the buttons that answer it. */
           <>
-            <Button onClick={() => answer('snooze')} disabled={busy}>
-              Snooze 30m
-            </Button>
-            <Button variant="amber" onClick={() => answer('blocked')} disabled={busy}>
-              I'm blocked / need help
-            </Button>
-            <Button variant="green" onClick={() => answer('working')} disabled={busy}>
-              ✓ Yes, I'm working on it
-            </Button>
+            <p className="checkin-question">Are you working on this task?</p>
+            <div className="checkin-actions">
+              <Button onClick={() => answer('snooze')} disabled={busy}>
+                Snooze 30m
+              </Button>
+              <Button variant="amber" onClick={() => answer('blocked')} disabled={busy}>
+                No
+              </Button>
+              <Button variant="green" onClick={() => answer('working')} disabled={busy}>
+                Yes
+              </Button>
+            </div>
           </>
         ) : (
           <Button onClick={onClose}>Close preview</Button>
@@ -156,28 +156,12 @@ export function CheckInModal({
       )}
       {pending && (
         <>
-          <div className="callout callout-amber">
-            {!isMine && assignee ? (
-              <>
-                Preview of the prompt <strong>{assignee.name}</strong> sees. They were assigned the
-                task below <strong>{pending.assignedAgo}</strong> and haven't interacted with it
-                yet.
-              </>
-            ) : (
-              <>
-                Hi <strong>{assignee?.name ?? member.name}</strong>, you were assigned the task
-                below <strong>{pending.assignedAgo}</strong>, and UniFlow's activity tracker hasn't
-                detected any interaction or status change yet. Are you currently working on this
-                task?
-              </>
-            )}
-          </div>
-          {pending.isResent && (
-            <div className="checkin-resent">
-              This is reminder <strong>{pending.attempt}</strong> for this task — the previous one
-              went unanswered or was declined.
+          {!isMine && assignee && (
+            <div className="callout callout-amber">
+              Preview of the prompt <strong>{assignee.name}</strong> sees. Only they can answer it.
             </div>
           )}
+          {/* The task comes first: it is what the prompt interrupts the member about. */}
           <div className="checkin-task">
             <div className="row-between">
               <Tag tone={project?.tone ?? 'klein'}>{project?.name ?? pending.task.projectId}</Tag>
@@ -187,9 +171,15 @@ export function CheckInModal({
             <div className="text-muted whitespace-pre-line break-words" style={{ fontSize: 12 }}>
               {pending.task.description}
             </div>
+            <div className="checkin-meta">
+              Assigned {pending.assignedAgo} · no activity since
+              {delivered && ` · also sent through ${delivered}`}
+            </div>
           </div>
-          {delivered && (
-            <div className="checkin-delivery text-muted">Also sent through {delivered}.</div>
+          {pending.isResent && (
+            <div className="checkin-resent">
+              Reminder <strong>{pending.attempt}</strong> — the previous one went unanswered.
+            </div>
           )}
           {error && (
             <div className="callout callout-red" role="alert">

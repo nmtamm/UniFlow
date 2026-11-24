@@ -1,4 +1,4 @@
-@startuml C1_System_Context
+@startuml
 !include <C4/C4_Context>
 
 LAYOUT_TOP_DOWN()
@@ -16,7 +16,7 @@ AddRelTag("dashed_line", $lineStyle=DashedLine(), $lineColor="#444444", $textCol
 Person(member, "Team Member", "")
 Person(manager, "Team Manager", "")
 
-System(uniflow, "Uniflow System", "Task management platform that extracts tasks, summarizes chat conversations, and synchronizes team progress.")
+System(uniflow, "UniFlow System", "Task management platform that extracts tasks, summarizes chat conversations, and synchronizes team progress.")
 
 System_Ext(message, "Messaging Platforms", "Discord, Telegram")
 System_Ext(llm, "LLM Providers", "Cloud and local AI models")
