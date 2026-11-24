@@ -2,9 +2,31 @@ import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderBoard } from '@/features/tasks/boardTestUtils';
+import { useModalsStore } from '@/stores/modalsStore';
 import type { TaskFeedback } from '@/types';
 
 afterEach(() => vi.restoreAllMocks());
+
+/** An inactivity reminder as GET /{user}/notifications serves it (UC 2.13). */
+function reminderCard(overrides: Record<string, unknown> = {}) {
+  return {
+    id: 900,
+    user_id: 7,
+    project_id: 1,
+    task_id: 2,
+    created_at: '2026-11-20T09:00:00Z',
+    unread: true,
+    task_title: 'Build project board',
+    due_date: null,
+    kind: 'task',
+    event: 'reminder',
+    actor_id: null,
+    note: 'No activity detected since this task was assigned.',
+    feedback_id: null,
+    reminder_id: 1201,
+    ...overrides,
+  };
+}
 
 const scopeFeedback: TaskFeedback = {
   id: 5,
@@ -39,9 +61,23 @@ describe('Task feedback notifications', () => {
       expect(
         within(panel).getByText('Another scope question').closest('details'),
       ).not.toHaveAttribute('open');
-      expect(get.mock.calls.some(([url]) => url.endsWith('/tasks/4/feedback'))).toBe(true);
+      expect(get.mock.calls.some(([url]) => url.endsWith('/api/7/feedbacks'))).toBe(true);
     },
   );
+
+  it('shows an inactivity reminder as its own card and opens the check-in prompt', async () => {
+    renderBoard({
+      path: '/notifications',
+      showNotifications: true,
+      extraNotifications: [reminderCard({ event: 'reminder_resent' })],
+    });
+    const card = await screen.findByRole('button', { name: /sent the check-in reminder again/ });
+    expect(within(card).getByText('UniFlow')).toBeVisible();
+    expect(within(card).getByText('Build project board')).toBeVisible();
+
+    await userEvent.click(card);
+    expect(useModalsStore.getState().modal).toEqual({ id: 'checkIn', reminderId: 1201 });
+  });
 
   it('sends Scope feedback without a proposed deadline and keeps the task pending', async () => {
     const { post } = renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
@@ -58,11 +94,17 @@ describe('Task feedback notifications', () => {
     expect(await within(panel).findByText('Which browsers should I test?')).toBeVisible();
     expect(within(panel).getByRole('button', { name: 'Accept task' })).toBeVisible();
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/1\/feedback$/),
+      expect.stringMatching(/\/api\/7\/projects\/2\/tasks\/1\/feedbacks$/),
       {
+        id: null,
+        task_id: 1,
+        project_id: 2,
+        requester_id: 7,
         reason: 'scope',
         member_feedback: 'Which browsers should I test?',
+        manager_response: null,
         requested_due_date: null,
+        status: 'open',
       },
       expect.anything(),
     );

@@ -4,27 +4,30 @@ import type { TaskStatus } from '@/types';
 export type GroupBy = 'none' | 'time' | 'purpose';
 
 export interface BoardFilters {
-  assigneeId: number | 'ALL';
+  assigneeId: number | 'ALL' | 'PROJECT';
   status: TaskStatus | 'ALL';
   sprint: string;
 }
 
-export const DEFAULT_FILTERS: BoardFilters = {
-  assigneeId: 'ALL',
+type BoardViewFilters = Pick<BoardFilters, 'status' | 'sprint'>;
+
+const DEFAULT_VIEW_FILTERS: BoardViewFilters = {
   status: 'ALL',
   sprint: 'ALL',
 };
 
+export const DEFAULT_FILTERS: BoardFilters = { ...DEFAULT_VIEW_FILTERS, assigneeId: 'ALL' };
+
 export interface TaskBoardState {
-  filters: BoardFilters;
+  filters: BoardViewFilters;
   groupBy: GroupBy;
-  setFilters: (updater: BoardFilters | ((prev: BoardFilters) => BoardFilters)) => void;
+  setFilters: (updater: BoardViewFilters | ((prev: BoardViewFilters) => BoardViewFilters)) => void;
   setGroupBy: (groupBy: GroupBy) => void;
   resetTaskBoard: () => void;
 }
 
 export const useTaskBoardStore = create<TaskBoardState>((set) => ({
-  filters: DEFAULT_FILTERS,
+  filters: DEFAULT_VIEW_FILTERS,
   groupBy: 'none',
   setFilters: (updater) =>
     set((state) => ({
@@ -33,7 +36,7 @@ export const useTaskBoardStore = create<TaskBoardState>((set) => ({
   setGroupBy: (groupBy) => set({ groupBy }),
   resetTaskBoard: () =>
     set({
-      filters: DEFAULT_FILTERS,
+      filters: DEFAULT_VIEW_FILTERS,
       groupBy: 'none',
     }),
 }));

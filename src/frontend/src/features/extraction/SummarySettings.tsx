@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
@@ -22,6 +22,9 @@ export function SummarySettingsButton({ screen }: { screen: SummaryScreen }) {
         <SummarySettingsModal
           projectId={screen.project.id}
           initial={screen.settings}
+          // The REST contract keeps these thresholds as server env vars with no endpoint to write
+          // them, so against the real backend they can only be shown, not edited.
+          readOnly={screen.isLive}
           onClose={() => setOpen(false)}
         />
       )}
@@ -32,10 +35,12 @@ export function SummarySettingsButton({ screen }: { screen: SummaryScreen }) {
 function SummarySettingsModal({
   projectId,
   initial,
+  readOnly,
   onClose,
 }: {
   projectId: ProjectId;
   initial: SummarySettings;
+  readOnly: boolean;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
@@ -64,9 +69,9 @@ function SummarySettingsModal({
       ? 'Enter a whole number of 1 or more.'
       : null;
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (cooldownError || minMessagesError) return;
+    if (readOnly || cooldownError || minMessagesError) return;
     save.mutate({ cooldownMinutes: cooldownValue, minNewMessages: minMessagesValue });
   };
 
@@ -78,22 +83,35 @@ function SummarySettingsModal({
       maxWidth={420}
       title="Summary settings"
       footer={
-        <>
+        readOnly ? (
           <Button variant="ghost" onClick={onClose}>
-            Cancel
+            Close
           </Button>
-          <Button
-            variant="primary"
-            type="submit"
-            form="summary-settings-form"
-            disabled={save.isPending || Boolean(cooldownError || minMessagesError)}
-          >
-            {save.isPending ? 'Saving…' : 'Save settings'}
-          </Button>
-        </>
+        ) : (
+          <>
+            <Button variant="ghost" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              type="submit"
+              form="summary-settings-form"
+              disabled={save.isPending || Boolean(cooldownError || minMessagesError)}
+            >
+              {save.isPending ? 'Saving…' : 'Save settings'}
+            </Button>
+          </>
+        )
       }
     >
       <form id="summary-settings-form" className="settings-form" onSubmit={submit} noValidate>
+        {readOnly && (
+          <p className="settings-note">
+            The server enforces these thresholds and answers <code>429</code> when a request arrives
+            too early. Editing them from here needs a summary-settings endpoint, which the REST
+            contract does not define yet.
+          </p>
+        )}
         <div className="settings-field">
           <label htmlFor="summary-cooldown">Cooldown between summaries</label>
           <div className="settings-input">
@@ -104,6 +122,7 @@ function SummarySettingsModal({
               min={0}
               step={1}
               value={cooldown}
+              readOnly={readOnly}
               aria-invalid={Boolean(cooldownError)}
               aria-describedby={cooldownError ? 'summary-cooldown-error' : undefined}
               onChange={(e) => setCooldown(e.target.value)}
@@ -127,6 +146,7 @@ function SummarySettingsModal({
               min={1}
               step={1}
               value={minMessages}
+              readOnly={readOnly}
               aria-invalid={Boolean(minMessagesError)}
               aria-describedby={minMessagesError ? 'summary-min-messages-error' : undefined}
               onChange={(e) => setMinMessages(e.target.value)}

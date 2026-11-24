@@ -1,7 +1,10 @@
+import json
 import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Path, Request, Response, status
+from fastapi.exceptions import RequestValidationError
+from pydantic import ValidationError
 
 from ..schemas.manual_tasks import (
     ManualTaskCreate, ManualTaskResponse, ManualTaskUpdate, ResourceCreate, TaskResource,
@@ -50,9 +53,56 @@ ERRORS = {
 
 @router.post("/projects/{project_id}/tasks", response_model=ManualTaskResponse,
              status_code=status.HTTP_201_CREATED, responses=ERRORS)
-def create_manual_task(project_id: PathId, request: ManualTaskCreate, service: Service):
-    """Create and assign a project task with optional initial resource links."""
-    return execute(lambda: service.create(project_id, request))
+async def create_manual_task(project_id: PathId, http_request: Request, service: Service):
+    """Create and assign a project or personal task with optional web links & binary files."""
+    content_type = http_request.headers.get("content-type", "")
+    files = []
+    if "multipart/form-data" in content_type:
+        form = await http_request.form()
+        raw_resources = [v for k, v in form.multi_items() if k == "resources" and isinstance(v, str)]
+        if len(raw_resources) == 1 and raw_resources[0].strip().startswith("["):
+            try:
+                raw_resources = json.loads(raw_resources[0])
+            except json.JSONDecodeError:
+                pass
+        files = [v for k, v in form.multi_items() if k == "files" and hasattr(v, "filename")]
+
+        def _opt_int(key: str):
+            val = form.get(key)
+            if val is None or val == "":
+                return None
+            try:
+                return int(val)
+            except (TypeError, ValueError):
+                return val
+
+        raw_personal = form.get("personal")
+        personal_val = False if raw_personal is None else str(raw_personal).lower() in ("true", "1", "yes")
+        title_val = form.get("title")
+        desc_val = form.get("description") or title_val
+        payload = {
+            "title": title_val,
+            "description": desc_val,
+            "due_date": form.get("due_date"),
+            "user_id": _opt_int("user_id"),
+            "personal": personal_val,
+            "parent_task_id": _opt_int("parent_task_id"),
+            "sprint_id": _opt_int("sprint_id"),
+            "purpose_id": _opt_int("purpose_id"),
+            "resources": raw_resources,
+        }
+    else:
+        try:
+            payload = await http_request.json()
+        except Exception as exc:
+            raise RequestValidationError([{"loc": ("body",), "msg": "Invalid JSON body", "type": "json_invalid"}]) from exc
+
+    try:
+        parsed = ManualTaskCreate.model_validate(payload)
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+
+    return execute(lambda: service.create(project_id, parsed, files=files))
 
 
 @router.patch("/tasks/{task_id}", response_model=ManualTaskResponse, responses=ERRORS)

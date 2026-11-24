@@ -1,11 +1,12 @@
 import { DRAWER_TOGGLE_ATTR } from '@/components/modals';
 import { Button } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
-import { useUnreadCount } from './useNotifications';
+import { useMyPendingCheckIns, useUnreadCount } from './useNotifications';
 
 export function AlertsButton() {
   const { drawerOpen, setDrawerOpen } = useModals();
-  const unread = useUnreadCount();
+  // Pending check-ins are prompts rather than stored notifications, so count them too.
+  const unread = useUnreadCount() + useMyPendingCheckIns().length;
   return (
     <Button
       icon="bell"

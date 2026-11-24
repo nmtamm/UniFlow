@@ -1,5 +1,5 @@
 import pyodbc
-from .database_connection import get_db_connection
+from ..backend.app.database.database_connection import get_db_connection
 
 
 class DatabaseTestSuite:

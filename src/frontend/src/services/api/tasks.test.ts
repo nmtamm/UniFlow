@@ -3,8 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSessionStore } from '@/stores/sessionStore';
 import {
   acceptBoardTask,
-  createPersonalTask,
-  createProjectTask,
+  createTask,
   getBoardTask,
   listTasks,
   updateTaskStatus,
@@ -67,7 +66,7 @@ describe('task board API', () => {
       status: 'on-going',
     });
     expect(patch).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7\/status$/),
+      expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7\/status$/),
       { expected_status: 'to-do', status: 'on-going' },
       expect.anything(),
     );
@@ -166,21 +165,25 @@ describe('task board API', () => {
       member: { id: 2, name: 'User', fullName: 'User', initials: 'U', avatarColor: '' },
     });
     const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: source });
-    expect(await acceptBoardTask(7)).toMatchObject({ id: 7, status: 'to-do' });
+    expect(await acceptBoardTask(7, { userId: 2, projectId: 3 })).toMatchObject({
+      id: 7,
+      status: 'to-do',
+    });
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7\/accept$/),
+      expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7\/accept$/),
       undefined,
       { headers: { Authorization: 'Bearer test-session' } },
     );
   });
 
-  it('preserves the manual creation contract', async () => {
+  it('creates an official task using the unified createTask API', async () => {
     const input = {
       projectId: 3,
       title: 'Title',
       description: 'Details',
       dueDate: '2026-11-25T10:00:00Z',
       assigneeId: 2,
+      personal: false,
       parentId: null,
       sprintId: 8,
       purposeId: 5,
@@ -190,13 +193,16 @@ describe('task board API', () => {
       .spyOn(axios, 'post')
       .mockResolvedValueOnce({ status: 201, data: source })
       .mockResolvedValueOnce({ status: 200, data: '<html>Unexpected page</html>' });
-    await createProjectTask(input);
+    await createTask(input);
     expect(post).toHaveBeenCalledWith(
       expect.stringContaining('/projects/3/tasks'),
       {
-        description: 'Title\n\nDetails',
+        title: 'Title',
+        // The title travels in its own field; repeating it here would duplicate it on the card.
+        description: 'Details',
         due_date: '2026-11-25T10:00:00Z',
         user_id: 2,
+        personal: false,
         parent_task_id: null,
         sprint_id: 8,
         purpose_id: 5,
@@ -204,35 +210,79 @@ describe('task board API', () => {
       },
       expect.anything(),
     );
-    await expect(createProjectTask(input)).rejects.toThrow(
+    await expect(createTask(input)).rejects.toThrow(
       'The server did not confirm task creation.',
     );
   });
 
-  it('only attempts personal creation on enabled deployments and reports the missing route', async () => {
-    const input = { title: 'Personal checklist', description: '', due_date: null };
-    const unavailable = new AxiosError('Not found');
-    unavailable.response = {
-      status: 404,
-      data: { detail: 'Not Found' },
-    } as typeof unavailable.response;
+  it('creates a personal task using the unified createTask API with personal: true', async () => {
+    const input = {
+      projectId: 3,
+      title: 'Personal checklist',
+      description: '',
+      dueDate: '2026-11-25T10:00:00Z',
+      assigneeId: 2,
+      personal: true,
+      resources: [],
+    };
     const post = vi
       .spyOn(axios, 'post')
-      .mockRejectedValueOnce(unavailable)
-      .mockResolvedValueOnce({ status: 201, data: { ...source, personal: false } });
-    vi.stubEnv('VITE_TASK_PERSONAL_API', 'false');
-    await expect(createPersonalTask(3, input)).rejects.toThrow('currently unavailable');
-    expect(post).not.toHaveBeenCalled();
-
-    vi.stubEnv('VITE_TASK_PERSONAL_API', 'true');
-    await expect(createPersonalTask(3, input)).rejects.toThrow('unavailable on this server');
-    await expect(createPersonalTask(3, input)).rejects.toThrow(
+      .mockResolvedValueOnce({
+        status: 201,
+        data: { ...source, personal: true },
+      })
+      .mockResolvedValueOnce({
+        status: 201,
+        data: { ...source, personal: false },
+      });
+    const result = await createTask(input);
+    expect(result.id).toBe(source.id);
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/3/tasks'),
+      {
+        title: 'Personal checklist',
+        description: 'Personal checklist',
+        due_date: '2026-11-25T10:00:00Z',
+        user_id: 2,
+        personal: true,
+        parent_task_id: null,
+        sprint_id: null,
+        purpose_id: null,
+        resources: [],
+      },
+      expect.anything(),
+    );
+    await expect(createTask(input)).rejects.toThrow(
       'The server did not confirm task creation.',
     );
+  });
+
+  it('creates a task with attached binary files using multipart/form-data', async () => {
+    const fakeFile = new File(['mock content'], 'spec.pdf', { type: 'application/pdf' });
+    const input = {
+      projectId: 3,
+      title: 'Task with files',
+      description: 'Upload test',
+      dueDate: '2026-11-25T10:00:00Z',
+      assigneeId: 2,
+      personal: false,
+      resources: ['https://example.com/spec'],
+      files: [fakeFile],
+    };
+    const post = vi.spyOn(axios, 'post').mockResolvedValueOnce({
+      status: 201,
+      data: source,
+    });
+    const result = await createTask(input);
+    expect(result.id).toBe(source.id);
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/projects\/3\/personal-tasks$/),
-      input,
-      expect.anything(),
+      expect.stringContaining('/projects/3/tasks'),
+      expect.any(FormData),
+      expect.objectContaining({
+        headers: expect.objectContaining({
+          'Content-Type': 'multipart/form-data',
+        }),
+      }),
     );
   });
 });

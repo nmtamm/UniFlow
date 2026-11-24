@@ -41,6 +41,7 @@ describe('Task board details', () => {
     expect(paths).toContain('/api/7/projects/2/tasks/1');
     expect(paths).not.toContain('/api/tasks/1');
     expect(paths).not.toContain('/api/tasks/1/feedback');
+    expect(paths).not.toContain('/api/tasks/1/feedbacks');
   });
 
   it('opens from a focused card and closes on Escape', async () => {
@@ -134,7 +135,7 @@ describe('Consolidated task feedback', () => {
     expect(within(panel).queryByText('Other member’s feedback')).not.toBeInTheDocument();
     await userEvent.click(within(panel).getByText('Show 1 more'));
     expect(within(panel).getByText('Scope clarified').closest('details')).toHaveAttribute('open');
-    expect(get.mock.calls.filter(([url]) => url.endsWith('/tasks/1/feedback'))).toHaveLength(1);
+    expect(get.mock.calls.filter(([url]) => url.endsWith('/api/7/feedbacks'))).toHaveLength(1);
   });
 
   it('shows the feedback linked from a notification even when an open item is newer', async () => {
@@ -151,7 +152,7 @@ describe('Consolidated task feedback', () => {
   });
 
   it('lets a manager send a reply directly from the unified feedback card', async () => {
-    const { patch } = renderBoard({
+    const { post } = renderBoard({
       path: '/tasks?taskId=4&projectId=1&feedback=6',
       feedback: [{ ...active, taskId: 4, projectId: 1, fromId: 8 }],
     });
@@ -163,12 +164,9 @@ describe('Consolidated task feedback', () => {
     );
     await userEvent.click(within(panel).getByRole('button', { name: 'Send reply' }));
     expect(await within(panel).findByText('Use the narrower scope.')).toBeVisible();
-    expect(patch).toHaveBeenCalledWith(
-      expect.stringContaining('/tasks/4/feedback/6'),
-      {
-        action: 'reply',
-        manager_response: 'Use the narrower scope.',
-      },
+    expect(post).toHaveBeenCalledWith(
+      expect.stringContaining('/api/7/projects/1/feedbacks/6/reply'),
+      { manager_feedback: 'Use the narrower scope.', status: 'open' },
       { headers: { Authorization: 'Bearer board-test-session' } },
     );
   });
@@ -185,35 +183,47 @@ describe('Consolidated task feedback', () => {
     await userEvent.click(within(form).getByRole('button', { name: 'Send feedback' }));
     expect(await within(panel).findByText('Allow time for device testing.')).toBeVisible();
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/tasks\/1\/feedback$/),
-      {
+      expect.stringMatching(/\/api\/7\/projects\/2\/tasks\/1\/feedbacks$/),
+      expect.objectContaining({
+        task_id: 1,
+        project_id: 2,
+        requester_id: 7,
         reason: 'deadline',
         member_feedback: 'Allow time for device testing.',
-        requested_due_date: expect.stringMatching(/^2026-12-01T23:59:00[+-]\d{2}:\d{2}$/),
-      },
+        requested_due_date: '2026-12-01T23:59:00',
+        status: 'open',
+      }),
       expect.anything(),
     );
   });
 
-  it('rejects feedback with one request and keeps the task in Pending', async () => {
-    const { patch } = renderBoard({
+  it('rejects feedback in one request and releases the task to the member', async () => {
+    const { post, rows } = renderBoard({
       path: '/tasks?taskId=11&projectId=1&feedback=6',
       feedback: [{ ...active, taskId: 11, projectId: 1, fromId: 8 }],
     });
     const panel = await screen.findByRole('region', { name: 'Feedback' });
+    expect(rows.find(({ id }) => id === 11)!.status).toBe('pending-accept');
     await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }));
     await userEvent.type(within(panel).getByRole('textbox'), 'Keep the original scope.');
     await userEvent.click(within(panel).getByRole('button', { name: 'Reject feedback' }));
-    expect(await within(panel).findByText('Keep the original scope.')).toBeVisible();
-    expect(await screen.findByText('Waiting for the assignee')).toBeVisible();
-    expect(patch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/tasks\/11\/feedback\/6$/),
-      { action: 'reject', manager_response: 'Keep the original scope.' },
+    expect(await screen.findByText(/The task moved to To do/)).toBeVisible();
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/11$/),
+      {
+        task: expect.objectContaining({ id: 11, status: 'to-do', title: 'Device rollout' }),
+        feedback: expect.objectContaining({
+          id: 6,
+          status: 'rejected',
+          manager_response: 'Keep the original scope.',
+        }),
+      },
       expect.anything(),
     );
+    expect(rows.find(({ id }) => id === 11)!.status).toBe('to-do');
   });
   it('resends the task and its changed metadata in one feedback request', async () => {
-    const { patch } = renderBoard({
+    const { post } = renderBoard({
       path: '/tasks?taskId=11&projectId=1&feedback=6',
       feedback: [{ ...active, taskId: 11, projectId: 1, fromId: 8 }],
     });
@@ -226,19 +236,26 @@ describe('Consolidated task feedback', () => {
     );
     await userEvent.click(within(panel).getByRole('button', { name: 'Update and resend task' }));
     expect(await within(panel).findByText('Scope clarified.')).toBeVisible();
-    expect(patch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/tasks\/11\/feedback\/6$/),
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/11$/),
       {
-        action: 'resend',
-        manager_response: 'Scope clarified.',
-        task: {
+        task: expect.objectContaining({
+          id: 11,
+          project_id: 1,
           title: 'Device rollout',
           description: 'Deliver the assigned work.',
           user_id: 8,
           purpose_id: 21,
           sprint_id: null,
           due_date: '2026-11-21T17:00:00+07:00',
-        },
+        }),
+        feedback: expect.objectContaining({
+          id: 6,
+          task_id: 11,
+          project_id: 1,
+          manager_response: 'Scope clarified.',
+          status: 'resent',
+        }),
       },
       expect.anything(),
     );

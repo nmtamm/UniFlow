@@ -10,10 +10,13 @@ export const queryKeys = {
   extractedTasks: ['extraction', 'tasks'] as const,
   summaries: ['extraction', 'summaries'] as const,
   summarySettings: (projectId: number) => ['extraction', 'summary-settings', projectId] as const,
+  /** The real backend's stored summary for one project (summary-api-contract.md). */
+  projectSummary: (projectId: number) => ['projects', 'summary', projectId] as const,
   feedback: ['division', 'feedback'] as const,
   notifications: ['notifications'] as const,
   inbox: ['inbox'] as const,
   taskDetail: (taskId: number) => ['inbox', 'task', taskId] as const,
+  /** Pending inactivity reminders (UC 2.13). */
   checkIn: ['notifications', 'check-in'] as const,
   snapshots: ['reports', 'snapshots'] as const,
   salaryProfiles: ['reports', 'salary-profiles'] as const,

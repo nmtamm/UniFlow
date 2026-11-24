@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react';
+import { useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
@@ -29,7 +29,7 @@ export function ForgotPasswordModal({ open, onClose, username, onComplete }: For
     onClose();
   };
 
-  const onSubmit = async (e: FormEvent) => {
+  const onSubmit = async (e: SubmitEvent) => {
     e.preventDefault();
     setError(null);
 

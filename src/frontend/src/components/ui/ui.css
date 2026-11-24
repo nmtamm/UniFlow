@@ -232,6 +232,10 @@
 .callout-amber {
   border-left: 4px solid var(--amber);
 }
+.callout-red {
+  border-left: 4px solid var(--red);
+  color: var(--ink);
+}
 .callout-info {
   background: var(--primary-light);
   border-color: var(--primary-border);

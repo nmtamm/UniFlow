@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
-import { api, queryKeys, type CreateProjectTaskInput } from '@/services/api';
+import { api, queryKeys, type CreateTaskInput } from '@/services/api';
 import { taskApiError } from '@/services/api/tasks';
 import type { Member, Project, Purpose, Role, Sprint, Task, TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL } from '@/utils/task';
@@ -24,14 +24,19 @@ const boardProjectKey = (userId: number, projectId: number) =>
 
 export function useBoardRefresh(memberId: number) {
   const queryClient = useQueryClient();
-  return async (projectId: number, options: { taskId?: number; sprints?: boolean } = {}) => {
-    const detailKey =
-      options.taskId === undefined ? undefined : queryKeys.taskDetail(options.taskId);
-    if (detailKey) await queryClient.cancelQueries({ queryKey: detailKey });
+  return async (
+    projectId: number,
+    options: { taskIds?: number[]; sprints?: boolean; purposes?: boolean } = {},
+  ) => {
+    const detailKeys = (options.taskIds ?? []).map(queryKeys.taskDetail);
+    await Promise.all(detailKeys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
     const keys: ReadonlyArray<readonly unknown[]> = [
       projectTasksKey(memberId, projectId),
-      ...(detailKey ? [detailKey] : []),
-      ...(options.sprints ? [[...queryKeys.sprints(projectId), memberId]] : []),
+      ...detailKeys,
+      ...(options.sprints ? [queryKeys.sprints(projectId)] : []),
+      ...(options.purposes
+        ? [boardProjectKey(memberId, projectId), queryKeys.purposes(projectId)]
+        : []),
     ];
     return Promise.all(keys.map((queryKey) => queryClient.invalidateQueries({ queryKey })));
   };
@@ -163,10 +168,10 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
   return { move, optimistic };
 }
 
-export function useCreateProjectTask() {
+export function useCreateTask() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (input: CreateProjectTaskInput) => api.tasks.createProjectTask(input),
+    mutationFn: (input: CreateTaskInput) => api.tasks.createTask(input),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.tasks }),

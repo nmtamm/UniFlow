@@ -1,6 +1,6 @@
 import { taskApiError, taskBoardContractEnabled } from '@/services/api/tasks';
 import type { Task } from '@/types';
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import {
   Avatar,
   Button,
@@ -65,7 +65,7 @@ export function ManageTask({
   const purposes = useScopePurposes(detailProjectId ?? 0);
   const sprints = useScopeSprints(detailProjectId ?? 0);
   if (isLoading) return <div className="text-muted">Loading…</div>;
-  if (error || !data) {
+  if (error || !data || (data.task.isPersonal && data.task.assigneeId !== user_id)) {
     return (
       <Panel>
         <EmptyState title="Task not found">
@@ -186,6 +186,7 @@ export function TaskFeedbackSection({
   user_id,
   unavailable,
   focusFeedbackId,
+  defaultCollapsed = false,
   onClose,
 }: {
   task: ManagedTask;
@@ -194,9 +195,11 @@ export function TaskFeedbackSection({
   user_id: number;
   unavailable?: boolean;
   focusFeedbackId?: number | null;
+  defaultCollapsed?: boolean;
   onClose?: () => void;
 }) {
   const feedbackTitleId = useId();
+  const [expanded, setExpanded] = useState(!defaultCollapsed);
   const isAssignee = task.assigneeId === user_id;
   const myFeedback = feedback.filter((item) => item.fromId === user_id);
   const orderedFeedback = [...(isManager ? feedback : myFeedback)].sort((a, b) => b.id - a.id);
@@ -221,39 +224,64 @@ export function TaskFeedbackSection({
 
   return (
     <section className="manage-feedback" aria-labelledby={feedbackTitleId}>
-      <h3 id={feedbackTitleId}>Feedback</h3>
-      {unavailable && (
-        <p role="status" className="text-muted">
-          {taskBoardContractEnabled()
-            ? 'Task feedback could not be loaded.'
-            : 'Task feedback requires the Task Board API.'}
-        </p>
-      )}
-      {primaryFeedback ? (
-        <ul>{renderFeedback(primaryFeedback)}</ul>
-      ) : (
-        !unavailable && <p className="text-muted">No feedback yet.</p>
-      )}
-      {history.length > 0 && (
-        <details className="feedback-history">
-          <summary>
-            <Icon name="chevronDown" size={13} />
-            <span>Show {history.length} more</span>
-            <span>Hide additional feedback</span>
-          </summary>
-          <ul>{history.map(renderFeedback)}</ul>
-        </details>
-      )}
-      {(canAccept || canSendFeedback) && (
-        <div className="feedback-compose">
-          <FeedbackComposer
-            taskId={task.id}
-            projectId={task.projectId}
-            canSendFeedback={canSendFeedback}
-            currentDue={task.dueDate}
-            canAccept={canAccept}
-            onClose={onClose}
-          />
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        aria-expanded={expanded}
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: 'space-between',
+          width: '100%',
+          background: 'transparent',
+          border: 0,
+          padding: 0,
+          cursor: 'pointer',
+          textAlign: 'left',
+          color: 'var(--ink)',
+        }}
+      >
+        <h3 id={feedbackTitleId} style={{ margin: 0 }}>
+          Feedback
+        </h3>
+        <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={16} />
+      </button>
+      {expanded && (
+        <div style={{ marginTop: 10 }}>
+          {unavailable && (
+            <p role="status" className="text-muted">
+              {taskBoardContractEnabled()
+                ? 'Task feedback could not be loaded.'
+                : 'Task feedback requires the Task Board API.'}
+            </p>
+          )}
+          {primaryFeedback ? (
+            <ul>{renderFeedback(primaryFeedback)}</ul>
+          ) : (
+            !unavailable && <p className="text-muted">No feedback yet.</p>
+          )}
+          {history.length > 0 && (
+            <details className="feedback-history">
+              <summary>
+                <Icon name="chevronDown" size={13} />
+                <span>Show {history.length} more</span>
+                <span>Hide additional feedback</span>
+              </summary>
+              <ul>{history.map(renderFeedback)}</ul>
+            </details>
+          )}
+          {(canAccept || canSendFeedback) && (
+            <div className="feedback-compose">
+              <FeedbackComposer
+                taskId={task.id}
+                projectId={task.projectId}
+                canSendFeedback={canSendFeedback}
+                currentDue={task.dueDate}
+                canAccept={canAccept}
+                onClose={onClose}
+              />
+            </div>
+          )}
         </div>
       )}
     </section>
@@ -292,7 +320,7 @@ function FeedbackComposer({
   const scopeHintId = `${messageId}-scope-hint`;
   const isScope = reason === 'scope';
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
     sendFeedback.mutate(
       { taskId, reason, message, proposedDueDate: reason === 'deadline' ? proposed : null },
@@ -499,7 +527,7 @@ function FeedbackReplyForm({ feedback, onClose }: { feedback: TaskFeedback; onCl
   const { reply: mutation } = useInboxActions(feedback.projectId);
   const showToast = useToast();
 
-  const submitReply = (event: FormEvent) => {
+  const submitReply = (event: SubmitEvent) => {
     event.preventDefault();
     const message = reply.trim();
     if (!message || mutation.isPending) return;
@@ -596,7 +624,7 @@ function AnswerForm({
     feedback.proposedDueDate,
   ]);
 
-  const submit = (event: FormEvent) => {
+  const submit = (event: SubmitEvent) => {
     event.preventDefault();
 
     if (mode === 'resend') {
@@ -635,7 +663,12 @@ function AnswerForm({
         },
         {
           onSuccess: () => {
-            showToast('Feedback rejected.', 'info');
+            showToast(
+              task.status === 'pending-accept'
+                ? 'Feedback rejected. The task moved to To do.'
+                : 'Feedback rejected.',
+              'info',
+            );
             onCancel();
           },
         },

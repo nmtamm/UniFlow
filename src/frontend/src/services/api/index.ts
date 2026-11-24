@@ -9,6 +9,8 @@ import * as extraction from './extraction';
 import * as inbox from './inbox';
 import * as notifications from './notifications';
 import * as projects from './projects';
+import * as reminders from './reminders';
+import * as summary from './summary';
 import * as tasks from './tasks';
 
 const reports = {
@@ -16,8 +18,19 @@ const reports = {
   listSalaryProfiles: (): Promise<SalaryProfile[]> => respond(db.salaryProfiles),
 };
 
-export const api = { auth, projects, tasks, extraction, inbox, notifications, reports };
+export const api = {
+  auth,
+  projects,
+  tasks,
+  extraction,
+  inbox,
+  notifications,
+  reminders,
+  reports,
+  summary,
+};
 
+export * from './dto';
 export { ApiError } from './client';
 export { mutationKeys, queryKeys } from './queryKeys';
 export type {
@@ -30,4 +43,8 @@ export type {
 } from './auth';
 export type { FetchResult, Scenario6Key, UpdateExtractedTaskInput } from './extraction';
 export type { SendFeedbackInput, TaskDetail } from './inbox';
-export type { CreateProjectTaskInput } from './tasks';
+export type { CheckInResult, CheckInScope } from './reminders';
+export type {
+  CreateTaskInput,
+  TaskResource,
+} from './tasks';

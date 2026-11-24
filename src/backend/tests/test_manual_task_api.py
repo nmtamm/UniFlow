@@ -16,7 +16,7 @@ def task():
     return {
         "id": 10, "project_id": 1, "description": "Write manual assignment API tests.",
         "assigned_time": "2026-11-13T12:00:00Z", "due_date": "2026-11-16T23:59:00+07:00",
-        "user_id": 2, "status": "to-do", "personal": False,
+        "user_id": 2, "status": "pending-accept", "personal": False,
         "parent_task_id": None, "sprint_id": None, "purpose_id": None, "resources": [],
     }
 
@@ -56,12 +56,25 @@ class ManualTaskApiTests(unittest.TestCase):
         response = self.create()
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()["id"], 10)
-        self.assertEqual(response.json()["status"], "to-do")
+        # An assigned task waits for the member to accept it before it reaches the board.
+        self.assertEqual(response.json()["status"], "pending-accept")
         self.assertFalse(response.json()["personal"])
         project_id, request = self.backend.create.call_args.args
         self.assertEqual(project_id, 1)
         self.assertEqual(request.user_id, 2)
         self.assertEqual(request.resources, [])
+
+    def test_personal_task_is_created_ready_to_work_on(self):
+        self.backend.create.return_value = {**task(), "status": "to-do", "personal": True}
+        response = self.create({**self.body, "personal": True})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["status"], "to-do")
+        self.assertTrue(response.json()["personal"])
+        self.assertTrue(self.backend.create.call_args.args[1].personal)
+
+    def test_assigned_task_cannot_skip_the_acceptance_step(self):
+        self.backend.create.return_value = {**task(), "status": "to-do"}
+        self.assertEqual(self.create().status_code, 502)
 
     def test_create_passes_optional_relationships_and_initial_links(self):
         self.body.update(parent_task_id=3, sprint_id=4, purpose_id=5,
@@ -73,9 +86,10 @@ class ManualTaskApiTests(unittest.TestCase):
         self.assertEqual(request.resources, self.body["resources"])
 
     def test_create_rejects_untrusted_server_fields(self):
+        # title and personal are client input; the rest belong to the server or the actor context.
         for field, value in (("manager_id", 1), ("actor_id", 1), ("role", "manager"),
-                             ("status", "done"), ("personal", True), ("assigned_time", "2026-11-13"),
-                             ("project_id", 5), ("title", "Title")):
+                             ("status", "done"), ("assigned_time", "2026-11-13"),
+                             ("project_id", 5)):
             with self.subTest(field=field):
                 self.assertEqual(self.create({**self.body, field: value}).status_code, 422)
         self.backend.create.assert_not_called()
@@ -184,7 +198,7 @@ class ManualTaskApiTests(unittest.TestCase):
             self.assertEqual(response.status_code, 503)
 
     def test_invalid_creation_response_cannot_report_success(self):
-        for changes in ({"id": 0}, {"project_id": 2}, {"user_id": 3}, {"status": "pending-accept"},
+        for changes in ({"id": 0}, {"project_id": 2}, {"user_id": 3}, {"status": "done"},
                         {"personal": True}, {"description": " "}, {"parent_task_id": 10},
                         {"due_date": "2026-11-12T00:00:00Z"}, {"assigned_time": "2026-11-13T12:00:00"},
                         {"resources": [{"id": 20, "task_id": 99, "link": "https://example.com"}]}):

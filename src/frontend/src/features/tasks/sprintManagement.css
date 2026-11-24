@@ -1,0 +1,324 @@
+.sprint-management .modal-body {
+  overscroll-behavior: contain;
+}
+
+.task-assignment-choices {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.task-assignment-choices button {
+  --choice-color: var(--primary-deep);
+  --choice-background: var(--primary-tint);
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--clay-card);
+  color: var(--ink);
+  text-align: left;
+}
+
+.task-assignment-choices button + button {
+  --choice-color: var(--purple);
+  --choice-background: var(--purple-light);
+}
+
+.task-assignment-choices button[aria-pressed='true'] {
+  border-color: var(--choice-color);
+  background: var(--choice-background);
+  box-shadow: inset 0 -2px var(--choice-color);
+}
+
+.task-assignment-choices button:enabled {
+  cursor: pointer;
+}
+
+.task-assignment-choices button:focus-visible {
+  outline: 2px solid var(--choice-color);
+  outline-offset: 2px;
+}
+
+.task-assignment-choices button svg {
+  flex: none;
+  margin-top: 2px;
+  color: var(--choice-color);
+}
+
+.task-assignment-choices :is(strong, small) {
+  display: block;
+}
+
+.task-assignment-choices strong {
+  font-size: 14px;
+}
+
+.task-assignment-choices small {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.sprint-planning-toolbar,
+.sprint-planning-columns {
+  display: grid;
+  gap: 14px;
+  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
+}
+
+.sprint-planning-toolbar {
+  align-items: end;
+  padding-bottom: 2px;
+}
+
+.sprint-planning-field {
+  display: grid;
+  min-width: 0;
+}
+
+.sprint-planning-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.sprint-planning-field select:disabled {
+  color: var(--ink-secondary);
+  opacity: 1;
+}
+
+.sprint-planning-modes {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--clay-bg);
+}
+
+.sprint-planning-modes button {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-height: 32px;
+  padding: 4px;
+  border-radius: 7px;
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.sprint-planning-modes button[aria-pressed='true'] {
+  background: var(--clay-card);
+  color: var(--primary-deep);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.sprint-planning-modes button:enabled {
+  cursor: pointer;
+}
+
+.sprint-planning-columns {
+  align-items: start;
+}
+
+.sprint-planning-manual {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
+}
+
+.sprint-planning-panel {
+  min-width: 0;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--clay-card);
+}
+
+.sprint-planning-panel-header {
+  display: grid;
+  gap: 6px;
+  padding: 13px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.sprint-planning-panel-header h3 {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 750;
+}
+
+.sprint-planning-panel-header p,
+.sprint-planning-muted,
+.sprint-planning-footer-note {
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.sprint-planning-search {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  padding-top: 2px;
+}
+
+.sprint-planning-search input[type='search'] {
+  padding: 6px 9px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: var(--ink);
+  background: var(--clay-surface);
+  font: inherit;
+  font-size: 13px;
+}
+
+.sprint-planning-rows > * + * {
+  border-top: 1px solid var(--border);
+}
+
+.sprint-planning-task {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  min-height: 46px;
+  padding: 9px 14px;
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sprint-planning-task:has(input:enabled) {
+  cursor: pointer;
+}
+
+.sprint-planning-task:has(input:checked) {
+  background: var(--primary-tint);
+}
+
+.sprint-planning-task:last-child:has(input:checked) {
+  border-radius: 0 0 11px 11px;
+}
+
+.sprint-planning-task-status {
+  color: var(--ink-secondary);
+  font-size: 11px;
+}
+
+.sprint-planning-destination,
+.sprint-planning-sprint {
+  display: grid;
+  gap: 10px;
+  padding: 12px 14px;
+}
+
+.sprint-planning-tools {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.sprint-planning-assignment {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.sprint-planning-assignment select {
+  min-width: 0;
+  width: 100%;
+}
+
+.sprint-planning-sprint-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.sprint-planning-sprint-heading :last-child {
+  margin-left: auto;
+  color: var(--primary-deep);
+  font-size: 11px;
+  font-weight: 650;
+  white-space: nowrap;
+}
+
+.sprint-planning-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.sprint-planning-empty {
+  padding: 14px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.sprint-planning-footer-note strong {
+  color: var(--primary-deep);
+}
+
+@media (max-width: 670px) {
+  .sprint-planning-toolbar,
+  .sprint-planning-columns {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sprint-planning-assignment {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+}
+
+@media (max-width: 540px) {
+  .sprint-management {
+    max-height: min(92vh, calc(100dvh - 20px));
+  }
+
+  .sprint-management input:not([type='checkbox']),
+  .sprint-management select,
+  .sprint-management textarea {
+    font-size: 16px;
+  }
+
+  .sprint-management input:not([type='checkbox']),
+  .sprint-management select,
+  .sprint-management .btn,
+  .sprint-management .close-btn,
+  .sprint-planning-modes button {
+    min-height: 44px;
+  }
+
+  .sprint-planning-search input[type='search'] {
+    font-size: 16px;
+  }
+
+  .sprint-planning-footer-note {
+    min-width: max-content;
+  }
+
+  .sprint-management .close-btn {
+    width: 44px;
+  }
+}
+
+@media (max-width: 365px) {
+  .sprint-planning-dates,
+  .task-assignment-choices {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

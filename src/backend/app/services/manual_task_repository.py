@@ -12,6 +12,7 @@ from ..schemas.manual_tasks import (
     ResourceCreate,
     TaskResource,
 )
+from .backblaze_services import upload_stream_to_backblaze
 from .manual_task_services import ManualTaskBackend, ManualTaskError
 
 logger = logging.getLogger(__name__)
@@ -39,7 +40,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            from ....database.database_connection import get_db_connection
+            from ..database.database_connection import get_db_connection
 
             factory = get_db_connection
         conn = factory()
@@ -53,7 +54,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             conn.close()
 
     def create(
-        self, project_id: int, request: ManualTaskCreate
+        self, project_id: int, request: ManualTaskCreate, files: Optional[list] = None
     ) -> Union[ManualTaskResponse, dict]:
         with self.connection() as conn:
             cursor = conn.cursor()
@@ -105,6 +106,11 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                     )
 
             due_utc = request.due_date.astimezone(timezone.utc).replace(tzinfo=None)
+            task_title = (request.title or request.description.strip().splitlines()[0])[:100]
+            personal_bit = 1 if request.personal else 0
+            # An assigned task waits for the member to accept it (UC 2.7); that status is also
+            # what the notification trigger watches for. A personal task has nobody to accept it.
+            task_status = "to-do" if request.personal else "pending-accept"
 
             # Insert task with output table
             cursor.execute(
@@ -117,12 +123,14 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                     [parent_task_id], [sprint_id], [purpose_id]
                 )
                 OUTPUT INSERTED.id, INSERTED.assigned_time INTO @out
-                VALUES (?, ?, GETDATE(), ?, 'to-do', 0, ?, ?, ?, ?, ?);
+                VALUES (?, ?, GETDATE(), ?, ?, ?, ?, ?, ?, ?, ?);
                 SELECT id, assigned_time FROM @out;
                 """,
-                request.title,
+                task_title,
                 request.description,
                 due_utc,
+                task_status,
+                personal_bit,
                 request.user_id,
                 project_id,
                 request.parent_task_id,
@@ -136,7 +144,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             task_id = int(inserted[0])
             assigned_time = to_utc_datetime(inserted[1])
 
-            # Insert resources if provided
+            # Insert web links if provided
             task_resources = []
             for link in request.resources:
                 if link and link.strip():
@@ -144,7 +152,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                         """
                         SET NOCOUNT ON;
                         DECLARE @r TABLE (id INT);
-                        INSERT INTO [Resource] ([link], [task_id])
+                        INSERT INTO [Resource] ([url], [task_id])
                         OUTPUT INSERTED.id INTO @r
                         VALUES (?, ?);
                         SELECT id FROM @r;
@@ -162,15 +170,50 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                             }
                         )
 
+            # Stream binary files to Backblaze B2 if provided
+            for upload in files or []:
+                if not getattr(upload, "filename", None):
+                    continue
+                try:
+                    download_url = upload_stream_to_backblaze(
+                        upload.file, upload.filename, getattr(upload, "content_type", None)
+                    )
+                except Exception as exc:
+                    raise ManualTaskError(
+                        502, f"Failed to upload file '{upload.filename}' to storage."
+                    ) from exc
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    DECLARE @r TABLE (id INT);
+                    INSERT INTO [Resource] ([url], [task_id])
+                    OUTPUT INSERTED.id INTO @r
+                    VALUES (?, ?);
+                    SELECT id FROM @r;
+                    """,
+                    download_url,
+                    task_id,
+                )
+                r_row = cursor.fetchone()
+                if r_row:
+                    task_resources.append(
+                        {
+                            "id": int(r_row[0]),
+                            "task_id": task_id,
+                            "link": download_url,
+                        }
+                    )
+
             return {
                 "id": task_id,
                 "project_id": project_id,
+                "title": task_title,
                 "description": request.description,
                 "assigned_time": assigned_time.isoformat() if assigned_time else None,
                 "due_date": request.due_date.isoformat(),
                 "user_id": request.user_id,
-                "status": "to-do",
-                "personal": False,
+                "status": task_status,
+                "personal": bool(personal_bit),
                 "parent_task_id": request.parent_task_id,
                 "sprint_id": request.sprint_id,
                 "purpose_id": request.purpose_id,
@@ -274,7 +317,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             due_date = to_utc_datetime(updated[4])
 
             cursor.execute(
-                """SELECT [id], [link], [task_id] FROM [Resource] WHERE [task_id] = ?""",
+                """SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?""",
                 task_id,
             )
             task_resources = [
@@ -311,7 +354,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 """
                 SET NOCOUNT ON;
                 DECLARE @out TABLE (id INT);
-                INSERT INTO [Resource] ([link], [task_id])
+                INSERT INTO [Resource] ([url], [task_id])
                 OUTPUT INSERTED.id INTO @out
                 VALUES (?, ?);
                 SELECT id FROM @out;

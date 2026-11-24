@@ -101,7 +101,7 @@ export function useInboxActions(projectId: number) {
     api.tasks.acceptBoardTask(taskId, { userId: memberId, projectId }),
   );
   const sendFeedback = useInboxMutation((input: SendFeedbackInput) =>
-    api.inbox.sendTaskFeedback(input),
+    api.inbox.sendTaskFeedback({ projectId, ...input }),
   );
   const reply = useInboxMutation((input: FeedbackTarget) =>
     api.inbox.answerFeedback({ ...input, action: 'reply' }),

@@ -41,8 +41,6 @@ export function TelegramRoleModal({
     }
     const {
         data: availableRoles = [],
-        isLoading: isLoadingRoles,
-        error: rolesError,
     } = useQuery<BackendRole[]>({
         queryKey: ['roles'],
         queryFn: getRoles,

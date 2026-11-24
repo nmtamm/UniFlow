@@ -39,7 +39,7 @@ describe('Extraction to task board handoff', () => {
     const todo = await screen.findByRole('region', { name: 'To do column' });
     expect(await within(todo).findByText('Prepare release notes')).toBeVisible();
     expect(post).toHaveBeenLastCalledWith(
-      expect.stringMatching(/\/api\/tasks\/16\/accept$/),
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/16\/accept$/),
       undefined,
       expect.anything(),
     );

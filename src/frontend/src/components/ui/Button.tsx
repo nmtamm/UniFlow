@@ -46,6 +46,7 @@ export interface ButtonProps
   extends React.ButtonHTMLAttributes<HTMLButtonElement>, VariantProps<typeof buttonVariants> {
   asChild?: boolean;
   icon?: IconName;
+  iconSize?: number;
   /** Spins the icon, e.g. while fetching. */
   spinning?: boolean;
   block?: boolean;
@@ -60,6 +61,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
       block,
       asChild = false,
       icon,
+      iconSize,
       spinning = false,
       children,
       type = 'button',
@@ -78,7 +80,7 @@ export const Button = React.forwardRef<HTMLButtonElement, ButtonProps>(
         {icon && (
           <Icon
             name={icon}
-            size={size === 'xs' ? 11 : 13}
+            size={iconSize ?? (size === 'xs' ? 11 : 13)}
             className={spinning ? 'spin' : undefined}
           />
         )}

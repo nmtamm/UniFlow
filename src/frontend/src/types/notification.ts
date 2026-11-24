@@ -15,7 +15,18 @@ export interface AppNotification {
     task_id: number | null;
 }
 
-export type TaskInboxEvent = 'assigned' | 'resent' | 'feedback_rejected' | 'feedback_replied' | 'submitted_for_review' | 'task_updated' | 'completed';
+export type TaskInboxEvent =
+    | 'assigned'
+    | 'resent'
+    | 'feedback_rejected'
+    | 'feedback_replied'
+    | 'submitted_for_review'
+    | 'task_updated'
+    | 'completed'
+    /** First inactivity check-in prompt (UC 2.13). */
+    | 'reminder'
+    /** Any later prompt for the same task, after a missed or negative answer. */
+    | 'reminder_resent';
 
 interface InboxItemBase {
     id: number;
@@ -32,8 +43,9 @@ interface InboxItemBase {
  * task (and when feedback on it is answered); feedback cards go only to the project's managers.
  */
 export type InboxItem =
-    | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null })
-    | (InboxItemBase & { kind: 'feedback'; feedbackId: number; actorId?: number | null; note?: string; reason?: FeedbackReason | null });
+    | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null; reminderId?: number | null })
+    /** `feedbackId` is null when the server could not name which feedback the card refers to. */
+    | (InboxItemBase & { kind: 'feedback'; feedbackId: number | null; actorId?: number | null; note?: string; reason?: FeedbackReason | null });
 
 /** An inbox card as the API returns it, with the task's current title and deadline. */
 export type InboxEntry = InboxItem & { taskTitle: string; dueDate: string | null };

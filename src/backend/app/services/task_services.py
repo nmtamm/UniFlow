@@ -1,4 +1,5 @@
-from fastapi import APIRouter
+from typing import Optional
+from fastapi import APIRouter, HTTPException, status
 from google import genai
 from .database_services import (
     get_server_platform,
@@ -8,7 +9,12 @@ from .database_services import (
     save_extracted_task_resource,
     get_project_id,
     get_server_id,
+    get_role,
+    get_task_by_id,
+    update_task_status_to_todo,
+    update_task_status_atomic,
 )
+from ..schemas.task import TaskResponse, TaskStatusUpdateRequest
 from .discord_services import get_messages as get_discord_messages
 from .telegram_services import get_messages as get_telegram_messages
 from .gemini_services import extract_task as gemini_extract_task
@@ -18,6 +24,148 @@ import logging
 logger = logging.getLogger(__name__)
 
 router = APIRouter()
+
+
+def accept_task_service(
+    task_id: int,
+    user_id: Optional[int] = None,
+    project_id: Optional[int] = None,
+) -> TaskResponse:
+    """
+    Business service for a member accepting an assigned task (Accept Task) on the Task Board.
+    According to the Task Board REST API contract:
+    - Verifies task existence in the database (404 Not Found).
+    - Checks project association: if project_id is provided, task must belong to that project (404 Not Found).
+    - Checks authorization: user_id (if provided) must match the task assignee (403 Forbidden).
+    - Checks current status:
+      * If 'pending-accept': update status to 'to-do' in database.
+      * If already 'to-do': idempotent success, return current task data (200 OK).
+      * If in another status ('on-going', 'in-review', 'done'): reject with 409 Conflict.
+    - Returns the full updated TaskResponse object.
+    """
+
+    task = get_task_by_id(task_id)
+    if task is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task with ID {task_id} not found.",
+        )
+
+    if project_id is not None and task.project_id != project_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task {task_id} does not belong to project {project_id}.",
+        )
+    if user_id is not None and task.user_id != user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"User {user_id} is not authorized to accept Task {task_id} (assigned to User {task.user_id}).",
+        )
+
+    if task.status == "pending-accept":
+        success = update_task_status_to_todo(task_id)
+        if not success:
+            raise HTTPException(
+                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                detail="Failed to update task status in database.",
+            )
+        task.status = "to-do"
+    elif task.status == "to-do":
+        pass
+    else:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Task {task_id} is in '{task.status}' status, cannot be accepted.",
+        )
+
+    return task
+
+
+def update_task_status_service(
+    task_id: int,
+    request: TaskStatusUpdateRequest,
+    user_id: Optional[int] = None,
+    project_id: Optional[int] = None,
+) -> TaskResponse:
+    """
+    Business service to update a task's status with optimistic locking (Kanban workflow).
+    According to the Task Board REST API contract:
+    - Verifies task existence in database (404 Not Found).
+    - Checks project association: if project_id is provided, task must belong to project (404 Not Found).
+    - Checks expected_status against current database status for optimistic concurrency control (409 Conflict).
+    - Validates sequential progression: to-do -> on-going -> in-review -> done (409 Conflict).
+    - Enforces role-based permissions:
+      * to-do -> on-going: Assignee or Project Manager.
+      * on-going -> in-review: Assignee or Project Manager.
+      * in-review -> done: Project Manager only (for project tasks) or Owner (for personal tasks).
+    - Atomically updates status in the database.
+    - Returns the full updated TaskResponse.
+    """
+    # Allowed sequential transitions for execution states
+    ALLOWED_NEXT_STATUS = {
+        "to-do": "on-going",
+        "on-going": "in-review",
+        "in-review": "done",
+    }
+
+    task = get_task_by_id(task_id)
+    if task is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task with ID {task_id} not found.",
+        )
+
+    if project_id is not None and task.project_id != project_id:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Task {task_id} does not belong to project {project_id}.",
+        )
+
+    if task.status != request.expected_status:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Task status conflict: expected '{request.expected_status}', but current status is '{task.status}'.",
+        )
+
+    if ALLOWED_NEXT_STATUS.get(task.status) != request.status:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail=f"Invalid status transition from '{task.status}' to '{request.status}'. Workflow must progress sequentially.",
+        )
+
+    if user_id is not None:
+        is_assignee = user_id == task.user_id
+        if task.personal:
+            if not is_assignee:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="Only the task owner can move personal tasks.",
+                )
+        else:
+            role = get_role(user_id, task.project_id)
+            is_manager = bool(role and role.lower() == "manager")
+
+            if request.status in ("on-going", "in-review"):
+                if not is_assignee and not is_manager:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Only the assignee or project manager can update this task.",
+                    )
+            elif request.status == "done":
+                if not is_manager:
+                    raise HTTPException(
+                        status_code=status.HTTP_403_FORBIDDEN,
+                        detail="Only project managers can approve a project task to done.",
+                    )
+
+    success = update_task_status_atomic(task_id, request.expected_status, request.status)
+    if not success:
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="Failed to update task status. Task may have been updated concurrently or blocked by open subtasks.",
+        )
+    task.status = request.status
+    return task
 
 
 async def auto_extract_task(client: genai.Client, project_id: int):

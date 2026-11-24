@@ -53,22 +53,29 @@ const member: BoardViewer = {
 const ids = (items: Task[]) => items.map(({ id }) => id);
 
 describe('task board rules', () => {
-  it('applies permissions within each project and includes related work for members', () => {
-    expect(ids(filterBoardTasks(tasks, manager, DEFAULT_FILTERS))).toEqual([1, 2, 3, 6]);
-    expect(ids(filterBoardTasks(tasks, member, DEFAULT_FILTERS))).toEqual([1, 2, 6]);
-    expect(ids(filterBoardTasks(tasks, { ...member, memberId: 2 }, DEFAULT_FILTERS))).toContain(5);
+  it('shows team tasks from accessible projects and limits personal tasks to the owner', () => {
+    const list = [...tasks, task({ id: 7, projectId: 3 })];
+    const projectTasks = { ...DEFAULT_FILTERS, assigneeId: 'PROJECT' as const };
+    expect(ids(filterBoardTasks(list, manager, projectTasks))).toEqual([1, 2, 3, 4, 6]);
+    expect(ids(filterBoardTasks(list, member, projectTasks))).toEqual([1, 2, 3, 4, 6]);
+    expect(
+      ids(filterBoardTasks(list, member, { ...DEFAULT_FILTERS, assigneeId: 1 })),
+    ).toEqual([2, 6]);
+    const owner = { ...member, memberId: 2 };
+    expect(ids(filterBoardTasks(list, owner, { ...DEFAULT_FILTERS, assigneeId: 2 }))).toContain(5);
+    expect(ids(filterBoardTasks(list, owner, projectTasks))).not.toContain(5);
   });
 
   it('filters by status, assignee and sprint ID', () => {
     expect(ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, assigneeId: 2 }))).toEqual([
-      1, 3,
+      1, 3, 4,
     ]);
     expect(
       ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, status: 'in-review' })),
     ).toEqual([1]);
     expect(ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, sprint: '2' }))).toEqual([3]);
     expect(ids(filterBoardTasks(tasks, manager, { ...DEFAULT_FILTERS, sprint: 'NONE' }))).toEqual([
-      1, 2, 6,
+      1, 2, 4, 6,
     ]);
   });
 

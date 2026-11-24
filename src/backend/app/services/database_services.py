@@ -1,8 +1,9 @@
-from ....database.database_connection import get_db_connection
+from ..database.database_connection import get_db_connection
 import pandas as pd
 import logging
 from datetime import datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
+from fastapi import HTTPException
 from ..schemas.project import ProjectMember
 from .extraction_repository import ExtractionRepository
 from ..schemas.task import (
@@ -323,6 +324,118 @@ def accept_extracted_task(task_id: int, user_id: Optional[int] = None) -> bool:
     """
     with _extraction_repo.connection() as conn:
         return _extraction_repo.accept_extracted_task(conn, task_id, user_id)
+
+
+def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
+    """Retrieve task details and attached resources by task_id."""
+    conn = get_db_connection()
+    if not conn:
+        return None
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            SELECT
+                t.[id], t.[title], t.[description], t.[due_date],
+                t.[personal], t.[user_id], t.[project_id],
+                t.[sprint_id], t.[purpose_id], t.[status],
+                t.[assigned_time], r.[url], t.[parent_task_id]
+            FROM [Task] t
+            LEFT JOIN [Resource] r ON r.[task_id] = t.[id]
+            WHERE t.[id] = ?
+            """,
+            task_id,
+        )
+        rows = cursor.fetchall()
+        if not rows:
+            return None
+
+        first = rows[0]
+        attachments = [r[11] for r in rows if r[11]]
+        assigned_time = first[10].isoformat() if hasattr(first[10], "isoformat") else first[10]
+        due_date = first[3].isoformat() if hasattr(first[3], "isoformat") else str(first[3])
+        return TaskResponse(
+            id=int(first[0]),
+            title=first[1] or "",
+            description=first[2] or "",
+            assigned_time=assigned_time,
+            due_date=due_date,
+            personal=bool(first[4]) if first[4] is not None else False,
+            user_id=int(first[5]),
+            project_id=int(first[6]),
+            sprint_id=first[7],
+            purpose_id=first[8],
+            attachments=attachments,
+            status=first[9],
+            parent_task_id=first[12],
+        )
+    except Exception as e:
+        logger.error(f"Error retrieving task {task_id}: {e}")
+        return None
+    finally:
+        conn.close()
+
+
+def update_task_status_to_todo(task_id: int) -> bool:
+    """Update task status from 'pending-accept' to 'to-do'."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    conn.autocommit = False
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE [Task]
+            SET [status] = 'to-do'
+            WHERE [id] = ? AND [status] = 'pending-accept'
+            """,
+            task_id,
+        )
+        if cursor.rowcount > 0:
+            conn.commit()
+            return True
+        conn.rollback()
+        return False
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error updating task {task_id} to to-do: {e}")
+        return False
+    finally:
+        conn.close()
+
+
+def update_task_status_atomic(task_id: int, expected_status: str, new_status: str) -> bool:
+    """Atomically update task status checking expected_status for optimistic locking."""
+    conn = get_db_connection()
+    if not conn:
+        return False
+    conn.autocommit = False
+    try:
+        cursor = conn.cursor()
+        cursor.execute(
+            """
+            UPDATE [Task]
+            SET [status] = ?,
+                [complete_time] = CASE WHEN ? = 'done' THEN GETDATE() ELSE [complete_time] END
+            WHERE [id] = ? AND [status] = ?
+            """,
+            new_status,
+            new_status,
+            task_id,
+            expected_status,
+        )
+        if cursor.rowcount > 0:
+            conn.commit()
+            return True
+        conn.rollback()
+        return False
+    except Exception as e:
+        conn.rollback()
+        logger.error(f"Error atomically updating task {task_id} status: {e}")
+        return False
+    finally:
+        conn.close()
 
 
 def get_project_tasks(
@@ -1186,7 +1299,8 @@ def get_project_tasks(project_id: int):
                     t.personal, t.user_id, t.project_id,
                     t.sprint_id, t.purpose_id, t.status,
                     t.assigned_time,
-                    r.url
+                    r.url,
+                    t.parent_task_id
                 FROM Task t
                 LEFT JOIN Resource r ON r.task_id = t.id
                 WHERE t.project_id = ?
@@ -1213,6 +1327,7 @@ def get_project_tasks(project_id: int):
                         "purpose_id": row[8],
                         "status": row[9],
                         "assigned_time": row[10].isoformat() if row[10] else None,
+                        "parent_task_id": row[12] if len(row) > 12 else None,
                         "attachments": [],
                     }
 
