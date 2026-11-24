@@ -18,7 +18,7 @@ erDiagram
 		nvarchar platform  "Not null; Values: Discord, Telegram"  
 		datetime latest_summarization_time  ""  
 		nvarchar latest_summary  ""
-		nvarchar latest_extraction_time  ""  
+		datetime latest_extraction_time  ""  
 	}
 
 	Sprint {
@@ -50,7 +50,7 @@ erDiagram
 		int project_id FK "Not null"  
 		int sprint_id FK ""  
 		int purpose_id FK ""  
-		navarchar review ""
+		nvarchar review ""
 	}
 
 	Resource {
@@ -133,7 +133,7 @@ erDiagram
 
 	Temp_Telegram_Resource {
 		int id PK
-		bigint message_id FK
+		bigint message_id FK "Not null"
 		nvarchar url
 	}
 
@@ -143,7 +143,7 @@ erDiagram
 		nvarchar description  ""  
 		datetime assigned_time  ""  
 		datetime due_date  "Not null; due_date >= assigned_time"  
-		int user_id FK "Not null"  
+		int user_id FK ""  
 		int project_id FK "Not null"  
 		int sprint_id FK ""  
 		int purpose_id FK ""  
