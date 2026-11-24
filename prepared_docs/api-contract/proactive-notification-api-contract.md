@@ -143,6 +143,37 @@ This needs the `CK_Notification_Event` check constraint in
 to include the two reminder events. Until that ships, reminders appear only in
 the check-in prompt and the sidebar monitor, not in the inbox list.
 
+## Implementation status
+
+The routes, request validation and use-case rules live in
+`src/backend/app/routers/reminder_router.py`, `app/services/reminder_services.py` and
+`app/schemas/reminder.py`, covered by `src/backend/tests/test_reminder_api.py`.
+
+Persistence is **not** implemented. `get_reminder_service()` in the router returns a
+service with no backend, so all three routes answer `503 "Reminder service is not
+connected."` until a repository is wired into that one function. The SQL that repository
+must perform is documented method by method on the `ReminderBackend` protocol in
+`app/services/reminder_services.py`.
+
+`[Reminder]` has no column for `project_id`, `attempt`, `next_reminder_at`,
+`snoozed_until` or `delivered_to`, and none for the member's `note`. Until the database
+task adds them the service derives these values: `attempt` defaults to `1`,
+`next_reminder_at` to `null` (and to `now + 2h` after a `No`), `delivered_to` to
+`["app"]`, and `project_id` comes from the joined task. A value the repository does
+supply always wins, so adding the columns needs no service change. Snoozes are held in
+process memory (`SnoozeRegistry`) and are lost on restart — the one piece of behavior
+that genuinely needs the column.
+
+For manual testing before the database work lands, setting `REMINDER_DEMO_DATA=true` in
+`src/backend/.env` makes the same router and service run on in-memory demo reminders
+(`app/services/reminder_fixtures.py`, whose module docstring covers the setup) instead of
+answering 503. Reminders are seeded per signed-in user and per project in scope, so any
+account works. Answers and snoozes live in the process, reset on restart, and never reach
+the database; remove the flag once the repository exists.
+
+The inbox integration above is likewise unimplemented, as it needs the widened
+`CK_Notification_Event` and a `[Notification].reminder_id` column.
+
 ## Frontend flag
 
 The web client calls this API only when `VITE_PROACTIVE_API=true`

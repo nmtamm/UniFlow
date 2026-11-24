@@ -106,6 +106,7 @@ BEGIN
         [project_id] INT NOT NULL,
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,
+        [review] NVARCHAR(MAX) NULL,
         CONSTRAINT [CK_Task_Status] CHECK ([status] IN ('pending-accept', 'to-do', 'on-going', 'in-review', 'done')),
         CONSTRAINT [CK_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
         CONSTRAINT [CK_Task_CompleteDate] CHECK ([complete_time] IS NULL OR [complete_time] >= [assigned_time]),
@@ -180,10 +181,10 @@ BEGIN
 END;
 GO
 
--- 12. AssignmentFeedback Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Assignment_Feedback')
+-- 12. Feedback Table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Feedback')
 BEGIN
-    CREATE TABLE [Assignment_Feedback] (
+    CREATE TABLE [Feedback] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [task_id] INT NOT NULL,
         [member_feedback] NVARCHAR(MAX) NULL,
@@ -194,7 +195,7 @@ BEGIN
 
         CHECK ([reason] IN ('deadline', 'scope','assignee', 'other')),
         CHECK ([status] IN ('open', 'resent','rejected')),
-        CONSTRAINT [FK_AssignmentFeedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
+        CONSTRAINT [FK_Feedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
 END;
 GO
@@ -259,7 +260,7 @@ BEGIN
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,
 
-        CONSTRAINT [CK_Temp_Extracted_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
+        CONSTRAINT [CK_Temp_Extracted_Task_DueDate] CHECK ([assigned_time] IS NULL OR [due_date] >= [assigned_time]),
 
         FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
         FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
