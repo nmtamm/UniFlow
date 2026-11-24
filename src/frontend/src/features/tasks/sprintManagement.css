@@ -2,78 +2,6 @@
   overscroll-behavior: contain;
 }
 
-.task-assignment-choices {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.task-assignment-choices button {
-  --choice-color: var(--primary-deep);
-  --choice-background: var(--primary-tint);
-  display: flex;
-  align-items: flex-start;
-  gap: 10px;
-  padding: 11px 13px;
-  border: 1px solid var(--border);
-  border-radius: 9px;
-  background: var(--clay-card);
-  color: var(--ink);
-  text-align: left;
-}
-
-.task-assignment-choices button + button {
-  --choice-color: var(--purple);
-  --choice-background: var(--purple-light);
-}
-
-.task-assignment-choices button[aria-pressed='true'] {
-  border-color: var(--choice-color);
-  background: var(--choice-background);
-  box-shadow: inset 0 -2px var(--choice-color);
-}
-
-.task-assignment-choices button:enabled {
-  cursor: pointer;
-}
-
-.task-assignment-choices button:focus-visible {
-  outline: 2px solid var(--choice-color);
-  outline-offset: 2px;
-}
-
-.task-assignment-choices button svg {
-  flex: none;
-  margin-top: 2px;
-  color: var(--choice-color);
-}
-
-.task-assignment-choices :is(strong, small) {
-  display: block;
-}
-
-.task-assignment-choices strong {
-  font-size: 14px;
-}
-
-.task-assignment-choices small {
-  color: var(--ink-secondary);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.sprint-planning-toolbar,
-.sprint-planning-columns {
-  display: grid;
-  gap: 14px;
-  grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr);
-}
-
-.sprint-planning-toolbar {
-  align-items: end;
-  padding-bottom: 2px;
-}
-
 .sprint-planning-field {
   display: grid;
   min-width: 0;
@@ -122,166 +50,9 @@
   cursor: pointer;
 }
 
-.sprint-planning-columns {
-  align-items: start;
-}
-
-.sprint-planning-manual {
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.6fr);
-}
-
-.sprint-planning-panel {
-  min-width: 0;
-  border: 1px solid var(--border);
-  border-radius: 12px;
-  background: var(--clay-card);
-}
-
-.sprint-planning-panel-header {
-  display: grid;
-  gap: 6px;
-  padding: 13px 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.sprint-planning-panel-header h3 {
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 750;
-}
-
-.sprint-planning-panel-header p,
-.sprint-planning-muted,
 .sprint-planning-footer-note {
   color: var(--ink-secondary);
   font-size: 12px;
-}
-
-.sprint-planning-search {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 8px;
-  padding-top: 2px;
-}
-
-.sprint-planning-search input[type='search'] {
-  padding: 6px 9px;
-  border: 1px solid var(--border);
-  border-radius: 8px;
-  color: var(--ink);
-  background: var(--clay-surface);
-  font: inherit;
-  font-size: 13px;
-}
-
-.sprint-planning-rows > * + * {
-  border-top: 1px solid var(--border);
-}
-
-.sprint-planning-task {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  min-height: 46px;
-  padding: 9px 14px;
-  color: var(--ink);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.sprint-planning-task:has(input:enabled) {
-  cursor: pointer;
-}
-
-.sprint-planning-task:has(input:checked) {
-  background: var(--primary-tint);
-}
-
-.sprint-planning-task:last-child:has(input:checked) {
-  border-radius: 0 0 11px 11px;
-}
-
-.sprint-planning-task-status {
-  color: var(--ink-secondary);
-  font-size: 11px;
-}
-
-.sprint-planning-destination,
-.sprint-planning-sprint {
-  display: grid;
-  gap: 10px;
-  padding: 12px 14px;
-}
-
-.sprint-planning-tools {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.sprint-planning-assignment {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 0.85fr);
-  align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  color: var(--ink);
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.sprint-planning-assignment select {
-  min-width: 0;
-  width: 100%;
-}
-
-.sprint-planning-sprint-heading {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 10px;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-
-.sprint-planning-sprint-heading :last-child {
-  margin-left: auto;
-  color: var(--primary-deep);
-  font-size: 11px;
-  font-weight: 650;
-  white-space: nowrap;
-}
-
-.sprint-planning-dates {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.sprint-planning-empty {
-  padding: 14px;
-  color: var(--ink-secondary);
-  font-size: 13px;
-  line-height: 1.5;
-}
-
-.sprint-planning-footer-note strong {
-  color: var(--primary-deep);
-}
-
-@media (max-width: 670px) {
-  .sprint-planning-toolbar,
-  .sprint-planning-columns {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .sprint-planning-assignment {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 6px;
-  }
 }
 
 @media (max-width: 540px) {
@@ -303,7 +74,7 @@
     min-height: 44px;
   }
 
-  .sprint-planning-search input[type='search'] {
+  .organize-search input[type='search'] {
     font-size: 16px;
   }
 
@@ -316,9 +87,482 @@
   }
 }
 
-@media (max-width: 365px) {
-  .sprint-planning-dates,
-  .task-assignment-choices {
+/* ── Organize tasks ───────────────────────────────────────────────────────
+   Two kinds of thing, two shapes: the unsorted pile sits flat in a recessed
+   well, the destinations are raised cards you choose between. The axis
+   switch colours itself by what it organizes — time is primary, kind of
+   work is purple, matching the board's own grouping. */
+
+.organize-head {
+  display: grid;
+  gap: 12px;
+}
+
+.organize-axis {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.organize-axis-option {
+  --axis: var(--primary);
+  --axis-wash: var(--primary-tint);
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 12px 14px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--clay-card);
+  color: var(--ink);
+  text-align: left;
+  box-shadow: var(--shadow-subtle);
+  transition:
+    border-color 120ms ease,
+    background 120ms ease;
+}
+
+.organize-axis-option[data-axis='purpose'] {
+  --axis: var(--purple);
+  --axis-wash: var(--purple-light);
+}
+
+.organize-axis-option:enabled {
+  cursor: pointer;
+}
+
+.organize-axis-option:enabled:hover {
+  border-color: var(--axis);
+}
+
+.organize-axis-option[aria-pressed='true'] {
+  border-color: var(--axis);
+  background: var(--axis-wash);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.organize-axis-option:focus-visible {
+  outline: 2px solid var(--axis);
+  outline-offset: 2px;
+}
+
+.organize-axis-option > svg {
+  flex: none;
+  color: var(--axis);
+}
+
+.organize-axis-name {
+  min-width: 0;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.organize-axis-count {
+  display: grid;
+  place-items: center;
+  flex: none;
+  margin-left: auto;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--amber-light);
+  color: var(--amber-ink);
+  font-size: 11.5px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.organize-axis-count:has(svg) {
+  background: var(--green-light);
+  color: var(--green);
+}
+
+.organize-axis-option[aria-pressed='true'] .organize-axis-count {
+  background: var(--clay-card);
+  color: var(--axis);
+}
+
+/* ── the bench ─────────────────────────────────────────────────────────── */
+
+.organize-bench {
+  display: grid;
+  grid-template-columns: minmax(0, 1.75fr) minmax(0, 1fr);
+  align-items: stretch;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--clay-card);
+  box-shadow: var(--shadow-card-sm);
+  overflow: hidden;
+}
+
+/* The bench's own tab bar: the switch belongs to the area it reshapes. */
+.organize-bench-head {
+  grid-column: 1 / -1;
+  padding: 9px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--clay-surface);
+}
+
+.organize-bench-head .sprint-planning-modes {
+  border: 0;
+  background: var(--clay-bg);
+}
+
+/* Centred on the title band, where no row content reaches the divider. */
+.organize-bench-link {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  display: grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--clay-card);
+  color: var(--primary);
+  transform: translate(-50%, -50%);
+}
+
+.organize-pile {
+  background: var(--clay-surface);
+  box-shadow: var(--shadow-inset);
+}
+
+/* Both halves are the same stack — band, scrolling list, optional foot — and the
+   height budget lives on the column rather than on the list. The bench row
+   stretches both to the taller one, so the pile's well always ends level with the
+   "New sprint" foot on the right instead of stopping short of it. */
+.organize-pile,
+.organize-targets {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  max-height: clamp(300px, 52vh, 520px);
+}
+
+/* Title band: name, count, and the tool row when the list needs one. */
+.organize-band {
+  display: grid;
+  gap: 9px;
+  flex: none;
+  padding: 12px 13px;
+  border-bottom: 1px solid var(--border);
+}
+
+.organize-band h3 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 750;
+}
+
+.organize-count {
+  padding: 1px 8px;
+  border-radius: 999px;
+  background: var(--clay-bg);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* The pile's count is work waiting, not inventory. */
+.organize-count-todo {
+  background: var(--amber-light);
+  color: var(--amber-ink);
+}
+
+/* The list takes whatever the column has left over, so both halves scroll inside
+   the same budget and neither can outgrow the other however many tasks or sprints
+   a project has. */
+.organize-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  /* Keep the bar visible and its gutter reserved, so a list that continues below
+     says so without a fade that would lie once you reach the end. */
+  scrollbar-width: thin;
+  scrollbar-gutter: stable;
+}
+
+.organize-scroll > * + * {
+  border-top: 1px solid var(--border2);
+}
+
+.organize-band .organize-pile-tools {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.organize-search {
+  display: grid;
+  min-width: 0;
+}
+
+.organize-search input[type='search'] {
+  width: 100%;
+  min-width: 0;
+  padding: 7px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--clay-card);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+}
+
+.organize-row {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 13px;
+  background: var(--clay-card);
+  transition: background 120ms ease;
+}
+
+.organize-row:has(input[type='checkbox']:enabled) {
+  cursor: pointer;
+}
+
+.organize-row:has(input[type='checkbox']:enabled):hover {
+  background: var(--unread-bg);
+}
+
+.organize-row[data-checked] {
+  background: var(--primary-tint);
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.organize-row-body {
+  display: grid;
+  gap: 5px;
+  flex: 1;
+  min-width: 0;
+}
+
+.organize-row-title {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.35;
+  overflow-wrap: anywhere;
+}
+
+.organize-row-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.organize-row-due {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--muted);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+/* ── destinations ──────────────────────────────────────────────────────── */
+
+.organize-targets {
+  position: relative;
+  min-width: 0;
+  border-left: 1px solid var(--border);
+}
+
+.organize-target-list > * + * {
+  border-top: 1px solid var(--border2);
+}
+
+.organize-target-add {
+  flex: none;
+  padding: 10px 13px;
+  border-top: 1px solid var(--border);
+  background: var(--clay-card);
+}
+
+.organize-target {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  padding: 10px 13px;
+  background: var(--clay-card);
+  transition: background 120ms ease;
+}
+
+.organize-target:has(input:enabled) {
+  cursor: pointer;
+}
+
+.organize-target:has(input:enabled):hover {
+  background: var(--unread-bg);
+}
+
+.organize-target:has(input:focus-visible) {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.organize-target[data-checked] {
+  background: var(--primary-tint);
+  box-shadow: inset 3px 0 var(--primary);
+}
+
+.organize-target-stack {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 9px;
+}
+
+.organize-target-now {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary-deep);
+  font-weight: 700;
+}
+
+.organize-target-body {
+  display: grid;
+  gap: 3px;
+  flex: 1;
+  min-width: 0;
+}
+
+.organize-target-name {
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.organize-target-meta {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 4px 10px;
+  color: var(--muted);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+}
+
+.organize-blank {
+  padding: 13px;
+  border-radius: var(--radius-sm);
+  background: var(--clay-card);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.55;
+}
+
+@media (max-width: 720px) {
+  .organize-axis,
+  .organize-bench {
     grid-template-columns: minmax(0, 1fr);
+  }
+
+  .organize-pile,
+  .organize-targets {
+    max-height: 46vh;
+  }
+
+  .organize-targets {
+    border-left: 0;
+    border-top: 1px solid var(--border);
+  }
+
+  .organize-bench-link {
+    top: 0;
+    left: 50%;
+    transform: translate(-50%, -50%) rotate(90deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .organize-axis-option,
+  .organize-row,
+  .organize-target {
+    transition: none;
+  }
+}
+
+/* A proposed row carries a destination picker where a manual row carries a
+   checkbox, so the two modes line up column for column. */
+.organize-row-pick {
+  flex: none;
+  width: 140px;
+  min-width: 0;
+  padding: 5px 8px;
+  font-size: 12px;
+}
+
+.organize-target-new {
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--primary-light);
+  color: var(--primary-deep);
+  font-weight: 700;
+}
+
+.organize-draft-field {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+
+.organize-draft-field :is(input, select) {
+  width: 100%;
+  min-width: 0;
+}
+
+.organize-draft-dates {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+
+@media (max-width: 720px) {
+  .organize-row {
+    flex-wrap: wrap;
+  }
+
+  .organize-row-pick {
+    width: 100%;
+  }
+}
+
+/* Placeholder rows while UniFlow drafts a plan. */
+.organize-row-skeleton {
+  cursor: default;
+}
+
+.organize-skeleton-line {
+  height: 11px;
+  border-radius: 999px;
+  background: var(--surface2);
+}
+
+.organize-skeleton-line-short {
+  width: 42%;
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .organize-skeleton-line {
+    animation: organize-pulse 1.4s ease-in-out infinite;
+  }
+}
+
+@keyframes organize-pulse {
+  50% {
+    opacity: 0.45;
   }
 }

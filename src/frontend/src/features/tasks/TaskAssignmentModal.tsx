@@ -10,10 +10,11 @@ import {
   sprintProposalEnabled,
 } from '@/services/api/tasks';
 import type { Task } from '@/types';
-import { TASK_STATUS_LABEL } from '@/utils/task';
 import { BoardRequestForm } from './BoardRequestForm';
 import { PurposeProposalPanel } from './PurposeProposalPanel';
 import { SprintProposalPanel } from './SprintProposalPanel';
+import { benchLoad, day, isCurrentWindow } from './logic';
+import { BenchFrame, BenchPile, BenchTargetRow, BenchTargets, BenchTaskRow } from './organizeBench';
 import { NewPurposeModal, NewSprintModal, SprintManagementPreview } from './SprintSetupModals';
 import { useBoardRefresh, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
@@ -23,8 +24,19 @@ import './sprintManagement.css';
 type Mode = 'manual' | 'auto';
 type AssignmentType = 'sprint' | 'purpose';
 
-type AssignmentDraft = { destination: string; checked: number[]; search: string };
-const EMPTY_DRAFT: AssignmentDraft = { destination: '', checked: [], search: '' };
+type AssignmentDraft = {
+  destination: string;
+  checked: number[];
+  search: string;
+  /** Filters the destination list, the way `search` filters the pile. */
+  targetSearch: string;
+};
+const EMPTY_DRAFT: AssignmentDraft = {
+  destination: '',
+  checked: [],
+  search: '',
+  targetSearch: '',
+};
 
 function isUnassigned(task: Task, projectId: number | undefined, type: AssignmentType) {
   return (
@@ -56,7 +68,7 @@ export function TaskAssignmentModal({
   const [setupView, setSetupView] = useState<AssignmentType>();
   const [projectId, setProjectId] = useState(isAll ? '' : String(projects[0].project.id));
   const [drafts, setDrafts] = useState({ sprint: EMPTY_DRAFT, purpose: EMPTY_DRAFT });
-  const { destination, checked, search } = drafts[type];
+  const { destination, checked, search, targetSearch } = drafts[type];
   const updateDraft = (update: Partial<AssignmentDraft>) =>
     setDrafts((previous) => ({ ...previous, [type]: { ...previous[type], ...update } }));
   const manual = useBoardRequest('Could not assign the tasks. Try again.');
@@ -70,10 +82,30 @@ export function TaskAssignmentModal({
   const auto = isPurpose ? purposeAuto : sprintAuto;
   const autoEnabled = isPurpose ? purposeProposalEnabled() : sprintProposalEnabled();
   const selected = projects.find(({ project }) => String(project.id) === projectId);
+  const held = (destinationId: number) =>
+    tasks.filter(
+      (task) =>
+        task.projectId === selected?.project.id &&
+        !task.isPersonal &&
+        (isPurpose ? task.purpose_id : task.sprint_id) === destinationId,
+    ).length;
   const targets = isPurpose
-    ? (selected?.purposes ?? []).map(({ id, description }) => ({ id, label: description }))
-    : (selected?.sprints ?? []).map(({ id, name }) => ({ id, label: name }));
+    ? (selected?.purposes ?? []).map(({ id, description }) => ({
+        id,
+        label: description,
+        window: '',
+        current: false,
+      }))
+    : (selected?.sprints ?? []).map(({ id, name, start_date, end_date }) => ({
+        id,
+        label: name,
+        window: [day(start_date), day(end_date)].filter(Boolean).join(' – '),
+        current: isCurrentWindow(start_date, end_date),
+      }));
   const target = targets.find(({ id }) => String(id) === destination);
+  const destinations = targets.map((item) => ({ ...item, load: held(item.id) }));
+  const targetTerm = targetSearch.trim().toLowerCase();
+  const visibleTargets = targets.filter(({ label }) => label.toLowerCase().includes(targetTerm));
   const unassigned = tasks.filter((task) => isUnassigned(task, selected?.project.id, type));
   const searchTerm = search.trim().toLowerCase();
   const visible = unassigned.filter(({ title }) => title.toLowerCase().includes(searchTerm));
@@ -188,11 +220,11 @@ export function TaskAssignmentModal({
   const isAuto = mode === 'auto';
   const action = !isAuto
     ? isPurpose
-      ? 'Assign purpose'
-      : 'Assign sprint'
+      ? 'Tag with purpose'
+      : 'Move to sprint'
     : auto.proposal
-      ? `Apply ${type} proposal`
-      : 'Generate proposal';
+      ? `Apply ${type} suggestions`
+      : 'Get suggestions';
   const disabled = isAuto
     ? !selected ||
       !autoEnabled ||
@@ -210,12 +242,45 @@ export function TaskAssignmentModal({
     }
   };
 
+  const waiting = {
+    sprint: tasks.filter((task) => isUnassigned(task, selected?.project.id, 'sprint')).length,
+    purpose: tasks.filter((task) => isUnassigned(task, selected?.project.id, 'purpose')).length,
+  };
+
+  /** One sentence saying what the action button will do, or what is still missing. */
+  const footerLine = () => {
+    if (!selected) return 'Pick a project to see what still needs sorting.';
+    if (isAuto) {
+      if (!auto.proposal) return `UniFlow reads the tasks and drafts the ${type}s for you.`;
+      return `${proposedCount} of ${auto.proposal.assignments.length} tasks placed. Edit anything before you apply.`;
+    }
+    if (!targets.length) return `This project has no ${type} yet. Create the first one.`;
+    if (!taskIds.length) return 'Tick the tasks you want to sort.';
+    const count = `${taskIds.length} ${taskIds.length === 1 ? 'task' : 'tasks'}`;
+    if (!target)
+      return `${count} ticked. Choose where ${taskIds.length === 1 ? 'it goes' : 'they go'}.`;
+    return isPurpose ? `Tag ${count} as ${target.label}.` : `Move ${count} into ${target.label}.`;
+  };
+
+  /** The bench's tab bar: it decides how the two compartments relate. */
+  const modePill = (
+    <div className="sprint-planning-modes" role="group" aria-label="How to organize">
+      <button type="button" aria-pressed={!isAuto} onClick={() => changeMode('manual')}>
+        <Icon name="sliders" /> Choose manually
+      </button>
+      <button type="button" aria-pressed={isAuto} onClick={() => changeMode('auto')}>
+        <Icon name="sparkles" /> Suggest with AI
+      </button>
+    </div>
+  );
+
   return (
     <BoardRequestForm
-      title="Assign tasks"
+      title="Organize tasks"
+      subtitle={isAll ? undefined : selected?.project.name}
       icon="layers"
       className="sprint-management sprint-planning"
-      maxWidth={840}
+      maxWidth={880}
       action={action}
       busy={manual.busy || auto.busy}
       error={isAuto ? auto.error : manual.error}
@@ -224,132 +289,105 @@ export function TaskAssignmentModal({
       onSubmit={submit}
       footerNote={
         <p className="sprint-planning-footer-note" aria-live="polite">
-          {isAuto
-            ? auto.proposal && (
-                <>
-                  <strong>{proposedCount}</strong> of {auto.proposal.assignments.length} tasks
-                  proposed
-                </>
-              )
-            : selected && (
-                <>
-                  <strong>{taskIds.length}</strong> of {unassigned.length} tasks selected
-                </>
-              )}
+          {footerLine()}
         </p>
       }
     >
-      <div className="task-assignment-choices" role="group" aria-label="Assign tasks by">
-        <button type="button" aria-pressed={!isPurpose} onClick={() => changeType('sprint')}>
-          <Icon name="layers" size={19} />
-          <span>
-            <strong>Sprint</strong>
-            <small>Schedule tasks into a sprint</small>
-          </span>
-        </button>
-        <button type="button" aria-pressed={isPurpose} onClick={() => changeType('purpose')}>
-          <Icon name="tag" size={19} />
-          <span>
-            <strong>Purpose</strong>
-            <small>Group tasks by a label such as QA or Backend</small>
-          </span>
-        </button>
-      </div>
-      <div className="sprint-planning-toolbar">
-        <label className="sprint-planning-field">
-          <span className="field-label">Project</span>
-          <select
-            value={selected ? projectId : ''}
-            disabled={!isAll}
-            onChange={(e) => changeProject(e.target.value)}
-          >
-            <option value="" disabled>
-              Select a project
-            </option>
-            {projects.map(({ project }) => (
-              <option key={project.id} value={project.id}>
-                {project.name}
+      <div className="organize-head">
+        {isAll && (
+          <label className="sprint-planning-field">
+            <span className="field-label">Project</span>
+            <select
+              value={selected ? projectId : ''}
+              onChange={(e) => changeProject(e.target.value)}
+            >
+              <option value="" disabled>
+                Select a project
               </option>
-            ))}
-          </select>
-        </label>
-        <div className="sprint-planning-modes" role="group" aria-label="Assignment method">
-          <button type="button" aria-pressed={!isAuto} onClick={() => changeMode('manual')}>
-            <Icon name="sliders" /> Manual assign
+              {projects.map(({ project }) => (
+                <option key={project.id} value={project.id}>
+                  {project.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+
+        <div className="organize-axis" role="group" aria-label="Organize tasks by">
+          <button
+            type="button"
+            className="organize-axis-option"
+            data-axis="sprint"
+            aria-pressed={!isPurpose}
+            onClick={() => changeType('sprint')}
+          >
+            <Icon name="calendarRange" size={17} />
+            <span className="organize-axis-name">Sprints</span>
+            {selected && (
+              <span className="organize-axis-count">
+                {waiting.sprint ? waiting.sprint : <Icon name="check" size={13} />}
+              </span>
+            )}
           </button>
-          <button type="button" aria-pressed={isAuto} onClick={() => changeMode('auto')}>
-            <Icon name="sparkles" /> Auto assign
+          <button
+            type="button"
+            className="organize-axis-option"
+            data-axis="purpose"
+            aria-pressed={isPurpose}
+            onClick={() => changeType('purpose')}
+          >
+            <Icon name="tag" size={17} />
+            <span className="organize-axis-name">Purposes</span>
+            {selected && (
+              <span className="organize-axis-count">
+                {waiting.purpose ? waiting.purpose : <Icon name="check" size={13} />}
+              </span>
+            )}
           </button>
         </div>
       </div>
 
-      {!selected ? (
-        <p className="sprint-planning-empty">
-          Select a project to see the tasks available for assignment.
-        </p>
-      ) : isAuto ? (
-        isPurpose ? (
-          <PurposeProposalPanel
-            proposal={purposeAuto.proposal}
-            enabled={autoEnabled}
-            busy={purposeAuto.busy}
-            tasks={unassigned}
-            editPurpose={purposeAuto.editPurpose}
-            onChange={purposeAuto.changeAssignment}
-          />
+      {!manualEnabled && !isAuto && selected && (
+        <SprintManagementPreview message="Task assignments can’t be saved yet." />
+      )}
+      <BenchFrame modes={modePill}>
+        {!selected ? (
+          <p className="organize-blank">Select a project to start.</p>
+        ) : isAuto ? (
+          isPurpose ? (
+            <PurposeProposalPanel
+              proposal={purposeAuto.proposal}
+              enabled={autoEnabled}
+              busy={purposeAuto.busy}
+              tasks={unassigned}
+              members={selected.members}
+              destinations={destinations}
+              editPurpose={purposeAuto.editPurpose}
+              onChange={purposeAuto.changeAssignment}
+            />
+          ) : (
+            <SprintProposalPanel
+              proposal={sprintAuto.proposal}
+              enabled={autoEnabled}
+              busy={sprintAuto.busy}
+              hasTasks={unassigned.length > 0}
+              tasks={unassigned}
+              members={selected.members}
+              destinations={destinations}
+              editSprint={sprintAuto.editSprint}
+              changeAssignment={sprintAuto.changeAssignment}
+            />
+          )
         ) : (
-          <SprintProposalPanel
-            proposal={sprintAuto.proposal}
-            enabled={autoEnabled}
-            busy={sprintAuto.busy}
-            hasTasks={unassigned.length > 0}
-            tasks={unassigned}
-            editSprint={sprintAuto.editSprint}
-            changeAssignment={sprintAuto.changeAssignment}
-          />
-        )
-      ) : (
-        <>
-          {!manualEnabled && (
-            <SprintManagementPreview message="Task assignments can’t be saved yet." />
-          )}
-          <div className="sprint-planning-columns sprint-planning-manual">
-            <section className="sprint-planning-panel" aria-label="Assignment destination">
-              <header className="sprint-planning-panel-header">
-                <h3>{isPurpose ? 'Purpose label' : 'Destination sprint'}</h3>
-              </header>
-              <div className="sprint-planning-destination">
-                <label className="sprint-planning-field">
-                  <span className="sr-only">{isPurpose ? 'Target purpose' : 'Target sprint'}</span>
-                  <select
-                    disabled={!targets.length}
-                    value={target?.id ?? ''}
-                    onChange={(e) => updateDraft({ destination: e.target.value })}
-                  >
-                    <option value="" disabled>
-                      {targets.length ? `Select a ${type}` : `No ${type}s yet`}
-                    </option>
-                    {targets.map(({ id, label }) => (
-                      <option key={id} value={id}>
-                        {label}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <div className="sprint-planning-tools">
-                  <Button icon="plus" onClick={() => setSetupView(type)}>
-                    New {type}
-                  </Button>
-                </div>
-              </div>
-            </section>
-
-            <section className="sprint-planning-panel" aria-label={`Tasks without a ${type}`}>
-              <header className="sprint-planning-panel-header">
-                <h3>Tasks without a {type}</h3>
-                {unassigned.length > 0 && (
-                  <div className="sprint-planning-search">
-                    <label className="sprint-planning-field">
+          <>
+            <BenchPile
+              label={`Tasks without a ${type}`}
+              heading="Unsorted"
+              count={unassigned.length}
+              tools={
+                unassigned.length > 0 && (
+                  <div className="organize-pile-tools">
+                    <label className="organize-search">
                       <span className="sr-only">Search tasks</span>
                       <input
                         type="search"
@@ -361,51 +399,122 @@ export function TaskAssignmentModal({
                         }}
                       />
                     </label>
-                    <Button disabled={!visible.length} onClick={toggleVisible}>
+                    <Button variant="ghost" disabled={!visible.length} onClick={toggleVisible}>
                       {allVisibleChecked ? 'Clear shown' : 'Select all shown'}
                     </Button>
                   </div>
-                )}
-              </header>
-              <div className="sprint-planning-rows">
-                {visible.length ? (
-                  visible.map(({ id, title, status }) => (
-                    <label className="sprint-planning-task" key={id}>
+                )
+              }
+            >
+              {visible.length ? (
+                visible.map((task) => (
+                  <BenchTaskRow
+                    key={task.id}
+                    task={task}
+                    members={selected.members}
+                    selected={checkedIds.has(task.id)}
+                    describedBy={`assignment-task-status-${task.id}`}
+                    lead={
                       <input
                         type="checkbox"
-                        checked={checkedIds.has(id)}
-                        aria-describedby={`assignment-task-status-${id}`}
+                        checked={checkedIds.has(task.id)}
+                        aria-describedby={`assignment-task-status-${task.id}`}
                         onChange={(event) => {
                           const isChecked = event.target.checked;
                           updateDraft({
                             checked: isChecked
-                              ? [...checked, id]
-                              : checked.filter((item) => item !== id),
+                              ? [...checked, task.id]
+                              : checked.filter((item) => item !== task.id),
                           });
                         }}
                       />
-                      <span>{title}</span>
-                      <span
-                        className="sprint-planning-task-status"
-                        id={`assignment-task-status-${id}`}
-                        aria-hidden="true"
-                      >
-                        {TASK_STATUS_LABEL[status]}
-                      </span>
-                    </label>
-                  ))
-                ) : (
-                  <p className="sprint-planning-empty">
-                    {unassigned.length
-                      ? 'No tasks match your search.'
-                      : `There are no tasks without a ${type} in this project.`}
-                  </p>
-                )}
-              </div>
-            </section>
-          </div>
-        </>
-      )}
+                    }
+                  />
+                ))
+              ) : (
+                <p className="organize-blank">
+                  {unassigned.length
+                    ? `Nothing matches “${search.trim()}”.`
+                    : `Nothing left to sort.`}
+                </p>
+              )}
+            </BenchPile>
+            <BenchTargets
+              heading={isPurpose ? 'Tag them as' : 'Put them in'}
+              headingId="organize-targets-head"
+              count={targets.length || undefined}
+              tools={
+                targets.length > 0 && (
+                  <label className="organize-search">
+                    <span className="sr-only">Filter {type}s</span>
+                    <input
+                      type="search"
+                      placeholder={`Filter ${type}s`}
+                      value={targetSearch}
+                      onChange={(e) => updateDraft({ targetSearch: e.target.value })}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') e.preventDefault();
+                      }}
+                    />
+                  </label>
+                )
+              }
+              foot={
+                <div className="organize-target-add">
+                  <Button
+                    icon="plus"
+                    variant={targets.length ? 'ghost' : 'primary'}
+                    block
+                    onClick={() => setSetupView(type)}
+                  >
+                    New {type}
+                  </Button>
+                </div>
+              }
+            >
+              {visibleTargets.length ? (
+                <div
+                  className="organize-target-list"
+                  role="radiogroup"
+                  aria-labelledby="organize-targets-head"
+                >
+                  {visibleTargets.map(({ id, label, window, current }) => (
+                    <BenchTargetRow
+                      key={id}
+                      selected={String(id) === destination}
+                      lead={
+                        <input
+                          type="radio"
+                          name="organize-destination"
+                          value={id}
+                          checked={String(id) === destination}
+                          onChange={() => updateDraft({ destination: String(id) })}
+                        />
+                      }
+                      name={label}
+                      meta={
+                        <>
+                          {window && <span>{window}</span>}
+                          <span>{benchLoad(held(id))}</span>
+                          {current && <span className="organize-target-now">Current</span>}
+                        </>
+                      }
+                    />
+                  ))}
+                </div>
+              ) : (
+                <p className="organize-blank">
+                  {!targets.length
+                    ? isPurpose
+                      ? 'No purposes yet.'
+                      : 'No sprints yet.'
+                    : `Nothing matches “${targetSearch.trim()}”.`}
+                </p>
+              )}
+            </BenchTargets>
+          </>
+        )}
+      </BenchFrame>
     </BoardRequestForm>
   );
 }

@@ -1,5 +1,5 @@
 import type { ProjectId, Role, Task, TaskStatus } from '@/types';
-import { TIME_GROUPS, timeGroupOf } from '@/utils/date';
+import { parseDate, TIME_GROUPS, timeGroupOf, today } from '@/utils/date';
 import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskBoardStore';
 
 export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
@@ -91,4 +91,31 @@ export function groupTasks(
     name,
     tasks: tasks.filter((task) => (task.purpose || 'No purpose') === name),
   }));
+}
+
+/** The short date the board's cards use, so every task screen reads alike. */
+const shortDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
+
+/** "Dec 2" for a date or datetime; empty when there is no usable date. */
+export function day(value: string | number | null | undefined): string {
+  if (!value) return '';
+  const parsed = parseDate(String(value).slice(0, 10));
+  return Number.isNaN(parsed.getTime()) ? '' : shortDate.format(parsed);
+}
+
+/** "3 tasks" / "1 task" / "Empty" for a destination's current load. */
+export function benchLoad(count: number): string {
+  return count ? `${count} ${count === 1 ? 'task' : 'tasks'}` : 'Empty';
+}
+
+/** True when `now` falls inside the window, so the board can mark the live sprint. */
+export function isCurrentWindow(
+  start: string | number | null | undefined,
+  end: string | number | null | undefined,
+  now: string = today(),
+): boolean {
+  if (!start || !end) return false;
+  const from = String(start).slice(0, 10);
+  const to = String(end).slice(0, 10);
+  return from <= now && now <= to;
 }

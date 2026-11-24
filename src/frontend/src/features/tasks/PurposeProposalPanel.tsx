@@ -1,11 +1,23 @@
 import type { PurposeProposal } from '@/services/api/tasks';
-import type { Task } from '@/types';
+import type { Member, Task } from '@/types';
+import { benchLoad } from './logic';
+import {
+  BenchDestinationCards,
+  BenchPile,
+  BenchSkeletonRows,
+  BenchTargetRow,
+  BenchTargets,
+  BenchTaskRow,
+  type BenchDestination,
+} from './organizeBench';
 
 export function PurposeProposalPanel({
   proposal,
   enabled,
   busy,
   tasks,
+  members,
+  destinations,
   onChange,
   editPurpose,
 }: {
@@ -13,100 +25,140 @@ export function PurposeProposalPanel({
   enabled: boolean;
   busy: boolean;
   tasks: Task[];
+  members: Member[];
+  destinations: BenchDestination[];
   onChange: (taskId: number, purposeKey: string) => void;
   editPurpose: (key: string, description: string) => void;
 }) {
-  if (!enabled) {
-    return (
-      <p className="sprint-planning-empty" role="status">
-        Automatic purpose assignment is unavailable on this server.
-      </p>
-    );
+  const byId = new Map(tasks.map((task) => [task.id, task]));
+  const counts = new Map<string, number>();
+  for (const { purpose_key } of proposal?.assignments ?? []) {
+    if (purpose_key !== null) counts.set(purpose_key, (counts.get(purpose_key) ?? 0) + 1);
   }
+  let newIndex = 0;
 
-  if (!proposal?.assignments.length) {
-    return (
-      <p className="sprint-planning-empty">
-        {busy
-          ? 'Generating a purpose proposal…'
-          : !tasks.length || proposal
+  const pile = () => {
+    if (!enabled) {
+      return (
+        <p className="organize-blank" role="status">
+          Automatic purpose assignment is unavailable on this server.
+        </p>
+      );
+    }
+    if (busy) return <BenchSkeletonRows />;
+    if (!proposal?.assignments.length) {
+      return (
+        <p className="organize-blank">
+          {!tasks.length || proposal
             ? 'There are no tasks to assign to a purpose.'
-            : 'Generate a proposal to review the suggested labels.'}
-      </p>
-    );
-  }
-
-  const titles = new Map(tasks.map(({ id, title }) => [id, title]));
-  const newPurposes = proposal.purposes.filter(({ purpose_id }) => purpose_id === null);
-  return (
-    <div className="sprint-planning-columns">
-      <section className="sprint-planning-panel" aria-label="Proposed purpose assignments">
-        <header className="sprint-planning-panel-header">
-          <h3>Review task assignments</h3>
-          <p>Change a task’s purpose or leave it unassigned.</p>
-        </header>
-        <div className="sprint-planning-rows">
-          {proposal.assignments.map(({ task_id, purpose_key }) => (
-            <label className="sprint-planning-assignment" key={task_id}>
-              <span>{titles.get(task_id) ?? `Task ${task_id}`}</span>
-              <select
-                value={purpose_key ?? ''}
-                onChange={(event) => onChange(task_id, event.target.value)}
-              >
-                <option value="">Leave without a purpose</option>
-                {proposal.purposes.map((purpose) => (
-                  <option key={purpose.purpose_key} value={purpose.purpose_key}>
-                    {purpose.description.trim() || 'Unnamed purpose'}
-                    {purpose.purpose_id === null ? ' (new)' : ''}
-                  </option>
-                ))}
-              </select>
-            </label>
+            : 'No suggestions yet. Choose Get suggestions to draft labels you can edit.'}
+        </p>
+      );
+    }
+    return proposal.assignments.map(({ task_id, purpose_key }) => {
+      const task = byId.get(task_id);
+      const picker = (
+        <select
+          className="organize-row-pick"
+          aria-label={task?.title ?? `Task ${task_id}`}
+          aria-describedby={`proposed-purpose-task-${task_id}`}
+          value={purpose_key ?? ''}
+          onChange={(event) => onChange(task_id, event.target.value)}
+        >
+          <option value="">No purpose</option>
+          {proposal.purposes.map((purpose) => (
+            <option key={purpose.purpose_key} value={purpose.purpose_key}>
+              {purpose.description.trim() || 'Unnamed purpose'}
+              {purpose.purpose_id === null ? ' (new)' : ''}
+            </option>
           ))}
-        </div>
-      </section>
+        </select>
+      );
+      if (!task) {
+        return (
+          <div className="organize-row" key={task_id}>
+            <span className="organize-row-body">
+              <span className="organize-row-title">Task {task_id}</span>
+            </span>
+            {picker}
+          </div>
+        );
+      }
+      return (
+        <BenchTaskRow
+          key={task_id}
+          task={task}
+          members={members}
+          trail={picker}
+          selected={purpose_key !== null}
+          describedBy={`proposed-purpose-task-${task_id}`}
+        />
+      );
+    });
+  };
 
-      <section className="sprint-planning-panel" aria-label="Purpose details">
-        <header className="sprint-planning-panel-header">
-          <h3>Purpose details</h3>
-          <p>
-            Rename suggested labels before applying. Only labels used by a task will be created.
-          </p>
-        </header>
-        <div className="sprint-planning-rows">
-          {newPurposes.map(({ purpose_key, description }, index) => {
-            const count = proposal.assignments.filter(
-              (assignment) => assignment.purpose_key === purpose_key,
-            ).length;
-            return (
-              <div className="sprint-planning-sprint" key={purpose_key}>
-                <div className="sprint-planning-sprint-heading">
-                  <span>New purpose</span>
-                  <span>
-                    {count} {count === 1 ? 'task' : 'tasks'}
-                  </span>
-                </div>
-                <label className="sprint-planning-field">
-                  <span className="sr-only">New purpose {index + 1} name</span>
-                  <input
-                    type="text"
-                    value={description}
-                    placeholder="Purpose name"
-                    required={count > 0}
-                    onChange={(event) => editPurpose(purpose_key, event.target.value)}
+  return (
+    <>
+      <BenchPile
+        label="Proposed purpose assignments"
+        heading={proposal?.assignments.length ? 'Proposed' : 'Suggestions'}
+        count={proposal?.assignments.length || undefined}
+      >
+        {pile()}
+      </BenchPile>
+
+      <BenchTargets
+        heading={proposal ? 'Purposes in this plan' : 'Purposes in this project'}
+        count={(proposal ? proposal.purposes.length : destinations.length) || undefined}
+      >
+        {proposal ? (
+          <div className="organize-target-list">
+            {proposal.purposes.map(({ purpose_key, purpose_id, description }) => {
+              const count = counts.get(purpose_key) ?? 0;
+              if (purpose_id !== null) {
+                return (
+                  <BenchTargetRow
+                    key={purpose_key}
+                    name={description}
+                    meta={<span>{benchLoad(count)}</span>}
                   />
-                </label>
-                {count > 0 && !description.trim() && (
-                  <p className="form-error">Enter a name for this purpose.</p>
-                )}
-              </div>
-            );
-          })}
-          {newPurposes.length === 0 && (
-            <p className="sprint-planning-empty">The proposal uses existing purposes.</p>
-          )}
-        </div>
-      </section>
-    </div>
+                );
+              }
+              newIndex += 1;
+              const position = newIndex;
+              return (
+                <BenchTargetRow
+                  key={purpose_key}
+                  name={
+                    <label className="organize-draft-field">
+                      <span className="sr-only">New purpose {position} name</span>
+                      <input
+                        type="text"
+                        value={description}
+                        placeholder="Purpose name"
+                        required={count > 0}
+                        onChange={(event) => editPurpose(purpose_key, event.target.value)}
+                      />
+                    </label>
+                  }
+                  meta={
+                    <>
+                      <span className="organize-target-new">New</span>
+                      <span>{benchLoad(count)}</span>
+                    </>
+                  }
+                >
+                  {count > 0 && !description.trim() && (
+                    <p className="form-error">Enter a name for this purpose.</p>
+                  )}
+                </BenchTargetRow>
+              );
+            })}
+          </div>
+        ) : (
+          <BenchDestinationCards destinations={destinations} empty="No purposes yet." />
+        )}
+      </BenchTargets>
+    </>
   );
 }
