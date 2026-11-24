@@ -145,40 +145,45 @@ describe('inactivity check-in prompt (UC 2.13)', () => {
     renderCheckIn();
     expect(await screen.findByText('Task activity check-in')).toBeVisible();
     expect(screen.getByText('Review interactive prototype HTML draft')).toBeVisible();
-    expect(screen.getByText(/2 hours ago/)).toBeVisible();
-    expect(screen.getByText(/Also sent through UniFlow and Discord/)).toBeVisible();
+    // The task card carries when it was assigned and where the reminder went.
+    expect(
+      screen.getByText(
+        /Assigned 2 hours ago · no activity since · also sent through UniFlow and Discord/,
+      ),
+    ).toBeVisible();
+    expect(screen.getByText('Are you working on this task?')).toBeVisible();
   });
 
   it('confirms activity, which promotes the task and reports it', async () => {
     const { post } = renderCheckIn();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: /Yes, I'm working on it/ }));
+    await user.click(await screen.findByRole('button', { name: 'Yes' }));
     expect(post).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/reminders\/1201\/respond$/),
       { response: 'Yes', note: null },
       expect.anything(),
     );
-    expect(await screen.findByText(/is now marked On going/)).toBeVisible();
+    expect(await screen.findByText(/moved to On going/)).toBeVisible();
     await waitFor(() => expect(screen.queryByText('Task activity check-in')).toBeNull());
   });
 
   it('records a blocked member as "No" and keeps the reminder for the next send', async () => {
     const { post, pendingNow } = renderCheckIn();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: /I'm blocked/ }));
+    await user.click(await screen.findByRole('button', { name: 'No' }));
     expect(post).toHaveBeenCalledWith(
       expect.anything(),
       { response: 'No', note: null },
       expect.anything(),
     );
-    expect(await screen.findByText(/Manager notified/)).toBeVisible();
+    expect(await screen.findByText(/recorded as blocked/)).toBeVisible();
     await waitFor(() => expect(pendingNow()[0].attempt).toBe(2));
   });
 
   it('marks a re-sent reminder so the member can see it is not the first ask', async () => {
     renderCheckIn({ reminders: [reminder({ attempt: 3 })] });
     expect(await screen.findByText('Reminder 3×')).toBeVisible();
-    expect(screen.getByText(/previous one went unanswered or was declined/)).toBeVisible();
+    expect(screen.getByText(/previous one went unanswered/)).toBeVisible();
   });
 
   it('snoozes without recording an answer', async () => {
@@ -190,7 +195,7 @@ describe('inactivity check-in prompt (UC 2.13)', () => {
       { minutes: 30 },
       expect.anything(),
     );
-    expect(await screen.findByText(/snoozed for 30 minutes/)).toBeVisible();
+    expect(await screen.findByText(/Snoozed for 30 minutes/)).toBeVisible();
   });
 
   it('gives a manager a read-only preview of a member’s reminder', async () => {
@@ -200,7 +205,7 @@ describe('inactivity check-in prompt (UC 2.13)', () => {
     expect(screen.queryByText('Task activity check-in')).toBeNull();
     await user.click(await screen.findByRole('button', { name: 'Preview check-in prompt' }));
     expect(await screen.findByRole('button', { name: 'Close preview' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Yes, I'm working on it/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Snooze 30m' })).toBeNull();
     expect(screen.getByText(/Preview of the prompt/)).toBeVisible();
   });

@@ -63,9 +63,31 @@
 }
 .checkin-task-title {
   font-weight: 800;
-  font-size: 14.5px;
+  font-size: 16px;
+  line-height: 1.35;
   color: var(--ink);
-  margin: 6px 0 4px;
+  margin: 8px 0 5px;
+}
+/* Facts about the task, kept inside its card and under its description. */
+.checkin-meta {
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--border-subtle);
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+/* Sits on the footer row, to the left of the buttons that answer it. */
+.checkin-question {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+  color: var(--ink);
+}
+.checkin-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
 }
 /* Shown when the scheduler had to send the prompt again (UC 2.13, alt. flows 1 and 2). */
 .checkin-resent {
@@ -76,10 +98,6 @@
   font-size: 12px;
   line-height: 1.6;
   color: var(--ink-secondary);
-}
-.checkin-delivery {
-  font-size: 11.5px;
-  font-weight: 600;
 }
 
 /* Notifications screen */
