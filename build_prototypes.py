@@ -6,8 +6,10 @@ import shutil
 SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 FRONTEND_DIR = os.path.join(SCRIPT_DIR, "src", "frontend")
 DIST_DIR = os.path.join(FRONTEND_DIR, "dist")
-DOCS_DIR = os.path.join(SCRIPT_DIR, "docs", "ui-prototype")
+# The prototypes live in prepared_docs; each rebuild reuses the header comment,
+# font licence and embedded fonts of the file it replaces.
 PREPARED_DOCS_DIR = os.path.join(SCRIPT_DIR, "prepared_docs", "ui-prototype")
+# Optional local mirror next to the repository; only written if it already exists.
 ROOT_PROTOTYPE_DIR = os.path.join(os.path.dirname(SCRIPT_DIR), "UI Prototype")
 
 # 1. Read built CSS and JS
@@ -35,8 +37,8 @@ with open(os.path.join(assets_dir, planning_file), "rb") as f:
     planning_b64 = "data:image/png;base64," + base64.b64encode(f.read()).decode("ascii")
 
 # 3. Read existing Style 1 and Style 2 templates
-existing_style1_path = os.path.join(DOCS_DIR, "UI Prototype - Style 1.html")
-existing_style2_path = os.path.join(DOCS_DIR, "UI Prototype - Style 2.html")
+existing_style1_path = os.path.join(PREPARED_DOCS_DIR, "UI Prototype - Style 1.html")
+existing_style2_path = os.path.join(PREPARED_DOCS_DIR, "UI Prototype - Style 2.html")
 
 with open(existing_style1_path, "r", encoding="utf-8") as f:
     existing_style1 = f.read()
@@ -163,32 +165,17 @@ html_style2 = f"""<!doctype html>
 </body>
 </html>"""
 
-# Save Style 1 and Style 2 to docs/ui-prototype
-os.makedirs(DOCS_DIR, exist_ok=True)
-dest1_docs = os.path.join(DOCS_DIR, "UI Prototype - Style 1.html")
-dest2_docs = os.path.join(DOCS_DIR, "UI Prototype - Style 2.html")
-
-with open(dest1_docs, "w", encoding="utf-8") as f:
+# Save Style 1 and Style 2 back to prepared_docs/ui-prototype
+with open(existing_style1_path, "w", encoding="utf-8") as f:
     f.write(html_style1)
-print(f"Wrote {dest1_docs} ({len(html_style1):,} bytes)")
+print(f"Wrote {existing_style1_path} ({len(html_style1):,} bytes)")
 
-with open(dest2_docs, "w", encoding="utf-8") as f:
+with open(existing_style2_path, "w", encoding="utf-8") as f:
     f.write(html_style2)
-print(f"Wrote {dest2_docs} ({len(html_style2):,} bytes)")
+print(f"Wrote {existing_style2_path} ({len(html_style2):,} bytes)")
 
-# Mirror to prepared_docs/ui-prototype
-os.makedirs(PREPARED_DOCS_DIR, exist_ok=True)
-dest1_prep = os.path.join(PREPARED_DOCS_DIR, "UI Prototype - Style 1.html")
-dest2_prep = os.path.join(PREPARED_DOCS_DIR, "UI Prototype - Style 2.html")
-
-shutil.copyfile(dest1_docs, dest1_prep)
-shutil.copyfile(dest2_docs, dest2_prep)
-print("Mirrored to prepared_docs/ui-prototype")
-
-# Also copy to root UI Prototype folder
-os.makedirs(ROOT_PROTOTYPE_DIR, exist_ok=True)
-dest_root1 = os.path.join(ROOT_PROTOTYPE_DIR, "ui-prototype.html")
-dest_root2 = os.path.join(ROOT_PROTOTYPE_DIR, "ui-prototype-style2.html")
-shutil.copyfile(dest1_docs, dest_root1)
-shutil.copyfile(dest2_docs, dest_root2)
-print("Copied to root UI Prototype directory")
+# Mirror to the local UI Prototype folder beside the repository, when someone keeps one.
+if os.path.isdir(ROOT_PROTOTYPE_DIR):
+    shutil.copyfile(existing_style1_path, os.path.join(ROOT_PROTOTYPE_DIR, "ui-prototype.html"))
+    shutil.copyfile(existing_style2_path, os.path.join(ROOT_PROTOTYPE_DIR, "ui-prototype-style2.html"))
+    print(f"Mirrored to {ROOT_PROTOTYPE_DIR}")
