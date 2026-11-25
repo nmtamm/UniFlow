@@ -1,5 +1,8 @@
 import os
 from dotenv import load_dotenv
+import logging
+
+logger = logging.getLogger(__name__)
 
 load_dotenv()
 
@@ -17,3 +20,27 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASK_EXTRACTION_INS_FILE_PATH = os.path.join(
     BASE_DIR, "instructions", "task_extraction.md"
 )
+
+GEMINI_MODELS = [
+    "gemini-4-argon",
+    "gemini-4-hydrogen",
+    "gemma-4-31b-it",
+    "gemma-4-26b-a4b-it",
+    "gemini-4-neon",
+    "gemini-4-carbon",
+    "gemini-3.5-flash-lite",
+    "gemini-3.8-flash",
+    "gemini-3.6-flash",
+    "gemini-3.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-nano-banana-2.1",
+]
+
+
+# Get all GEMINI API KEYS from environment variables
+GEMINI_API_KEYS = []
+for i in range(1, 11):
+    model_key = f"GEMINI_API_KEY_{i}"
+    if not os.getenv(model_key):
+        raise ValueError(f"Environment variable {model_key} is not set.")
+    GEMINI_API_KEYS.append(os.getenv(model_key))

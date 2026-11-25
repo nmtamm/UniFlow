@@ -15,6 +15,7 @@ from .database_services import (
     update_task_status_atomic,
     get_user_id,
     get_tasks as get_tasks_service,
+    update_latest_extraction_time,
 )
 from ..schemas.task import TaskResponse, TaskStatusUpdateRequest
 from .discord_services import get_messages as get_discord_messages
@@ -215,6 +216,9 @@ async def auto_extract_task(client: genai.Client, project_id: int):
     # Step 6: Save the extracted tasks to the database
     for task in refined_tasks:
         save_extracted_task(task, project_id)
+
+    # Step 7: Update the latest extraction time for the server in the database
+    update_latest_extraction_time(server_id)
 
     return refined_tasks
 
