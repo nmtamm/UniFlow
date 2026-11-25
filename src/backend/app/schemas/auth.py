@@ -56,3 +56,23 @@ class ResetPasswordResponse(BaseModel):
     """Kết quả phản hồi khi đặt lại mật khẩu thành công."""
 
     message: str
+
+
+class ChangePasswordRequest(BaseModel):
+    """Request payload for changing password of a logged-in user."""
+
+    user_id: int | str
+    current_password: str
+    new_password: str
+
+
+class DeleteAccountRequest(BaseModel):
+    """Request payload for deleting a user account."""
+
+    password: str
+
+
+class AuthSuccessResponse(BaseModel):
+    """Generic success response for change-password and delete-account."""
+
+    success: bool = True
