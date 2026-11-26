@@ -164,17 +164,19 @@ export function ManageTask({
         )}
       </Panel>
 
-      <div className="manage-aside">
-        <TaskFeedbackSection
-          task={task}
-          feedback={feedback}
-          isManager={isManager}
-          user_id={user_id}
-          unavailable={data.feedbackUnavailable}
-          focusFeedbackId={focusFeedbackId}
-          onClose={onClose}
-        />
-      </div>
+      {task.status !== 'done' && (
+        <div className="manage-aside">
+          <TaskFeedbackSection
+            task={task}
+            feedback={feedback}
+            isManager={isManager}
+            user_id={user_id}
+            unavailable={data.feedbackUnavailable}
+            focusFeedbackId={focusFeedbackId}
+            onClose={onClose}
+          />
+        </div>
+      )}
     </div>
   );
 }

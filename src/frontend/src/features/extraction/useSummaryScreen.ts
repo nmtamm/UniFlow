@@ -1,20 +1,14 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
 import { api, queryKeys } from '@/services/api';
-import { summaryApiEnabled } from '@/services/api/summary';
+import { summaryApiEnabled, summaryFailure } from '@/services/api/summary';
 import { setSummaryScript } from '@/services/api/summary.mock';
 import type { Project, SummaryFailure, SummaryReason, SummarySettings } from '@/types';
 import { formatCheckpoint } from './logic';
-import {
-  extractLede,
-  parseSummaryMarkdown,
-  type SummarySection,
-} from './summaryMarkdown';
 import type { ScenarioScript } from './summaryScenarios';
-import { summaryFailure } from '@/services/api/summary';
 
 export interface SummaryScreen {
   /** The project whose chat is summarized, or null when no project is in scope. */
@@ -23,10 +17,8 @@ export interface SummaryScreen {
   /** True against the real backend, false while the contract mock serves the screen. */
   isLive: boolean;
 
-  /** Content to render, parsed from the summary Markdown. */
-  sections: SummarySection[];
-  /** Lede sentence. Empty when the summary gave none. */
-  headline: string;
+  /** Raw Markdown returned by the backend, or null before the first summary exists. */
+  markdown: string | null;
   /** Checkpoint, already formatted for display. Empty before the first summary. */
   latestTime: string;
   model: string | null;
@@ -154,11 +146,6 @@ export function useSummaryScreen(): SummaryScreen {
     }
   }, [projectId]);
 
-  const view = useMemo(
-    () => extractLede(parseSummaryMarkdown(summary?.markdown)),
-    [summary?.markdown],
-  );
-
   const selectScript = (script: ScenarioScript) => {
     setActiveScript(script);
     setFailure(null);
@@ -172,17 +159,18 @@ export function useSummaryScreen(): SummaryScreen {
     summarizeMutation.mutate();
   };
 
+  const markdown = summary?.markdown ?? null;
+
   return {
     project,
     isAll,
     isLive,
-    sections: view.sections,
-    headline: view.headline,
+    markdown,
     latestTime: formatCheckpoint(summary?.latestSummarizationTime),
     model: summary?.model ?? null,
     newMessagesCount: summary?.newMessagesCount ?? 0,
     hasNew: (summary?.newMessagesCount ?? 0) > 0,
-    hasSummary: Boolean(summary?.markdown),
+    hasSummary: Boolean(markdown?.trim()),
     isLoading: enabled && isPending,
     isSummarizing: summarizeMutation.isPending,
     reason: summary?.reason ?? null,

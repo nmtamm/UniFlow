@@ -180,7 +180,7 @@ export function TaskDetailModal({
             </ul>
           </div>
         )}
-        {data && (
+        {data && task.status !== 'done' && (
           <TaskFeedbackSection
             task={data.task}
             feedback={data.feedback}

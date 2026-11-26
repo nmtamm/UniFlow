@@ -88,7 +88,9 @@ describe('Request rework', () => {
           within(await card('Add mobile coverage')).getByRole('button', { name }),
         );
       await user.click(await childAction('Start task'));
+      await user.click(modal('Start this task?').getByRole('button', { name: 'Move to In progress' }));
       await user.click(await childAction('Send to review'));
+      await user.click(modal('Send task to review?').getByRole('button', { name: 'Move to In review' }));
       await user.click(await childAction(/Approve/));
       expect(
         await within(screen.getByRole('region', { name: 'Done column' })).findByText(
@@ -204,7 +206,7 @@ describe('New personal task', () => {
       await user.click(form.getByRole('button', { name: 'Create task' }));
       if (role === 'manager') {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        expect(screen.queryByText('My private checklist')).not.toBeInTheDocument();
+        expect(await card('My private checklist')).toHaveTextContent('Personal');
         await user.selectOptions(screen.getByLabelText('Filter by member'), '7');
       }
       expect(await card('My private checklist')).toHaveTextContent('Personal');
