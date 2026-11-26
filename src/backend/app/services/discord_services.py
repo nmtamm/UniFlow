@@ -24,7 +24,7 @@ from ..utils.config import (
 from .database_services import (
     add_temp_discord_servers,
     get_temp_discord_servers,
-    update_latest_extraction_time,
+
     get_latest_extraction_time,
 )
 
@@ -298,8 +298,7 @@ async def get_messages(server_id: str):
                 )
                 continue
 
-        # update the latest extraction time for the server in the database
-        update_latest_extraction_time(server_id)
+        
         return messages_data
     except Exception as e:
         logging.error(f"Error fetching channels: {e}")

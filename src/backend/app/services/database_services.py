@@ -588,7 +588,7 @@ def update_latest_extraction_time(server_id: str):
         try:
             logger.info(f"Updating latest extraction time for server_id: {server_id}")
             # convert latest_extraction_time to datetime object
-            latest_extraction_time = pd.Timestamp.now()
+            latest_extraction_time = pd.Timestamp.now(tz="UTC")
             cursor = conn.cursor()
             cursor.execute(
                 "UPDATE Project SET latest_extraction_time = ? WHERE server_id = ?",
@@ -851,20 +851,22 @@ def save_extracted_task(task: ExtractedTask, project_id: int):
                         f"Sprint '{task.sprint}' not found for project_id {project_id}"
                     )
                 sprint_id = sprint_row[0]
-
-            # Get the user_id
-            cursor.execute(
-                "SELECT user_id FROM Project_Member WHERE project_id = ? AND messaging_account_id = ?",
-                (project_id, task.user_id),
-            )
-            id_row = cursor.fetchone()
-            if id_row is None:
-                logger.warning(
-                    f"User with messaging_account_id '{task.user_id}' not found in project_id {project_id}. Task will be saved without user assignment."
+            if task.user_id:
+                # Get the user_id
+                cursor.execute(
+                    "SELECT user_id FROM Project_Member WHERE project_id = ? AND messaging_account_id = ?",
+                    (project_id, task.user_id),
                 )
-                user_id = None
+                id_row = cursor.fetchone()
+                if id_row is None:
+                    logger.warning(
+                        f"User with messaging_account_id '{task.user_id}' not found in project_id {project_id}. Task will be saved without user assignment."
+                    )
+                    user_id = None
+                else:
+                    user_id = id_row[0]
             else:
-                user_id = id_row[0]
+                user_id = None
 
             # Keep assigned_time null since it should be set only when the task is accepted by member
             task.assigned_time = None
