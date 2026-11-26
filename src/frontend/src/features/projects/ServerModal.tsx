@@ -1,8 +1,8 @@
 import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useState, useEffect } from 'react';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import { discordServers, addDiscordBot, clearTempDiscordServers } from '@/services/api/projects';
+import { discordServers, addDiscordBot, clearTempDiscordServers, checkProjectExistence } from '@/services/api/projects';
 import type { Server } from '@/types';
 import { useSession } from '@/hooks/useSession';
 
@@ -31,6 +31,7 @@ export function ServerModal({
     const [selectedServer, setSelectedServer] = useState<Server | null>(null);
     const session = useSession();
     const user_id = session?.session?.member.id;
+    const [projectExistence, setProjectExistence] = useState<boolean>(false);
 
     if (!user_id) {
         throw new Error('User ID is not available in session');
@@ -39,6 +40,7 @@ export function ServerModal({
         queryKey: ['discord', 'servers'],
         queryFn: () => discordServers(user_id),
     });
+
     async function handleClose() {
         onClose();
         setSelectedServer(null);
@@ -47,7 +49,49 @@ export function ServerModal({
         }
         await clearTempDiscordServers(user_id);
     }
+    // If selectedServer is not null, check if the project already exists for this server
+    useEffect(() => {
+        if (!selectedServer) {
+            setProjectExistence(false);
+            return;
+        }
 
+        let cancelled = false;
+
+        async function checkExistence() {
+            try {
+                if (!user_id) {
+                    throw new Error('User ID is not available in session');
+                }
+                const exists = await checkProjectExistence(
+                    user_id,
+                    selectedServer!.id
+                );
+
+                if (!cancelled) {
+                    setProjectExistence(exists);
+                }
+            } catch (error) {
+                console.error('Error checking project existence:', error);
+            }
+        }
+
+        checkExistence();
+
+        return () => {
+            cancelled = true;
+        };
+    }, [selectedServer, user_id]);
+
+    async function handleClickButton() {
+        // Check if server already stored in database
+        if (selectedServer) {
+            sessionStorage.setItem('serverName', selectedServer.name ?? 'Unknown Server');
+            sessionStorage.setItem('serverID', selectedServer.id);
+            onSelect?.(selectedServer);
+            addBot(selectedServer.id);
+        }
+    }
     return (
         <Modal
             open
@@ -62,15 +106,8 @@ export function ServerModal({
                     <Button onClick={handleClose}>Cancel</Button>
                     <Button
                         variant="dark"
-                        disabled={!selectedServer}
-                        onClick={() => {
-                            if (selectedServer) {
-                                sessionStorage.setItem('serverName', selectedServer.name ?? 'Unknown Server');
-                                sessionStorage.setItem('serverID', selectedServer.id);
-                                onSelect?.(selectedServer);
-                                addBot(selectedServer.id);
-                            }
-                        }}
+                        disabled={!selectedServer || projectExistence}
+                        onClick={handleClickButton}
                     >
                         Confirm selection →
                     </Button>
@@ -92,7 +129,12 @@ export function ServerModal({
                     No Discord servers found. Make sure you have authorized the application.
                 </div>
             )}
-
+            {projectExistence && (
+                <div className="form-error">
+                    This project already exists for this Discord server. Contact your manager if you need to make changes.
+                </div>
+            )
+            }
             {serversQuery.data && serversQuery.data.length > 0 && (
                 <div className="stack-sm">
                     {serversQuery.data.map((server: Server) => (

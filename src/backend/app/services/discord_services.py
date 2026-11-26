@@ -147,8 +147,6 @@ def add_bot_to_server(server_id: str):
     auth_url = f"{DISCORD_AUTHORIZE_ENDPOINT}?{url_params}"
 
     # 3. Open the link automatically in the user's default browser
-    print("Opening the login page in your browser...")
-    print(f"If the browser does not open, please visit this URL manually: {auth_url}")
     return {"url": auth_url}
 
 
