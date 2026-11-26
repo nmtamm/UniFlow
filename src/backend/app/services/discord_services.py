@@ -279,8 +279,10 @@ async def get_messages(server_id: str):
                                 f.write(response.content)
                             # Upload to Backblaze and get the URL
                             url = backblaze_upload(refined_filename)
-                            backblaze_url = get_backblaze_url(url)
-                            attachments.append(backblaze_url)
+                            # backblaze_url = get_backblaze_url(url)
+
+                            # Currently, only save the file name to the database, when get the Task out, generate the public url
+                            attachments.append(url)
                     messages_data.append(
                         {
                             "message_id": str(message.id),

@@ -27,25 +27,13 @@ interface NotificationResponse {
  * at its default, so every card arrives labelled `assigned`. The wording is what tells them
  * apart, so the client restores the real event from it. See src/database/trigger.sql.
  */
-const EVENT_BY_WORDING: Array<[string, NotificationResponse['event'], 'task' | 'feedback']> = [
-  ['You have new task to confirm', 'assigned', 'task'],
-  ['New feedback from member', 'feedback_received', 'feedback'],
-  ['Manager has recently responded', 'feedback_replied', 'task'],
-  ['has been submitted for review', 'submitted_for_review', 'task'],
-  ['has been marked as done', 'completed', 'task'],
-  ['has been assigned to a new Sprint or Purpose', 'task_updated', 'task'],
-  ['has been summarized', 'project_summary', 'task'],
-];
 
 export function classifyNotification(
   item: NotificationResponse,
 ): Pick<NotificationResponse, 'event' | 'kind'> {
   // A server that already labels its events keeps its own answer.
   if (item.event && item.event !== 'assigned') return { event: item.event, kind: item.kind };
-  const note = item.note ?? '';
-  const match = EVENT_BY_WORDING.find(([wording]) => note.includes(wording));
-  if (!match) return { event: item.event ?? 'assigned', kind: item.kind ?? 'task' };
-  return { event: match[1], kind: match[2] };
+  return { event: item.event ?? 'assigned', kind: item.kind ?? 'task' };
 }
 
 export async function readNotifications(userId: number): Promise<NotificationResponse[]> {

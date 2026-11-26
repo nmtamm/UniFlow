@@ -76,7 +76,7 @@ def extract_task_helper(
             continue
 
     # All models failed
-    logger.error("All Gemini models failed:\n%s", "\n".join(errors))
+    logger.error("All models failed to extract tasks.")
 
     return None
 
@@ -87,40 +87,44 @@ def extract_task(
     sprint: list[str],
     messages: list[Message],
 ):
+    payload = {
+        "sprint": sprint,
+        "purpose": purpose,
+        "messages": [
+            (
+                message.model_dump(mode="json")
+                if isinstance(message, Message)
+                else message
+            )
+            for message in messages
+        ],
+    }
+    tasks = extract_task_helper(client, payload)
+    return tasks
 
-    logger.info("Messages total: %d", len(messages))
+    # result = []
 
-    result = []
+    # batch_size = 200
 
-    batch_size = 200
+    # # Extract 200 messages per time until all messages are processed
+    # for batch_index, i in enumerate(
+    #     range(0, len(messages), batch_size),
+    #     start=1,
+    # ):
+    #     batch_messages = messages[i : i + batch_size]
 
-    # Extract 200 messages per time until all messages are processed
-    for batch_index, i in enumerate(
-        range(0, len(messages), batch_size),
-        start=1,
-    ):
-        batch_messages = messages[i : i + batch_size]
+        
 
-        payload = {
-            "sprint": sprint,
-            "purpose": purpose,
-            "messages": [
-                (
-                    message.model_dump(mode="json")
-                    if isinstance(message, Message)
-                    else message
-                )
-                for message in batch_messages
-            ],
-        }
+        
 
-        tasks = extract_task_helper(client, payload)
+    #     if tasks is None:
+    #         logger.info("No task extracted from batch %d to %d", i, i + 200)
+    #         continue
 
-        if tasks is None:
-            logger.info("No task extracted from batch %d to %d", i, i + 200)
-            continue
+    #     result.extend(tasks.tasks if tasks.tasks else [])
 
-    if not result:
-        logger.error("No tasks extracted from any batch")
-        return None
-    return GeminiResponse(tasks=result, no_task_reason=None)
+    # if not result:
+    #     logger.error("No tasks extracted from any batch")
+    #     return None
+    # logger.info("Extracted %d tasks from all batches", len(result))
+    # return GeminiResponse(tasks=result, no_task_reason=None)

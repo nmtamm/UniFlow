@@ -196,31 +196,47 @@ async def auto_extract_task(client: genai.Client, project_id: int):
     purposes = get_project_purpose_descriptions(project_id)
 
     # Step 5: Call the Gemini API to extract tasks
-    tasks = gemini_extract_task(client, purposes, sprints, messages)
+    batch_size = 200
+    total_tasks = []
+    for batch_index, i in enumerate(
+            range(0, len(messages), batch_size),
+            start=1,
+        ):
+        batch_messages = messages[i: i + batch_size]
 
-    if tasks is None:
-        raise ValueError("Failed to extract tasks from Gemini API.")
+        tasks = gemini_extract_task(client, purposes, sprints, batch_messages)
 
-    if tasks.no_task_reason is not None:
-        logger.info(f"No tasks extracted: {tasks.no_task_reason}")
-        return None
+        if tasks is None:
+            logger.warning(
+                "No tasks extracted from batch %d to %d",
+                i,
+                i + 200,
+            )
+            continue
 
-    refined_tasks = tasks.tasks if tasks.tasks else []
-    if not refined_tasks:
-        raise ValueError("No tasks extracted from Gemini API.")
+        if tasks.no_task_reason is not None:
+            logger.info(f"No tasks extracted: {tasks.no_task_reason}")
+            continue
 
-    project_id = get_project_id(server_id)
-    if project_id is None:
-        raise ValueError(f"Project ID for server {server_id} not found.")
+        refined_tasks = tasks.tasks if tasks.tasks else []
+        if not refined_tasks:
+            logger.info("No tasks extracted from batch %d to %d", i, i + 200)
+            continue
 
-    # Step 6: Save the extracted tasks to the database
-    for task in refined_tasks:
-        save_extracted_task(task, project_id)
+        if project_id is None:
+            raise ValueError(f"Project ID for server {server_id} not found.")
 
-    # Step 7: Update the latest extraction time for the server in the database
+        # Step 6: Save the extracted tasks to the database
+        for task in refined_tasks:
+            save_extracted_task(task, project_id)
+
+        # Step 7: Update total tasks
+        total_tasks.extend(refined_tasks)
+
+    # Step 8: Update the latest extraction time for the server in the database
     update_latest_extraction_time(server_id)
 
-    return refined_tasks
+    return total_tasks
 
 
 def get_tasks(messaging_account_id: str, server_id: str, status=None):
@@ -233,8 +249,11 @@ def get_tasks(messaging_account_id: str, server_id: str, status=None):
                 "You are not associated with any project. Please join a project first."
             )
 
+        # Step 2: Get project ID
+        project_id = get_project_id(server_id)
+
         # Step 2: Get tasks
-        tasks = get_tasks_service(user_id)
+        tasks = get_tasks_service(user_id, project_id)
 
         # Step 3: Send task information to the user
         if tasks:

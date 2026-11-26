@@ -477,9 +477,6 @@ def get_telegram_message(chat_id: int):
                 }
                 for row in cursor.fetchall()
             ]
-            logger.info(
-                f"Telegram messages retrieved successfully for chat_id {chat_id}: {messages}"
-            )
             return messages
         except Exception as e:
             logger.error(
@@ -1802,7 +1799,7 @@ def reply_to_assignment_feedback(
             conn.close()
 
 
-def get_tasks(user_id: int):
+def get_tasks(user_id: int, project_id: int):
     conn = get_db_connection()
 
     if conn:
@@ -1813,9 +1810,9 @@ def get_tasks(user_id: int):
                 """
                 SELECT id, title, description, due_date, status
                 FROM Task
-                WHERE user_id = ?
+                WHERE user_id = ? AND project_id = ?
                 """,
-                (user_id,),
+                (user_id, project_id),
             )
             tasks = []
             # return in dd-mm-yyyy format
