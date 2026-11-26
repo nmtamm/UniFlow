@@ -18,8 +18,20 @@ flowchart LR
     PRJ3["`🌟 server_id`"] ~~~
     PRJ4["platform"] ~~~
     PRJ5["latest_summarization_time"] ~~~
-    PRJ6["latest_summary"]~~~
-    PRJ7["latest_extraction_time"]
+    PRJ6["latest_extraction_time"] ~~~
+    PRJ7["reminder_interval_minutes"] ~~~
+    PRJ8["latest_reminder_time"] ~~~
+    PRJ9["auto_summary_interval_minutes"] ~~~
+    PRJ10["auto_summary_min_messages"] ~~~
+    PRJ11["llm_cooldown_minutes"] ~~~
+    PRJ12["llm_min_messages"]
+    end
+
+    subgraph SUM ["`**Summary**`"]
+    SUM1["`**🔑 id**`"] ~~~
+    SUM2["`*🔗 project_id*`"] ~~~
+    SUM3["checkpoint"] ~~~
+    SUM4["summary"]
     end
 
     subgraph PMB ["`**Project_Member**`"]
@@ -74,16 +86,6 @@ flowchart LR
     NOT4["content"] ~~~ 
     NOT5["date"] ~~~
     NOT6["event"]
-    end
-
-    subgraph REM ["`**Reminder**`"]
-    REM1["`**🔑 id**`"] ~~~
-    REM2["`*🔗 user_id*`"] ~~~
-    REM3["`*🔗 task_id*`"] ~~~
-    REM4["content"] ~~~
-    REM5["date"] ~~~
-    REM6["reason"] ~~~
-    REM7["response"]
     end
 
     subgraph R ["`**Role**`"]
@@ -157,6 +159,7 @@ flowchart LR
     end
 
     %% Relationships / Foreign Keys
+    SUM2 --> PRJ1
     PMB1 --> PRJ1
     PMB2 --> USR1
     PMB4 --> R1
@@ -169,8 +172,6 @@ flowchart LR
     TSK6 --> TSK1
     NOT2 --> PRJ1
     NOT3 --> TSK1
-    REM2 --> USR1
-    REM3 --> TSK1
     NUS1 --> NOT1
     NUS2 --> USR1
     RES3 --> TSK1
