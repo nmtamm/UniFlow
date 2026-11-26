@@ -213,3 +213,14 @@ export async function clearTempTelegramGroups(chat_id: string): Promise<any> {
     return undefined;
   }
 }
+
+export async function checkProjectExistence(user_id: number, server_id: string): Promise<any> {
+  try {
+    const response = await axios.get(`${API_URL}/${user_id}/projects/check-existence`, { params: { server_id: server_id } });
+    console.log('checkProjectExistence response:', response.data);
+    return response.data.exists;
+  } catch (error) {
+    console.error('checkProjectExistence error:', error);
+    return undefined;
+  }
+}

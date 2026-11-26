@@ -73,7 +73,6 @@ def get_notifications_router(user_id: int):
         result = get_notifications(user_id)
         if result is None:
             raise HTTPException(status_code=404, detail="User not found.")
-        logger.info(f"Retrieved notifications for user {user_id}: {result}")
         return {"success": True, "notifications": result}
     except Exception as e:
         logger.error(f"Error retrieving notifications for user {user_id}: {e}")

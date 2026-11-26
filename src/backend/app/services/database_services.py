@@ -39,7 +39,6 @@ def query_username(query: str):
         finally:
             conn.close()
 
-
 def add_project(name: str, server_id: str, platform: str, members: list[ProjectMember]):
     conn = get_db_connection()
 
@@ -123,28 +122,20 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
                 if manager_id is None:
                     raise ValueError("No manager found in the project members.")
 
-                cursor.execute(
-                    "DELETE FROM Temp_Discord_Server where user_id = ?", manager_id
-                )
-                if cursor.rowcount == 0:
+                success = delete_temp_discord_servers(manager_id)
+                if not success:
                     logger.warning(
                         f"No temporary Discord servers found for manager_id {manager_id}. No changes made."
                     )
                     return False
-                conn.commit()
-                logger.info("Temporary Discord servers deleted successfully.")
 
             elif platform == "Telegram":
-                cursor.execute(
-                    "DELETE FROM Temp_Telegram_Group where chat_id = ?", server_id
-                )
-                if cursor.rowcount == 0:
+                success = delete_temp_telegram_groups(server_id)
+                if not success:
                     logger.warning(
                         f"No temporary Telegram groups found for chat_id {server_id}. No changes made."
                     )
                     return False
-                conn.commit()
-                logger.info("Temporary Telegram groups deleted successfully.")
 
             return True
         except Exception as e:
@@ -205,7 +196,6 @@ def get_telegram_chat(payload_token: str):
                 {"id": user_id, "name": user_name, "roles": [role]}
                 for user_id, user_name, role in members
             ]
-            logger.info(f"Retrieved members for chat_id: {chat_id}: {members}")
 
             return {"chat_id": chat_id, "chat_name": rows[0][0], "members": members}
 
@@ -1480,9 +1470,6 @@ def get_notifications(user_id: int):
                 )
 
                 notifications.append(notification)
-            logger.info(
-                f"Notifications retrieved successfully for user_id {user_id}: {notifications}"
-            )
             return notifications
 
         except Exception as e:
@@ -1516,9 +1503,6 @@ def get_manager_id(user_id: int, project_id: int):
                 logger.info(f"No manager found for project_id: {project_id}")
                 return None
             manager_id = row[0]
-            logger.info(
-                f"Manager id retrieved successfully for project_id {project_id}: {manager_id}"
-            )
             return manager_id
         except Exception as e:
             logger.error(
@@ -1886,5 +1870,27 @@ def get_user_id(social_account_id: str, server_id: str):
             logger.error(
                 f"Error retrieving user_id for social_account_id {social_account_id} and server_id {server_id}: {e}"
             )
+        finally:
+            conn.close()
+
+def check_project_existence(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Checking existence of project with server_id: {server_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*) FROM Project WHERE server_id = ?",
+                (server_id,),
+            )
+            count = cursor.fetchone()[0]
+            exists = count > 0
+            logger.info(
+                f"Project existence check for server_id {server_id}: {'exists' if exists else 'does not exist'}"
+            )
+            return exists
+        except Exception as e:
+            logger.error(f"Error checking project existence for server_id {server_id}: {e}")
         finally:
             conn.close()
