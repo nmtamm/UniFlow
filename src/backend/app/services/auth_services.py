@@ -128,7 +128,7 @@ class AuthService:
     def get_connection(self):
         conn = self.db_factory()
         if not conn:
-            raise AuthError(503, "Không thể kết nối cơ sở dữ liệu!")
+            raise AuthError(503, "Unable to connect to the database.")
         return conn
 
     def login(self, data: LoginRequest) -> LoginResponse:
@@ -145,9 +145,9 @@ class AuthService:
             user_row = cursor.fetchone()
 
             if not user_row:
-                raise AuthError(401, "Tài khoản không tồn tại!")
+                raise AuthError(401, "Account does not exist.")
             if not verify_password(cleaned_password, user_row.password):
-                raise AuthError(401, "Tên đăng nhập hoặc mật khẩu không chính xác!")
+                raise AuthError(401, "Incorrect password.")
 
             # Lazy upgrade: nếu mật khẩu cũ trong DB chưa phải dạng hash bcrypt, tự động băm và nâng cấp
             if not user_row.password.startswith(("$2a$", "$2b$", "$2y$")):
@@ -175,13 +175,13 @@ class AuthService:
 
         # Kiểm tra tính hợp lệ cơ bản
         if not cleaned_name:
-            raise AuthError(400, "Tên tài khoản không được để trống!")
+            raise AuthError(400, "Username cannot be empty.")
 
         if not cleaned_full_name:
-            raise AuthError(400, "Họ và tên không được để trống!")
+            raise AuthError(400, "Full name cannot be empty.")
 
         if len(cleaned_password) < 8:
-            raise AuthError(400, "Mật khẩu phải có độ dài ít nhất 8 ký tự!")
+            raise AuthError(400, "Password must be at least 8 characters long.")
 
         conn = self.get_connection()
         try:
@@ -191,7 +191,7 @@ class AuthService:
                 "SELECT [id] FROM [User] WHERE [user_name] = ?", cleaned_name
             )
             if cursor.fetchone():
-                raise AuthError(400, "Tài khoản này đã tồn tại!")
+                raise AuthError(400, "This username is already taken.")
 
             # Băm mật khẩu bằng bcrypt trước khi lưu vào DB
             hashed_pw = hash_password(cleaned_password)
@@ -217,7 +217,7 @@ class AuthService:
             )
             return RegisterResponse(user=new_user)
         except pyodbc.IntegrityError:
-            raise AuthError(400, "Tài khoản này đã tồn tại!")
+            raise AuthError(400, "This username is already taken.")
         finally:
             conn.close()
 
@@ -227,13 +227,13 @@ class AuthService:
         cleaned_full_name = data.full_name.strip()
 
         if not cleaned_full_name:
-            raise AuthError(400, "Họ và tên không được để trống!")
+            raise AuthError(400, "Full name cannot be empty.")
 
         raw_id = user_id[2:] if user_id.startswith("u_") else user_id
         try:
             db_user_id = int(raw_id)
         except ValueError:
-            raise AuthError(400, "user_id không hợp lệ!")
+            raise AuthError(400, "Invalid user_id.")
 
         conn = self.get_connection()
         try:
@@ -244,7 +244,7 @@ class AuthService:
             )
             user_row = cursor.fetchone()
             if not user_row:
-                raise AuthError(404, "Không tìm thấy người dùng!")
+                raise AuthError(404, "User not found.")
 
             cursor.execute(
                 "UPDATE [User] SET [fullname] = ? WHERE [id] = ?",
@@ -266,7 +266,7 @@ class AuthService:
         cleaned_new_password = data.new_password.strip()
 
         if len(cleaned_new_password) < 8:
-            raise AuthError(400, "Mật khẩu mới phải có độ dài ít nhất 8 ký tự!")
+            raise AuthError(400, "New password must be at least 8 characters long.")
 
         conn = self.get_connection()
         try:
@@ -275,7 +275,7 @@ class AuthService:
                 "SELECT [id] FROM [User] WHERE [user_name] = ?", cleaned_username
             )
             if not cursor.fetchone():
-                raise AuthError(404, "Không tìm thấy tài khoản này!")
+                raise AuthError(404, "Account not found.")
 
             # Băm mật khẩu mới bằng bcrypt trước khi lưu
             hashed_new_pw = hash_password(cleaned_new_password)
@@ -288,7 +288,7 @@ class AuthService:
             conn.commit()
 
             return ResetPasswordResponse(
-                message="Đặt lại mật khẩu thành công! Bạn có thể đăng nhập bằng mật khẩu mới."
+                message="Password reset successfully! You can now sign in with your new password."
             )
         finally:
             conn.close()
@@ -298,7 +298,7 @@ class AuthService:
         logger.info(f"Checking if username exists: {cleaned_username}")
 
         if not cleaned_username:
-            raise AuthError(400, "Tên tài khoản không được để trống!")
+            raise AuthError(400, "Username cannot be empty.")
 
         conn = self.get_connection()
         try:
@@ -309,7 +309,7 @@ class AuthService:
             exists = cursor.fetchone() is not None
 
             if not exists:
-                raise AuthError(404, "Không tìm thấy tài khoản này!")
+                raise AuthError(404, "Account not found.")
             return exists
         finally:
             conn.close()

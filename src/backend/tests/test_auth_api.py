@@ -35,7 +35,7 @@ class AuthApiTests(unittest.TestCase):
 
     def test_login_success(self):
         user_info = MemberResponse(
-            id="u_1",
+            id=1,
             name="testuser",
             fullName="Test User",
             initials="TU",
@@ -53,17 +53,17 @@ class AuthApiTests(unittest.TestCase):
         self.assertEqual(data["user"]["fullName"], "Test User")
 
     def test_login_unauthorized(self):
-        self.mock_service.login.side_effect = AuthError(401, "Tài khoản không tồn tại!")
+        self.mock_service.login.side_effect = AuthError(401, "Account does not exist.")
         response = self.client.post(
             "/api/auth/login",
             json={"username": "unknown", "password": "password123"},
         )
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.json()["detail"], "Tài khoản không tồn tại!")
+        self.assertEqual(response.json()["detail"], "Account does not exist.")
 
     def test_register_success(self):
         user_info = MemberResponse(
-            id="u_2",
+            id=2,
             name="newuser",
             fullName="New User",
             initials="NU",
@@ -84,7 +84,7 @@ class AuthApiTests(unittest.TestCase):
 
     def test_update_profile(self):
         user_info = MemberResponse(
-            id="u_1",
+            id=1,
             name="testuser",
             fullName="Updated Name",
             initials="UN",
@@ -101,7 +101,7 @@ class AuthApiTests(unittest.TestCase):
 
     def test_reset_password(self):
         self.mock_service.reset_password.return_value = ResetPasswordResponse(
-            message="Đặt lại mật khẩu thành công!"
+            message="Password reset successfully!"
         )
 
         response = self.client.post(
@@ -109,7 +109,7 @@ class AuthApiTests(unittest.TestCase):
             json={"username": "testuser", "new_password": "newpassword123"},
         )
         self.assertEqual(response.status_code, 200)
-        self.assertIn("thành công", response.json()["message"])
+        self.assertIn("successfully", response.json()["message"])
 
     def test_check_username_exist(self):
         self.mock_service.check_username_exist.return_value = True

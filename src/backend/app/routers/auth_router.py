@@ -49,7 +49,7 @@ def execute(operation):
         logger.exception("Auth operation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Đã xảy ra lỗi trong quá trình xử lý xác thực.",
+            detail="An error occurred while processing authentication.",
         ) from exc
 
 
