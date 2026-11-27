@@ -20,6 +20,7 @@ const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
   'to-do': 'text-ink-secondary',
   'on-going': 'text-primary',
   'in-review': 'text-amber',
+  rework_requested: 'text-red',
   done: 'text-green',
 };
 
@@ -28,6 +29,7 @@ const STATUS_ICONS: Record<TaskStatus, IconName> = {
   'to-do': 'circleDashed',
   'on-going': 'clock',
   'in-review': 'eye',
+  rework_requested: 'rotateCcw',
   done: 'checkCircle2',
 };
 

@@ -1,6 +1,16 @@
 import type { ProjectId } from './project';
 
-export type TaskStatus = 'pending-accept' | 'to-do' | 'on-going' | 'in-review' | 'done';
+/**
+ * `rework_requested` is the status of a parent task while the rework task a manager asked
+ * for is still open. It belongs to the member's reminder window (UC 2.13).
+ */
+export type TaskStatus =
+    | 'pending-accept'
+    | 'to-do'
+    | 'on-going'
+    | 'in-review'
+    | 'rework_requested'
+    | 'done';
 
 export interface Task {
     id: number;

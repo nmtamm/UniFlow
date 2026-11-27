@@ -19,17 +19,15 @@ const HOUR = 60 * 60 * 1000;
 function reminder(overrides: Partial<ReminderResponse> = {}): ReminderResponse {
   const now = Date.now();
   return {
-    id: 1201,
     user_id: 7,
     project_id: 1,
     task_id: 104,
+    audience: 'member',
     content: 'No activity detected on "Review prototype" since it was assigned.',
     reason: 'Inactivity check-in',
-    response: null,
     date: new Date(now).toISOString(),
     attempt: 1,
-    next_reminder_at: null,
-    snoozed_until: null,
+    next_reminder_at: new Date(now + 24 * HOUR).toISOString(),
     delivered_to: ['app', 'discord'],
     ...overrides,
     task: {
@@ -44,6 +42,28 @@ function reminder(overrides: Partial<ReminderResponse> = {}): ReminderResponse {
   };
 }
 
+/** The manager window: a task submitted for review that nobody has looked at. */
+function reviewReminder(overrides: Partial<ReminderResponse> = {}): ReminderResponse {
+  return reminder({
+    audience: 'manager',
+    task_id: 205,
+    content:
+      '"Validate the keyboard flow" has been waiting for your review since it was submitted.',
+    reason: 'Review pending',
+    delivered_to: ['app'],
+    ...overrides,
+    task: {
+      id: 205,
+      title: 'Validate the keyboard flow',
+      description: 'Submitted for review.',
+      status: 'in-review',
+      assigned_time: new Date(Date.now() - 72 * HOUR).toISOString(),
+      due_date: new Date(Date.now() + 12 * HOUR).toISOString(),
+      ...overrides.task,
+    },
+  });
+}
+
 function Harness() {
   useCheckInPrompt();
   return (
@@ -55,13 +75,18 @@ function Harness() {
 }
 
 /**
- * Renders the pieces that carry a check-in, on the real HTTP client with the proactive API on,
+ * Renders the pieces that carry a reminder, on the real HTTP client with the proactive API on,
  * so the test drives the same requests the app makes against the backend.
  */
 function renderCheckIn(
-  options: { role?: 'manager' | 'member'; memberId?: number; reminders?: ReminderResponse[] } = {},
+  options: {
+    role?: 'manager' | 'member';
+    memberId?: number;
+    reminders?: ReminderResponse[];
+    toReview?: ReminderResponse[];
+  } = {},
 ) {
-  const { role = 'member', memberId = 7, reminders = [reminder()] } = options;
+  const { role = 'member', memberId = 7, reminders = [reminder()], toReview = [] } = options;
   vi.stubEnv('VITE_PROACTIVE_API', 'true');
   useSessionStore.getState().setSession({
     role,
@@ -77,10 +102,18 @@ function renderCheckIn(
   useProjectScopeStore.getState().setScope(1);
 
   let pending = [...reminders];
+  const reviewing = [...toReview];
+  let interval = 1440;
   const response = (data: unknown) => Promise.resolve({ data });
-  const get = vi.spyOn(axios, 'get').mockImplementation((url: string) => {
+  const get = vi.spyOn(axios, 'get').mockImplementation((url: string, config?: unknown) => {
     const path = new URL(url).pathname;
-    if (path === `/api/${memberId}/reminders`) return response(pending);
+    const scope = (config as { params?: { scope?: string } } | undefined)?.params?.scope;
+    if (path === `/api/${memberId}/reminders`) {
+      return response(scope === 'team' ? reviewing : pending);
+    }
+    if (path === `/api/${memberId}/projects/1/reminder-settings`) {
+      return response({ interval_minutes: interval, latest_reminder_time: null });
+    }
     if (path === `/api/${memberId}/projects`)
       return response([{ id: 1, name: 'First Project', platform: 'Discord' }]);
     if (path === `/api/${memberId}/notifications`) return response([]);
@@ -96,32 +129,35 @@ function renderCheckIn(
 
   const post = vi.spyOn(axios, 'post').mockImplementation((url: string, body) => {
     const path = new URL(url).pathname;
-    const respondTo = path.match(/^\/api\/reminders\/(\d+)\/respond$/);
+    const respondTo = path.match(/^\/api\/(\d+)\/reminders\/(\d+)\/respond$/);
     if (respondTo) {
-      const id = Number(respondTo[1]);
-      const row = pending.find((item) => item.id === id)!;
+      const taskId = Number(respondTo[2]);
+      const row = pending.find((item) => item.task_id === taskId)!;
       const answer = (body as { response: 'Yes' | 'No' }).response;
       if (answer === 'Yes') {
-        pending = pending.filter((item) => item.id !== id);
+        // A confirmed task leaves the to-do window.
+        pending = pending.filter((item) => item.task_id !== taskId);
         return response({
-          reminder: { ...row, response: 'Yes' },
+          reminder: { ...row, task: { ...row.task, status: 'on-going' } },
           task_status: 'on-going',
         });
       }
-      // "No" is recorded and the scheduler re-sends the prompt.
+      // "No" is recorded for the managers; the next sweep asks again.
       pending = pending.map((item) =>
-        item.id === id ? { ...item, attempt: item.attempt + 1 } : item,
+        item.task_id === taskId ? { ...item, attempt: item.attempt + 1 } : item,
       );
-      return response({ reminder: { ...row, response: 'No' }, task_status: 'to-do' });
-    }
-    const snooze = path.match(/^\/api\/reminders\/(\d+)\/snooze$/);
-    if (snooze) {
-      const id = Number(snooze[1]);
-      const row = pending.find((item) => item.id === id)!;
-      pending = pending.filter((item) => item.id !== id);
-      return response({ ...row, snoozed_until: new Date(Date.now() + 30 * 60_000).toISOString() });
+      return response({ reminder: row, task_status: row.task.status });
     }
     return Promise.reject(new Error(`Unexpected POST ${url}`));
+  });
+
+  const patch = vi.spyOn(axios, 'patch').mockImplementation((url: string, body) => {
+    const path = new URL(url).pathname;
+    if (path === `/api/${memberId}/projects/1/reminder-settings`) {
+      interval = (body as { interval_minutes: number }).interval_minutes;
+      return response({ interval_minutes: interval, latest_reminder_time: null });
+    }
+    return Promise.reject(new Error(`Unexpected PATCH ${url}`));
   });
 
   const view = render(
@@ -135,12 +171,12 @@ function renderCheckIn(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, get, post, pendingNow: () => pending };
+  return { ...view, get, post, patch, pendingNow: () => pending, intervalNow: () => interval };
 }
 
 afterEach(() => vi.restoreAllMocks());
 
-describe('inactivity check-in prompt (UC 2.13)', () => {
+describe('member reminder prompt (UC 2.13)', () => {
   it('opens by itself for the assignee and names the task and how long it has waited', async () => {
     renderCheckIn();
     expect(await screen.findByText('Task activity check-in')).toBeVisible();
@@ -159,7 +195,7 @@ describe('inactivity check-in prompt (UC 2.13)', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Yes' }));
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/reminders\/1201\/respond$/),
+      expect.stringMatching(/\/api\/7\/reminders\/104\/respond$/),
       { response: 'Yes', note: null },
       expect.anything(),
     );
@@ -180,34 +216,31 @@ describe('inactivity check-in prompt (UC 2.13)', () => {
     await waitFor(() => expect(pendingNow()[0].attempt).toBe(2));
   });
 
+  it('is also sent while the task is on-going or sent back for rework', async () => {
+    renderCheckIn({
+      reminders: [
+        reminder({
+          content: '"Finalize the API contract" was sent back for rework.',
+          task: { ...reminder().task, status: 'rework_requested' },
+        }),
+      ],
+    });
+    expect(await screen.findByText('Task activity check-in')).toBeVisible();
+    expect(screen.getByText(/sent back for rework/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Yes' })).toBeVisible();
+  });
+
+  it('tells the member when the reminder comes back instead of offering a snooze', async () => {
+    renderCheckIn();
+    expect(await screen.findByText(/comes back/)).toBeVisible();
+    expect(screen.getByText(/in about 1 day/)).toBeVisible();
+    expect(screen.queryByRole('button', { name: /Snooze/ })).toBeNull();
+  });
+
   it('marks a re-sent reminder so the member can see it is not the first ask', async () => {
     renderCheckIn({ reminders: [reminder({ attempt: 3 })] });
     expect(await screen.findByText('Reminder 3×')).toBeVisible();
     expect(screen.getByText(/previous one went unanswered/)).toBeVisible();
-  });
-
-  it('snoozes without recording an answer', async () => {
-    const { post } = renderCheckIn();
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Snooze 30m' }));
-    expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/reminders\/1201\/snooze$/),
-      { minutes: 30 },
-      expect.anything(),
-    );
-    expect(await screen.findByText(/Snoozed for 30 minutes/)).toBeVisible();
-  });
-
-  it('gives a manager a read-only preview of a member’s reminder', async () => {
-    renderCheckIn({ role: 'manager', reminders: [reminder({ user_id: 8 })] });
-    const user = userEvent.setup();
-    // Someone else's reminder never interrupts the manager; they open the preview themselves.
-    expect(screen.queryByText('Task activity check-in')).toBeNull();
-    await user.click(await screen.findByRole('button', { name: 'Preview check-in prompt' }));
-    expect(await screen.findByRole('button', { name: 'Close preview' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Snooze 30m' })).toBeNull();
-    expect(screen.getByText(/Preview of the prompt/)).toBeVisible();
   });
 
   it('stays quiet when no reminder is waiting', async () => {
@@ -219,5 +252,65 @@ describe('inactivity check-in prompt (UC 2.13)', () => {
   it('counts a waiting reminder on the alerts badge', async () => {
     renderCheckIn();
     expect(await screen.findByLabelText('1 unread')).toBeVisible();
+  });
+});
+
+describe('manager review reminder (UC 2.13)', () => {
+  it('reminds the manager about a task waiting for review, with no Yes/No', async () => {
+    renderCheckIn({ role: 'manager', reminders: [], toReview: [reviewReminder()] });
+    const user = userEvent.setup();
+    // A review reminder never interrupts: the manager opens it themselves.
+    expect(screen.queryByText('Task waiting for your review')).toBeNull();
+    expect(await screen.findByText(/has been waiting for your review/)).toBeVisible();
+
+    await user.click(await screen.findByRole('button', { name: 'Open review reminder' }));
+    expect(await screen.findByText('Task waiting for your review')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Review task' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'No' })).toBeNull();
+  });
+
+  it('still asks the manager about their own assigned task', async () => {
+    renderCheckIn({ role: 'manager', reminders: [reminder()], toReview: [reviewReminder()] });
+    expect(await screen.findByText('Task activity check-in')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Yes' })).toBeVisible();
+  });
+
+  it('lets the manager set a minute-accurate cadence, no lower than 30 minutes', async () => {
+    const { patch, intervalNow } = renderCheckIn({
+      role: 'manager',
+      reminders: [],
+      toReview: [reviewReminder()],
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Reminder cadence' }));
+
+    const input = await screen.findByLabelText('Time between two reminders');
+    expect(input).toHaveValue(1440);
+    expect(screen.getByText(/1440 minutes · 1 day \(the default\)/)).toBeVisible();
+
+    await user.clear(input);
+    await user.type(input, '29');
+    expect(await screen.findByText(/between 30 and 43200/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save cadence' })).toBeDisabled();
+
+    await user.clear(input);
+    await user.type(input, '91');
+    expect(await screen.findByText('91 minutes · 1 hour 31 min')).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Save cadence' }));
+    await waitFor(() => expect(intervalNow()).toBe(91));
+    expect(patch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/reminder-settings$/),
+      { interval_minutes: 91 },
+      expect.anything(),
+    );
+  });
+
+  it('says so when nothing is waiting on the manager at all', async () => {
+    renderCheckIn({ role: 'manager', reminders: [], toReview: [] });
+    expect(
+      await screen.findByText('Nothing is waiting on you: no unconfirmed task, no task to review.'),
+    ).toBeVisible();
+    expect(screen.getByRole('button', { name: 'No reminders waiting' })).toBeDisabled();
   });
 });

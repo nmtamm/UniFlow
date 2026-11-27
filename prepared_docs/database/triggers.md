@@ -35,7 +35,7 @@ flowchart TD
     subgraph TriggerActions["Automated Trigger Side-Effects"]
         A1["trg_Task_SetCompleteTime<br/>Auto stamp complete_time (BR-2)"]
         A2["trg_Task_NotifyAssignee<br/>Create Notification & Notification_User (BR-3)"]
-        A3["trg_Task_GestureTracking<br/>Create Reminder prompt on idle (BR-1)"]
+        A3["trg_Task_GestureTracking<br/>Notify whoever the task waits on, on the project cadence (BR-1)"]
         A4["trg_Task_PreventCycle<br/>Validate Hierarchy (BR-4)"]
     end
 
@@ -131,8 +131,10 @@ flowchart TD
 * **Type**: `AFTER INSERT, UPDATE`
 * **Supported Rule**: Feature 6 (*Gesture Tracking & Inactivity Nudges*) — prompts when assigned tasks show no progress.
 * **Objective**:
-  - When a task is newly assigned or reassigned to a team member in `'to-do'` state, initialize a `[Reminder]` entry (`response = NULL`, `reason = 'Inactivity check-in'`) to track member responsiveness.
-  - When the assignee submits a response (e.g., `'Yes'`, `'No'`), link the response directly back to the task's state.
+  - A reminder is **derived, not stored**: the `[Reminder]` table is dropped, and the cadence lives on `[Project].reminder_interval_minutes` (default `1440`, floor `30`) plus `[Project].latest_reminder_time`. See [Proactive Notification API Contract](../api-contract/proactive-notification-api-contract.md).
+  - Two windows, neither of which looks at the due date: the **assignee** is reminded while the task is `'to-do'`, `'on-going'` or `'rework_requested'`; a **manager** of the project is reminded while it is `'in-review'`.
+  - Each sweep writes `[Notification]` + `[Notification_User]` rows (`event` `'reminder'` / `'reminder_resent'`) and moves `latest_reminder_time` forward, so the notification tables carry the history the dropped table used to.
+  - An assignee's `'Yes'` promotes `'to-do' -> 'on-going'`; a `'No'` is recorded as member feedback on the task and leaves the status alone.
 
 ---
 

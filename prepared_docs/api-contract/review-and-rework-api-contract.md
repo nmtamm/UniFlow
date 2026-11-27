@@ -154,7 +154,11 @@ Giữ nguyên các field trong [Manual Task Assignment API Contract](manual-task
 ## 3. Lưu ý về trạng thái & luồng sau khi tạo Rework task
 
 - **Trạng thái khởi tạo**: Rework task bắt đầu ở **`to-do`** (assignee không cần bấm Accept ở `pending-accept`, có thể bắt tay làm và chuyển `to-do → on-going → in-review` hoặc gửi Feedback như bình thường).
-- **Khóa task cha**: Trong thời gian rework task chưa `done`, task cha vẫn giữ nguyên ở cột **`in-review`**, không cho Manager bấm Approve hoặc tạo thêm rework task thứ 2 cho cùng task cha đó. Sau khi rework task chuyển sang `done`, task cha vẫn ở `in-review` để Manager nhập `review` cuối cùng và duyệt hoàn tất.
+- **Khóa task cha**: Trong thời gian rework task chưa `done`, task cha chuyển sang status **`rework_requested`** (xem bên dưới), không cho Manager bấm Approve hoặc tạo thêm rework task thứ 2 cho cùng task cha đó. Sau khi rework task chuyển sang `done`, task cha quay lại `in-review` để Manager nhập `review` cuối cùng và duyệt hoàn tất.
+- **Status `rework_requested`** (thêm bởi [Proactive Notification](proactive-notification-api-contract.md)): là status của task **cha** trong lúc rework task còn mở, và thuộc cửa sổ nhắc của **member**. Yêu cầu database:
+  - `CK_Task_Status` phải nhận thêm `'rework_requested'`; trước khi constraint được mở rộng thì **không ai ghi được** status này, nên luồng rework vẫn chạy theo cách cũ (task cha giữ `in-review`).
+  - Trong `trg_Task_EnforceStatusProgression`, cho `rework_requested` **cùng bậc 4 với `in-review`** ở cả hai khối `CASE`, để `in-review ⇄ rework_requested` không bị coi là lùi status.
+  - Nhắc việc: task cha ở `rework_requested` **không** sinh reminder riêng khi rework task của nó còn mở — một việc chỉ nhắc một lần.
 - **Tương thích với endpoint cũ `POST /api/tasks/{task_id}/rework`**:
   - Theo luồng UI mới, frontend không còn dùng `ReworkModal` tối giản (`feedback`, `due_date`) nữa mà dùng `NewTaskModal` (chế độ `Create a rework task`) gọi `POST /api/projects/{project_id}/tasks`.
   - Nếu backend chưa bỏ hoặc muốn giữ `POST /api/tasks/{task_id}/rework`, cần thống nhất chọn `POST /api/projects/{project_id}/tasks` làm endpoint chính để hỗ trợ đầy đủ việc chọn lại `assignee`, `purpose`, `sprint`, `due_date`, `resources` và `files`.

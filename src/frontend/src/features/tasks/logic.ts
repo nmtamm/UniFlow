@@ -48,6 +48,8 @@ const nextStatus: Partial<Record<TaskStatus, TaskStatus>> = {
   'to-do': 'on-going',
   'on-going': 'in-review',
   'in-review': 'done',
+  // A task sent back for rework goes to review again once the member resubmits it.
+  rework_requested: 'in-review',
 };
 
 export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {

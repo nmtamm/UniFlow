@@ -1,61 +1,98 @@
 # Proactive Notification REST API
 
-Implements the HTTP portion of use case 2.13 *Proactive Notification*: the system
-tracks assigned `to-do` tasks, sends a reminder when the requested response time
-passes without activity, records the assignee's answer, and moves the task from
-`to-do` to `on-going` once they confirm.
+Implements the HTTP portion of use case 2.13 *Proactive Notification*: the system keeps
+nudging whoever a task is currently waiting on, on a cadence the project's manager sets,
+until the task leaves that person's hands.
 
-Out of scope for this contract: the scheduler that decides *when* a reminder is
-due, the SQL trigger that opens a `[Reminder]` row on assignment, and the bot
-delivery to Discord / Telegram. Those produce and deliver the rows this API
-reads; the frontend only consumes what is already stored.
+Two reminder windows, and **neither looks at the due date** — a task is reminded about
+because of *who it is waiting on*, not because it is late:
+
+| Audience | Reminded while the task is | Stops when the task reaches |
+| --- | --- | --- |
+| `member` (the assignee) | `to-do`, `on-going`, `rework_requested` | `in-review` |
+| `manager` (of the task's project) | `in-review` | `done` |
+
+## A reminder is derived, not stored
+
+The `[Reminder]` table is **gone**. A reminder is no longer a row: it is computed from the
+task's status plus two columns on `[Project]`.
+
+| Was | Now |
+| --- | --- |
+| `[Reminder].id` | No such id. A reminder is keyed by `task_id` + `audience` |
+| `[Reminder].response` | Nowhere to store it. `Yes` promotes the task; `No` records a block note |
+| One row per send, per attempt | One pending reminder per task per audience |
+| Snooze one reminder | Impossible: the reminder clock is per **project**, not per task |
+
+```sql
+-- [Project]
+[reminder_interval_minutes] INT NOT NULL DEFAULT 1440   -- 1 day
+[latest_reminder_time]      DATETIME NULL               -- when this project last swept
+```
+
+Out of scope for this contract: the scheduler that performs the sweep and the bot delivery
+to Discord / Telegram. See *Database and scheduler work* at the end.
 
 ## Endpoints
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/api/{user_id}/reminders` | List reminders still awaiting an answer. |
-| POST | `/api/reminders/{reminder_id}/respond` | Record `Yes` / `No` in `[Reminder].response`. |
-| POST | `/api/reminders/{reminder_id}/snooze` | Postpone the next reminder without recording an answer. |
+| GET | `/api/{user_id}/reminders` | List the reminders currently aimed at this user. |
+| POST | `/api/{user_id}/reminders/{task_id}/respond` | Record the assignee's `Yes` / `No`. |
+| GET | `/api/{user_id}/projects/{project_id}/reminder-settings` | Read the project's reminder cadence. |
+| PATCH | `/api/{user_id}/projects/{project_id}/reminder-settings` | Change it. Manager only. |
 
-`user_id` and `reminder_id` are the positive integer primary keys in `[User]` and
-`[Reminder]`. A missing user or reminder returns `404`.
+`user_id`, `project_id` and `task_id` are positive integer primary keys. A missing user,
+project or task returns `404`.
 
 ### GET `/api/{user_id}/reminders`
 
 | Query | Default | Meaning |
 | --- | --- | --- |
 | `project_id` | all projects | Restrict to one project, matching the frontend's project scope. |
-| `scope` | `self` | `self` returns the user's own reminders. `scope=team` returns the pending reminders of members in the projects this user manages, for the manager's read-only monitor. |
+| `scope` | `self` | `self` returns the reminders for tasks assigned to this user. `scope=team` returns the reminders aimed at this user **as a manager**: the tasks sitting in `in-review` in the projects they manage. |
 
-Returns a JSON array, newest first. Only rows with `response IS NULL` and no
-active snooze are returned; answered reminders are history and are not listed.
-A manager asking for `scope=team` in a project they do not manage gets `403`.
+Returns a JSON array, newest-assigned first. A user asking for `scope=team` in a project
+they do not manage gets `403`.
 
-### POST `/api/reminders/{reminder_id}/respond`
+`scope=self` skips a task in `rework_requested` that already has an open rework child in
+the same list, so one piece of work produces one reminder rather than two (the parent and
+its rework task are assigned to the same member).
+
+### POST `/api/{user_id}/reminders/{task_id}/respond`
 
 ```json
 {"response": "Yes", "note": null}
 ```
 
-`response` is `"Yes"` or `"No"` — the only values `CK_Reminder_Response` allows.
-`note` is optional free text (the frontend sends the member's "I'm blocked"
-explanation). Any other value, unknown fields, or malformed JSON return `422`.
+Only the **assignee** answers. `response` is `"Yes"` or `"No"`; `note` is optional free
+text (the member's "I'm blocked" explanation). Any other value, unknown fields, or
+malformed JSON return `422`.
 
-`"Yes"` means the member confirms they are working on it: the server writes the
-response and promotes the task `to-do` → `on-going` in the same transaction.
-`"No"` records the answer and leaves the task alone; the scheduler then re-sends
-a reminder (use case alternative flow 2).
+- `"Yes"` — the member confirms they are working on it: the task is promoted
+  `to-do` → `on-going`. From `on-going` or `rework_requested` there is nothing to promote,
+  and the answer still returns `200` with the task's real status.
+- `"No"` — the task is left alone and the block note is recorded for the project's
+  managers. The next sweep reminds again.
 
-### POST `/api/reminders/{reminder_id}/snooze`
+A **manager** reminder cannot be answered here and returns `403`: a manager clears it by
+reviewing the task, which needs the `review` text that
+[Review & Rework](review-and-rework-api-contract.md) requires on `in-review → done`.
+
+### GET / PATCH `/api/{user_id}/projects/{project_id}/reminder-settings`
 
 ```json
-{"minutes": 30}
+{"interval_minutes": 1440, "latest_reminder_time": "2026-11-27T02:00:00Z"}
 ```
 
-`minutes` is optional and defaults to `30`; allowed range is `5`–`1440`.
-Snoozing does **not** write `response`, so the reminder stays open and is
-excluded from `GET /reminders` until `snoozed_until` passes.
+`PATCH` takes `{"interval_minutes": 90}` and returns the same object.
+
+| Field | Notes |
+| --- | --- |
+| `interval_minutes` | Minutes between two reminders for this project. Whole minutes, so the cadence is minute-accurate. **Minimum 30**, maximum 43200 (30 days). Defaults to **1440 (1 day)**. Outside the range → `422`. |
+| `latest_reminder_time` | UTC moment of the project's last sweep, or `null` when it has never been reminded. Read-only. |
+
+`PATCH` by a non-manager of that project returns `403`.
 
 ## Response
 
@@ -63,17 +100,15 @@ excluded from `GET /reminders` until `snoozed_until` passes.
 
 ```json
 {
-  "id": 12,
   "user_id": 7,
   "project_id": 1,
   "task_id": 104,
+  "audience": "member",
   "content": "No activity detected on \"Review prototype\" since it was assigned.",
   "reason": "Inactivity check-in",
-  "response": null,
   "date": "2026-11-23T09:00:00Z",
   "attempt": 2,
-  "next_reminder_at": "2026-11-23T11:00:00Z",
-  "snoozed_until": null,
+  "next_reminder_at": "2026-11-24T09:00:00Z",
   "delivered_to": ["app", "discord"],
   "task": {
     "id": 104,
@@ -88,102 +123,121 @@ excluded from `GET /reminders` until `snoozed_until` passes.
 
 | Field | Notes |
 | --- | --- |
-| `content`, `reason`, `response`, `date` | The `[Reminder]` columns as stored. `date` is the moment this reminder was last sent. |
-| `attempt` | How many times this reminder has been sent for the task. `1` is the first prompt; `>= 1 + 1` means it was re-sent after a missed or negative answer (alternative flows 1 and 2). |
-| `next_reminder_at` | When the scheduler will send the next one, or `null` when none is planned. |
-| `snoozed_until` | Set by the snooze endpoint; `null` otherwise. |
-| `delivered_to` | Where this reminder was sent: any of `"app"`, `"discord"`, `"telegram"`. Lets the UI tell the member the bot already pinged them. |
+| `audience` | `"member"` or `"manager"` — which window produced this reminder, and therefore who may answer it. |
+| `content`, `reason` | The reminder's message, composed by the server. |
+| `date` | When this reminder was last sent, or the task's `assigned_time` when no sweep has happened yet. |
+| `attempt` | How many times it has been sent. `1` is the first prompt; `> 1` means it was re-sent. |
+| `next_reminder_at` | `(latest_reminder_time ?? now) + interval_minutes`. |
+| `delivered_to` | Where it was sent: any of `"app"`, `"discord"`, `"telegram"`. Lets the UI tell the member the bot already pinged them. |
 | `task` | Enough of the task to render the prompt without a second request. `due_date` keeps its stored offset; the other timestamps are UTC. |
 
-`GET` returns an array of these. `POST /snooze` returns the single updated
-reminder. `POST /respond` returns:
+`POST /respond` returns:
 
 ```json
 {
-  "reminder": { "...": "the updated reminder, with response filled in" },
+  "reminder": { "...": "the same reminder, with the task's status refreshed" },
   "task_status": "on-going"
 }
 ```
 
-`task_status` is the task's status after the call, so the client never has to
-guess whether the promotion happened.
+`task_status` is the task's status after the call, so the client never has to guess whether
+the promotion happened.
+
+### Derived while the `[Project]` columns are missing
+
+`attempt` and `delivered_to` have no storage at all until the scheduler exists; the service
+answers `1` and `["app"]`. `interval_minutes` and `latest_reminder_time` are held in process
+until the two columns ship. A value the repository does supply always wins, so adding the
+columns needs no service change.
 
 ## Errors
 
-Errors use FastAPI's `{"detail": "..."}` structure, except `422` validation
-errors, whose `detail` is an array.
+Errors use FastAPI's `{"detail": "..."}` structure, except `422` validation errors, whose
+`detail` is an array.
 
 | Status | Meaning |
 | --- | --- |
-| 403 | The caller may not read or answer this reminder (not the assignee, or not a manager of that project). |
-| 404 | User or reminder does not exist. |
-| 409 | The reminder was already answered — for example the member replied through the Discord or Telegram bot first. The client should refetch and close its prompt. |
-| 422 | Invalid request body or path parameter. |
-| 503 | Database unavailable. |
+| 403 | Not the assignee; not a manager of that project; or a manager reminder sent to `/respond`. |
+| 404 | User, project or task does not exist. |
+| 409 | The task already moved on — for example the member replied through the Discord or Telegram bot first. The client should refetch and close its prompt. |
+| 422 | Invalid request body or path parameter, including `interval_minutes` below 30. |
+| 502 | Invalid reminder integration result. |
+| 503 | Reminder repository is not implemented or unavailable. |
 | 500 | Unexpected internal failure; internal details are not returned. |
 
-A `Yes` that cannot promote the task (the task is no longer `to-do`, or the
-status-progression trigger rejects the move) still records the response and
-returns `200` with the task's actual `task_status`. Reminders are never deleted
-by this API; answering one is what takes it out of the pending list.
+## Task status vocabulary
+
+This use case adds `rework_requested` to
+`pending-accept` → `to-do` → `on-going` → `in-review` → `done`. It is the status of a
+**parent** task while the rework task a manager asked for is still open, and it belongs to
+the member's reminder window.
 
 ## Inbox integration
 
-Reminders also surface as cards on the Notifications screen, which reads the
-existing `GET /api/{user_id}/notifications`. That payload gains two values and
-one field:
-
-| Field | Change |
-| --- | --- |
-| `event` | Also accepts `"reminder"` (first prompt) and `"reminder_resent"` (any later one). |
-| `reminder_id` | The `[Reminder].id` the card refers to, or `null` for non-reminder cards. |
-
-This needs the `CK_Notification_Event` check constraint in
-`src/database/schema.sql` widened from `('assigned', 'resent', 'feedback_rejected')`
-to include the two reminder events. Until that ships, reminders appear only in
-the check-in prompt and the sidebar monitor, not in the inbox list.
+Reminders also surface as cards on the Notifications screen, which reads the existing
+`GET /api/{user_id}/notifications`. That payload's `event` gains `"reminder"` (first
+prompt), `"reminder_resent"` (any later one) and `"rework_requested"`. The card points at a
+task through the `task_id` `[Notification]` already has — no `reminder_id` column is needed,
+and `[Notification]` + `[Notification_User]` is where a sweep's history and per-recipient
+read state live now that `[Reminder]` is gone.
 
 ## Implementation status
 
 The routes, request validation and use-case rules live in
 `src/backend/app/routers/reminder_router.py`, `app/services/reminder_services.py` and
-`app/schemas/reminder.py`, covered by `src/backend/tests/test_reminder_api.py`.
+`app/schemas/reminder.py`, covered by `src/backend/tests/test_reminder_api.py`. The project
+cadence routes live in `app/routers/project_router.py`.
 
-Persistence is **not** implemented. `get_reminder_service()` in the router returns a
-service with no backend, so all three routes answer `503 "Reminder service is not
-connected."` until a repository is wired into that one function. The SQL that repository
-must perform is documented method by method on the `ReminderBackend` protocol in
-`app/services/reminder_services.py`.
-
-`[Reminder]` has no column for `project_id`, `attempt`, `next_reminder_at`,
-`snoozed_until` or `delivered_to`, and none for the member's `note`. Until the database
-task adds them the service derives these values: `attempt` defaults to `1`,
-`next_reminder_at` to `null` (and to `now + 2h` after a `No`), `delivered_to` to
-`["app"]`, and `project_id` comes from the joined task. A value the repository does
-supply always wins, so adding the columns needs no service change. Snoozes are held in
-process memory (`SnoozeRegistry`) and are lost on restart — the one piece of behavior
-that genuinely needs the column.
+Persistence is **not** implemented. `get_reminder_service()` in the router returns a service
+with no backend, so the routes answer `503` until a repository is wired into that one
+function. The SQL that repository must perform is documented method by method on the
+`ReminderBackend` protocol in `app/services/reminder_services.py`.
 
 For manual testing before the database work lands, setting `REMINDER_DEMO_DATA=true` in
-`src/backend/.env` makes the same router and service run on in-memory demo reminders
-(`app/services/reminder_fixtures.py`, whose module docstring covers the setup) instead of
-answering 503. Reminders are seeded per signed-in user and per project in scope, so any
-account works. Answers and snoozes live in the process, reset on restart, and never reach
-the database; remove the flag once the repository exists.
+`src/backend/.env` makes the same router and service run on in-memory demo data
+(`app/services/reminder_fixtures.py`) instead of answering 503. Reminders are seeded per
+signed-in user and per project in scope, so any account works. Answers and cadence changes
+live in the process, reset on restart, and never reach the database; remove the flag once
+the repository exists.
 
-The inbox integration above is likewise unimplemented, as it needs the widened
-`CK_Notification_Event` and a `[Notification].reminder_id` column.
+## Database and scheduler work
+
+Owned by the database task; **not** performed by the backend change above.
+
+```sql
+ALTER TABLE [Project] ADD
+    [reminder_interval_minutes] INT NOT NULL DEFAULT 1440,
+    [latest_reminder_time] DATETIME NULL;
+ALTER TABLE [Project] ADD CONSTRAINT [CK_Project_ReminderInterval]
+    CHECK ([reminder_interval_minutes] BETWEEN 30 AND 43200);
+```
+
+1. `CK_Task_Status` must accept `'rework_requested'`. Until it does, **nobody can write that
+   status**; the API only reads and returns it.
+2. `CK_Notification_Event` must accept `'reminder'`, `'reminder_resent'` and
+   `'rework_requested'`.
+3. `DROP TABLE [Reminder]` (drop `FK_Reminder_User` and `FK_Reminder_Task` first) and clean
+   its references out of `src/database/clean_db.py`, `seed_db.py`, `test_suite.py` and
+   `mock_data.sql`.
+4. `trg_Task_EnforceStatusProgression` ranks statuses numerically to forbid regression. Give
+   `rework_requested` the **same rank 4 as `in-review`** in both `CASE` blocks: then
+   `in-review ⇄ rework_requested` is not a regression in either direction, `done` stays 5,
+   and no special-case whitelist is needed.
+5. The sweep, once per project whose `latest_reminder_time` is older than its interval:
+   insert `[Notification]` + `[Notification_User]` rows for both windows above, then set
+   `latest_reminder_time = GETDATE()`. Consequence of a per-project clock: **every due task
+   in a project is reminded in the same sweep** — there is no per-member or per-task cadence.
 
 ## Frontend flag
 
 The web client calls this API only when `VITE_PROACTIVE_API=true`
-(`src/frontend/.env`). While the flag is off it runs an in-memory mock that
-answers these exact shapes, including the `409` case, so enabling the flag
-changes no UI code.
+(`src/frontend/.env.local`). While the flag is off it runs an in-memory mock that answers
+these exact shapes, including the `403` and `409` cases, so enabling the flag changes no UI
+code.
 
 ## Authorization
 
-The current login API issues no verified session token. These routes follow the
-existing backend's access model; real membership and manager checks depend on
-the separate authentication integration. They must not treat a client-supplied
-user ID as proof of authorization.
+The current login API issues no verified session token. These routes follow the existing
+backend's access model; real membership and manager checks depend on the separate
+authentication integration. They must not treat a client-supplied user ID as proof of
+authorization.

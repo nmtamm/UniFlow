@@ -1,6 +1,6 @@
 """HTTP routes for Proactive Notification (UC 2.13).
 
-Follows docs/api-contract/proactive-notification-api-contract.md.
+Follows prepared_docs/api-contract/proactive-notification-api-contract.md.
 """
 
 import logging
@@ -8,7 +8,13 @@ from typing import Annotated, Literal, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
-from ..schemas.reminder import ReminderRead, RespondRequest, RespondResult, SnoozeRequest
+from ..schemas.reminder import (
+    ReminderRead,
+    ReminderSettings,
+    ReminderSettingsUpdate,
+    RespondRequest,
+    RespondResult,
+)
 from ..services.reminder_fixtures import demo_backend, demo_enabled
 from ..services.reminder_services import ReminderError, ReminderService
 
@@ -26,7 +32,7 @@ def get_reminder_service() -> ReminderService:
     No repository exists yet, so every route answers 503. The persistence contract the
     repository has to satisfy is ReminderBackend in app/services/reminder_services.py.
 
-    With REMINDER_DEMO_DATA=true the routes run on in-memory demo reminders instead, for
+    With REMINDER_DEMO_DATA=true the routes run on in-memory demo data instead, for
     manual testing without a database. See app/services/reminder_fixtures.py.
     """
     if demo_enabled():
@@ -48,9 +54,9 @@ def execute(operation):
 
 
 ERRORS = {
-    403: {"description": "Not the assignee, or not a manager of that project"},
-    404: {"description": "User or reminder does not exist"},
-    409: {"description": "The reminder was already answered, e.g. through a chat bot"},
+    403: {"description": "Not the assignee, not a manager, or a manager's own reminder"},
+    404: {"description": "User, project or task does not exist"},
+    409: {"description": "The task already moved on, e.g. through a chat bot"},
     422: {"description": "Invalid request body or path parameter"},
     502: {"description": "Invalid reminder integration result"},
     503: {"description": "Reminder repository is not implemented or unavailable"},
@@ -68,25 +74,48 @@ def list_reminders(
     project_id: Optional[QueryId] = None,
     scope: Scope = "self",
 ):
-    """List the reminders still awaiting an answer, newest first."""
+    """List the reminders aimed at this user, newest-assigned first.
+
+    scope='self' is the member window (to-do / on-going / rework_requested); scope='team'
+    is the manager window (in-review) over the projects they manage.
+    """
     return execute(lambda: service.list_pending(user_id, project_id, scope))
 
 
 @router.post(
-    "/reminders/{reminder_id}/respond",
+    "/{user_id}/reminders/{task_id}/respond",
     response_model=RespondResult,
     responses=ERRORS,
 )
-def respond_to_reminder(reminder_id: PathId, request: RespondRequest, service: Service):
-    """Record Yes/No; a Yes also promotes the task to-do -> on-going."""
-    return execute(lambda: service.respond(reminder_id, request))
+def respond_to_reminder(
+    user_id: PathId, task_id: PathId, request: RespondRequest, service: Service
+):
+    """Record the assignee's Yes/No; a Yes also promotes the task to-do -> on-going."""
+    return execute(lambda: service.respond(user_id, task_id, request))
 
 
-@router.post(
-    "/reminders/{reminder_id}/snooze",
-    response_model=ReminderRead,
+@router.get(
+    "/{user_id}/projects/{project_id}/reminder-settings",
+    response_model=ReminderSettings,
     responses=ERRORS,
 )
-def snooze_reminder(reminder_id: PathId, request: SnoozeRequest, service: Service):
-    """Postpone the next reminder without recording an answer."""
-    return execute(lambda: service.snooze(reminder_id, request.minutes))
+def get_reminder_settings(user_id: PathId, project_id: PathId, service: Service):
+    """Read the project's reminder cadence. Managers only."""
+    return execute(lambda: service.get_settings(user_id, project_id))
+
+
+@router.patch(
+    "/{user_id}/projects/{project_id}/reminder-settings",
+    response_model=ReminderSettings,
+    responses=ERRORS,
+)
+def update_reminder_settings(
+    user_id: PathId,
+    project_id: PathId,
+    request: ReminderSettingsUpdate,
+    service: Service,
+):
+    """Change the cadence. Whole minutes, at least 30; the schema rejects anything else."""
+    return execute(
+        lambda: service.update_settings(user_id, project_id, request.interval_minutes)
+    )

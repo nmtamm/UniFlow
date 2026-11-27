@@ -5,6 +5,7 @@ export const TASK_STATUSES: TaskStatus[] = [
   'to-do',
   'on-going',
   'in-review',
+  'rework_requested',
   'done',
 ];
 
@@ -13,6 +14,7 @@ export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   "to-do": 'To do',
   "on-going": 'In progress',
   "in-review": 'In review',
+  rework_requested: 'Rework',
   done: 'Done',
 };
 
@@ -21,6 +23,7 @@ export const TASK_STATUS_TONE: Record<TaskStatus, Tone> = {
   "to-do": 'ghost',
   "on-going": 'klein',
   "in-review": 'amber',
+  rework_requested: 'red',
   done: 'green',
 };
 
@@ -43,6 +46,7 @@ export function countByStatus(tasks: Task[]): Record<TaskStatus, number> {
     "to-do": 0,
     "on-going": 0,
     "in-review": 0,
+    rework_requested: 0,
     done: 0,
   };
   for (const task of tasks) counts[task.status] += 1;

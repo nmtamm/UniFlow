@@ -18,6 +18,9 @@ export const queryKeys = {
   taskDetail: (taskId: number) => ['inbox', 'task', taskId] as const,
   /** Pending inactivity reminders (UC 2.13). */
   checkIn: ['notifications', 'check-in'] as const,
+  /** One project's reminder cadence (UC 2.13). */
+  reminderSettings: (projectId: number) =>
+    ['notifications', 'reminder-settings', projectId] as const,
   snapshots: ['reports', 'snapshots'] as const,
   salaryProfiles: ['reports', 'salary-profiles'] as const,
   purposes: (projectId: number) => ['projects', 'purposes', projectId] as const,

@@ -34,6 +34,10 @@ function StatusTiles({ tasks, mine }: { tasks: Task[]; mine?: boolean }) {
       <StatTile value={c['to-do']} label={`${p}To do`} tone="muted" />
       <StatTile value={c['on-going']} label={`${p}In progress`} tone="klein" />
       <StatTile value={c['in-review']} label={`${p}In review`} tone="amber" />
+      {/* Only worth a tile when a manager has actually sent something back. */}
+      {c.rework_requested > 0 && (
+        <StatTile value={c.rework_requested} label={`${p}Rework`} tone="red" />
+      )}
       <StatTile value={c.done} label={`${p}Done`} tone="green" />
     </div>
   );

@@ -300,6 +300,13 @@
 .stat-tile.tone-green .stat-tile-value {
   color: var(--green);
 }
+.stat-tile.tone-red {
+  background: var(--red-light);
+  border-color: var(--red-border);
+}
+.stat-tile.tone-red .stat-tile-value {
+  color: var(--red);
+}
 .stat-tile.tone-primary-text .stat-tile-value {
   color: var(--primary);
 }

@@ -5,6 +5,7 @@ import type { DropResult, OnDragEndResponder, OnDragStartResponder } from '@hell
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
+import { TASK_STATUSES } from '@/utils/task';
 import { renderBoard } from './boardTestUtils';
 
 const drag = vi.hoisted(() => ({
@@ -40,9 +41,13 @@ function dropTask(id: number, source: string, target: string) {
 afterEach(() => vi.restoreAllMocks());
 
 describe('Interactive Task Board', () => {
-  it('renders all five columns and filters by actual sprint and purpose', async () => {
+  it('renders every status column and filters by actual sprint and purpose', async () => {
     renderBoard();
-    expect(await screen.findAllByRole('region', { name: / column$/ })).toHaveLength(5);
+    // One column per TaskStatus, including the 'rework_requested' lane (UC 2.13).
+    expect(await screen.findAllByRole('region', { name: / column$/ })).toHaveLength(
+      TASK_STATUSES.length,
+    );
+    expect(screen.getByRole('region', { name: 'Rework column' })).toBeVisible();
     const todo = screen.getByRole('region', { name: 'To do column' });
     expect(within(todo).getAllByTitle('Drag to move card')).toHaveLength(2);
     expect(within(todo).getByRole('button', { name: 'Drag handle for task 2' })).toContainElement(
