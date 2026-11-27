@@ -8,11 +8,12 @@ import { createQueryClient } from '@/app/queryClient';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { ModalsProvider } from '@/app/providers/ModalsProvider';
 import type { ReminderResponse } from '@/services/api/dto/reminder.dto';
+import { useModalsStore } from '@/stores/modalsStore';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { AlertsButton } from './AlertsButton';
 import { GestureMonitorCard } from './GestureMonitorCard';
-import { useCheckInPrompt } from './useNotifications';
+import { resetCheckInPrompts, useCheckInPrompt } from './useNotifications';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -247,6 +248,25 @@ describe('member reminder prompt (UC 2.13)', () => {
     renderCheckIn({ reminders: [] });
     expect(await screen.findByText('No tasks are waiting for your check-in.')).toBeVisible();
     expect(screen.queryByText('Task activity check-in')).toBeNull();
+  });
+
+  it('prompts again after a reload, but not while the app stays loaded', async () => {
+    const first = renderCheckIn();
+    expect(await screen.findByText('Task activity check-in')).toBeVisible();
+
+    // Dismissed, then the person moves around the app: no second interruption.
+    useModalsStore.getState().closeModal();
+    first.unmount();
+    const second = renderCheckIn();
+    expect(await screen.findByText(/awaits your confirmation/)).toBeVisible();
+    expect(screen.queryByText('Task activity check-in')).toBeNull();
+
+    // A reload drops that memory, and the still-unanswered reminder speaks up again.
+    useModalsStore.getState().closeModal();
+    second.unmount();
+    resetCheckInPrompts();
+    renderCheckIn();
+    expect(await screen.findByText('Task activity check-in')).toBeVisible();
   });
 
   it('counts a waiting reminder on the alerts badge', async () => {

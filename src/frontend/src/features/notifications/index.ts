@@ -10,6 +10,7 @@ export { NotificationList } from './NotificationList';
 export { ReminderSettingsButton } from './ReminderSettings';
 export { useInboxUnreadCount, useTaskDetail } from './useInbox';
 export {
+  resetCheckInPrompts,
   useCheckInPrompt,
   useMyPendingCheckIns,
   usePendingCheckIn,

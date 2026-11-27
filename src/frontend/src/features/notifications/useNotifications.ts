@@ -128,33 +128,30 @@ export function useUpdateReminderSettings(projectId: number | undefined) {
   });
 }
 
-const PROMPTED_KEY = 'uniflow.checkin.prompted';
+/**
+ * Which prompts have already interrupted this page load.
+ *
+ * Deliberately in memory rather than sessionStorage: that survives a reload, which left a
+ * still-unanswered reminder silently hidden after every refresh. A reload is a deliberate
+ * act, so it earns one prompt again; moving between screens does not, since the module
+ * keeps its state while the app stays loaded.
+ */
+const prompted = new Set<string>();
 
 /** A later attempt of the same reminder counts as a new prompt, so it may open again. */
 function promptId(checkIn: PendingCheckIn): string {
   return `${checkIn.taskId}:${checkIn.attempt}`;
 }
 
-function alreadyPrompted(id: string): boolean {
-  try {
-    return (sessionStorage.getItem(PROMPTED_KEY) ?? '').split(',').includes(id);
-  } catch {
-    return false;
-  }
-}
-
-function rememberPrompted(id: string): void {
-  try {
-    const seen = (sessionStorage.getItem(PROMPTED_KEY) ?? '').split(',').filter(Boolean);
-    sessionStorage.setItem(PROMPTED_KEY, [...seen, id].join(','));
-  } catch {
-    // A blocked sessionStorage only means the prompt may open again; nothing to recover from.
-  }
+/** Drops the record of what has been prompted. For tests. */
+export function resetCheckInPrompts(): void {
+  prompted.clear();
 }
 
 /**
  * Opens the check-in prompt by itself the first time one of the signed-in person's reminders
- * arrives, and never twice for the same attempt. Mounted once, inside the signed-in shell.
+ * arrives, and never twice for the same attempt in one page load. Mounted once, inside the
+ * signed-in shell.
  */
 export function useCheckInPrompt(): void {
   const mine = useMyPendingCheckIns();
@@ -164,8 +161,8 @@ export function useCheckInPrompt(): void {
   useEffect(() => {
     if (!next || modal || drawerOpen) return;
     const id = promptId(next);
-    if (alreadyPrompted(id)) return;
-    rememberPrompted(id);
+    if (prompted.has(id)) return;
+    prompted.add(id);
     openModal({ id: 'checkIn', taskId: next.taskId });
   }, [next, modal, drawerOpen, openModal]);
 }
