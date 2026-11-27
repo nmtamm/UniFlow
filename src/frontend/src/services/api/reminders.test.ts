@@ -248,6 +248,16 @@ describe('with the flag off', () => {
     const toReview = await listPendingCheckIns(7, { scope: 'team' });
     expect(toReview.every((item) => item.task.status === 'in-review')).toBe(true);
     expect(toReview.every((item) => item.audience === 'manager')).toBe(true);
+    // The queue holds teammates' work as well as the reviewer's own submitted task.
+    expect(toReview.some((item) => item.memberId !== 7)).toBe(true);
+    expect(toReview.some((item) => item.memberId === 7)).toBe(true);
+  });
+
+  it('seeds a re-sent prompt so the "Reminder N×" badge can be seen', async () => {
+    const mine = await listPendingCheckIns(7);
+    expect(mine.some((item) => item.attempt === 1 && !item.isResent)).toBe(true);
+    expect(mine.some((item) => item.attempt > 1 && item.isResent)).toBe(true);
+    expect(mine.some((item) => item.deliveredTo.length === 3)).toBe(true);
   });
 
   it('hides a reworked parent behind its open rework task', async () => {
@@ -277,10 +287,13 @@ describe('with the flag off', () => {
   });
 
   it('keeps the cadence per project, with a 30-minute floor', async () => {
+    // The demo gives project 1 the 1-day default and project 2 a 90-minute cadence, so
+    // the prompt and the dialog can be seen reading different values.
     expect((await getReminderSettings(7, 1)).intervalMinutes).toBe(1440);
+    expect((await getReminderSettings(7, 2)).intervalMinutes).toBe(90);
     expect((await updateReminderSettings(7, 1, 45)).intervalMinutes).toBe(45);
     expect((await getReminderSettings(7, 1)).intervalMinutes).toBe(45);
-    expect((await getReminderSettings(7, 2)).intervalMinutes).toBe(1440);
+    expect((await getReminderSettings(7, 2)).intervalMinutes).toBe(90);
 
     const tooSoon = await updateReminderSettings(7, 1, 29).catch((e) => e);
     expect(axios.isAxiosError(tooSoon) && tooSoon.response?.status).toBe(422);

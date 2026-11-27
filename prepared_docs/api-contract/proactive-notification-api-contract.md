@@ -127,7 +127,7 @@ reviewing the task, which needs the `review` text that
 | `content`, `reason` | The reminder's message, composed by the server. |
 | `date` | When this reminder was last sent, or the task's `assigned_time` when no sweep has happened yet. |
 | `attempt` | How many times it has been sent. `1` is the first prompt; `> 1` means it was re-sent. |
-| `next_reminder_at` | `(latest_reminder_time ?? now) + interval_minutes`. |
+| `next_reminder_at` | `(latest_reminder_time ?? the reminder's own last send ?? now) + interval_minutes`. A moment in the past means the next sweep is already due. |
 | `delivered_to` | Where it was sent: any of `"app"`, `"discord"`, `"telegram"`. Lets the UI tell the member the bot already pinged them. |
 | `task` | Enough of the task to render the prompt without a second request. `due_date` keeps its stored offset; the other timestamps are UTC. |
 

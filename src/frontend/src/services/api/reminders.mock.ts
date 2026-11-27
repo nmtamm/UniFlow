@@ -3,6 +3,21 @@
 // prepared_docs/api-contract/proactive-notification-api-contract.md, including its error
 // statuses, so the screen exercises the real client and no UI changes when
 // VITE_PROACTIVE_API flips to true.
+//
+// What it seeds, per signed-in account and per project in scope:
+//
+//   member window (yours)                   manager window (waiting for your review)
+//   --------------------------------------  ----------------------------------------
+//   to-do, first prompt, app + Discord      in-review, teammate's, 3rd prompt
+//   to-do, 4th prompt, all three channels   in-review, teammate's, first prompt
+//   on-going, 2nd prompt                    in-review, yours (so it is in both lists)
+//   rework_requested parent + its rework
+//     task -> only the rework task is
+//     reminded about
+//   in-review, yours -> NOT in this window
+//
+// The cadence differs per project (project 1 keeps the 1-day default, project 2 is 90
+// minutes, anything else 240) so the prompt and the settings dialog read different values.
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { TaskStatus } from '@/types';
 import { respond } from './client';
@@ -17,6 +32,13 @@ const HOURS = 60 * 60 * 1000;
 const DEFAULT_INTERVAL_MINUTES = 1440;
 const MIN_INTERVAL_MINUTES = 30;
 const MAX_INTERVAL_MINUTES = 43200;
+
+/** Cadence per project, to show the dialog and the prompt reading different values. */
+const DEMO_INTERVALS: Record<number, number> = { 1: DEFAULT_INTERVAL_MINUTES, 2: 90 };
+const FALLBACK_INTERVAL = 240;
+
+/** Stand-in assignees for the review queue, so it is not all your own work. */
+const TEAMMATE_IDS = [9101, 9102];
 
 /** The two reminder windows, mirroring the service. Neither looks at the due date. */
 const MEMBER_WINDOW: TaskStatus[] = ['to-do', 'on-going', 'rework_requested'];
@@ -45,70 +67,89 @@ const MEMBER_CONTENT: Partial<Record<TaskStatus, string>> = {
 };
 const MANAGER_CONTENT = '"{title}" has been waiting for your review since it was submitted.';
 
-/** Both windows for one account: three member tasks (one a rework pair) and one to review. */
-function seedTasks(userId: number): MockTask[] {
-  const base = userId * 100;
-  const parentId = base + 3;
+/** The tasks assigned to the signed-in account, one per case worth seeing. */
+function seedMemberTasks(userId: number, projectId: number): MockTask[] {
+  const base = userId * 100 + projectId * 10;
+  const parentId = base + 4;
+  const own = { userId, projectId, parentTaskId: null, attempt: 1 };
   return [
     {
+      ...own,
       id: base + 1,
-      userId,
-      projectId: 1,
       title: 'Review interactive prototype HTML draft',
       description:
         'Walk through the clay-style prototype, note the screens that drift from the design system, and leave comments for the UI team.',
       status: 'to-do',
       assignedHoursAgo: 26,
       dueInHours: 26,
-      parentTaskId: null,
-      attempt: 1,
       deliveredTo: ['app', 'discord'],
     },
     {
+      ...own,
       id: base + 2,
-      userId,
-      projectId: 1,
+      title: 'Write the migration note for the dropped Reminder table',
+      description: 'One paragraph for the team: what replaced it and what the sweep must write.',
+      status: 'to-do',
+      assignedHoursAgo: 120,
+      dueInHours: 4,
+      attempt: 4,
+      deliveredTo: ['app', 'discord', 'telegram'],
+    },
+    {
+      ...own,
+      id: base + 3,
       title: 'Wire the reminder cadence dialog',
       description: 'Minute-accurate input with a 30-minute floor, defaulting to one day.',
       status: 'on-going',
       assignedHoursAgo: 50,
       dueInHours: 70,
-      parentTaskId: null,
       attempt: 2,
       deliveredTo: ['app'],
     },
     {
+      ...own,
       id: parentId,
-      userId,
-      projectId: 1,
       title: 'Finalize the API contract',
       description: 'Sent back for rework by the manager.',
       status: 'rework_requested',
       assignedHoursAgo: 96,
       dueInHours: 20,
-      parentTaskId: null,
-      attempt: 1,
       deliveredTo: ['app'],
     },
     {
-      id: base + 4,
-      userId,
-      projectId: 1,
+      ...own,
+      id: base + 5,
       title: 'Rework task from task Finalize the API contract',
       description: 'Add the 409 payload example and re-check the upload rule.',
       status: 'to-do',
       assignedHoursAgo: 8,
       dueInHours: 40,
       parentTaskId: parentId,
-      attempt: 1,
       deliveredTo: ['app'],
     },
     {
-      id: base + 5,
-      userId,
-      projectId: 1,
+      ...own,
+      id: base + 6,
+      title: 'Split the board into one column per status',
+      description: 'Submitted for review together with the Rework column.',
+      status: 'in-review',
+      assignedHoursAgo: 60,
+      dueInHours: 30,
+      attempt: 2,
+      deliveredTo: ['app'],
+    },
+  ];
+}
+
+/** Teammates' tasks waiting for a review, seeded once per project. */
+function seedProjectTasks(projectId: number): MockTask[] {
+  return [
+    {
+      id: projectId * 10 + 1,
+      userId: TEAMMATE_IDS[0],
+      projectId,
       title: 'Validate the keyboard flow',
-      description: 'Submitted for review; nobody has looked at it yet.',
+      description: 'Submitted three days ago; nobody has looked at it yet.',
       status: 'in-review',
       assignedHoursAgo: 72,
       dueInHours: 12,
@@ -116,24 +157,48 @@ function seedTasks(userId: number): MockTask[] {
       attempt: 3,
       deliveredTo: ['app', 'telegram'],
     },
+    {
+      id: projectId * 10 + 2,
+      userId: TEAMMATE_IDS[1],
+      projectId,
+      title: 'Seed the demo reminders per window',
+      description: "Fresh out of the member's hands, so this is the first review prompt.",
+      status: 'in-review',
+      assignedHoursAgo: 18,
+      dueInHours: 50,
+      parentTaskId: null,
+      attempt: 1,
+      deliveredTo: ['app'],
+    },
   ];
 }
 
 const tasks = new Map<number, MockTask>();
-const seeded = new Set<number>();
+const seededMembers = new Set<string>();
+const seededProjects = new Set<number>();
 const intervals = new Map<number, number>();
 
-function stateFor(userId: number): MockTask[] {
-  if (!seeded.has(userId)) {
-    seeded.add(userId);
-    for (const task of seedTasks(userId)) tasks.set(task.id, task);
+/** Seeds whatever the requested scope needs and returns every task in it. */
+function stateFor(userId: number, projectId: number | undefined): MockTask[] {
+  const scope = projectId === undefined ? [1] : [projectId];
+  for (const id of scope) {
+    const key = `${userId}:${id}`;
+    if (!seededMembers.has(key)) {
+      seededMembers.add(key);
+      for (const task of seedMemberTasks(userId, id)) tasks.set(task.id, task);
+    }
+    if (!seededProjects.has(id)) {
+      seededProjects.add(id);
+      for (const task of seedProjectTasks(id)) tasks.set(task.id, task);
+    }
   }
-  return [...tasks.values()].filter((task) => task.userId === userId);
+  return [...tasks.values()].filter((task) => scope.includes(task.projectId));
 }
 
 export function resetRemindersMock(): void {
   tasks.clear();
-  seeded.clear();
+  seededMembers.clear();
+  seededProjects.clear();
   intervals.clear();
 }
 
@@ -150,7 +215,7 @@ function httpError(status: number, detail: string) {
 }
 
 function intervalOf(projectId: number): number {
-  return intervals.get(projectId) ?? DEFAULT_INTERVAL_MINUTES;
+  return intervals.get(projectId) ?? DEMO_INTERVALS[projectId] ?? FALLBACK_INTERVAL;
 }
 
 function toReminder(task: MockTask, audience: 'member' | 'manager'): ReminderResponse {
@@ -194,10 +259,10 @@ export function mockListReminders(
 ): Promise<ReminderResponse[]> {
   const audience = options.scope === 'team' ? 'manager' : 'member';
   const window = audience === 'manager' ? MANAGER_WINDOW : MEMBER_WINDOW;
-  let rows = stateFor(userId).filter(
-    (task) =>
-      window.includes(task.status) &&
-      (options.projectId === undefined || task.projectId === options.projectId),
+  // The member window is about your own tasks; the manager window is about the project's,
+  // whoever they are assigned to.
+  let rows = stateFor(userId, options.projectId).filter(
+    (task) => window.includes(task.status) && (audience === 'manager' || task.userId === userId),
   );
   if (audience === 'member') rows = dropReworkedParents(rows);
   return respond(rows.map((task) => toReminder(task, audience)));
@@ -227,8 +292,10 @@ export function mockRespondToReminder(
   if (body.response === 'Yes' && task.status === 'to-do') {
     // Confirming activity promotes the task, and the reminder leaves the pending list.
     task.status = 'on-going';
+  } else if (body.response === 'No') {
+    // A "No" is recorded for the managers; the next sweep asks again.
+    task.attempt += 1;
   }
-  // A "No" is recorded for the managers and leaves the task where it is.
   return respond({ reminder: toReminder(task, 'member'), task_status: task.status });
 }
 

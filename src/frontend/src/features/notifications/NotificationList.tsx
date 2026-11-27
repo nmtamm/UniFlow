@@ -134,10 +134,7 @@ function InboxCard({ item }: { item: InboxEntry }) {
   const open = () => {
     if (item.unread) markRead.mutate();
     if (isReminder(item)) {
-      openModal({
-        id: 'checkIn',
-        ...(item.kind === 'task' && item.reminderId ? { reminderId: item.reminderId } : {}),
-      });
+      openModal({ id: 'checkIn', taskId: item.taskId });
       return;
     }
     navigate(

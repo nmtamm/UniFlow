@@ -46,6 +46,52 @@ class ReminderDemoDataTests(unittest.TestCase):
             any("Rework task from task" in item["task"]["title"] for item in self.pending())
         )
 
+    def test_your_own_submitted_task_is_in_the_review_window_only(self):
+        submitted = "Split the board into one column per status"
+        mine = [item["task"]["title"] for item in self.pending()]
+        self.assertNotIn(submitted, mine)
+
+        review = self.pending(scope="team")
+        waiting = next(item for item in review if item["task"]["title"] == submitted)
+        self.assertEqual(waiting["user_id"], USER)
+        self.assertEqual(waiting["audience"], "manager")
+
+    def test_the_review_queue_also_holds_teammates_work(self):
+        review = self.pending(scope="team")
+        self.assertTrue(any(item["user_id"] != USER for item in review))
+        self.assertTrue(all(item["task"]["status"] == "in-review" for item in review))
+
+    def test_the_cadence_differs_per_project_so_the_prompt_reads_differently(self):
+        self.assertEqual(
+            self.client.get(f"/api/{USER}/projects/1/reminder-settings").json()[
+                "interval_minutes"
+            ],
+            1440,
+        )
+        self.assertEqual(
+            self.client.get(f"/api/{USER}/projects/2/reminder-settings").json()[
+                "interval_minutes"
+            ],
+            90,
+        )
+
+    def test_a_no_turns_the_prompt_into_a_later_attempt(self):
+        first = next(
+            item
+            for item in self.pending()
+            if item["task"]["status"] == "to-do" and item["attempt"] == 1
+        )
+
+        self.client.post(
+            f"/api/{USER}/reminders/{first['task_id']}/respond",
+            json={"response": "No", "note": "blocked on the trigger decision"},
+        )
+
+        again = next(
+            item for item in self.pending() if item["task_id"] == first["task_id"]
+        )
+        self.assertEqual(again["attempt"], 2)
+
     def test_a_reworked_parent_stays_quiet(self):
         titles = [item["task"]["title"] for item in self.pending()]
         self.assertNotIn("Finalize the API contract", titles)
