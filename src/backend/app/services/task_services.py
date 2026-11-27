@@ -23,6 +23,7 @@ from .telegram_services import get_messages as get_telegram_messages
 from .gemini_services import extract_task as gemini_extract_task
 import json
 import logging
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -204,8 +205,11 @@ async def auto_extract_task(client: genai.Client, project_id: int):
         ):
         batch_messages = messages[i: i + batch_size]
 
-        tasks = gemini_extract_task(client, purposes, sprints, batch_messages)
+        # tasks = gemini_extract_task(client, purposes, sprints, batch_messages)
 
+        tasks = await asyncio.to_thread(
+            gemini_extract_task, client, purposes, sprints, batch_messages,)
+        
         if tasks is None:
             logger.warning(
                 "No tasks extracted from batch %d to %d",
