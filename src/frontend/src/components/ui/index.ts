@@ -31,6 +31,7 @@ export { EmptyState, Panel, PullQuote } from './Panel';
 export { PasswordInput, PasswordStrengthMeter } from './PasswordInput';
 export { RichText } from './RichText';
 export { Segmented } from './Segmented';
+export { Select, type SelectFooterAction, type SelectOption, type SelectProps } from './Select';
 export { StatTile, type StatTone } from './StatTile';
 export { StepTabs } from './StepTabs';
 export { Tag } from './Tag';

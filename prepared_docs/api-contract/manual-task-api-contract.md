@@ -19,6 +19,8 @@ All paths below include the `/api` prefix.
 | PATCH | `/tasks/{task_id}` | `200` with updated core metadata. |
 | POST | `/tasks/{task_id}/resources` | `201` with the added resource association. |
 | DELETE | `/tasks/{task_id}/resources/{resource_id}` | `204`, empty body. |
+| POST | `/projects/{project_id}/purposes` | `201` with the created project purpose (Manager only). |
+| POST | `/projects/{project_id}/sprints` | `201` with the created project sprint (Manager only). |
 
 Path IDs and body IDs are positive SQL Server `INT` primary keys, maximum
 2147483647. JSON body IDs must be integers, not strings, floats, or booleans.
@@ -148,6 +150,59 @@ For resource changes the integration must authorize the assigned member or the
 project manager. It must enforce task access rather than allow arbitrary project
 members to modify other assignees' resources. Links are never fetched by the
 REST layer; embedded file upload/storage is a separate task.
+
+## Purposes and sprints (Manager setup)
+
+Project Managers may create a new purpose or sprint inline from the task creation flow (`+ New purpose` / `+ New sprint`). Non-managers are not permitted to create purposes or sprints and must receive `403`.
+
+### Create purpose
+
+`POST /api/projects/{project_id}/purposes`
+
+```json
+{"description": "Architecture & System Design"}
+```
+
+- Requires an authenticated project Manager for `project_id`; non-managers receive `403`.
+- `description` is required and must be a non-empty string after trimming (`422` if missing or blank).
+- Inserts into `[Purpose] ([description], [project_id])` and returns `201`:
+
+```json
+{
+  "id": 5,
+  "project_id": 1,
+  "description": "Architecture & System Design"
+}
+```
+
+### Create sprint
+
+`POST /api/projects/{project_id}/sprints`
+
+```json
+{
+  "name": "Sprint 4",
+  "description": "API integration and QA",
+  "start_date": "2026-11-28",
+  "end_date": "2026-12-05"
+}
+```
+
+- Requires an authenticated project Manager for `project_id`; non-managers receive `403`.
+- `name` is required (`1..100` chars, `NVARCHAR(100) NOT NULL`). `description` is optional (`null` or string).
+- `start_date` and `end_date` are required (`YYYY-MM-DD` or ISO datetime). Must satisfy `end_date >= start_date` (`CK_Sprint_Dates`); otherwise return `400` or `422`.
+- Inserts into `[Sprint] ([name], [description], [start_date], [end_date], [project_id])` and returns `201`:
+
+```json
+{
+  "id": 8,
+  "project_id": 1,
+  "name": "Sprint 4",
+  "description": "API integration and QA",
+  "start_date": "2026-11-28T00:00:00Z",
+  "end_date": "2026-12-05T00:00:00Z"
+}
+```
 
 ## Integration gaps
 
