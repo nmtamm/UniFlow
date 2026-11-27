@@ -18,12 +18,12 @@ erDiagram
 		nvarchar platform  "Not null; Values: Discord, Telegram"  
 		datetime latest_summarization_time  ""  
 		datetime latest_extraction_time  ""  
-		int reminder_interval_minutes  "Not null; >= 30; Default: 1440"  
-		datetime latest_reminder_time  ""  
 		int auto_summary_interval_minutes  "Not null; >= 30; Default: 1440"  
-		int auto_summary_min_messages  "Not null; >= 0; Default: 50"  
+		int auto_extract_interval_minutes  "Not null; >= 30; Default: 1440"  
 		int llm_cooldown_minutes  "Not null; >= 30; Default: 30"  
-		int llm_min_messages  "Not null; >= 0; Default: 10"  
+		int max_messages_per_llm_run "Not null; <= 200; Default: 200"
+		datetime latest_reminder_time  ""  
+		int reminder_interval_minutes  "Not null; >= 30; Default: 1440"  
 	}
 
 	Summary {
