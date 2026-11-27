@@ -20,6 +20,9 @@ async function confirmAssignments(serverName: string, serverID: string, platform
     await addProject(serverID, serverName, platform, members);
     alert('Project added successfully!');
     onComplete();
+
+    // Reload the page to update the project list
+    window.location.reload();
 }
 
 export function RoleReviewModal({

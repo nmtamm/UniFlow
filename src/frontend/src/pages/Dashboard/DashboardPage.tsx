@@ -10,6 +10,7 @@ import { DiscordRoleModal } from '@/features/projects/DiscordRoleModal';
 import { telegramGroup } from '@/services/api/projects';
 import { TelegramRoleModal } from '@/features/projects/TelegramRoleModal';
 import type { SocialAccount } from '@/types';
+import { checkProjectExistence, clearTempTelegramGroups } from '@/services/api/projects';
 
 export function DashboardPage() {
   const { isManager, member } = useRole();
@@ -81,9 +82,25 @@ export function DashboardPage() {
 
     try {
       const group = await telegramGroup(payload);
-
+      console.log('Fetched Telegram group:', group);
       if (group === null) {
         console.error('Failed to fetch Telegram group data.');
+        return;
+      }
+
+      // Check if the project already exists
+      const exists = await checkProjectExistence(user_id, String(group.chat_id));
+
+      if (exists) {
+        // Remove the payload to prevent reopening on refresh.
+        sessionStorage.removeItem('telegram_token_payload');
+
+        // Clear temporary Telegram groups for the user
+        await clearTempTelegramGroups(String(group.chat_id));
+
+        alert('This project already exists for this Telegram group. Contact your manager if you need to make changes.');
+        console.log('Project already exists for this Telegram group.');
+
         return;
       }
 

@@ -24,7 +24,7 @@ from ..utils.config import (
 from .database_services import (
     add_temp_discord_servers,
     get_temp_discord_servers,
-    update_latest_extraction_time,
+
     get_latest_extraction_time,
 )
 
@@ -147,8 +147,6 @@ def add_bot_to_server(server_id: str):
     auth_url = f"{DISCORD_AUTHORIZE_ENDPOINT}?{url_params}"
 
     # 3. Open the link automatically in the user's default browser
-    print("Opening the login page in your browser...")
-    print(f"If the browser does not open, please visit this URL manually: {auth_url}")
     return {"url": auth_url}
 
 
@@ -281,8 +279,10 @@ async def get_messages(server_id: str):
                                 f.write(response.content)
                             # Upload to Backblaze and get the URL
                             url = backblaze_upload(refined_filename)
-                            backblaze_url = get_backblaze_url(url)
-                            attachments.append(backblaze_url)
+                            # backblaze_url = get_backblaze_url(url)
+
+                            # Currently, only save the file name to the database, when get the Task out, generate the public url
+                            attachments.append(url)
                     messages_data.append(
                         {
                             "message_id": str(message.id),
@@ -298,8 +298,7 @@ async def get_messages(server_id: str):
                 )
                 continue
 
-        # update the latest extraction time for the server in the database
-        update_latest_extraction_time(server_id)
+        
         return messages_data
     except Exception as e:
         logging.error(f"Error fetching channels: {e}")

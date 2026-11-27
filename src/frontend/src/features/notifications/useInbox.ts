@@ -29,6 +29,12 @@ export function useInbox(filter: InboxFilter = 'all') {
       queryFn: () => api.projects.getProjectRole(memberId, projectId),
     })),
   });
+  const taskQueries = useQueries({
+    queries: projectIds.map((projectId) => ({
+      queryKey: [...queryKeys.tasks, 'board', memberId, projectId],
+      queryFn: () => api.tasks.listTasks(memberId, projectId),
+    })),
+  });
   const query = useQuery({
     queryKey: [...queryKeys.inbox, memberId],
     queryFn: () => api.inbox.listInbox(memberId),
@@ -36,7 +42,16 @@ export function useInbox(filter: InboxFilter = 'all') {
   const managedProjects = new Set(
     projectIds.filter((_, index) => isManagerRole(roles[index]?.data)),
   );
-  const items = visibleInbox(query.data ?? [], { memberId, projectIds, managedProjects }, filter);
+  const completedTaskIds = new Set(
+    taskQueries.flatMap((taskQuery) =>
+      (taskQuery.data ?? []).filter((task) => task.status === 'done').map((task) => task.id),
+    ),
+  );
+  const items = visibleInbox(
+    query.data ?? [],
+    { memberId, projectIds, managedProjects, completedTaskIds },
+    filter,
+  );
   const managesAny = managedProjects.size > 0;
   return { ...query, items, managesAny };
 }

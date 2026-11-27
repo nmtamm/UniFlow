@@ -58,11 +58,6 @@ def get_messages(chat_id: int):
                 message["attachments"] = refined_attachments
             else:
                 message["attachments"] = None
-        logger.info(f"Retrieved messages for chat_id {chat_id}: {messages}")
-
-        # Update the latest extraction time to the current time after retrieving messages
-        if messages:
-            update_latest_extraction_time(chat_id)
         return messages
     except Exception as e:
         logger.error(f"Error retrieving message for chat_id {chat_id}: {e}")

@@ -7,6 +7,7 @@ import type { Task, TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
 import {
+  canMoveTask,
   canRequestRework,
   DEFAULT_FILTERS,
   filterBoardTasks,
@@ -14,10 +15,11 @@ import {
   type GroupBy,
 } from './logic';
 import { TaskManageModal } from './TaskManageModal';
-import { useBoard, useBoardMoves } from './useBoard';
+import { useBoard, useBoardMoves, type MoveTask } from './useBoard';
 import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
 import { TaskDetailModal } from './TaskDetailModal';
 import { ReworkModal } from './ReworkModal';
+import { StatusConfirmModal, type ConfirmableStatus } from './StatusConfirmModal';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
@@ -32,12 +34,43 @@ export function TaskBoardView() {
     useBoard();
   const { move, optimistic } = useBoardMoves(viewer, tasks);
   const [reworkTarget, setReworkTarget] = useState<Task>();
+  const [pendingMove, setPendingMove] = useState<{
+    task: Task;
+    target: ConfirmableStatus;
+  }>();
   const reworkTask =
     reworkTarget &&
     (tasks.find(
       ({ id, projectId }) => id === reworkTarget.id && projectId === reworkTarget.projectId,
     ) ??
       reworkTarget);
+  const pendingMoveTask =
+    pendingMove &&
+    (tasks.find(
+      ({ id, projectId }) =>
+        id === pendingMove.task.id && projectId === pendingMove.task.projectId,
+    ) ??
+      pendingMove.task);
+  const pendingMoveProject =
+    pendingMoveTask &&
+    boardProjects.find(({ project }) => project.id === pendingMoveTask.projectId);
+  const requestMove: MoveTask = async (task, status, options) => {
+    if (
+      (status === 'on-going' || status === 'in-review') &&
+      !optimistic[task.id] &&
+      canMoveTask(task, status, viewer, tasks)
+    ) {
+      setPendingMove({ task, target: status });
+      return;
+    }
+    await move(task, status, options);
+  };
+  const confirmPendingMove = async () => {
+    if (!pendingMove || !pendingMoveTask) return;
+    const { target } = pendingMove;
+    setPendingMove(undefined);
+    await move(pendingMoveTask, target);
+  };
   const openRework = (task: Task) => {
     if (!reworkTarget && !optimistic[task.id] && canRequestRework(task, viewer, tasks)) {
       setReworkTarget(task);
@@ -131,7 +164,7 @@ export function TaskBoardView() {
     allTasks: tasks,
     viewer,
     projects: boardProjects,
-    move,
+    move: requestMove,
     onOpen: updateTaskParams,
     onRework: openRework,
     optimistic,
@@ -143,7 +176,7 @@ export function TaskBoardView() {
       : 'Managed by PM';
 
   return (
-    <div className="page" inert={Boolean(reworkTask)}>
+    <div className="page" inert={Boolean(reworkTask || pendingMoveTask)}>
       <div className="sticky top-0 z-20 shrink-0">
         <Topbar
           title="Task board"
@@ -336,13 +369,23 @@ export function TaskBoardView() {
             allTasks={tasks}
             project={selectedProject}
             viewer={viewer}
-            move={move}
+            move={requestMove}
             busy={Boolean(optimistic[selectedDisplayTask.id])}
-            open={!reworkTask}
+            open={!reworkTask && !pendingMoveTask}
             onRework={openRework}
             onClose={() => updateTaskParams()}
           />
         )
+      )}
+      {pendingMove && pendingMoveTask && (
+        <StatusConfirmModal
+          task={pendingMoveTask}
+          targetStatus={pendingMove.target}
+          projectName={pendingMoveProject?.project.name}
+          busy={Boolean(optimistic[pendingMoveTask.id])}
+          onConfirm={confirmPendingMove}
+          onClose={() => setPendingMove(undefined)}
+        />
       )}
       {reworkTask && (
         <ReworkModal

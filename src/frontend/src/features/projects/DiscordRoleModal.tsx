@@ -96,11 +96,27 @@ export function DiscordRoleModal({
     ).length;
 
     const hasMultipleAdmins = adminCount > 1;
+
     // Check whether any username is empty.
     const hasEmptyUsernames = members.some(
         (member) => !usernames[member.id]?.trim()
     );
+
+    // Check whether there are no admins assigned.
     const hasNoAdmins = adminCount === 0;
+
+    const [usernameValidity, setUsernameValidity] = useState<
+        Record<string, boolean>
+    >({});
+    const hasInvalidUsernames = members.some(
+        (member) => usernameValidity[member.id] !== true
+    );
+    function updateUsernameValidity(memberId: string, isValid: boolean) {
+        setUsernameValidity((previous) => ({
+            ...previous,
+            [memberId]: isValid,
+        }));
+    }
 
     // Determine whether confirmation is allowed.
     const isConfirmDisabled =
@@ -108,6 +124,7 @@ export function DiscordRoleModal({
         membersQuery.isLoading ||
         hasDuplicateUsernames ||
         hasEmptyUsernames ||
+        hasInvalidUsernames ||
         hasNoAdmins ||
         hasMultipleAdmins;
 
@@ -115,6 +132,7 @@ export function DiscordRoleModal({
         onClose();
         setShowReview(false);
         setUsernames({});
+        setUsernameValidity({});
         setRoles({});
         if (!user_id) {
             throw new Error('User ID is not available in session');
@@ -198,6 +216,11 @@ export function DiscordRoleModal({
                     Only one member can be assigned the admin role.
                 </div>
             )}
+            {hasInvalidUsernames && (
+                <div className="form-error">
+                    Please select a username from the dropdown for every member.
+                </div>
+            )}
             {members.length > 0 && (
                 <div className="stack">
                     <div className="check-item done">
@@ -234,7 +257,8 @@ export function DiscordRoleModal({
                                         </div>
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto', justifyContent: 'flex-end' }}>
-                                        <UsernameSearch memberId={member.id} value={usernames[member.id] ?? ''} onChange={(username) => updateUsername(member.id, username)} />
+                                        <UsernameSearch memberId={member.id} value={usernames[member.id] ?? ''} onChange={(username) => updateUsername(member.id, username)}
+                                            onValidChange={(isValid) => updateUsernameValidity(member.id, isValid)} />
                                         <select
                                             aria-label={`Role for ${name}`}
                                             value={availableRoles.find(role => role.id === roles[member.id]?.id)?.name ?? ''}

@@ -39,7 +39,6 @@ def query_username(query: str):
         finally:
             conn.close()
 
-
 def add_project(name: str, server_id: str, platform: str, members: list[ProjectMember]):
     conn = get_db_connection()
 
@@ -123,28 +122,20 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
                 if manager_id is None:
                     raise ValueError("No manager found in the project members.")
 
-                cursor.execute(
-                    "DELETE FROM Temp_Discord_Server where user_id = ?", manager_id
-                )
-                if cursor.rowcount == 0:
+                success = delete_temp_discord_servers(manager_id)
+                if not success:
                     logger.warning(
                         f"No temporary Discord servers found for manager_id {manager_id}. No changes made."
                     )
                     return False
-                conn.commit()
-                logger.info("Temporary Discord servers deleted successfully.")
 
             elif platform == "Telegram":
-                cursor.execute(
-                    "DELETE FROM Temp_Telegram_Group where chat_id = ?", server_id
-                )
-                if cursor.rowcount == 0:
+                success = delete_temp_telegram_groups(server_id)
+                if not success:
                     logger.warning(
                         f"No temporary Telegram groups found for chat_id {server_id}. No changes made."
                     )
                     return False
-                conn.commit()
-                logger.info("Temporary Telegram groups deleted successfully.")
 
             return True
         except Exception as e:
@@ -205,7 +196,6 @@ def get_telegram_chat(payload_token: str):
                 {"id": user_id, "name": user_name, "roles": [role]}
                 for user_id, user_name, role in members
             ]
-            logger.info(f"Retrieved members for chat_id: {chat_id}: {members}")
 
             return {"chat_id": chat_id, "chat_name": rows[0][0], "members": members}
 
@@ -487,9 +477,6 @@ def get_telegram_message(chat_id: int):
                 }
                 for row in cursor.fetchall()
             ]
-            logger.info(
-                f"Telegram messages retrieved successfully for chat_id {chat_id}: {messages}"
-            )
             return messages
         except Exception as e:
             logger.error(
@@ -588,7 +575,7 @@ def update_latest_extraction_time(server_id: str):
         try:
             logger.info(f"Updating latest extraction time for server_id: {server_id}")
             # convert latest_extraction_time to datetime object
-            latest_extraction_time = pd.Timestamp.now()
+            latest_extraction_time = pd.Timestamp.now(tz="UTC")
             cursor = conn.cursor()
             cursor.execute(
                 "UPDATE Project SET latest_extraction_time = ? WHERE server_id = ?",
@@ -851,20 +838,22 @@ def save_extracted_task(task: ExtractedTask, project_id: int):
                         f"Sprint '{task.sprint}' not found for project_id {project_id}"
                     )
                 sprint_id = sprint_row[0]
-
-            # Get the user_id
-            cursor.execute(
-                "SELECT user_id FROM Project_Member WHERE project_id = ? AND messaging_account_id = ?",
-                (project_id, task.user_id),
-            )
-            id_row = cursor.fetchone()
-            if id_row is None:
-                logger.warning(
-                    f"User with messaging_account_id '{task.user_id}' not found in project_id {project_id}. Task will be saved without user assignment."
+            if task.user_id:
+                # Get the user_id
+                cursor.execute(
+                    "SELECT user_id FROM Project_Member WHERE project_id = ? AND messaging_account_id = ?",
+                    (project_id, task.user_id),
                 )
-                user_id = None
+                id_row = cursor.fetchone()
+                if id_row is None:
+                    logger.warning(
+                        f"User with messaging_account_id '{task.user_id}' not found in project_id {project_id}. Task will be saved without user assignment."
+                    )
+                    user_id = None
+                else:
+                    user_id = id_row[0]
             else:
-                user_id = id_row[0]
+                user_id = None
 
             # Keep assigned_time null since it should be set only when the task is accepted by member
             task.assigned_time = None
@@ -1478,9 +1467,6 @@ def get_notifications(user_id: int):
                 )
 
                 notifications.append(notification)
-            logger.info(
-                f"Notifications retrieved successfully for user_id {user_id}: {notifications}"
-            )
             return notifications
 
         except Exception as e:
@@ -1514,9 +1500,6 @@ def get_manager_id(user_id: int, project_id: int):
                 logger.info(f"No manager found for project_id: {project_id}")
                 return None
             manager_id = row[0]
-            logger.info(
-                f"Manager id retrieved successfully for project_id {project_id}: {manager_id}"
-            )
             return manager_id
         except Exception as e:
             logger.error(
@@ -1816,7 +1799,7 @@ def reply_to_assignment_feedback(
             conn.close()
 
 
-def get_tasks(user_id: int):
+def get_tasks(user_id: int, project_id: int):
     conn = get_db_connection()
 
     if conn:
@@ -1827,9 +1810,9 @@ def get_tasks(user_id: int):
                 """
                 SELECT id, title, description, due_date, status
                 FROM Task
-                WHERE user_id = ?
+                WHERE user_id = ? AND project_id = ?
                 """,
-                (user_id,),
+                (user_id, project_id),
             )
             tasks = []
             # return in dd-mm-yyyy format
@@ -1884,5 +1867,27 @@ def get_user_id(social_account_id: str, server_id: str):
             logger.error(
                 f"Error retrieving user_id for social_account_id {social_account_id} and server_id {server_id}: {e}"
             )
+        finally:
+            conn.close()
+
+def check_project_existence(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Checking existence of project with server_id: {server_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*) FROM Project WHERE server_id = ?",
+                (server_id,),
+            )
+            count = cursor.fetchone()[0]
+            exists = count > 0
+            logger.info(
+                f"Project existence check for server_id {server_id}: {'exists' if exists else 'does not exist'}"
+            )
+            return exists
+        except Exception as e:
+            logger.error(f"Error checking project existence for server_id {server_id}: {e}")
         finally:
             conn.close()

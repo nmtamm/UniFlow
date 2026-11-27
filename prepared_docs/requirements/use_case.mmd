@@ -1,0 +1,55 @@
+---
+config:
+  theme: redux-color
+---
+usecase-beta
+
+%% Actors
+actor Member
+actor Manager
+Manager --|> Member
+
+%% Use cases
+UpdateStatus("Update task's status")
+GenerateReport("Review performance")
+CreateAccount("Register")
+ForgetPassword("Forget password")
+Login("Log in")
+TrackProgress("Track progress")
+PersonalTask("Create personal task")
+SummarizeChat("Summarize chat")
+ExtractTask("Extract task")
+AssignTask("Assign task")
+AutoDivide("Divide tasks into sprint")
+AddProject("Add project")
+InChatCommand ("In-chat command")
+AddSprint("Add project's sprints")
+AddPurpose("Add project's purpose")
+UpdateProfile("Update profile")
+DeleteAccount("Delete account")
+
+%% Member's use cases
+Member --> UpdateStatus
+Member --> GenerateReport
+Member --> CreateAccount
+Member --> ForgetPassword
+Member --> PersonalTask
+Member --> TrackProgress
+Member --> Login
+Member --> SummarizeChat
+Member --> InChatCommand
+Member --> UpdateProfile
+Member --> DeleteAccount
+
+%% Manager's use cases
+Manager --> ExtractTask
+Manager --> AssignTask
+Manager --> AutoDivide
+Manager --> AddProject
+Manager --> AddSprint
+Manager --> AddPurpose
+
+%% Relationships
+ForgetPassword ..> : extend Login
+CreateAccount ..> : extend Login
+UpdateStatus ..> : extend TrackProgress
