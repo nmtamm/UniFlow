@@ -81,7 +81,9 @@ export function CheckInModal({ onClose, taskId }: { onClose: () => void; taskId?
               'success',
             );
           } else {
-            showToast('Answer recorded as blocked; your managers can see it.', 'warn');
+            // Reaching the managers is record_block's job, and no repository implements
+            // it yet, so promise only what actually happened.
+            showToast('Answer recorded as blocked. The reminder will come back.', 'warn');
           }
         },
         onError: (err) => fail(err, 'Could not record your answer.'),
