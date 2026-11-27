@@ -202,31 +202,44 @@ the repository exists.
 
 ## Database and scheduler work
 
-Owned by the database task; **not** performed by the backend change above.
+Owned by the database task. Most of it **shipped** in `05aabb5` on `main`: `[Project]` has
+`reminder_interval_minutes INT NOT NULL DEFAULT 1440` and `latest_reminder_time`, guarded by
+`CK_Project_ReminderInterval ([reminder_interval_minutes] >= 30)`; `CK_Task_Status` accepts
+`'rework_requested'`; and `[Reminder]` is dropped together with the standalone database
+scripts. The API additionally caps the cadence at 43200 minutes (30 days), which the
+constraint does not.
 
-```sql
-ALTER TABLE [Project] ADD
-    [reminder_interval_minutes] INT NOT NULL DEFAULT 1440,
-    [latest_reminder_time] DATETIME NULL;
-ALTER TABLE [Project] ADD CONSTRAINT [CK_Project_ReminderInterval]
-    CHECK ([reminder_interval_minutes] BETWEEN 30 AND 43200);
-```
+Still open, and both needed before the sweep can run:
 
-1. `CK_Task_Status` must accept `'rework_requested'`. Until it does, **nobody can write that
-   status**; the API only reads and returns it.
-2. `CK_Notification_Event` must accept `'reminder'`, `'reminder_resent'` and
-   `'rework_requested'`.
-3. `DROP TABLE [Reminder]` (drop `FK_Reminder_User` and `FK_Reminder_Task` first) and clean
-   its references out of `src/database/clean_db.py`, `seed_db.py`, `test_suite.py` and
-   `mock_data.sql`.
-4. `trg_Task_EnforceStatusProgression` ranks statuses numerically to forbid regression. Give
-   `rework_requested` the **same rank 4 as `in-review`** in both `CASE` blocks: then
-   `in-review ⇄ rework_requested` is not a regression in either direction, `done` stays 5,
-   and no special-case whitelist is needed.
-5. The sweep, once per project whose `latest_reminder_time` is older than its interval:
-   insert `[Notification]` + `[Notification_User]` rows for both windows above, then set
-   `latest_reminder_time = GETDATE()`. Consequence of a per-project clock: **every due task
-   in a project is reminded in the same sweep** — there is no per-member or per-task cadence.
+1. `CK_Notification_Event` still allows only `('assigned', 'resent', 'feedback_rejected')`.
+   The sweep writes `'reminder'` / `'reminder_resent'` rows, so it needs those two values —
+   and `'rework_requested'` for the rework notification. Until then reminders exist only as
+   the derived list this API serves, with no history and no inbox card.
+2. The sweep itself, once per project whose `latest_reminder_time` is older than its
+   interval: insert `[Notification]` + `[Notification_User]` rows for both windows above,
+   then set `latest_reminder_time = GETDATE()`. Consequence of a per-project clock: **every
+   due task in a project is reminded in the same sweep** — there is no per-member or
+   per-task cadence.
+
+### Open question: where `rework_requested` sits in the status ladder
+
+`trg_Task_EnforceStatusProgression` ranks `rework_requested` as **5**, between `in-review`
+(4) and `done` (6), so `rework_requested -> in-review` is a regression the trigger rolls
+back. `trg_Task_ChainCascadeDone` then carries a parent in `rework_requested` straight to
+`'done'` once its rework task is done.
+
+That conflicts with [Review & Rework](review-and-rework-api-contract.md), where the parent
+returns to `in-review` so the manager can write the final `review` before approving. One of
+the two has to move:
+
+- give `rework_requested` the **same rank 4 as `in-review`**, which makes
+  `in-review <-> rework_requested` legal in both directions and leaves the manager's final
+  review in place; or
+- keep rank 5 and accept that a reworked parent is completed by the cascade, which means no
+  `review` text is ever written for it.
+
+Until this is settled the member's prompt still answers for a `rework_requested` task, but
+the board must not offer `rework_requested -> in-review`, since the trigger rejects it.
 
 ## Frontend flag
 
