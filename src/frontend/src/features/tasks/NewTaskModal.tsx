@@ -1,12 +1,13 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
-import { Button, Icon } from '@/components/ui';
+import { Button, Icon, Select } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api } from '@/services/api';
 import { deadlineWithOffset } from '@/services/api/inbox';
-import { isTaskConflict } from '@/services/api/tasks';
+import { isTaskConflict, sprintManagementEnabled } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
 import { today } from '@/utils/date';
+import { NewPurposeModal, NewSprintModal } from './SprintSetupModals';
 import { useBoardRefresh, useCreateTask, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
 import './taskCreation.css';
@@ -65,8 +66,11 @@ export function NewTaskModal({
   const [invalidLink, setInvalidLink] = useState('');
   const [resourceType, setResourceType] = useState<'link' | 'file'>('link');
   const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
+  const [setupModal, setSetupModal] = useState<'purpose' | 'sprint' | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
+  const isTargetManager = target?.role === 'manager';
+  const canCreateSetup = sprintManagementEnabled();
 
   // Shared title and description across Personal / Official modes
   const [title, setTitle] = useState('');
@@ -183,11 +187,12 @@ export function NewTaskModal({
   };
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      closeDisabled={busy}
-      className="task-creation"
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        closeDisabled={busy || setupModal !== null}
+        className="task-creation"
       icon="plus"
       maxWidth={680}
       title="Create task"
@@ -283,53 +288,79 @@ export function NewTaskModal({
           </div>
 
           <div className="task-creation-section task-creation-grid">
-            <label>
-              <span className="field-label">Target Project</span>
-              <select
-                value={target?.project.id ?? ''}
+            <div>
+              <span id={`${formId}-project-label`} className="field-label">
+                Target Project
+              </span>
+              <Select
+                id={`${formId}-project`}
+                ariaLabelledBy={`${formId}-project-label`}
+                value={target ? String(target.project.id) : ''}
                 disabled={!isAll || projects.length === 0}
-                onChange={(event) => changeProject(Number(event.target.value))}
-              >
-                {projects.map(({ project }) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="field-label">Assignee</span>
+                onValueChange={(value) => changeProject(Number(value))}
+                options={projects.map(({ project }) => ({
+                  value: String(project.id),
+                  label: project.name,
+                }))}
+              />
+            </div>
+            <div>
               {personal ? (
-                <input type="text" readOnly value={`${member.fullName || member.name} (You)`} />
+                <label>
+                  <span className="field-label">Assignee</span>
+                  <input
+                    id={`${formId}-assignee`}
+                    type="text"
+                    readOnly
+                    value={`${member.fullName || member.name} (You)`}
+                  />
+                </label>
               ) : (
-                <select
-                  value={assigneeId || ''}
-                  required
-                  onChange={(event) => setAssigneeId(Number(event.target.value))}
-                >
-                  <option value="">Choose a project member</option>
-                  {target?.members.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.fullName || person.name}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <span id={`${formId}-assignee-label`} className="field-label">
+                    Assignee
+                  </span>
+                  <Select
+                    id={`${formId}-assignee`}
+                    ariaLabelledBy={`${formId}-assignee-label`}
+                    value={assigneeId ? String(assigneeId) : ''}
+                    placeholder="Choose a project member"
+                    required
+                    onValueChange={(value) => setAssigneeId(Number(value))}
+                    options={(target?.members ?? []).map((person) => ({
+                      value: String(person.id),
+                      label: person.fullName || person.name,
+                    }))}
+                  />
+                </>
               )}
-            </label>
-            <label>
-              <span className="field-label">Purpose</span>
-              <select
-                value={purposeId}
-                onChange={(event) => setPurposeId(Number(event.target.value))}
-              >
-                <option value={0}>No purpose</option>
-                {target?.purposes.map((purpose) => (
-                  <option key={purpose.id} value={purpose.id}>
-                    {purpose.description}
-                  </option>
-                ))}
-              </select>
-            </label>
+            </div>
+            <div>
+              <span id={`${formId}-purpose-label`} className="field-label">
+                Purpose
+              </span>
+              <Select
+                id={`${formId}-purpose`}
+                ariaLabelledBy={`${formId}-purpose-label`}
+                value={String(purposeId)}
+                onValueChange={(value) => setPurposeId(Number(value))}
+                options={[
+                  { value: '0', label: 'No purpose' },
+                  ...(target?.purposes ?? []).map((purpose) => ({
+                    value: String(purpose.id),
+                    label: purpose.description,
+                  })),
+                ]}
+                footerAction={
+                  isTargetManager
+                    ? {
+                        label: 'New purpose',
+                        onSelect: () => setSetupModal('purpose'),
+                      }
+                    : undefined
+                }
+              />
+            </div>
             <label>
               <span className="field-label">Deadline</span>
               <input
@@ -343,36 +374,52 @@ export function NewTaskModal({
           </div>
 
           <div className="task-creation-section task-creation-grid">
-            <label>
-              <span className="field-label">Sprint</span>
-              <select
-                value={sprintId}
-                onChange={(event) => setSprintId(Number(event.target.value))}
-              >
-                <option value={0}>Unsprinted</option>
-                {target?.sprints.map((sprint) => (
-                  <option key={sprint.id} value={sprint.id}>
-                    {sprint.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="field-label">Parent Task (if any)</span>
-              <select
-                value={parentId}
-                onChange={(event) => setParentId(Number(event.target.value))}
-              >
-                <option value={0}>None</option>
-                {tasks
-                  .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
-                  .map((task) => (
-                    <option key={task.id} value={task.id}>
-                      {task.title}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <div>
+              <span id={`${formId}-sprint-label`} className="field-label">
+                Sprint
+              </span>
+              <Select
+                id={`${formId}-sprint`}
+                ariaLabelledBy={`${formId}-sprint-label`}
+                value={String(sprintId)}
+                onValueChange={(value) => setSprintId(Number(value))}
+                options={[
+                  { value: '0', label: 'Unsprinted' },
+                  ...(target?.sprints ?? []).map((sprint) => ({
+                    value: String(sprint.id),
+                    label: sprint.name,
+                  })),
+                ]}
+                footerAction={
+                  isTargetManager
+                    ? {
+                        label: 'New sprint',
+                        onSelect: () => setSetupModal('sprint'),
+                      }
+                    : undefined
+                }
+              />
+            </div>
+            <div>
+              <span id={`${formId}-parent-label`} className="field-label">
+                Parent Task (if any)
+              </span>
+              <Select
+                id={`${formId}-parent`}
+                ariaLabelledBy={`${formId}-parent-label`}
+                value={String(parentId)}
+                onValueChange={(value) => setParentId(Number(value))}
+                options={[
+                  { value: '0', label: 'None' },
+                  ...tasks
+                    .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
+                    .map((task) => ({
+                      value: String(task.id),
+                      label: task.title,
+                    })),
+                ]}
+              />
+            </div>
           </div>
 
           <div className="task-creation-section">
@@ -549,5 +596,32 @@ export function NewTaskModal({
         )}
       </form>
     </Modal>
+
+      {setupModal === 'purpose' && target && isTargetManager && (
+        <NewPurposeModal
+          project={target.project}
+          memberId={member.id}
+          enabled={canCreateSetup}
+          onClose={() => setSetupModal(null)}
+          onCreated={(id) => {
+            setPurposeId(id);
+            setSetupModal(null);
+          }}
+        />
+      )}
+
+      {setupModal === 'sprint' && target && isTargetManager && (
+        <NewSprintModal
+          project={target.project}
+          memberId={member.id}
+          enabled={canCreateSetup}
+          onClose={() => setSetupModal(null)}
+          onCreated={(id) => {
+            setSprintId(id);
+            setSetupModal(null);
+          }}
+        />
+      )}
+    </>
   );
 }

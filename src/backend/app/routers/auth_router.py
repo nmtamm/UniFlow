@@ -12,6 +12,9 @@ from ..schemas.auth import (
     ResetPasswordRequest,
     ResetPasswordResponse,
     UpdateProfileRequest,
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    AuthSuccessResponse,
 )
 from ..services.auth_services import (
     AuthError,
@@ -75,3 +78,13 @@ def reset_password(data: ResetPasswordRequest, service: Service):
 @router.get("/check-username")
 def check_username_exist(username: str, service: Service):
     return execute(lambda: service.check_username_exist(username))
+
+
+@router.post("/change-password", response_model=AuthSuccessResponse)
+def change_password(data: ChangePasswordRequest, service: Service):
+    return execute(lambda: service.change_password(data))
+
+
+@router.delete("/users/{user_id}", response_model=AuthSuccessResponse)
+def delete_account(user_id: str, data: DeleteAccountRequest, service: Service):
+    return execute(lambda: service.delete_account(user_id, data))

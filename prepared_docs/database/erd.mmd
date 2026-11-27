@@ -17,8 +17,20 @@ erDiagram
 		nvarchar server_id UK "Not null"  
 		nvarchar platform  "Not null; Values: Discord, Telegram"  
 		datetime latest_summarization_time  ""  
-		nvarchar latest_summary  ""
 		datetime latest_extraction_time  ""  
+		int auto_summary_interval_minutes  "Not null; >= 30; Default: 1440"  
+		int auto_extract_interval_minutes  "Not null; >= 30; Default: 1440"  
+		int llm_cooldown_minutes  "Not null; >= 30; Default: 30"  
+		int max_messages_per_llm_run "Not null; <= 200; Default: 200"
+		datetime latest_reminder_time  ""  
+		int reminder_interval_minutes  "Not null; >= 30; Default: 1440"  
+	}
+
+	Summary {
+		int id PK ""  
+		datetime checkpoint  "Not null"  
+		nvarchar summary  "Not null"  
+		int project_id FK "Not null"  
 	}
 
 	Sprint {
@@ -43,7 +55,7 @@ erDiagram
 		datetime assigned_time  "Not null"  
 		datetime due_date  "Not null; due_date >= assigned_time"  
 		datetime complete_time  "Null or complete_time >= assigned_time"  
-		nvarchar status  "Values: pending-accept, to-do, on-going, in-review, done; Default: pending-accept"  
+		nvarchar status  "Values: pending-accept, to-do, on-going, in-review, rework_requested, done; Default: pending-accept"  
 		boolean personal  "Not null; Default: 0"  
 		int parent_task_id FK ""  
 		int user_id FK "Not null"  
@@ -66,16 +78,6 @@ erDiagram
 		nvarchar event "Not null; Values: assigned, resent, feedback_rejected, Default: assigned"
 		int project_id FK "Not null"  
 		int task_id FK ""  
-	}
-
-	Reminder {
-		int id PK ""  
-		nvarchar content  "Not null"  
-		datetime date  "Not null"  
-		nvarchar reason  ""  
-		nvarchar response  "Values: Yes, No"  
-		int user_id FK "Not null"  
-		int task_id FK "Not null"  
 	}
 
 	Role {
@@ -159,6 +161,7 @@ erDiagram
 	User||--o{Task:"performs"
 	User||--o{Temp_Discord_Server:"has"
 	Project||--|{Project_Member:"has"
+	Project||--o{Summary:"has"
 	Project||--o{Sprint:"has"
 	Project||--o{Purpose:"has"
 	Project||--o{Task:"contains"
@@ -169,8 +172,6 @@ erDiagram
 	Resource}o--||Task:"related to"
 	Notification}o--o|Task:"about"
 	Notification||--|{Notification_User:""
-	Reminder}o--||User:"reminds"
-	Reminder}o--||Task:"about"
 	Feedback}o--||Task:"about"
 	Project_Member}o--||Role:"plays"
 	Notification_User}o--||User:"notifys"

@@ -18,6 +18,9 @@ from ..schemas.auth import (
     ResetPasswordRequest,
     ResetPasswordResponse,
     UpdateProfileRequest,
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    AuthSuccessResponse,
 )
 
 logger = logging.getLogger(__name__)
@@ -308,5 +311,104 @@ class AuthService:
             if not exists:
                 raise AuthError(404, "Không tìm thấy tài khoản này!")
             return exists
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _parse_user_id(user_id: int | str) -> int:
+        if isinstance(user_id, int):
+            return user_id
+        raw_id = user_id[2:] if isinstance(user_id, str) and user_id.startswith("u_") else str(user_id)
+        try:
+            return int(raw_id)
+        except ValueError as exc:
+            raise AuthError(400, "Invalid user_id.") from exc
+
+    def change_password(self, data: ChangePasswordRequest) -> AuthSuccessResponse:
+        db_user_id = self._parse_user_id(data.user_id)
+        cleaned_current = data.current_password.strip()
+        cleaned_new = data.new_password.strip()
+
+        if len(cleaned_new) < 8:
+            raise AuthError(400, "New password must be at least 8 characters long.")
+        if cleaned_new == cleaned_current:
+            raise AuthError(400, "New password must be different from current password.")
+
+        conn = self.get_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT [id], [password] FROM [User] WHERE [id] = ?",
+                db_user_id,
+            )
+            user_row = cursor.fetchone()
+            if not user_row:
+                raise AuthError(404, "User not found.")
+            if not verify_password(cleaned_current, user_row[1]):
+                raise AuthError(401, "Current password is incorrect.")
+
+            hashed_new = hash_password(cleaned_new)
+            cursor.execute(
+                "UPDATE [User] SET [password] = ? WHERE [id] = ?",
+                hashed_new,
+                db_user_id,
+            )
+            conn.commit()
+            return AuthSuccessResponse(success=True)
+        finally:
+            conn.close()
+
+    def delete_account(self, user_id: str, data: DeleteAccountRequest) -> AuthSuccessResponse:
+        db_user_id = self._parse_user_id(user_id)
+        cleaned_password = data.password.strip()
+
+        conn = self.get_connection()
+        conn.autocommit = False
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT [id], [password] FROM [User] WHERE [id] = ?",
+                db_user_id,
+            )
+            user_row = cursor.fetchone()
+            if not user_row:
+                raise AuthError(404, "User not found.")
+            if not verify_password(cleaned_password, user_row[1]):
+                raise AuthError(401, "Password is incorrect.")
+
+            # Check if user still has official project tasks assigned
+            cursor.execute(
+                "SELECT COUNT(*) FROM [Task] WHERE [user_id] = ? AND [personal] = 0",
+                db_user_id,
+            )
+            if cursor.fetchone()[0] > 0:
+                raise AuthError(
+                    409,
+                    "Cannot delete account while official project tasks are assigned to this user.",
+                )
+
+            # Clean up personal tasks & dependent user records
+            cursor.execute(
+                "DELETE FROM [Resource] WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [user_id] = ? AND [personal] = 1)",
+                db_user_id,
+            )
+            cursor.execute(
+                "DELETE FROM [Task] WHERE [user_id] = ? AND [personal] = 1",
+                db_user_id,
+            )
+            cursor.execute("DELETE FROM [Notification_User] WHERE [user_id] = ?", db_user_id)
+            cursor.execute("DELETE FROM [Reminder] WHERE [user_id] = ?", db_user_id)
+            cursor.execute("DELETE FROM [Project_Member] WHERE [user_id] = ?", db_user_id)
+            cursor.execute("DELETE FROM [Temp_Discord_Server] WHERE [user_id] = ?", db_user_id)
+            cursor.execute("DELETE FROM [User] WHERE [id] = ?", db_user_id)
+            conn.commit()
+            return AuthSuccessResponse(success=True)
+        except AuthError:
+            conn.rollback()
+            raise
+        except Exception as exc:
+            conn.rollback()
+            logger.exception("Error deleting user account")
+            raise AuthError(500, "Unable to delete user account.") from exc
         finally:
             conn.close()

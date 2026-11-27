@@ -51,6 +51,20 @@ describe('visibleInbox', () => {
     const viewer = { memberId: 7, projectIds: [1], managedProjects };
     expect(visibleInbox(items, viewer, 'feedback').map((i) => i.id)).toEqual([12]);
   });
+
+  it('hides feedback notifications for completed tasks while keeping non-feedback task items', () => {
+    const managedProjects = new Set([1]);
+    const replied: InboxItem = { ...task, id: 16, event: 'feedback_replied', feedbackId: 5 };
+    const rejected: InboxItem = { ...task, id: 17, event: 'feedback_rejected', feedbackId: 5 };
+    const completed: InboxItem = { ...task, id: 18, event: 'completed' };
+    const visible = visibleInbox([task, feedback, replied, rejected, completed], {
+      memberId: 7,
+      projectIds: [1],
+      managedProjects,
+      completedTaskIds: new Set([4]),
+    });
+    expect(visible.map((i) => i.id)).toEqual([11, 18]);
+  });
 });
 
 describe('inbox dates', () => {

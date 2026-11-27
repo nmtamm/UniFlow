@@ -1,3 +1,7 @@
+.modal-overlay:has(> .sprint-management) {
+  z-index: 2050;
+}
+
 .sprint-management .modal-body {
   overscroll-behavior: contain;
 }

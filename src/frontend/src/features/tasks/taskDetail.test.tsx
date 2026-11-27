@@ -60,6 +60,13 @@ describe('Task board details', () => {
     expect(card).toHaveFocus();
   });
 
+  it('hides the Feedback card when viewing a completed task in Done', async () => {
+    renderBoard({ path: '/tasks?taskId=5&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Set up repository')).toBeVisible();
+    expect(within(dialog).queryByRole('region', { name: 'Feedback' })).not.toBeInTheDocument();
+  });
+
   it('opens a pending notification in the correct project and accepts it as the assignee', async () => {
     const { post } = renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
     const dialog = await screen.findByRole('dialog');

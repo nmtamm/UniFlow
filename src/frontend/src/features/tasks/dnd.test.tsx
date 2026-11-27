@@ -37,6 +37,11 @@ function dropTask(id: number, source: string, target: string) {
   act(() => drag.end!(result, { announce: () => undefined }));
 }
 
+async function confirmStatusMove(target: 'In progress' | 'In review') {
+  const dialog = await screen.findByRole('dialog');
+  await userEvent.click(within(dialog).getByRole('button', { name: `Move to ${target}` }));
+}
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('Interactive Task Board', () => {
@@ -135,6 +140,7 @@ describe('Interactive Task Board', () => {
 
     const card = (await screen.findByText(before.title)).closest('article')!;
     await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
+    await confirmStatusMove('In progress');
     await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
     dropTask(2, 'to-do', 'on-going');
     expect(
@@ -150,10 +156,25 @@ describe('Interactive Task Board', () => {
     expect(patch).not.toHaveBeenCalled();
   });
 
+  it('asks for confirmation before moving to In progress or In review and does nothing on cancel', async () => {
+    const { patch } = renderBoard();
+    const card = (await screen.findByText('Build project board')).closest('article')!;
+    await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Start this task?' });
+    expect(within(dialog).getByText('Build project board')).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(patch).not.toHaveBeenCalled();
+    expect(
+      within(screen.getByRole('region', { name: 'To do column' })).getByText('Build project board'),
+    ).toBeVisible();
+  });
+
   it('uses the existing REST API when a task is dropped into the next column', async () => {
     const { post } = renderBoard({ legacyTaskApi: true });
     await screen.findByText('Connect APIs');
     dropTask(3, 'on-going', 'in-review');
+    await confirmStatusMove('In review');
     expect(await screen.findByText('Moved "Connect APIs" to In review.')).toBeVisible();
     expect(post).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3$/),
@@ -197,6 +218,7 @@ describe('Interactive Task Board', () => {
     const { patch } = renderBoard({ role: 'member' });
     await screen.findByText('Connect APIs');
     dropTask(3, 'on-going', 'in-review');
+    await confirmStatusMove('In review');
     expect(await screen.findByText('Moved "Connect APIs" to In review.')).toBeVisible();
     expect(patch).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3\/status$/),
@@ -238,6 +260,7 @@ describe('Interactive Task Board', () => {
     post.mockImplementationOnce(result);
     const card = (await screen.findByText('Build project board')).closest('article')!;
     await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
+    await confirmStatusMove('In progress');
     expect(await screen.findByText(message)).toBeVisible();
     expect(
       await within(screen.getByRole('region', { name: 'To do column' })).findByText(
@@ -268,6 +291,7 @@ describe('Interactive Task Board', () => {
     );
     const card = (await screen.findByText('Build project board')).closest('article')!;
     await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
+    await confirmStatusMove('In progress');
     expect(
       within(screen.getByRole('region', { name: 'In progress column' })).getByText(
         'Build project board',
@@ -292,6 +316,7 @@ describe('Interactive Task Board', () => {
         name: 'Start task',
       }),
     );
+    await confirmStatusMove('In progress');
     expect(await screen.findByText('Moved "Build project board" to In progress.')).toBeVisible();
   });
 });

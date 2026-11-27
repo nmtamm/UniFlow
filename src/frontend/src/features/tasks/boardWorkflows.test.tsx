@@ -88,7 +88,9 @@ describe('Request rework', () => {
           within(await card('Add mobile coverage')).getByRole('button', { name }),
         );
       await user.click(await childAction('Start task'));
+      await user.click(modal('Start this task?').getByRole('button', { name: 'Move to In progress' }));
       await user.click(await childAction('Send to review'));
+      await user.click(modal('Send task to review?').getByRole('button', { name: 'Move to In review' }));
       await user.click(await childAction(/Approve/));
       expect(
         await within(screen.getByRole('region', { name: 'Done column' })).findByText(
@@ -192,11 +194,13 @@ describe('New personal task', () => {
       if (role === 'manager') await user.click(toggle);
       expect(toggle).toBeChecked();
       const select = form.getByLabelText('Target Project');
+      const projectName = project === '2' ? 'Second Project' : 'First Project';
       if (scope === 'ALL') {
         expect(select).toBeEnabled();
-        await user.selectOptions(select, project);
+        await user.click(select);
+        await user.click(await screen.findByRole('option', { name: projectName }));
       } else {
-        expect(select).toHaveValue(project);
+        expect(select).toHaveTextContent(projectName);
         expect(select).toBeDisabled();
       }
       await user.type(form.getByLabelText('Task title'), 'My private checklist');
@@ -204,7 +208,7 @@ describe('New personal task', () => {
       await user.click(form.getByRole('button', { name: 'Create task' }));
       if (role === 'manager') {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        expect(screen.queryByText('My private checklist')).not.toBeInTheDocument();
+        expect(await card('My private checklist')).toHaveTextContent('Personal');
         await user.selectOptions(screen.getByLabelText('Filter by member'), '7');
       }
       expect(await card('My private checklist')).toHaveTextContent('Personal');
@@ -434,9 +438,8 @@ describe('Manual sprint management', () => {
     expect(within(group).getByText('Release Sprint')).toBeVisible();
     await user.click(button('Create task'));
     const purposeSelect = modal('Create task').getByLabelText('Purpose');
-    expect(
-      within(purposeSelect).getByRole('option', { name: 'Release validation' }),
-    ).toBeInTheDocument();
+    await user.click(purposeSelect);
+    expect(await screen.findByRole('option', { name: 'Release validation' })).toBeInTheDocument();
   });
 
   it('filters a crowded destination list and keeps both halves the same anatomy', async () => {

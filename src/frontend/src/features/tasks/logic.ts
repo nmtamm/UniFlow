@@ -17,7 +17,6 @@ export function filterBoardTasks(
   return tasks.filter((task) => {
     if (!viewer.roles.has(task.projectId)) return false;
     if (task.isPersonal && task.assigneeId !== viewer.memberId) return false;
-    if (filters.assigneeId === 'PROJECT' && task.isPersonal) return false;
     if (typeof filters.assigneeId === 'number' && task.assigneeId !== filters.assigneeId)
       return false;
     if (filters.status !== 'ALL' && task.status !== filters.status) return false;

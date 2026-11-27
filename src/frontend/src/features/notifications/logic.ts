@@ -8,13 +8,29 @@ export function isManagerRole(role: string | { role?: string } | null | undefine
   return (typeof role === 'string' ? role : role?.role)?.toLowerCase() === 'manager';
 }
 
+export function isFeedbackNotification(item: InboxItem): boolean {
+  if (item.kind === 'feedback') return true;
+  return (
+    item.feedbackId != null ||
+    item.event === 'feedback_replied' ||
+    item.event === 'feedback_rejected' ||
+    item.event === 'resent'
+  );
+}
+
 /**
  * Cards for the current project scope. Feedback cards only show in projects the person manages,
- * so a member never sees them even if one was addressed to them earlier.
+ * so a member never sees them even if one was addressed to them earlier. Feedback notifications
+ * for completed tasks are hidden because the backend clears task feedback once a task is done.
  */
 export function visibleInbox<T extends InboxItem>(
   items: T[],
-  viewer: { memberId: number; projectIds: ProjectId[]; managedProjects: ReadonlySet<ProjectId> },
+  viewer: {
+    memberId: number;
+    projectIds: ProjectId[];
+    managedProjects: ReadonlySet<ProjectId>;
+    completedTaskIds?: ReadonlySet<number>;
+  },
   filter: InboxFilter = 'all',
 ): T[] {
   return items.filter(
@@ -22,6 +38,7 @@ export function visibleInbox<T extends InboxItem>(
       item.recipientId === viewer.memberId &&
       viewer.projectIds.includes(item.projectId) &&
       (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
+      !(viewer.completedTaskIds?.has(item.taskId) && isFeedbackNotification(item)) &&
       (filter === 'all' || item.kind === filter),
   );
 }
