@@ -1,7 +1,8 @@
 import { create } from 'zustand';
 import type { Session } from '@/types';
 
-const STORAGE_KEY = 'uniflow.session';
+const STORAGE_KEY =
+  import.meta.env.MODE === 'prototype' ? 'uniflow.prototype.session' : 'uniflow.session';
 
 export function readStoredSession(): Session | null {
   try {
