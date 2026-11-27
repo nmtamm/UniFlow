@@ -194,11 +194,13 @@ describe('New personal task', () => {
       if (role === 'manager') await user.click(toggle);
       expect(toggle).toBeChecked();
       const select = form.getByLabelText('Target Project');
+      const projectName = project === '2' ? 'Second Project' : 'First Project';
       if (scope === 'ALL') {
         expect(select).toBeEnabled();
-        await user.selectOptions(select, project);
+        await user.click(select);
+        await user.click(await screen.findByRole('option', { name: projectName }));
       } else {
-        expect(select).toHaveValue(project);
+        expect(select).toHaveTextContent(projectName);
         expect(select).toBeDisabled();
       }
       await user.type(form.getByLabelText('Task title'), 'My private checklist');
@@ -436,9 +438,8 @@ describe('Manual sprint management', () => {
     expect(within(group).getByText('Release Sprint')).toBeVisible();
     await user.click(button('Create task'));
     const purposeSelect = modal('Create task').getByLabelText('Purpose');
-    expect(
-      within(purposeSelect).getByRole('option', { name: 'Release validation' }),
-    ).toBeInTheDocument();
+    await user.click(purposeSelect);
+    expect(await screen.findByRole('option', { name: 'Release validation' })).toBeInTheDocument();
   });
 
   it('filters a crowded destination list and keeps both halves the same anatomy', async () => {

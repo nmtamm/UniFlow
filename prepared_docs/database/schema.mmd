@@ -19,12 +19,12 @@ flowchart LR
     PRJ4["platform"] ~~~
     PRJ5["latest_summarization_time"] ~~~
     PRJ6["latest_extraction_time"] ~~~
-    PRJ7["reminder_interval_minutes"] ~~~
-    PRJ8["latest_reminder_time"] ~~~
-    PRJ9["auto_summary_interval_minutes"] ~~~
-    PRJ10["auto_summary_min_messages"] ~~~
-    PRJ11["llm_cooldown_minutes"] ~~~
-    PRJ12["llm_min_messages"]
+    PRJ7["auto_summary_interval_minutes"] ~~~
+    PRJ8["auto_extract_interval_minutes"] ~~~
+    PRJ9["llm_cooldown_minutes"] ~~~
+    PRJ10["max_messages_per_llm_run"] ~~~
+    PRJ11["latest_reminder_time"] ~~~
+    PRJ12["reminder_interval_minutes"]
     end
 
     subgraph SUM ["`**Summary**`"]

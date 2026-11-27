@@ -41,18 +41,18 @@ BEGIN
         [platform] NVARCHAR(50) NOT NULL,
         [latest_summarization_time] DATETIME NULL,
         [latest_extraction_time] DATETIME NULL,
-        [reminder_interval_minutes] INT NOT NULL DEFAULT 1440,
-        [latest_reminder_time] DATETIME NULL,
         [auto_summary_interval_minutes] INT NOT NULL DEFAULT 1440,
-        [auto_summary_min_messages] INT NOT NULL DEFAULT 50,
+        [auto_extract_interval_minutes] INT NOT NULL DEFAULT 1440,
         [llm_cooldown_minutes] INT NOT NULL DEFAULT 30,
-        [llm_min_messages] INT NOT NULL DEFAULT 10,
+        [max_messages_per_llm_run] INT NOT NULL DEFAULT 200,
+        [latest_reminder_time] DATETIME NULL,
+        [reminder_interval_minutes] INT NOT NULL DEFAULT 30,
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram')),
         CONSTRAINT [CK_Project_ReminderInterval] CHECK ([reminder_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] >= 30),
-        CONSTRAINT [CK_Project_AutoSummaryMinMessages] CHECK ([auto_summary_min_messages] >= 0),
+        CONSTRAINT [CK_Project_AutoExtractInterval] CHECK ([auto_extract_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_LlmCooldownMinutes] CHECK ([llm_cooldown_minutes] >= 30),
-        CONSTRAINT [CK_Project_LlmMinMessages] CHECK ([llm_min_messages] >= 0)
+        CONSTRAINT [CK_Project_LlmMaxMessages] CHECK ([max_messages_per_llm_run] <= 200)
     );
 END;
 GO

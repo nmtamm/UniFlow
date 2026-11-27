@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram name="Page-1" id="qI0B0g_ohjCpfbu5qvny">
-        <mxGraphModel dx="1883" dy="1655" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+        <mxGraphModel dx="1555" dy="1770" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -1062,22 +1062,22 @@
                         <mxPoint x="300" y="570" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
-                <mxCell id="suSOJFKhTxqrzy_yw6ti-2" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Reminder interval minutes" vertex="1">
+                <mxCell id="suSOJFKhTxqrzy_yw6ti-2" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Auto summary interval minutes" vertex="1">
                     <mxGeometry height="60" width="125" x="-320" y="402" as="geometry"/>
                 </mxCell>
-                <mxCell id="suSOJFKhTxqrzy_yw6ti-3" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Latest reminder time" vertex="1">
+                <mxCell id="suSOJFKhTxqrzy_yw6ti-3" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Auto extract interval minutes" vertex="1">
                     <mxGeometry height="60" width="125" x="-320" y="475" as="geometry"/>
                 </mxCell>
-                <mxCell id="suSOJFKhTxqrzy_yw6ti-4" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Auto summary interval minutes" vertex="1">
+                <mxCell id="suSOJFKhTxqrzy_yw6ti-4" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="LLM cooldown minutes" vertex="1">
                     <mxGeometry height="60" width="125" x="-310" y="547" as="geometry"/>
                 </mxCell>
-                <mxCell id="suSOJFKhTxqrzy_yw6ti-5" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Auto summary min messages" vertex="1">
+                <mxCell id="suSOJFKhTxqrzy_yw6ti-5" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Max messages per LLM run" vertex="1">
                     <mxGeometry height="60" width="125" x="-310" y="617" as="geometry"/>
                 </mxCell>
-                <mxCell id="suSOJFKhTxqrzy_yw6ti-6" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="LLM cooldown minutes" vertex="1">
+                <mxCell id="suSOJFKhTxqrzy_yw6ti-6" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Latest reminder time" vertex="1">
                     <mxGeometry height="60" width="125" x="-310" y="687" as="geometry"/>
                 </mxCell>
-                <mxCell id="suSOJFKhTxqrzy_yw6ti-7" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="LLM min messages" vertex="1">
+                <mxCell id="suSOJFKhTxqrzy_yw6ti-7" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Reminder interval minutes" vertex="1">
                     <mxGeometry height="60" width="125" x="-300" y="757" as="geometry"/>
                 </mxCell>
                 <mxCell id="suSOJFKhTxqrzy_yw6ti-8" edge="1" parent="1" source="suSOJFKhTxqrzy_yw6ti-2" style="endArrow=none;html=1;rounded=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;exitX=1;exitY=0.5;exitDx=0;exitDy=0;" target="ZbD9wgrRMWO-c6ut3id--2" value="">

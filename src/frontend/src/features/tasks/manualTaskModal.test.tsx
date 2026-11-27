@@ -1,27 +1,38 @@
-import { fireEvent, screen, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderBoard } from './boardTestUtils';
 
 afterEach(() => vi.restoreAllMocks());
 
+async function selectOption(
+  user: ReturnType<typeof userEvent.setup>,
+  container: HTMLElement,
+  label: string,
+  optionLabel: string,
+) {
+  await user.click(within(container).getByLabelText(label));
+  await user.click(await screen.findByRole('option', { name: optionLabel }));
+}
+
 describe('Task board creation', () => {
   it('creates a project task with selected IDs and a link, then reloads the board', async () => {
+    const user = userEvent.setup();
     const { get, post } = renderBoard({ legacyTaskApi: true });
     await screen.findByText('Build project board');
-    await userEvent.click(await screen.findByRole('button', { name: 'Create task' }));
+    await user.click(await screen.findByRole('button', { name: 'Create task' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText('Target Project')).toBeDisabled();
-    await userEvent.type(within(dialog).getByLabelText('Task title'), 'Add acceptance checklist');
-    await userEvent.type(within(dialog).getByLabelText('Description'), 'List review criteria.');
-    await userEvent.selectOptions(within(dialog).getByLabelText('Assignee'), '8');
-    await userEvent.selectOptions(within(dialog).getByLabelText('Sprint'), '11');
-    await userEvent.type(
+    await user.type(within(dialog).getByLabelText('Task title'), 'Add acceptance checklist');
+    await user.type(within(dialog).getByLabelText('Description'), 'List review criteria.');
+    await selectOption(user, dialog, 'Assignee', 'Robin Tran');
+    await selectOption(user, dialog, 'Sprint', 'Sprint 1');
+    await user.type(
       within(dialog).getByLabelText('Relevant resources and documents'),
       'https://example.com/spec',
     );
-    await userEvent.keyboard('{Enter}');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Create task' }));
+    await user.keyboard('{Enter}');
+    await user.click(within(dialog).getByRole('button', { name: 'Create task' }));
     expect(await screen.findByText('Add acceptance checklist')).toBeVisible();
     expect(
       get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/tasks')).length,
@@ -44,20 +55,21 @@ describe('Task board creation', () => {
     renderBoard({ scope: 'ALL' });
     await screen.findByText('Build project board');
     await user.click(await screen.findByRole('button', { name: 'Create task' }));
-    const form = within(screen.getByRole('dialog', { name: 'Create task' }));
+    const dialog = screen.getByRole('dialog', { name: 'Create task' });
+    const form = within(dialog);
     const toggle = form.getByRole('checkbox', { name: 'Personal task' });
     const project = form.getByLabelText('Target Project');
     expect(toggle).not.toBeChecked();
     expect(project).toBeEnabled();
-    expect(project).toHaveValue('1');
+    expect(project).toHaveTextContent('First Project');
     await user.type(form.getByLabelText('Task title'), 'Shared draft');
-    await user.selectOptions(form.getByLabelText('Assignee'), '8');
+    await selectOption(user, dialog, 'Assignee', 'Robin Tran');
     await user.click(toggle);
     expect(form.getByLabelText('Task title')).toHaveValue('Shared draft');
     expect(form.getByLabelText('Assignee')).toHaveValue('Alex Nguyen (You)');
     expect(form.getByLabelText('Assignee')).toHaveAttribute('readonly');
     await user.click(toggle);
-    expect(form.getByLabelText('Assignee')).toHaveValue('8');
+    expect(form.getByLabelText('Assignee')).toHaveTextContent('Robin Tran');
   });
 
   it('opens the personal form for a member and keeps that mode locked', async () => {
@@ -69,7 +81,67 @@ describe('Task board creation', () => {
     expect(toggle).toBeChecked();
     expect(toggle).toBeDisabled();
     expect(form.getByLabelText('Target Project')).toBeDisabled();
-    expect(form.getByLabelText('Target Project')).toHaveValue('1');
+    expect(form.getByLabelText('Target Project')).toHaveTextContent('First Project');
+  });
+
+  it('lets a manager create and auto-select a new purpose and sprint from the dropdowns', async () => {
+    vi.stubEnv('VITE_TASK_SPRINT_MANAGEMENT_API', 'true');
+    const user = userEvent.setup();
+    const purposes = [{ id: 21, description: 'Backend' }];
+    const sprints = [{ id: 11, name: 'Sprint 1' }];
+    const { post } = renderBoard({ purposes, sprints });
+    post.mockImplementation(async (url: string, body?: unknown) => {
+      if (url.endsWith('/projects/1/purposes')) {
+        const desc = (body as { description: string }).description;
+        purposes.push({ id: 99, description: desc });
+        return { status: 201, data: { id: 99, project_id: 1 } };
+      }
+      if (url.endsWith('/projects/1/sprints')) {
+        const name = (body as { name: string }).name;
+        sprints.push({ id: 88, name });
+        return { status: 201, data: { id: 88, project_id: 1 } };
+      }
+      return { status: 200, data: {} };
+    });
+
+    await screen.findByText('Build project board');
+    await user.click(await screen.findByRole('button', { name: 'Create task' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create task' });
+
+    await user.click(within(dialog).getByLabelText('Purpose'));
+    await user.click(await screen.findByRole('button', { name: 'New purpose' }));
+    const purposeDialog = await screen.findByRole('dialog', { name: 'New purpose' });
+    await user.type(within(purposeDialog).getByLabelText('Purpose name'), 'Architecture');
+    await user.click(within(purposeDialog).getByRole('button', { name: 'Create purpose' }));
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Purpose')).toHaveTextContent('Architecture'),
+    );
+
+    await user.click(within(dialog).getByLabelText('Sprint'));
+    await user.click(await screen.findByRole('button', { name: 'New sprint' }));
+    const sprintDialog = await screen.findByRole('dialog', { name: 'New sprint' });
+    await user.type(within(sprintDialog).getByLabelText('Sprint name'), 'Sprint 2');
+    await user.type(within(sprintDialog).getByLabelText('Start date'), '2026-11-28');
+    await user.type(within(sprintDialog).getByLabelText('End date'), '2026-12-05');
+    await user.click(within(sprintDialog).getByRole('button', { name: 'Create sprint' }));
+    await waitFor(() =>
+      expect(within(dialog).getByLabelText('Sprint')).toHaveTextContent('Sprint 2'),
+    );
+  });
+
+  it('hides New purpose and New sprint actions for non-managers', async () => {
+    const user = userEvent.setup();
+    renderBoard({ role: 'member' });
+    await screen.findByText('Build project board');
+    await user.click(await screen.findByRole('button', { name: 'Create task' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create task' });
+
+    await user.click(within(dialog).getByLabelText('Purpose'));
+    expect(screen.queryByRole('button', { name: 'New purpose' })).not.toBeInTheDocument();
+    await user.keyboard('{Escape}');
+
+    await user.click(within(dialog).getByLabelText('Sprint'));
+    expect(screen.queryByRole('button', { name: 'New sprint' })).not.toBeInTheDocument();
   });
 
   it.each(['project', 'personal'] as const)(
