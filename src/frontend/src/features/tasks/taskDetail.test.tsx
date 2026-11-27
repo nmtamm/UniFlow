@@ -355,4 +355,87 @@ describe('Consolidated task feedback', () => {
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
+
+  it('lets a member self-review and complete their own personal task in In review', async () => {
+    const { patch } = renderBoard({
+      role: 'member',
+      path: '/tasks?taskId=97&projectId=1',
+      extraTasks: [
+        {
+          id: 97,
+          title: 'Personal study plan',
+          status: 'in-review',
+          project_id: 1,
+          user_id: 7,
+          description: 'Review my study milestones.',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+        },
+      ],
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Personal study plan' });
+    const evalSection = within(dialog).getByRole('region', { name: 'Evaluation' });
+    expect(
+      within(evalSection).queryByText('This task is currently in manager review.'),
+    ).not.toBeInTheDocument();
+    expect(within(evalSection).queryByRole('button', { name: 'Rework' })).not.toBeInTheDocument();
+
+    const completeBtn = within(evalSection).getByRole('button', { name: 'Complete task' });
+    expect(completeBtn).toBeEnabled();
+
+    await userEvent.type(
+      within(evalSection).getByRole('textbox', { name: 'Your review' }),
+      'Finished all practice sets.',
+    );
+    const submitBtn = within(evalSection).getByRole('button', { name: 'Submit review' });
+    await userEvent.click(submitBtn);
+
+    expect(await screen.findByText('Moved "Personal study plan" to Done.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/97\/status$/),
+      { expected_status: 'in-review', status: 'done', review: 'Finished all practice sets.' },
+      expect.anything(),
+    );
+    expect(await within(dialog).findByText('Self-review')).toBeVisible();
+    expect(within(dialog).getByText('Finished all practice sets.')).toBeVisible();
+  });
+
+  it('lets a member complete their own personal task without writing a review', async () => {
+    const { patch } = renderBoard({
+      role: 'member',
+      path: '/tasks?taskId=96&projectId=1',
+      extraTasks: [
+        {
+          id: 96,
+          title: 'Quick personal errand',
+          status: 'in-review',
+          project_id: 1,
+          user_id: 7,
+          description: 'Finish personal checklist.',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+        },
+      ],
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Quick personal errand' });
+    const evalSection = within(dialog).getByRole('region', { name: 'Evaluation' });
+    await userEvent.click(within(evalSection).getByRole('button', { name: 'Complete task' }));
+
+    expect(await screen.findByText('Moved "Quick personal errand" to Done.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/96\/status$/),
+      { expected_status: 'in-review', status: 'done' },
+      expect.anything(),
+    );
+  });
 });

@@ -413,4 +413,44 @@ describe('Interactive Task Board', () => {
     );
     await waitFor(() => expect(screen.queryByText('Personal retro notes')).not.toBeInTheDocument());
   });
+
+  it('lets a member drag their own personal task from In review to Done and submit a self-review', async () => {
+    const { patch } = renderBoard({
+      role: 'member',
+      extraTasks: [
+        {
+          id: 97,
+          title: 'Member personal review',
+          status: 'in-review',
+          project_id: 1,
+          user_id: 7,
+          description: 'Self-review via drag.',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+        },
+      ],
+    });
+    await screen.findByText('Member personal review');
+    dropTask(97, 'in-review', 'done');
+    expect(patch).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole('dialog', { name: 'Member personal review' });
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Your review' }),
+      'Done cleanly.',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Submit review' }));
+
+    expect(await screen.findByText('Moved "Member personal review" to Done.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/97\/status$/),
+      { expected_status: 'in-review', status: 'done', review: 'Done cleanly.' },
+      expect.anything(),
+    );
+  });
 });

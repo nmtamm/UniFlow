@@ -85,7 +85,9 @@ export function TaskDetailModal({
   const canReworkInReview = isInReview && canRequestRework(task, viewer, allTasks);
   const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
   const showEvaluationCard = isInReview || (task.status === 'done' && Boolean(task.review));
-  const moveActionsInEvalCard = isInReview && isManager && !task.isPersonal;
+  const canEvaluateOfficial = isInReview && isManager && !task.isPersonal;
+  const canEvaluatePersonal = isInReview && task.isPersonal && canApproveInReview;
+  const moveActionsInEvalCard = canEvaluateOfficial || canEvaluatePersonal;
 
   const [evalExpanded, setEvalExpanded] = useState(true);
   const [decision, setDecision] = useState<'accept' | 'rework'>('accept');
@@ -95,12 +97,24 @@ export function TaskDetailModal({
   const canSubmitEval =
     !busy &&
     !submittingEval &&
-    (decision === 'accept'
-      ? reviewText.trim().length > 0 && canApproveInReview
-      : canReworkInReview);
+    (canEvaluatePersonal
+      ? canApproveInReview
+      : decision === 'accept'
+        ? reviewText.trim().length > 0 && canApproveInReview
+        : canReworkInReview);
 
   const handleEvaluationSubmit = async () => {
     if (!canSubmitEval) return;
+    if (canEvaluatePersonal) {
+      setSubmittingEval(true);
+      try {
+        const trimmed = reviewText.trim();
+        await move(task, 'done', trimmed ? { review: trimmed } : undefined);
+      } finally {
+        setSubmittingEval(false);
+      }
+      return;
+    }
     if (decision === 'rework') {
       onRework(task);
       return;
@@ -268,13 +282,13 @@ export function TaskDetailModal({
                 {task.status === 'done' && task.review ? (
                   <div>
                     <div className="text-[12px] font-semibold text-muted" style={{ marginBottom: 4 }}>
-                      Manager review
+                      {task.isPersonal ? 'Self-review' : 'Manager review'}
                     </div>
                     <p className="m-0 text-[13.5px] leading-relaxed text-ink whitespace-pre-line break-words">
                       {task.review}
                     </p>
                   </div>
-                ) : isManager && !task.isPersonal ? (
+                ) : canEvaluateOfficial ? (
                   openChild ? (
                     <p className="m-0 text-center text-[12px] font-mono text-amber">
                       Resolving rework ({openChild.id})
@@ -353,6 +367,46 @@ export function TaskDetailModal({
                       </div>
                     </>
                   )
+                ) : canEvaluatePersonal ? (
+                  <>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[13px] font-semibold text-ink">
+                        Your review (optional):
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={reviewText}
+                        onChange={(e) => setReviewText(e.target.value)}
+                        placeholder="Write a self-review before completing (optional)..."
+                        aria-label="Your review"
+                        style={{
+                          width: '100%',
+                          boxSizing: 'border-box',
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-md)',
+                          border: '1px solid var(--border)',
+                          background: 'var(--clay-card)',
+                          color: 'var(--ink)',
+                          fontFamily: 'inherit',
+                          fontSize: 13.5,
+                          lineHeight: 1.5,
+                          resize: 'vertical',
+                        }}
+                      />
+                    </label>
+                    <div className="mt-1 flex justify-center">
+                      <Button
+                        size="md"
+                        block
+                        variant="green"
+                        icon="check"
+                        disabled={!canSubmitEval}
+                        onClick={() => void handleEvaluationSubmit()}
+                      >
+                        {reviewText.trim().length > 0 ? 'Submit review' : 'Complete task'}
+                      </Button>
+                    </div>
+                  </>
                 ) : (
                   <p className="m-0 text-[13px] text-muted">
                     This task is currently in manager review.
