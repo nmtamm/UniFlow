@@ -17,10 +17,12 @@ interface RoleReviewModalProps {
 }
 
 async function confirmAssignments(serverName: string, serverID: string, platform: string, members: ProjectMember[], onComplete: () => void) {
-    const response = await addProject(serverID, serverName, platform, members);
-    if (!response.data.success) {
-        return fail(response.data.message || 'Failed to add project.');
-    }
+    await addProject(serverID, serverName, platform, members);
+    alert('Project added successfully!');
+    onComplete();
+
+    // Reload the page to update the project list
+    window.location.reload();
 }
 
 export function RoleReviewModal({

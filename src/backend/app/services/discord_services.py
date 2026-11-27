@@ -2,9 +2,11 @@ import logging
 from fastapi import Request, HTTPException
 from fastapi.responses import HTMLResponse
 import discord
+from discord.ext import commands
 import requests
 import webbrowser
 import json
+import asyncio
 import os
 import urllib.parse
 from dotenv import load_dotenv
@@ -22,47 +24,14 @@ from ..utils.config import (
 from .database_services import (
     add_temp_discord_servers,
     get_temp_discord_servers,
-    update_latest_extraction_time,
+
     get_latest_extraction_time,
 )
+
 from .backblaze_services import backblaze_upload, get_backblaze_url
+from ..discord_bot.client import client
 
-load_dotenv()
-DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
 logger = logging.getLogger(__name__)
-
-intents = discord.Intents.default()
-intents.guilds = True
-intents.members = True
-client = discord.Client(intents=intents)
-
-
-async def start_discord_client():
-    backoff = 2  # Start with a 2-second wait
-    while True:
-        try:
-            logger.info("Connecting to Discord...")
-            await client.start(DISCORD_BOT_TOKEN)
-        except discord.LoginFailure:
-            # Do not retry if the token itself is invalid
-            logger.critical("Invalid DISCORD_BOT_TOKEN. Stopping retries.")
-            break
-        except asyncio.CancelledError:
-            # Allow clean shutdown when FastAPI stops
-            logger.info("Discord client task cancelled.")
-            break
-        except Exception as e:
-            logger.error(f"Discord client crashed: {e}. Retrying in {backoff}s...")
-            await asyncio.sleep(backoff)
-            backoff = min(backoff * 2, 60)  # Cap retry delay at 60 seconds
-
-            # Reset the client if it was closed during the crash
-            if client.is_closed():
-                client.clear()
-        else:
-            # If client.start() exits cleanly without error, break the loop
-            break
-
 
 def discord_login(user_id: str):
     params = {
@@ -167,7 +136,7 @@ def add_bot_to_server(server_id: str):
     # Params
     params = {
         "client_id": DISCORD_CLIENT_ID,
-        "scope": "bot identify",
+        "scope": "bot identify applications.commands",
         "permissions": permissions,
         "guild_id": server_id,
         "redirect_uri": DISCORD_ADD_BOT_CALLBACK,
@@ -178,8 +147,6 @@ def add_bot_to_server(server_id: str):
     auth_url = f"{DISCORD_AUTHORIZE_ENDPOINT}?{url_params}"
 
     # 3. Open the link automatically in the user's default browser
-    print("Opening the login page in your browser...")
-    print(f"If the browser does not open, please visit this URL manually: {auth_url}")
     return {"url": auth_url}
 
 
@@ -312,8 +279,10 @@ async def get_messages(server_id: str):
                                 f.write(response.content)
                             # Upload to Backblaze and get the URL
                             url = backblaze_upload(refined_filename)
-                            backblaze_url = get_backblaze_url(url)
-                            attachments.append(backblaze_url)
+                            # backblaze_url = get_backblaze_url(url)
+
+                            # Currently, only save the file name to the database, when get the Task out, generate the public url
+                            attachments.append(url)
                     messages_data.append(
                         {
                             "message_id": str(message.id),
@@ -329,8 +298,7 @@ async def get_messages(server_id: str):
                 )
                 continue
 
-        # update the latest extraction time for the server in the database
-        update_latest_extraction_time(server_id)
+        
         return messages_data
     except Exception as e:
         logging.error(f"Error fetching channels: {e}")

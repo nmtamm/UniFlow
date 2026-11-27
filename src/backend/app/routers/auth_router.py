@@ -12,6 +12,9 @@ from ..schemas.auth import (
     ResetPasswordRequest,
     ResetPasswordResponse,
     UpdateProfileRequest,
+    ChangePasswordRequest,
+    DeleteAccountRequest,
+    AuthSuccessResponse,
 )
 from ..services.auth_services import (
     AuthError,
@@ -46,7 +49,7 @@ def execute(operation):
         logger.exception("Auth operation failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail="Đã xảy ra lỗi trong quá trình xử lý xác thực.",
+            detail="An error occurred while processing authentication.",
         ) from exc
 
 
@@ -75,3 +78,13 @@ def reset_password(data: ResetPasswordRequest, service: Service):
 @router.get("/check-username")
 def check_username_exist(username: str, service: Service):
     return execute(lambda: service.check_username_exist(username))
+
+
+@router.post("/change-password", response_model=AuthSuccessResponse)
+def change_password(data: ChangePasswordRequest, service: Service):
+    return execute(lambda: service.change_password(data))
+
+
+@router.delete("/users/{user_id}", response_model=AuthSuccessResponse)
+def delete_account(user_id: str, data: DeleteAccountRequest, service: Service):
+    return execute(lambda: service.delete_account(user_id, data))

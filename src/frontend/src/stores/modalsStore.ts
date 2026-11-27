@@ -3,7 +3,7 @@ import type { ProjectId } from '@/types';
 
 export type ModalRequest =
   | { id: 'aiSummary' }
-  | { id: 'checkIn'; reminderId?: number }
+  | { id: 'checkIn'; taskId?: number }
   | { id: 'taskDivision'; feedbackNote?: string }
   | { id: 'addProject'; confirmRolesFor?: ProjectId };
 

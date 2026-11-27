@@ -8,13 +8,29 @@ export function isManagerRole(role: string | { role?: string } | null | undefine
   return (typeof role === 'string' ? role : role?.role)?.toLowerCase() === 'manager';
 }
 
+export function isFeedbackNotification(item: InboxItem): boolean {
+  if (item.kind === 'feedback') return true;
+  return (
+    item.feedbackId != null ||
+    item.event === 'feedback_replied' ||
+    item.event === 'feedback_rejected' ||
+    item.event === 'resent'
+  );
+}
+
 /**
  * Cards for the current project scope. Feedback cards only show in projects the person manages,
- * so a member never sees them even if one was addressed to them earlier.
+ * so a member never sees them even if one was addressed to them earlier. Feedback notifications
+ * for completed tasks are hidden because the backend clears task feedback once a task is done.
  */
 export function visibleInbox<T extends InboxItem>(
   items: T[],
-  viewer: { memberId: number; projectIds: ProjectId[]; managedProjects: ReadonlySet<ProjectId> },
+  viewer: {
+    memberId: number;
+    projectIds: ProjectId[];
+    managedProjects: ReadonlySet<ProjectId>;
+    completedTaskIds?: ReadonlySet<number>;
+  },
   filter: InboxFilter = 'all',
 ): T[] {
   return items.filter(
@@ -22,6 +38,7 @@ export function visibleInbox<T extends InboxItem>(
       item.recipientId === viewer.memberId &&
       viewer.projectIds.includes(item.projectId) &&
       (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
+      !(viewer.completedTaskIds?.has(item.taskId) && isFeedbackNotification(item)) &&
       (filter === 'all' || item.kind === filter),
   );
 }
@@ -49,6 +66,24 @@ export function groupInboxByDay<T extends { createdAt: string }>(
   return days
     .map((day) => ({ day, items: items.filter((item) => inboxDay(item.createdAt, now) === day) }))
     .filter((group) => group.items.length > 0);
+}
+
+/**
+ * "in about 1 day" — how long until the next reminder on the project's cadence, for the
+ * line that replaced the snooze button (a per-reminder snooze is impossible now that the
+ * reminder clock is per project).
+ */
+export function nextReminderLabel(iso: string | null, now: number = Date.now()): string | null {
+  if (!iso) return null;
+  const due = new Date(iso).getTime();
+  if (Number.isNaN(due)) return null;
+  const minutes = Math.round((due - now) / 60_000);
+  if (minutes <= 0) return 'any moment now';
+  if (minutes < 60) return `in about ${minutes} min`;
+  const hours = Math.round(minutes / 60);
+  if (hours < 24) return `in about ${hours} hour${hours === 1 ? '' : 's'}`;
+  const days = Math.round(hours / 24);
+  return `in about ${days} day${days === 1 ? '' : 's'}`;
 }
 
 export const REASON_LABEL: Record<FeedbackReason, string> = {

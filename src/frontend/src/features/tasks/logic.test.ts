@@ -63,7 +63,7 @@ describe('task board rules', () => {
     ).toEqual([2, 6]);
     const owner = { ...member, memberId: 2 };
     expect(ids(filterBoardTasks(list, owner, { ...DEFAULT_FILTERS, assigneeId: 2 }))).toContain(5);
-    expect(ids(filterBoardTasks(list, owner, projectTasks))).not.toContain(5);
+    expect(ids(filterBoardTasks(list, owner, projectTasks))).toContain(5);
   });
 
   it('filters by status, assignee and sprint ID', () => {

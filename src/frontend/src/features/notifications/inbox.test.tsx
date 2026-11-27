@@ -23,7 +23,6 @@ function reminderCard(overrides: Record<string, unknown> = {}) {
     actor_id: null,
     note: 'No activity detected since this task was assigned.',
     feedback_id: null,
-    reminder_id: 1201,
     ...overrides,
   };
 }
@@ -76,7 +75,7 @@ describe('Task feedback notifications', () => {
     expect(within(card).getByText('Build project board')).toBeVisible();
 
     await userEvent.click(card);
-    expect(useModalsStore.getState().modal).toEqual({ id: 'checkIn', reminderId: 1201 });
+    expect(useModalsStore.getState().modal).toEqual({ id: 'checkIn', taskId: 2 });
   });
 
   it('sends Scope feedback without a proposed deadline and keeps the task pending', async () => {

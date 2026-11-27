@@ -65,7 +65,6 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
         kind: 'task',
         event: item.event,
         feedbackId: item.feedback_id,
-        reminderId: item.reminder_id ?? null,
       },
     ];
   });

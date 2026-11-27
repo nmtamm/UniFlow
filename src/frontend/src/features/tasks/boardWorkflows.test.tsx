@@ -103,7 +103,9 @@ describe('Request rework', () => {
           }),
         );
       await user.click(await childAction('Start task'));
+      await user.click(modal('Start this task?').getByRole('button', { name: 'Move to In progress' }));
       await user.click(await childAction('Send to review'));
+      await user.click(modal('Send task to review?').getByRole('button', { name: 'Move to In review' }));
       await user.click(await childAction('Review task'));
       const childDetail = modal('Rework task from task Review prototype');
       await user.type(childDetail.getByRole('textbox', { name: 'Your review' }), 'Child verified.');
@@ -230,11 +232,13 @@ describe('New personal task', () => {
       if (role === 'manager') await user.click(toggle);
       expect(toggle).toBeChecked();
       const select = form.getByLabelText('Target Project');
+      const projectName = project === '2' ? 'Second Project' : 'First Project';
       if (scope === 'ALL') {
         expect(select).toBeEnabled();
-        await user.selectOptions(select, project);
+        await user.click(select);
+        await user.click(await screen.findByRole('option', { name: projectName }));
       } else {
-        expect(select).toHaveValue(project);
+        expect(select).toHaveTextContent(projectName);
         expect(select).toBeDisabled();
       }
       await user.type(form.getByLabelText('Task title'), 'My private checklist');
@@ -242,7 +246,7 @@ describe('New personal task', () => {
       await user.click(form.getByRole('button', { name: 'Create task' }));
       if (role === 'manager') {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-        expect(screen.queryByText('My private checklist')).not.toBeInTheDocument();
+        expect(await card('My private checklist')).toHaveTextContent('Personal');
         await user.selectOptions(screen.getByLabelText('Filter by member'), '7');
       }
       expect(await card('My private checklist')).toHaveTextContent('Personal');
@@ -336,7 +340,7 @@ describe('Manual sprint management', () => {
       throw new Error(`Unexpected POST ${url}`);
     });
 
-    const entry = 'Assign tasks';
+    const entry = 'Organize tasks';
     await card('Build project board');
     await user.click(button(entry));
     const project = modal(entry).getByLabelText('Project');
@@ -355,16 +359,41 @@ describe('Manual sprint management', () => {
     expect(
       initially.queryByRole('checkbox', { name: 'Private checklist' }),
     ).not.toBeInTheDocument();
+    // Both halves of the bench share one anatomy, so neither can outgrow the other.
+    const bench = initially
+      .getByRole('group', { name: 'How to organize' })
+      .closest('.organize-bench')!;
+    const anatomy = (selector: string) =>
+      [...bench.querySelector(selector)!.children].map((node) => node.className.split(' ')[0]);
+    expect(anatomy('.organize-pile')).toEqual(['organize-band', 'organize-scroll']);
+    expect(anatomy('.organize-targets')).toEqual([
+      'organize-band',
+      'organize-scroll',
+      'organize-target-add',
+    ]);
+    // The mode switch belongs to the bench it reshapes, not to the axis row above it.
+    expect(
+      initially.getByRole('group', { name: 'How to organize' }).closest('.organize-bench'),
+    ).not.toBeNull();
+    expect(initially.getByRole('group', { name: 'Organize tasks by' })).not.toContainElement(
+      initially.getByRole('group', { name: 'How to organize' }),
+    );
+    const manualRow = initially
+      .getByRole('checkbox', { name: 'Uncategorized task' })
+      .closest('.organize-row')!;
+    expect(manualRow.firstElementChild).toHaveAttribute('type', 'checkbox');
+    expect(manualRow.children[1]).toHaveClass('organize-row-body');
     await user.click(initially.getByRole('checkbox', { name: 'Uncategorized task' }));
     const search = initially.getByRole('searchbox', { name: 'Search tasks' });
     await user.type(search, 'Release');
     expect(initially.queryByRole('checkbox', { name: 'Leave in backlog' })).not.toBeInTheDocument();
     await user.click(initially.getByRole('button', { name: 'Select all shown' }));
-    expect(initially.getByText('of 3 tasks selected')).toBeVisible();
+    expect(initially.getByText('2 tasks ticked. Choose where they go.')).toBeVisible();
+    expect(initially.getByText('Unsorted')).toBeVisible();
     await user.clear(search);
     expect(initially.getByRole('checkbox', { name: 'Uncategorized task' })).toBeChecked();
     expect(initially.getByRole('checkbox', { name: 'Check release build' })).toBeChecked();
-    await user.selectOptions(initially.getByLabelText('Target sprint'), '11');
+    await user.click(initially.getByRole('radio', { name: /^Sprint 1/ }));
     await user.type(search, '{Enter}');
     expect(post).not.toHaveBeenCalled();
     await user.click(initially.getByRole('button', { name: 'New sprint' }));
@@ -376,11 +405,11 @@ describe('Manual sprint management', () => {
     fireEvent.change(sprint.getByLabelText('End date'), { target: { value: '2026-12-12' } });
     await user.click(sprint.getByRole('button', { name: 'Create sprint' }));
     await screen.findByRole('dialog', { name: entry });
-    expect(modal(entry).getByLabelText('Target sprint')).toHaveValue('12');
+    expect(modal(entry).getByRole('radio', { name: /^Release Sprint/ })).toBeChecked();
     expect(modal(entry).getByRole('checkbox', { name: 'Uncategorized task' })).toBeChecked();
 
-    await user.click(modal(entry).getByRole('button', { name: /^Purpose/ }));
-    expect(modal(entry).getByRole('button', { name: 'Auto assign' })).toBeVisible();
+    await user.click(modal(entry).getByRole('button', { name: /^Purposes/ }));
+    expect(modal(entry).getByRole('button', { name: 'Suggest with AI' })).toBeVisible();
     expect(
       modal(entry).queryByRole('checkbox', { name: 'Build project board' }),
     ).not.toBeInTheDocument();
@@ -394,16 +423,16 @@ describe('Manual sprint management', () => {
     await user.type(purpose.getByRole('textbox', { name: 'Purpose name' }), 'Release validation');
     await user.click(purpose.getByRole('button', { name: 'Create purpose' }));
     await screen.findByRole('dialog', { name: entry });
-    expect(modal(entry).getByLabelText('Target purpose')).toHaveValue('22');
-    await user.click(modal(entry).getByRole('button', { name: /^Sprint Schedule/ }));
-    expect(modal(entry).getByLabelText('Target sprint')).toHaveValue('12');
-    await user.click(modal(entry).getByRole('button', { name: 'Assign sprint' }));
+    expect(modal(entry).getByRole('radio', { name: /^Release validation/ })).toBeChecked();
+    await user.click(modal(entry).getByRole('button', { name: /^Sprints/ }));
+    expect(modal(entry).getByRole('radio', { name: /^Release Sprint/ })).toBeChecked();
+    await user.click(modal(entry).getByRole('button', { name: 'Move to sprint' }));
 
     expect(
       await within(await card('Uncategorized task')).findByText('Release Sprint'),
     ).toBeVisible();
     await waitFor(() =>
-      expect(modal(entry).getByRole('button', { name: 'Assign sprint' })).toBeDisabled(),
+      expect(modal(entry).getByRole('button', { name: 'Move to sprint' })).toBeDisabled(),
     );
     expect(post).toHaveBeenNthCalledWith(
       1,
@@ -428,11 +457,11 @@ describe('Manual sprint management', () => {
     expect(
       get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/purposes')),
     ).toHaveLength(2);
-    await user.click(modal(entry).getByRole('button', { name: /^Purpose/ }));
+    await user.click(modal(entry).getByRole('button', { name: /^Purposes/ }));
     expect(modal(entry).getByRole('checkbox', { name: 'Uncategorized task' })).toBeChecked();
-    await user.click(modal(entry).getByRole('button', { name: 'Assign purpose' }));
+    await user.click(modal(entry).getByRole('button', { name: 'Tag with purpose' }));
     await waitFor(() =>
-      expect(modal(entry).getByRole('button', { name: 'Assign purpose' })).toBeDisabled(),
+      expect(modal(entry).getByRole('button', { name: 'Tag with purpose' })).toBeDisabled(),
     );
     expect(post).toHaveBeenNthCalledWith(
       4,
@@ -447,9 +476,79 @@ describe('Manual sprint management', () => {
     expect(within(group).getByText('Release Sprint')).toBeVisible();
     await user.click(button('Create task'));
     const purposeSelect = modal('Create task').getByLabelText('Purpose');
+    await user.click(purposeSelect);
+    expect(await screen.findByRole('option', { name: 'Release validation' })).toBeInTheDocument();
+  });
+
+  it('filters a crowded destination list and keeps both halves the same anatomy', async () => {
+    vi.stubEnv('VITE_TASK_SPRINT_MANAGEMENT_API', 'true');
+    const user = userEvent.setup();
+    renderBoard({
+      sprints: Array.from({ length: 9 }, (_, index) => ({
+        id: 40 + index,
+        name: `Iteration ${index + 1}`,
+        start_date: index === 2 ? '2026-11-20' : '2026-10-01',
+        end_date: index === 2 ? '2026-11-30' : '2026-10-07',
+      })),
+    });
+    const entry = 'Organize tasks';
+    await card('Uncategorized task');
+    await user.click(button(entry));
+    const form = modal(entry);
+    expect(form.getAllByRole('radio')).toHaveLength(9);
+    // Only the sprint whose window holds today is marked.
+    expect(form.getByText('Current')).toBeVisible();
+
+    const filter = form.getByRole('searchbox', { name: 'Filter sprints' });
+    await user.type(filter, 'Iteration 7');
+    expect(form.getAllByRole('radio')).toHaveLength(1);
+    expect(form.getByRole('radio', { name: /^Iteration 7/ })).toBeInTheDocument();
+
+    await user.clear(filter);
+    await user.type(filter, 'zzz');
+    expect(form.queryByRole('radio')).not.toBeInTheDocument();
+    expect(form.getByText('Nothing matches \u201czzz\u201d.')).toBeVisible();
+    // Creating a destination stays reachable however long the list is.
+    expect(form.getByRole('button', { name: 'New sprint' })).toBeVisible();
+  });
+
+  it('offers the destination filter on both axes, however short the list', async () => {
+    vi.stubEnv('VITE_TASK_SPRINT_MANAGEMENT_API', 'true');
+    vi.stubEnv('VITE_TASK_PURPOSE_ASSIGNMENT_API', 'true');
+    const user = userEvent.setup();
+    renderBoard({
+      purposes: [
+        { id: 21, description: 'Backend' },
+        { id: 22, description: 'Docs' },
+      ],
+    });
+    const entry = 'Organize tasks';
+    await card('Uncategorized task');
+    await user.click(button(entry));
+    const form = modal(entry);
+    expect(form.getByRole('searchbox', { name: 'Filter sprints' })).toBeVisible();
+
+    // Purposes carry the same tool row as sprints, so the two axes read the same.
+    await user.click(form.getByRole('button', { name: /^Purposes/ }));
+    const purposeFilter = await form.findByRole('searchbox', { name: 'Filter purposes' });
+    expect(form.getAllByRole('radio')).toHaveLength(2);
+    await user.type(purposeFilter, 'Docs');
+    expect(form.getByRole('radio', { name: /^Docs/ })).toBeInTheDocument();
+    expect(form.queryByRole('radio', { name: /^Backend/ })).not.toBeInTheDocument();
+    expect(form.getByRole('button', { name: 'New purpose' })).toBeVisible();
+  });
+
+  it('offers no destination filter while the project has none', async () => {
+    vi.stubEnv('VITE_TASK_SPRINT_MANAGEMENT_API', 'true');
+    const user = userEvent.setup();
+    renderBoard({ sprints: [] });
+    const entry = 'Organize tasks';
+    await card('Uncategorized task');
+    await user.click(button(entry));
     expect(
-      within(purposeSelect).getByRole('option', { name: 'Release validation' }),
-    ).toBeInTheDocument();
+      modal(entry).queryByRole('searchbox', { name: 'Filter sprints' }),
+    ).not.toBeInTheDocument();
+    expect(modal(entry).getByText('No sprints yet.')).toBeVisible();
   });
 
   it('refreshes the board on conflict and no longer submits a task assigned elsewhere', async () => {
@@ -461,17 +560,17 @@ describe('Manual sprint management', () => {
       throw new ApiError('Task is already in a sprint.', 409);
     });
     await card('Uncategorized task');
-    const entry = 'Assign tasks';
+    const entry = 'Organize tasks';
     await user.click(button(entry));
     const management = modal(entry);
-    await user.selectOptions(management.getByLabelText('Target sprint'), '11');
+    await user.click(management.getByRole('radio', { name: /^Sprint 1/ }));
     await user.click(management.getByRole('checkbox', { name: 'Uncategorized task' }));
-    await user.click(management.getByRole('button', { name: 'Assign sprint' }));
+    await user.click(management.getByRole('button', { name: 'Move to sprint' }));
     expect(await management.findByRole('alert')).toHaveTextContent('Task is already in a sprint.');
     expect(
       management.queryByRole('checkbox', { name: 'Uncategorized task' }),
     ).not.toBeInTheDocument();
-    expect(management.getByRole('button', { name: 'Assign sprint' })).toBeDisabled();
+    expect(management.getByRole('button', { name: 'Move to sprint' })).toBeDisabled();
     expect(post).toHaveBeenCalledTimes(1);
   });
 });
@@ -511,7 +610,7 @@ describe('Sprint proposals', () => {
       throw new Error(`Unexpected POST ${url}`);
     });
     await card('Build project board');
-    const name = 'Assign tasks';
+    const name = 'Organize tasks';
     const openPreview = async () => {
       await user.click(button(name));
       const management = modal(name);
@@ -520,10 +619,10 @@ describe('Sprint proposals', () => {
           name: 'Second Project',
         }),
       ).not.toBeInTheDocument();
-      await user.click(management.getByRole('button', { name: 'Auto assign' }));
-      expect(management.getByRole('button', { name: 'Generate proposal' })).toBeDisabled();
+      await user.click(management.getByRole('button', { name: 'Suggest with AI' }));
+      expect(management.getByRole('button', { name: 'Get suggestions' })).toBeDisabled();
       await user.selectOptions(management.getByLabelText('Project'), '1');
-      await management.findByRole('button', { name: 'Apply sprint proposal' });
+      await management.findByRole('button', { name: 'Apply sprint suggestions' });
       return management;
     };
 
@@ -543,16 +642,21 @@ describe('Sprint proposals', () => {
     await user.type(form.getByLabelText('New sprint 1 name'), 'Release Sprint');
     fireEvent.change(form.getByLabelText('End date'), { target: { value: '2026-12-10' } });
     const assignment = form.getByLabelText('Uncategorized task');
+    // A proposed row reads title first and the destination last, the same order a
+    // manual row reads, so the two modes line up column for column.
+    const proposedRow = assignment.closest('.organize-row')!;
+    expect(proposedRow.firstElementChild).toHaveClass('organize-row-body');
+    expect(proposedRow.lastElementChild).toHaveClass('organize-row-pick');
     expect(assignment).toHaveValue(sprint.sprint_key);
     await user.selectOptions(assignment, '');
-    expect(form.getByRole('button', { name: 'Apply sprint proposal' })).toBeDisabled();
-    await user.click(form.getByRole('button', { name: 'Manual assign' }));
-    await user.click(form.getByRole('button', { name: 'Auto assign' }));
+    expect(form.getByRole('button', { name: 'Apply sprint suggestions' })).toBeDisabled();
+    await user.click(form.getByRole('button', { name: 'Choose manually' }));
+    await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
     expect(post).toHaveBeenCalledTimes(2);
     expect(form.getByLabelText('New sprint 1 name')).toHaveValue('Release Sprint');
     expect(form.getByLabelText('Uncategorized task')).toHaveValue('');
     await user.selectOptions(form.getByLabelText('Uncategorized task'), sprint.sprint_key);
-    await user.click(form.getByRole('button', { name: 'Apply sprint proposal' }));
+    await user.click(form.getByRole('button', { name: 'Apply sprint suggestions' }));
     expect(post).toHaveBeenLastCalledWith(
       expect.stringContaining(`${proposalPath}/proposal-1/apply`),
       { ...draft, sprints: [{ ...sprint, name: 'Release Sprint', end_date: '2026-12-10' }] },
@@ -565,15 +669,19 @@ describe('Sprint proposals', () => {
     expect(
       get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/sprints')),
     ).toHaveLength(2);
-    const assign = 'Assign tasks';
+    const assign = 'Organize tasks';
     await user.click(await screen.findByRole('button', { name: assign }));
     const next = modal(assign);
     await user.selectOptions(next.getByLabelText('Project'), '1');
-    await user.click(next.getByRole('button', { name: 'Auto assign' }));
+    await user.click(next.getByRole('button', { name: 'Suggest with AI' }));
     const empty = modal(assign);
     expect(await empty.findByText('There are no tasks to assign to a sprint.')).toBeVisible();
+    // Suggest with AI keeps the same two-column bench as Choose manually, so the
+    // dialog never collapses to a bare sentence.
+    expect(empty.getByRole('heading', { name: 'Suggestions' })).toBeVisible();
+    expect(empty.getByRole('heading', { name: /^Sprints in this/ })).toBeVisible();
     expect(empty.queryByLabelText('Uncategorized task')).not.toBeInTheDocument();
-    expect(empty.getByRole('button', { name: 'Generate proposal' })).toBeDisabled();
+    expect(empty.getByRole('button', { name: 'Get suggestions' })).toBeDisabled();
   });
 
   it('loads a fresh proposal on 409 and requires a second confirmation', async () => {
@@ -588,14 +696,14 @@ describe('Sprint proposals', () => {
       })
       .mockResolvedValueOnce({ status: 204 });
     await card('Build project board');
-    const name = 'Assign tasks';
+    const name = 'Organize tasks';
     await user.click(button(name));
     const management = modal(name);
-    expect(management.getByLabelText('Project')).toHaveValue('1');
-    expect(management.getByLabelText('Project')).toBeDisabled();
-    await user.click(management.getByRole('button', { name: 'Auto assign' }));
+    expect(management.queryByLabelText('Project')).not.toBeInTheDocument();
+    expect(management.getByText('First Project')).toBeVisible();
+    await user.click(management.getByRole('button', { name: 'Suggest with AI' }));
     const form = modal(name);
-    await user.click(await form.findByRole('button', { name: 'Apply sprint proposal' }));
+    await user.click(await form.findByRole('button', { name: 'Apply sprint suggestions' }));
     expect(await form.findByRole('alert')).toHaveTextContent(
       'Review the new preview before applying.',
     );
@@ -603,7 +711,7 @@ describe('Sprint proposals', () => {
     expect(get.mock.calls.filter(([url]) => url.endsWith('/api/projects/1/tasks'))).toHaveLength(2);
     expect(post).toHaveBeenCalledTimes(3);
     expect(post).toHaveBeenLastCalledWith(expect.stringContaining(proposalPath), undefined, auth);
-    await user.click(form.getByRole('button', { name: 'Apply sprint proposal' }));
+    await user.click(form.getByRole('button', { name: 'Apply sprint suggestions' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(post).toHaveBeenLastCalledWith(
       expect.stringContaining(`${proposalPath}/fresh/apply`),
@@ -641,10 +749,10 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
     });
 
   await card('Uncategorized task');
-  await user.click(button('Assign tasks'));
-  const form = modal('Assign tasks');
-  await user.click(form.getByRole('button', { name: /^Purpose/ }));
-  await user.click(form.getByRole('button', { name: 'Auto assign' }));
+  await user.click(button('Organize tasks'));
+  const form = modal('Organize tasks');
+  await user.click(form.getByRole('button', { name: /^Purposes/ }));
+  await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
   const taskSelect = await form.findByLabelText('Uncategorized task');
   expect(taskSelect).toHaveValue('new-1');
   expect(rows.find(({ id }) => id === 7)?.purpose_id).toBeNull();
@@ -655,20 +763,20 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
   );
 
   await user.selectOptions(taskSelect, '');
-  expect(form.getByRole('button', { name: 'Apply purpose proposal' })).toBeDisabled();
+  expect(form.getByRole('button', { name: 'Apply purpose suggestions' })).toBeDisabled();
   await user.selectOptions(taskSelect, 'new-1');
   const name = form.getByLabelText('New purpose 1 name');
   await user.clear(name);
-  expect(form.getByRole('button', { name: 'Apply purpose proposal' })).toBeDisabled();
+  expect(form.getByRole('button', { name: 'Apply purpose suggestions' })).toBeDisabled();
   await user.type(name, 'Release QA');
-  await user.click(form.getByRole('button', { name: /^Sprint Schedule/ }));
-  expect(form.getByRole('button', { name: 'Manual assign' })).toHaveAttribute(
+  await user.click(form.getByRole('button', { name: /^Sprints/ }));
+  expect(form.getByRole('button', { name: 'Choose manually' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
-  await user.click(form.getByRole('button', { name: /^Purpose/ }));
+  await user.click(form.getByRole('button', { name: /^Purposes/ }));
   expect(form.getByLabelText('New purpose 1 name')).toHaveValue('Release QA');
-  await user.click(form.getByRole('button', { name: 'Apply purpose proposal' }));
+  await user.click(form.getByRole('button', { name: 'Apply purpose suggestions' }));
 
   expect(await form.findByRole('alert')).toHaveTextContent(
     'Review the new preview before applying.',
@@ -678,7 +786,7 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
   expect(form.getByLabelText('New purpose 1 name')).toHaveValue('QA');
   await user.clear(form.getByLabelText('New purpose 1 name'));
   await user.type(form.getByLabelText('New purpose 1 name'), '  Release QA  ');
-  await user.click(form.getByRole('button', { name: 'Apply purpose proposal' }));
+  await user.click(form.getByRole('button', { name: 'Apply purpose suggestions' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   expect(post).toHaveBeenCalledTimes(4);
   expect(post).toHaveBeenLastCalledWith(
@@ -710,12 +818,12 @@ it('generates new purpose suggestions when the project does not have a label yet
     },
   });
   await card('Uncategorized task');
-  await user.click(button('Assign tasks'));
-  const form = modal('Assign tasks');
-  await user.click(form.getByRole('button', { name: /^Purpose/ }));
-  await user.click(form.getByRole('button', { name: 'Auto assign' }));
+  await user.click(button('Organize tasks'));
+  const form = modal('Organize tasks');
+  await user.click(form.getByRole('button', { name: /^Purposes/ }));
+  await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
   expect(await form.findByLabelText('New purpose 1 name')).toHaveValue('Documentation');
-  expect(form.getByRole('button', { name: 'Apply purpose proposal' })).toBeEnabled();
+  expect(form.getByRole('button', { name: 'Apply purpose suggestions' })).toBeEnabled();
   await user.click(form.getByRole('button', { name: 'Cancel' }));
   expect(post).toHaveBeenCalledTimes(1);
 });
@@ -725,38 +833,38 @@ it('opens previews while sprint writes are unavailable by default', async () => 
   const { get, post } = renderBoard({ legacyTaskApi: true });
   await card('Review prototype');
   expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
-  await user.click(button('Assign tasks'));
-  const management = modal('Assign tasks');
+  await user.click(button('Organize tasks'));
+  const management = modal('Organize tasks');
   expect(management.getByRole('status')).toHaveTextContent('Preview only');
-  await user.selectOptions(management.getByLabelText('Target sprint'), '11');
+  await user.click(management.getByRole('radio', { name: /^Sprint 1/ }));
   await user.click(management.getByRole('checkbox', { name: 'Uncategorized task' }));
-  expect(management.getByRole('button', { name: 'Assign sprint' })).toBeDisabled();
+  expect(management.getByRole('button', { name: 'Move to sprint' })).toBeDisabled();
   await user.click(management.getByRole('button', { name: 'New sprint' }));
   const sprint = modal('New sprint');
   await user.type(sprint.getByLabelText('Sprint name'), 'Preview sprint');
   expect(sprint.getByRole('button', { name: 'Create sprint' })).toBeDisabled();
   await user.click(sprint.getByRole('button', { name: 'Back' }));
-  await user.click(modal('Assign tasks').getByRole('button', { name: /^Purpose/ }));
-  await user.selectOptions(modal('Assign tasks').getByLabelText('Target purpose'), '21');
-  await user.click(modal('Assign tasks').getByRole('checkbox', { name: 'Uncategorized task' }));
-  expect(button('Assign purpose')).toBeDisabled();
+  await user.click(modal('Organize tasks').getByRole('button', { name: /^Purposes/ }));
+  await user.click(modal('Organize tasks').getByRole('radio', { name: /^Backend/ }));
+  await user.click(modal('Organize tasks').getByRole('checkbox', { name: 'Uncategorized task' }));
+  expect(button('Tag with purpose')).toBeDisabled();
   await user.click(button('New purpose'));
   const purpose = modal('New purpose');
   await user.type(purpose.getByRole('textbox', { name: 'Purpose name' }), 'Preview purpose');
   expect(purpose.getByRole('button', { name: 'Create purpose' })).toBeDisabled();
   await user.click(purpose.getByRole('button', { name: 'Back' }));
-  await user.click(button('Auto assign'));
-  expect(button('Generate proposal')).toBeDisabled();
-  expect(modal('Assign tasks').getByRole('status')).toHaveTextContent(
+  await user.click(button('Suggest with AI'));
+  expect(button('Get suggestions')).toBeDisabled();
+  expect(modal('Organize tasks').getByRole('status')).toHaveTextContent(
     'Automatic purpose assignment is unavailable',
   );
-  await user.click(modal('Assign tasks').getByRole('button', { name: /^Sprint Schedule/ }));
-  await user.click(button('Auto assign'));
-  const auto = modal('Assign tasks');
-  expect(auto.getByRole('button', { name: 'Generate proposal' })).toBeDisabled();
-  await user.click(auto.getByRole('button', { name: 'Manual assign' }));
-  expect(button('Assign sprint')).toBeDisabled();
-  await user.click(modal('Assign tasks').getByRole('button', { name: 'Cancel' }));
+  await user.click(modal('Organize tasks').getByRole('button', { name: /^Sprints/ }));
+  await user.click(button('Suggest with AI'));
+  const auto = modal('Organize tasks');
+  expect(auto.getByRole('button', { name: 'Get suggestions' })).toBeDisabled();
+  await user.click(auto.getByRole('button', { name: 'Choose manually' }));
+  expect(button('Move to sprint')).toBeDisabled();
+  await user.click(modal('Organize tasks').getByRole('button', { name: 'Cancel' }));
   expect(post).not.toHaveBeenCalled();
   expect(get).toHaveBeenCalledWith(expect.stringContaining('/api/7/projects/1/tasks'), auth);
 });

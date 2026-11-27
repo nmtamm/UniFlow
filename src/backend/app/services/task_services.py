@@ -13,6 +13,9 @@ from .database_services import (
     get_task_by_id,
     update_task_status_to_todo,
     update_task_status_atomic,
+    get_user_id,
+    get_tasks as get_tasks_service,
+    update_latest_extraction_time,
 )
 from ..schemas.task import TaskResponse, TaskStatusUpdateRequest
 from .discord_services import get_messages as get_discord_messages
@@ -20,6 +23,7 @@ from .telegram_services import get_messages as get_telegram_messages
 from .gemini_services import extract_task as gemini_extract_task
 import json
 import logging
+import asyncio
 
 logger = logging.getLogger(__name__)
 
@@ -158,7 +162,9 @@ def update_task_status_service(
                         detail="Only project managers can approve a project task to done.",
                     )
 
-    success = update_task_status_atomic(task_id, request.expected_status, request.status)
+    success = update_task_status_atomic(
+        task_id, request.expected_status, request.status
+    )
     if not success:
         raise HTTPException(
             status_code=status.HTTP_409_CONFLICT,
@@ -191,25 +197,86 @@ async def auto_extract_task(client: genai.Client, project_id: int):
     purposes = get_project_purpose_descriptions(project_id)
 
     # Step 5: Call the Gemini API to extract tasks
-    tasks = gemini_extract_task(client, purposes, sprints, messages)
+    batch_size = 200
+    total_tasks = []
+    for batch_index, i in enumerate(
+            range(0, len(messages), batch_size),
+            start=1,
+        ):
+        batch_messages = messages[i: i + batch_size]
 
-    if tasks is None:
-        raise ValueError("Failed to extract tasks from Gemini API.")
+        # tasks = gemini_extract_task(client, purposes, sprints, batch_messages)
 
-    if tasks.no_task_reason is not None:
-        logger.info(f"No tasks extracted: {tasks.no_task_reason}")
-        return None
+        tasks = await asyncio.to_thread(
+            gemini_extract_task, client, purposes, sprints, batch_messages,)
+        
+        if tasks is None:
+            logger.warning(
+                "No tasks extracted from batch %d to %d",
+                i,
+                i + 200,
+            )
+            continue
 
-    refined_tasks = tasks.tasks if tasks.tasks else []
-    if not refined_tasks:
-        raise ValueError("No tasks extracted from Gemini API.")
+        if tasks.no_task_reason is not None:
+            logger.info(f"No tasks extracted: {tasks.no_task_reason}")
+            continue
 
-    project_id = get_project_id(server_id)
-    if project_id is None:
-        raise ValueError(f"Project ID for server {server_id} not found.")
+        refined_tasks = tasks.tasks if tasks.tasks else []
+        if not refined_tasks:
+            logger.info("No tasks extracted from batch %d to %d", i, i + 200)
+            continue
 
-    # Step 6: Save the extracted tasks to the database
-    for task in refined_tasks:
-        save_extracted_task(task, project_id)
+        if project_id is None:
+            raise ValueError(f"Project ID for server {server_id} not found.")
 
-    return refined_tasks
+        # Step 6: Save the extracted tasks to the database
+        for task in refined_tasks:
+            save_extracted_task(task, project_id)
+
+        # Step 7: Update total tasks
+        total_tasks.extend(refined_tasks)
+
+    # Step 8: Update the latest extraction time for the server in the database
+    update_latest_extraction_time(server_id)
+
+    return total_tasks
+
+
+def get_tasks(messaging_account_id: str, server_id: str, status=None):
+    if server_id:
+        # Step 1: Get project ID
+        user_id = get_user_id(str(messaging_account_id), str(server_id))
+
+        if not user_id:
+            return (
+                "You are not associated with any project. Please join a project first."
+            )
+
+        # Step 2: Get project ID
+        project_id = get_project_id(server_id)
+
+        # Step 2: Get tasks
+        tasks = get_tasks_service(user_id, project_id)
+
+        # Step 3: Send task information to the user
+        if tasks:
+            if status:
+                tasks = [task for task in tasks if task["status"] == status]
+            task_info = "\n".join(
+                [
+                    f"{task['id']}: {task['title']}\n{task['description']}\nDeadline: {task['due_date']}"
+                    for task in tasks
+                ]
+            )
+            if status:
+                return (
+                    f"Your {status} tasks:\n{task_info}"
+                    if task_info
+                    else f"You have no {status} tasks."
+                )
+            return f"Your tasks:\n{task_info}"
+        else:
+            return "You have no tasks assigned."
+    else:
+        return "This command can only be used in a server."

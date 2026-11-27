@@ -13,9 +13,16 @@ export function useVisibleExtractedTasks() {
   }
   const { scope } = useProjectScope(user_id);
   const query = useQuery({
+
     queryKey: [...queryKeys.extractedTasks, user_id, scope],
-    queryFn: () => api.extraction.listExtractedTasks(user_id, Number(scope)),
+    queryFn: () => {
+      console.log('Fetching extracted tasks for user_id:', user_id, 'scope:', scope);
+      return api.extraction.listExtractedTasks(user_id, Number(scope))
+    },
     enabled: isManager && Number(scope) > 0,
+    refetchInterval: 5000,
+    refetchIntervalInBackground: true,
+    refetchOnWindowFocus: true,
   });
   return { ...query, tasks: isManager ? (query.data ?? []) : [] };
 }

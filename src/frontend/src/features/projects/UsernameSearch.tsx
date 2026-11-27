@@ -6,16 +6,17 @@ interface UsernameSearchProps {
     memberId: string;
     value: string;
     onChange: (username: string) => void;
+    onValidChange: (isValid: boolean) => void;
 }
 
 export function UsernameSearch({
     memberId,
     value,
     onChange,
+    onValidChange,
 }: UsernameSearchProps) {
     const [debouncedUsername, setDebouncedUsername] = useState(value);
     const [isOpen, setIsOpen] = useState(false);
-
     const containerRef = useRef<HTMLDivElement>(null);
 
     // Debounce the search input.
@@ -33,6 +34,12 @@ export function UsernameSearch({
     const usernameOptions: string[] = Array.isArray(usernameQuery.data)
         ? usernameQuery.data
         : usernameQuery.data?.usernames ?? [];
+    const isValidUsername = usernameOptions.some(username => username === value.trim());
+
+    // Notify parent when change username
+    useEffect(() => {
+        onValidChange(isValidUsername);
+    }, [isValidUsername, onValidChange]);
 
     // Close dropdown when clicking outside.
     useEffect(() => {
@@ -54,6 +61,7 @@ export function UsernameSearch({
 
     function selectUsername(username: string) {
         onChange(username);
+        onValidChange(true);
         setDebouncedUsername(username);
         setIsOpen(false);
     }
@@ -70,6 +78,7 @@ export function UsernameSearch({
                 onFocus={() => setIsOpen(true)}
                 onChange={(e) => {
                     onChange(e.target.value);
+                    onValidChange(false);
                     setIsOpen(true);
                 }}
             />

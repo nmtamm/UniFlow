@@ -30,7 +30,7 @@ export function TaskAssignmentButton({
         disabled={loading}
         onClick={() => setOpen(true)}
       >
-        Assign tasks
+        Organize tasks
       </Button>
       {open && projects.length > 0 && (
         <TaskAssignmentModal

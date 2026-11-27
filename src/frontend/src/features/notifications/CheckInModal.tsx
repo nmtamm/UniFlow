@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Modal } from '@/components/modals';
 import { Button, EmptyState, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
-import { useMemberLookup } from '@/hooks/useWorkspace';
 import { isCheckInConflict, reminderError } from '@/services/api/reminders';
 import type { CheckInResponse, PendingCheckIn, ReminderChannel } from '@/types';
-import { usePendingCheckIns, useRespondToCheckIn, useSnoozeCheckIn } from './useNotifications';
+import { TASK_STATUS_LABEL } from '@/utils/task';
+import { nextReminderLabel } from './logic';
+import { usePendingCheckIns, useRespondToCheckIn } from './useNotifications';
 
 const CHANNEL_LABEL: Record<ReminderChannel, string> = {
   app: 'UniFlow',
@@ -23,18 +25,13 @@ function deliveryLabel(channels: ReminderChannel[]): string | null {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** "Are you working on this?" prompt shown when an assignee has not reacted to a task. */
-export function CheckInModal({
-  onClose,
-  reminderId,
-}: {
-  onClose: () => void;
-  reminderId?: number;
-}) {
+/**
+ * The reminder prompt. A member is asked whether they are working on the task; a manager
+ * is told a task has been waiting for their review, which only reviewing it clears.
+ */
+export function CheckInModal({ onClose, taskId }: { onClose: () => void; taskId?: number }) {
   const { data: waiting = [], isLoading } = usePendingCheckIns();
   const respond = useRespondToCheckIn();
-  const snooze = useSnoozeCheckIn();
-  const memberOf = useMemberLookup();
   const { member } = useRole();
   const user_id = member.id;
   if (!user_id) {
@@ -42,24 +39,25 @@ export function CheckInModal({
   }
   const { projects } = useProjectScope(user_id);
   const showToast = useToast();
+  const navigate = useNavigate();
   const [error, setError] = useState<string | null>(null);
 
   const pending: PendingCheckIn | undefined =
-    waiting.find((item) => item.reminderId === reminderId) ?? waiting[0];
-  // A manager's team view is read-only: only the assignee may answer their own reminder.
-  const isMine = pending?.memberId === user_id;
-  const busy = respond.isPending || snooze.isPending;
+    waiting.find((item) => item.taskId === taskId) ?? waiting[0];
+  // A review reminder is read-only here: only the assignee answers their own prompt.
+  const isMine = pending?.audience === 'member' && pending?.memberId === user_id;
+  const busy = respond.isPending;
 
   // The reminder can be answered from the chat bot while this prompt is open.
   useEffect(() => {
-    if (!isLoading && reminderId && !waiting.some((item) => item.reminderId === reminderId)) {
+    if (!isLoading && taskId && !waiting.some((item) => item.taskId === taskId)) {
       onClose();
     }
-  }, [isLoading, reminderId, waiting, onClose]);
+  }, [isLoading, taskId, waiting, onClose]);
 
   const fail = (err: unknown, fallback: string) => {
     if (isCheckInConflict(err)) {
-      showToast('This reminder was already answered elsewhere.', 'info');
+      showToast('This task already moved on.', 'info');
       onClose();
       return;
     }
@@ -69,37 +67,23 @@ export function CheckInModal({
   const answer = (response: CheckInResponse) => {
     if (!pending || !isMine) return;
     setError(null);
-    if (response === 'snooze') {
-      snooze.mutate(
-        { reminderId: pending.reminderId },
-        {
-          onSuccess: () => {
-            onClose();
-            showToast('Activity check-in snoozed for 30 minutes.', 'info');
-          },
-          onError: (err) => fail(err, 'Could not snooze this reminder.'),
-        },
-      );
-      return;
-    }
 
     respond.mutate(
-      { reminderId: pending.reminderId, response },
+      { taskId: pending.taskId, response },
       {
         onSuccess: ({ taskStatus }) => {
           onClose();
           if (response === 'working') {
             showToast(
               taskStatus === 'on-going'
-                ? `Confirmed active! "${pending.task.title}" is now marked On going.`
-                : `Confirmed active! "${pending.task.title}" stays ${taskStatus}.`,
+                ? `"${pending.task.title}" moved to On going.`
+                : `"${pending.task.title}" stays ${TASK_STATUS_LABEL[taskStatus]}.`,
               'success',
             );
           } else {
-            showToast(
-              'Manager notified that you are blocked on this task and need assistance.',
-              'warn',
-            );
+            // Reaching the managers is record_block's job, and no repository implements
+            // it yet, so promise only what actually happened.
+            showToast('Answer recorded as blocked. The reminder will come back.', 'warn');
           }
         },
         onError: (err) => fail(err, 'Could not record your answer.'),
@@ -107,9 +91,15 @@ export function CheckInModal({
     );
   };
 
-  const assignee = pending ? memberOf(pending.memberId) : undefined;
+  const reviewTask = () => {
+    onClose();
+    navigate('/tasks');
+  };
+
   const project = pending ? projects.find((p) => p.id === pending.task.projectId) : undefined;
   const delivered = pending ? deliveryLabel(pending.deliveredTo) : null;
+  const nextAt = pending ? nextReminderLabel(pending.nextReminderAt) : null;
+  const isReview = pending?.audience === 'manager';
 
   return (
     <Modal
@@ -119,29 +109,38 @@ export function CheckInModal({
       iconStyle="amber"
       accent="amber"
       maxWidth={540}
-      title="Task activity check-in"
+      title={isReview ? 'Task waiting for your review' : 'Task activity check-in'}
       badge={
         pending?.isResent ? (
           <Tag tone="red">Reminder {pending.attempt}×</Tag>
         ) : (
-          <Tag tone="amber">No gesture detected</Tag>
+          <Tag tone="amber">{isReview ? 'Awaiting review' : 'No activity'}</Tag>
         )
       }
-      subtitle="UniFlow detected no response or status update since this task was assigned"
-      footerAlign="end"
       footer={
         pending &&
         (isMine ? (
+          /* The question shares the footer row with the buttons that answer it. */
           <>
-            <Button onClick={() => answer('snooze')} disabled={busy}>
-              Snooze 30m
-            </Button>
-            <Button variant="amber" onClick={() => answer('blocked')} disabled={busy}>
-              I'm blocked / need help
-            </Button>
-            <Button variant="green" onClick={() => answer('working')} disabled={busy}>
-              ✓ Yes, I'm working on it
-            </Button>
+            <p className="checkin-question">Are you working on this task?</p>
+            <div className="checkin-actions">
+              <Button variant="amber" onClick={() => answer('blocked')} disabled={busy}>
+                No
+              </Button>
+              <Button variant="green" onClick={() => answer('working')} disabled={busy}>
+                Yes
+              </Button>
+            </div>
+          </>
+        ) : isReview ? (
+          <>
+            <p className="checkin-question">Reviewing it is what clears this reminder.</p>
+            <div className="checkin-actions">
+              <Button onClick={onClose}>Later</Button>
+              <Button variant="green" onClick={reviewTask}>
+                Review task
+              </Button>
+            </div>
           </>
         ) : (
           <Button onClick={onClose}>Close preview</Button>
@@ -150,34 +149,13 @@ export function CheckInModal({
     >
       {isLoading && <div className="text-muted">Loading…</div>}
       {!isLoading && !pending && (
-        <EmptyState title="No check-ins waiting">
-          Every assigned task has had activity since it was assigned.
-        </EmptyState>
+        <EmptyState title="No reminders waiting">Nothing is waiting on you right now.</EmptyState>
       )}
       {pending && (
         <>
-          <div className="callout callout-amber">
-            {!isMine && assignee ? (
-              <>
-                Preview of the prompt <strong>{assignee.name}</strong> sees. They were assigned the
-                task below <strong>{pending.assignedAgo}</strong> and haven't interacted with it
-                yet.
-              </>
-            ) : (
-              <>
-                Hi <strong>{assignee?.name ?? member.name}</strong>, you were assigned the task
-                below <strong>{pending.assignedAgo}</strong>, and UniFlow's activity tracker hasn't
-                detected any interaction or status change yet. Are you currently working on this
-                task?
-              </>
-            )}
-          </div>
-          {pending.isResent && (
-            <div className="checkin-resent">
-              This is reminder <strong>{pending.attempt}</strong> for this task — the previous one
-              went unanswered or was declined.
-            </div>
-          )}
+          {/* The backend composes the message, which differs per status and audience. */}
+          <div className="callout callout-amber">{pending.content}</div>
+          {/* The task itself: what the prompt interrupts the person about. */}
           <div className="checkin-task">
             <div className="row-between">
               <Tag tone={project?.tone ?? 'klein'}>{project?.name ?? pending.task.projectId}</Tag>
@@ -187,9 +165,23 @@ export function CheckInModal({
             <div className="text-muted whitespace-pre-line break-words" style={{ fontSize: 12 }}>
               {pending.task.description}
             </div>
+            <div className="checkin-meta">
+              {isReview
+                ? `Submitted for review · assigned ${pending.assignedAgo}`
+                : `Assigned ${pending.assignedAgo} · no activity since`}
+              {delivered && ` · also sent through ${delivered}`}
+            </div>
           </div>
-          {delivered && (
-            <div className="checkin-delivery text-muted">Also sent through {delivered}.</div>
+          {pending.isResent && (
+            <div className="checkin-resent">
+              Reminder <strong>{pending.attempt}</strong> — the previous one went unanswered.
+            </div>
+          )}
+          {/* There is no per-reminder snooze any more: the cadence is the project's. */}
+          {nextAt && (
+            <div className="checkin-meta">
+              Left alone, this reminder comes back <strong>{nextAt}</strong>.
+            </div>
           )}
           {error && (
             <div className="callout callout-red" role="alert">

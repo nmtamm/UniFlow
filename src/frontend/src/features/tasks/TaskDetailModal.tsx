@@ -327,7 +327,7 @@ export function TaskDetailModal({
             )}
           </section>
         )}
-        {data && (
+        {data && task.status !== 'done' && (
           <TaskFeedbackSection
             key={`${task.id}-${task.status}`}
             task={data.task}

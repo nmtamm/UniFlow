@@ -23,6 +23,13 @@ const accounts = [
   { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
   { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
 ];
+/** Everyone on the demo boards. Only the `accounts` above can sign in. */
+const teammates = [
+  ...accounts,
+  { id: 9, name: 'khang', fullName: 'Minh Khang' },
+  { id: 10, name: 'ngoc', fullName: 'Ngọc Linh' },
+  { id: 11, name: 'phat', fullName: 'Hoàng Phát' },
+];
 const projects = [
   { id: 1, name: 'UniFlow Release', platform: 'Discord' },
   { id: 2, name: 'Mobile Prototype', platform: 'Telegram' },
@@ -100,27 +107,122 @@ export function sprintDemo(): Plugin {
     personal: false,
   });
   const tasks: Task[] = [
-    { ...task(101, 1, 'Review Task Board API contract'), purpose_id: 21 },
-    { ...task(102, 1, 'Verify the mobile layout'), purpose_id: 23 },
-    { ...task(103, 1, 'Test sprint date validation'), purpose_id: 23 },
-    { ...task(104, 1, 'Write the release checklist'), purpose_id: 21 },
+    // ── Project 1, already organized: gives each sprint a visible load ──
     {
-      ...task(105, 1, 'Review manager permissions'),
-      status: 'on-going',
-      user_id: 7,
-      description: 'Run QA checks for project manager permissions.',
-    },
-    {
-      ...task(106, 1, 'Ship the project landing page'),
+      ...task(101, 1, 'Ship the project landing page'),
       sprint_id: 11,
+      purpose_id: 21,
       status: 'done',
+      due_date: addDays(today, -6),
       description: 'Confirm release readiness with the launch checklist.',
     },
-    { ...task(107, 1, 'Private release checklist'), personal: true, user_id: 7 },
-    task(201, 2, 'Map the onboarding flow'),
-    task(202, 2, 'Build the mobile prototype'),
-    task(203, 2, 'Validate the keyboard flow'),
-    task(301, 3, 'Review the design handoff'),
+    {
+      ...task(102, 1, 'Set up the CI pipeline'),
+      sprint_id: 11,
+      purpose_id: 25,
+      status: 'done',
+      user_id: 9,
+      due_date: addDays(today, -4),
+    },
+    {
+      ...task(103, 1, 'Review Task Board API contract'),
+      sprint_id: 12,
+      purpose_id: 21,
+      status: 'on-going',
+      user_id: 7,
+      due_date: addDays(today, 1),
+    },
+    {
+      ...task(104, 1, 'Verify the mobile layout'),
+      sprint_id: 12,
+      purpose_id: 24,
+      status: 'in-review',
+      user_id: 10,
+      due_date: addDays(today, 2),
+    },
+    {
+      ...task(105, 1, 'Test sprint date validation'),
+      sprint_id: 12,
+      purpose_id: 23,
+      due_date: addDays(today, 4),
+    },
+
+    // ── Project 1, the unsorted pile: no sprint, mixed everything else ──
+    {
+      ...task(110, 1, 'Fix the login API timeout'),
+      purpose_id: 21,
+      status: 'on-going',
+      user_id: 9,
+      due_date: addDays(today, -3),
+      description: 'Times out after 30s against the staging database.',
+    },
+    {
+      ...task(111, 1, 'Write the release checklist'),
+      purpose_id: 25,
+      due_date: today,
+      user_id: 7,
+    },
+    {
+      ...task(
+        112,
+        1,
+        'Draft the retrospective notes for the mid-term report, including the architecture section',
+      ),
+      due_date: addDays(today, 2),
+      user_id: 10,
+    },
+    {
+      ...task(113, 1, 'Add dark mode to the task board'),
+      status: 'pending-accept',
+      due_date: addDays(today, 5),
+      user_id: 11,
+    },
+    {
+      ...task(114, 1, 'Deploy staging to Render'),
+      purpose_id: 25,
+      status: 'in-review',
+      user_id: 9,
+      due_date: addDays(today, 3),
+    },
+    { ...task(115, 1, 'Write tests for the summarize API'), due_date: addDays(today, 7) },
+    {
+      ...task(116, 1, 'Reconnect the Telegram bot webhook'),
+      purpose_id: 21,
+      status: 'on-going',
+      user_id: 11,
+      due_date: addDays(today, 9),
+    },
+    { ...task(117, 1, 'Localize the board into Vietnamese'), due_date: addDays(today, 12) },
+    {
+      ...task(118, 1, 'Measure extraction accuracy on last week’s chat'),
+      purpose_id: 23,
+      user_id: 10,
+      due_date: addDays(today, 14),
+    },
+    { ...task(119, 1, 'Clean up unused sprint columns'), user_id: 9 },
+    {
+      ...task(120, 1, 'Document the reminder endpoints'),
+      purpose_id: 25,
+      status: 'pending-accept',
+      due_date: addDays(today, 16),
+      user_id: 7,
+    },
+    { ...task(121, 1, 'Review manager permissions'), status: 'on-going', user_id: 7 },
+    {
+      ...task(122, 1, 'Refresh the ER diagram after the Reminder change'),
+      purpose_id: 24,
+      user_id: 11,
+      due_date: addDays(today, 20),
+    },
+    { ...task(123, 1, 'Private release checklist'), personal: true, user_id: 7 },
+
+    // ── Project 2: manageable, but has no sprint yet ──
+    { ...task(201, 2, 'Map the onboarding flow'), purpose_id: 22, due_date: addDays(today, 3) },
+    { ...task(202, 2, 'Build the mobile prototype'), user_id: 10, due_date: addDays(today, 6) },
+    { ...task(203, 2, 'Validate the keyboard flow'), status: 'in-review', user_id: 9 },
+
+    // ── Project 3: the demo manager is only a member here ──
+    { ...task(301, 3, 'Review the design handoff'), due_date: addDays(today, 4) },
   ];
   const sprints: Sprint[] = [
     {
@@ -128,14 +230,42 @@ export function sprintDemo(): Plugin {
       project_id: 1,
       name: 'Sprint 1',
       description: 'Release foundations',
+      start_date: addDays(today, -7),
+      end_date: addDays(today, -1),
+    },
+    {
+      id: 12,
+      project_id: 1,
+      name: 'Sprint 2',
+      description: 'Everything that must ship',
       start_date: today,
       end_date: addDays(today, 6),
     },
+    {
+      id: 13,
+      project_id: 1,
+      name: 'Sprint 3',
+      description: 'Buffer sprint, still empty',
+      start_date: addDays(today, 7),
+      end_date: addDays(today, 13),
+    },
   ];
+  for (let week = 0; week < 8; week += 1) {
+    sprints.push({
+      id: 40 + week,
+      project_id: 2,
+      name: `Iteration ${week + 1}`,
+      description: '',
+      start_date: addDays(today, week * 7 - 14),
+      end_date: addDays(today, week * 7 - 8),
+    });
+  }
   const purposes = [
-    { id: 21, project_id: 1, description: 'Release readiness' },
+    { id: 21, project_id: 1, description: 'Backend' },
     { id: 22, project_id: 2, description: 'Mobile usability' },
     { id: 23, project_id: 1, description: 'QA' },
+    { id: 24, project_id: 1, description: 'UI/UX' },
+    { id: 25, project_id: 1, description: 'Documentation & handover' },
   ];
   const revisions = new Map<number, number>();
   const proposals = new Map<string, { projectId: number; revision: number; taskIds: number[] }>();
@@ -149,10 +279,10 @@ export function sprintDemo(): Plugin {
       targets: Map<string, number | null>;
     }
   >();
-  let nextSprintId = 12;
-  let nextPurposeId = 24;
+  let nextSprintId = 48;
+  let nextPurposeId = 26;
   let nextProposalId = 1;
-  let nextTaskId = 302;
+  let nextTaskId = 400;
   const revision = (id: number) => revisions.get(id) ?? 0;
   const markChanged = (id: number) => revisions.set(id, revision(id) + 1);
   const unsprinted = (id: number) =>
@@ -219,12 +349,12 @@ export function sprintDemo(): Plugin {
           return problem(res, 404, 'Project not found.');
         const data = {
           role: canManage(Number(metadata[1]), projectId) ? 'manager' : 'member',
-          members: accounts.map(({ id, name, fullName }) => ({
+          members: teammates.map(({ id, name, fullName }) => ({
             user_id: id,
             username: name,
             fullname: fullName,
           })),
-          'member-ids': accounts.map(({ id }) => id),
+          'member-ids': teammates.map(({ id }) => id),
           sprints: sprints.filter(({ project_id }) => project_id === projectId),
           purposes: purposes.filter(({ project_id }) => project_id === projectId),
           'extracted-tasks': [],

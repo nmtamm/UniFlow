@@ -9,6 +9,7 @@ from ..services.database_services import (
     get_project_sprints,
     get_project_purposes,
     create_assignment_feedback,
+    check_project_existence,
 )
 from ..schemas.project import ProjectMember, AddProjectRequest
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
@@ -154,4 +155,18 @@ def create_assignment_feedback_router(
         )
         raise HTTPException(
             status_code=500, detail="Failed to create assignment feedback."
+        )
+@router.get(
+    "/{user_id}/projects/check-existence",
+    summary="Check if a project already exist or not",)
+def check_project_existence_router(user_id: int, server_id: str):
+    try:
+        exists = check_project_existence(server_id)
+        return {"exists": exists}
+    except Exception as e:
+        logger.error(
+            f"Error checking project existence for user {user_id} and server {server_id}: {e}"
+        )
+        raise HTTPException(
+            status_code=500, detail="Failed to check project existence."
         )

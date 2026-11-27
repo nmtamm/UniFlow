@@ -1,6 +1,11 @@
 import type { ProjectId } from './project';
 
-export type TaskStatus = 'pending-accept' | 'to-do' | 'on-going' | 'in-review' | 'done';
+export type TaskStatus =
+    | 'pending-accept'
+    | 'to-do'
+    | 'on-going'
+    | 'in-review'
+    | 'done';
 
 export interface Task {
     id: number;

@@ -23,13 +23,13 @@ export function NotificationList() {
     { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
     ...(managesAny
       ? [
-          {
-            value: 'feedback' as const,
-            label: 'Feedback',
-            icon: 'chat' as IconName,
-            count: count('feedback'),
-          },
-        ]
+        {
+          value: 'feedback' as const,
+          label: 'Feedback',
+          icon: 'chat' as IconName,
+          count: count('feedback'),
+        },
+      ]
       : []),
   ];
 
@@ -134,10 +134,7 @@ function InboxCard({ item }: { item: InboxEntry }) {
   const open = () => {
     if (item.unread) markRead.mutate();
     if (isReminder(item)) {
-      openModal({
-        id: 'checkIn',
-        ...(item.kind === 'task' && item.reminderId ? { reminderId: item.reminderId } : {}),
-      });
+      openModal({ id: 'checkIn', taskId: item.taskId });
       return;
     }
     navigate(
@@ -153,15 +150,6 @@ function InboxCard({ item }: { item: InboxEntry }) {
         </span>
         <span className="inbox-main">
           <span className="inbox-headline">
-            <Avatar member={person} />
-            <span>
-              <strong>
-                {isReminder(item) ? 'UniFlow' : isSelf ? 'You' : (person?.name ?? 'Someone')}
-              </strong>{' '}
-              {isSelf && item.kind === 'task' && item.event === 'assigned'
-                ? 'assigned yourself a task'
-                : look.text}
-            </span>
             {isFeedback && item.reason && <Tag tone="amber">{REASON_LABEL[item.reason]}</Tag>}
           </span>
           <span className="inbox-task">{item.taskTitle}</span>

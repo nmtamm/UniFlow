@@ -43,7 +43,7 @@ interface InboxItemBase {
  * task (and when feedback on it is answered); feedback cards go only to the project's managers.
  */
 export type InboxItem =
-    | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null; reminderId?: number | null })
+    | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null })
     /** `feedbackId` is null when the server could not name which feedback the card refers to. */
     | (InboxItemBase & { kind: 'feedback'; feedbackId: number | null; actorId?: number | null; note?: string; reason?: FeedbackReason | null });
 
