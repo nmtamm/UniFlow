@@ -237,14 +237,43 @@ describe('Interactive Task Board', () => {
     expect(within(review).queryByRole('button', { name: 'Drag handle for task 3' })).toBeNull();
   });
 
-  it('lets the project manager drag a reviewed task to Done', async () => {
+  it('opens Task Detail when dragging a reviewed task to Done and requires a review for official tasks', async () => {
     const { patch } = renderBoard();
     await screen.findByText('Review prototype');
     dropTask(4, 'in-review', 'done');
+    expect(patch).not.toHaveBeenCalled();
+
+    const dialog = await screen.findByRole('dialog', { name: 'Review prototype' });
+    const submitBtn = within(dialog).getByRole('button', { name: 'Submit review' });
+    expect(submitBtn).toBeDisabled();
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Your review' }), 'Verified via drag');
+    await userEvent.click(submitBtn);
     expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
     expect(patch).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4\/status$/),
-      { expected_status: 'in-review', status: 'done' },
+      { expected_status: 'in-review', status: 'done', review: 'Verified via drag' },
+      expect.anything(),
+    );
+  });
+
+  it('lets only the assignee accept a pending task via drag or Accept task button with confirmation', async () => {
+    const { post } = renderBoard({ scope: 'ALL' });
+    const myPending = (await screen.findByText('Awaiting acceptance')).closest('article')!;
+    const peerPending = screen.getByText('Device rollout').closest('article')!;
+
+    expect(within(myPending).getByRole('button', { name: 'Accept task' })).toBeVisible();
+    expect(within(myPending).getByTitle('Drag to move card')).toBeInTheDocument();
+    expect(within(peerPending).queryByRole('button', { name: 'Accept task' })).not.toBeInTheDocument();
+    expect(within(peerPending).getByText('Waiting for acceptance')).toBeVisible();
+    expect(within(peerPending).queryByTitle('Drag to move card')).not.toBeInTheDocument();
+
+    dropTask(1, 'pending-accept', 'to-do');
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Accept this task?' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Accept task' }));
+    expect(await screen.findByText('Moved "Awaiting acceptance" to To do.')).toBeVisible();
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/7\/projects\/2\/tasks\/1\/accept$/),
+      undefined,
       expect.anything(),
     );
   });
@@ -323,5 +352,65 @@ describe('Interactive Task Board', () => {
     );
     await confirmStatusMove('In progress');
     expect(await screen.findByText('Moved "Build project board" to In progress.')).toBeVisible();
+  });
+
+  it('lets managers delete a pending official task from the card and hides delete for non-managers', async () => {
+    const { del } = renderBoard({ scope: 'ALL' });
+    const managedPending = (await screen.findByText('Device rollout')).closest('article')!;
+    const nonManagedPending = screen.getByText('Awaiting acceptance').closest('article')!;
+
+    expect(
+      within(nonManagedPending).queryByRole('button', { name: /delete pending task/i }),
+    ).not.toBeInTheDocument();
+
+    await userEvent.click(
+      within(managedPending).getByRole('button', { name: 'Delete pending task "Device rollout"' }),
+    );
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Delete pending task?' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete task' }));
+
+    expect(await screen.findByText('Deleted pending task "Device rollout".')).toBeVisible();
+    expect(del).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/11$/),
+      expect.anything(),
+    );
+    await waitFor(() => expect(screen.queryByText('Device rollout')).not.toBeInTheDocument());
+  });
+
+  it('lets owners delete their personal task in any status from the board card', async () => {
+    const { del } = renderBoard({
+      extraTasks: [
+        {
+          id: 98,
+          title: 'Personal retro notes',
+          status: 'done',
+          project_id: 1,
+          user_id: 7,
+          description: 'Private retrospective notes.',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+        },
+      ],
+    });
+    const personalCard = (await screen.findByText('Personal retro notes')).closest('article')!;
+    await userEvent.click(
+      within(personalCard).getByRole('button', {
+        name: 'Delete personal task "Personal retro notes"',
+      }),
+    );
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Delete personal task?' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete task' }));
+
+    expect(await screen.findByText('Deleted personal task "Personal retro notes".')).toBeVisible();
+    expect(del).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/personal-tasks\/98$/),
+      expect.objectContaining({ params: { user_id: 7 } }),
+    );
+    await waitFor(() => expect(screen.queryByText('Personal retro notes')).not.toBeInTheDocument());
   });
 });

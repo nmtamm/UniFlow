@@ -55,6 +55,9 @@ describe('Request rework', () => {
         expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/tasks\/4$/), auth),
       );
       await user.click(detail.getByRole('button', { name: 'Rework' }));
+      expect(
+        detail.getByText('Opens the Create a rework task form linked to this task.'),
+      ).toBeVisible();
       await user.click(detail.getByRole('button', { name: 'Submit request' }));
 
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
@@ -110,23 +113,8 @@ describe('Request rework', () => {
       const childDetail = modal('Rework task from task Review prototype');
       await user.type(childDetail.getByRole('textbox', { name: 'Your review' }), 'Child verified.');
       await user.click(childDetail.getByRole('button', { name: 'Submit review' }));
-      await user.click(childDetail.getAllByRole('button', { name: 'Close' })[0]);
 
-      // Parent stays in In review until Manager submits the final review on the parent.
-      expect(
-        await within(screen.getByRole('region', { name: 'In review column' })).findByText(
-          'Review prototype',
-        ),
-      ).toBeVisible();
-      await user.click(
-        within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
-      );
-      const finalParentDetail = modal('Review prototype');
-      await user.type(
-        finalParentDetail.getByRole('textbox', { name: 'Your review' }),
-        'Final approval after rework.',
-      );
-      await user.click(finalParentDetail.getByRole('button', { name: 'Submit review' }));
+      // Once the last child rework task is Done, the parent automatically moves to Done without requiring a review.
       expect(
         await within(screen.getByRole('region', { name: 'Done column' })).findByText(
           'Review prototype',

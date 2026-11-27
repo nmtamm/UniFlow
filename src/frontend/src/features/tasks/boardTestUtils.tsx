@@ -306,6 +306,29 @@ export function renderBoard(
     }
     return Promise.reject(new Error(`Unexpected PATCH ${url}`));
   });
+  const del = vi.spyOn(axios, 'delete').mockImplementation((url) => {
+    const path = new URL(url).pathname;
+    const personalMatch = path.match(/^\/api\/personal-tasks\/(\d+)$/);
+    if (personalMatch) {
+      const id = Number(personalMatch[1]);
+      const index = rows.findIndex((row) => row.id === id && row.personal);
+      if (index === -1) return Promise.reject(new Error(`Personal task ${id} not found`));
+      rows.splice(index, 1);
+      return Promise.resolve({ status: 204, data: undefined });
+    }
+    const officialMatch = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks\/(\d+)$/);
+    if (officialMatch) {
+      const projectId = Number(officialMatch[1]);
+      const id = Number(officialMatch[2]);
+      const index = rows.findIndex(
+        (row) => row.id === id && row.project_id === projectId && !row.personal,
+      );
+      if (index === -1) return Promise.reject(new Error(`Official task ${id} not found`));
+      rows.splice(index, 1);
+      return Promise.resolve({ status: 204, data: undefined });
+    }
+    return Promise.reject(new Error(`Unexpected DELETE ${url}`));
+  });
   const view = render(
     <QueryClientProvider client={createQueryClient()}>
       <MemoryRouter initialEntries={[path]}>
@@ -331,5 +354,5 @@ export function renderBoard(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, rows, get, post, patch };
+  return { ...view, rows, get, post, patch, del };
 }

@@ -7,6 +7,7 @@ import type { Task, TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
 import {
+  canDeleteTask,
   canMoveTask,
   canRequestRework,
   DEFAULT_FILTERS,
@@ -15,11 +16,12 @@ import {
   type GroupBy,
 } from './logic';
 import { TaskManageModal } from './TaskManageModal';
-import { useBoard, useBoardMoves, type MoveTask } from './useBoard';
+import { useBoard, useBoardMoves, useDeleteBoardTask, type MoveTask } from './useBoard';
 import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
 import { NewTaskModal } from './NewTaskModal';
 import { TaskDetailModal } from './TaskDetailModal';
 import { StatusConfirmModal, type ConfirmableStatus } from './StatusConfirmModal';
+import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
@@ -33,7 +35,9 @@ export function TaskBoardView() {
   const { member, scope, isAll, boardProjects, tasks, viewer, isLoading, hasError, retry } =
     useBoard();
   const { move, optimistic } = useBoardMoves(viewer, tasks);
+  const deleteTaskMutation = useDeleteBoardTask(member.id);
   const [reworkTarget, setReworkTarget] = useState<Task>();
+  const [deleteTarget, setDeleteTarget] = useState<Task>();
   const [pendingMove, setPendingMove] = useState<{
     task: Task;
     target: ConfirmableStatus;
@@ -44,6 +48,14 @@ export function TaskBoardView() {
       ({ id, projectId }) => id === reworkTarget.id && projectId === reworkTarget.projectId,
     ) ??
       reworkTarget);
+  const deleteTask =
+    deleteTarget &&
+    (tasks.find(
+      ({ id, projectId }) => id === deleteTarget.id && projectId === deleteTarget.projectId,
+    ) ??
+      deleteTarget);
+  const deleteTaskProject =
+    deleteTask && boardProjects.find(({ project }) => project.id === deleteTask.projectId);
   const pendingMoveTask =
     pendingMove &&
     (tasks.find(
@@ -56,7 +68,7 @@ export function TaskBoardView() {
     boardProjects.find(({ project }) => project.id === pendingMoveTask.projectId);
   const requestMove: MoveTask = async (task, status, options) => {
     if (
-      (status === 'on-going' || status === 'in-review') &&
+      (status === 'to-do' || status === 'on-going' || status === 'in-review') &&
       !optimistic[task.id] &&
       canMoveTask(task, status, viewer, tasks)
     ) {
@@ -74,6 +86,29 @@ export function TaskBoardView() {
   const openRework = (task: Task) => {
     if (!reworkTarget && !optimistic[task.id] && canRequestRework(task, viewer, tasks)) {
       setReworkTarget(task);
+    }
+  };
+  const requestDelete = (task: Task) => {
+    if (
+      !deleteTarget &&
+      !deleteTaskMutation.isPending &&
+      !optimistic[task.id] &&
+      canDeleteTask(task, viewer)
+    ) {
+      setDeleteTarget(task);
+    }
+  };
+  const confirmDelete = async () => {
+    if (!deleteTask) return;
+    const target = deleteTask;
+    try {
+      await deleteTaskMutation.mutateAsync(target);
+      setDeleteTarget(undefined);
+      if (taskId === target.id && (!projectId || projectId === target.projectId)) {
+        updateTaskParams();
+      }
+    } catch {
+      // Error toast handled by useDeleteBoardTask
     }
   };
   const managedProjects = boardProjects.filter(({ role }) => role === 'manager');
@@ -167,6 +202,7 @@ export function TaskBoardView() {
     move: requestMove,
     onOpen: updateTaskParams,
     onRework: openRework,
+    onDelete: requestDelete,
     optimistic,
   };
   const sprintText = sprintOptions.length
@@ -176,7 +212,7 @@ export function TaskBoardView() {
       : 'Managed by PM';
 
   return (
-    <div className="page" inert={Boolean(reworkTask || pendingMoveTask)}>
+    <div className="page" inert={Boolean(reworkTask || pendingMoveTask || deleteTask)}>
       <div className="sticky top-0 z-20 shrink-0">
         <Topbar
           title="Task board"
@@ -359,6 +395,8 @@ export function TaskBoardView() {
           projectId={selectedTask?.projectId ?? projectId}
           boardTask={selectedTask}
           focusFeedbackId={feedbackId}
+          open={!deleteTask}
+          onDelete={requestDelete}
           onClose={() => updateTaskParams()}
         />
       ) : (
@@ -371,11 +409,23 @@ export function TaskBoardView() {
             viewer={viewer}
             move={requestMove}
             busy={Boolean(optimistic[selectedDisplayTask.id])}
-            open={!reworkTask && !pendingMoveTask}
+            open={!reworkTask && !pendingMoveTask && !deleteTask}
             onRework={openRework}
+            onDelete={requestDelete}
             onClose={() => updateTaskParams()}
           />
         )
+      )}
+      {deleteTask && (
+        <DeleteTaskConfirmModal
+          task={deleteTask}
+          projectName={deleteTaskProject?.project.name}
+          busy={deleteTaskMutation.isPending}
+          onConfirm={confirmDelete}
+          onClose={() => {
+            if (!deleteTaskMutation.isPending) setDeleteTarget(undefined);
+          }}
+        />
       )}
       {pendingMove && pendingMoveTask && (
         <StatusConfirmModal

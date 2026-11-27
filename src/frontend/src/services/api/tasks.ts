@@ -473,3 +473,24 @@ export async function addTaskResource(taskId: number, link: string): Promise<Tas
 export async function removeTaskResource(taskId: number, resourceId: number): Promise<void> {
   await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, sessionConfig());
 }
+
+/**
+ * Delete a personal task (any status, owner only) or an unaccepted official task
+ * (pending-accept, Manager only).
+ */
+export async function deleteBoardTask(
+  task: Pick<Task, 'id' | 'projectId' | 'isPersonal'>,
+  userId: number,
+): Promise<void> {
+  if (task.isPersonal) {
+    await axios.delete(`${API_URL}/personal-tasks/${task.id}`, {
+      ...sessionConfig(),
+      params: { user_id: userId },
+    });
+    return;
+  }
+  await axios.delete(
+    `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}`,
+    sessionConfig(),
+  );
+}

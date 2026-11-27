@@ -7,6 +7,8 @@ interface TaskManageModalProps {
   projectId: number;
   boardTask?: Task;
   focusFeedbackId?: number | null;
+  open?: boolean;
+  onDelete?: (task: Task) => void;
   onClose: () => void;
 }
 
@@ -15,15 +17,18 @@ export function TaskManageModal({
   projectId,
   boardTask,
   focusFeedbackId,
+  open = true,
+  onDelete,
   onClose,
 }: TaskManageModalProps) {
   return (
-    <Modal open onClose={onClose} icon="fileText" maxWidth={880} title="Task details">
+    <Modal open={open} onClose={onClose} icon="fileText" maxWidth={880} title="Task details">
       <ManageTask
         taskId={taskId}
         projectId={projectId}
         boardTask={boardTask}
         focusFeedbackId={focusFeedbackId ?? null}
+        onDelete={onDelete}
         onClose={onClose}
       />
     </Modal>

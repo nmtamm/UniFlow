@@ -6,7 +6,7 @@ import { deadlineWithOffset } from '@/services/api/inbox';
 import { isTaskConflict, sprintManagementEnabled } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
 import { formatLong, today } from '@/utils/date';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { formatResourceLabel, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 import { NewPurposeModal, NewSprintModal } from './SprintSetupModals';
 import { useBoardRefresh, useCreateTask, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
@@ -372,14 +372,17 @@ export function NewTaskModal({
                 >
                   <span className="text-[11px] font-semibold text-muted">Attachments:</span>
                   {reworkFrom.resources.map((res, idx) => {
-                    let label = res;
-                    try {
-                      const u = new URL(res);
-                      label =
-                        u.hostname +
-                        (u.pathname !== '/' && u.pathname.length < 24 ? u.pathname : '');
-                    } catch {
-                      label = res.length > 28 ? `${res.slice(0, 25)}...` : res;
+                    const parsed = formatResourceLabel(res);
+                    let label = parsed.label;
+                    if (!parsed.isFile) {
+                      try {
+                        const u = new URL(res);
+                        label =
+                          u.hostname +
+                          (u.pathname !== '/' && u.pathname.length < 24 ? u.pathname : '');
+                      } catch {
+                        label = res.length > 28 ? `${res.slice(0, 25)}...` : res;
+                      }
                     }
                     return (
                       <a
@@ -390,7 +393,11 @@ export function NewTaskModal({
                         title={res}
                         className="inline-flex items-center gap-1 font-mono text-[10.5px] text-primary hover:underline bg-clay-card px-2 py-0.5 rounded border border-border"
                       >
-                        <Icon name="externalLink" size={10} className="shrink-0" />
+                        <Icon
+                          name={parsed.isFile ? 'paperclip' : 'externalLink'}
+                          size={10}
+                          className="shrink-0"
+                        />
                         <span>{label}</span>
                       </a>
                     );

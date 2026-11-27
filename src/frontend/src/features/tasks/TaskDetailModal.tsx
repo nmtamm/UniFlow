@@ -5,9 +5,15 @@ import { Avatar, Button, Icon, Segmented, Tag } from '@/components/ui';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatLong, today } from '@/utils/date';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { formatResourceLabel, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 import { TaskStatusActions } from './TaskStatusActions';
-import { canMoveTask, canRequestRework, openChildOf, type BoardViewer } from './logic';
+import {
+  canDeleteTask,
+  canMoveTask,
+  canRequestRework,
+  openChildOf,
+  type BoardViewer,
+} from './logic';
 import type { BoardProject, MoveTask } from './useBoard';
 function relativeDue(task: Task): string {
   if (task.status === 'done') return 'Completed';
@@ -29,6 +35,7 @@ export function TaskDetailModal({
   busy,
   open,
   onRework,
+  onDelete,
   onClose,
 }: {
   task: Task;
@@ -39,6 +46,7 @@ export function TaskDetailModal({
   busy: boolean;
   open: boolean;
   onRework: (task: Task) => void;
+  onDelete?: (task: Task) => void;
   onClose: () => void;
 }) {
   const { data, isError } = useTaskDetail(boardTask.id, boardTask.projectId);
@@ -75,6 +83,7 @@ export function TaskDetailModal({
   const isManager = project.role === 'manager';
   const canApproveInReview = isInReview && canMoveTask(task, 'done', viewer, allTasks);
   const canReworkInReview = isInReview && canRequestRework(task, viewer, allTasks);
+  const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
   const showEvaluationCard = isInReview || (task.status === 'done' && Boolean(task.review));
   const moveActionsInEvalCard = isInReview && isManager && !task.isPersonal;
 
@@ -117,6 +126,17 @@ export function TaskDetailModal({
           <Button variant="ghost" onClick={onClose}>
             Close
           </Button>
+          {canDelete && (
+            <Button
+              variant="red"
+              size="sm"
+              icon="trash"
+              disabled={busy}
+              onClick={() => onDelete?.(task)}
+            >
+              Delete task
+            </Button>
+          )}
           {!moveActionsInEvalCard && (
             <TaskStatusActions
               task={task}
@@ -200,19 +220,23 @@ export function TaskDetailModal({
           <div>
             <h3 className="m-0 mb-2 text-[13px] font-bold text-ink">Links</h3>
             <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-              {task.resources.map((url) => (
-                <li key={url}>
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 break-all text-[13px] text-primary hover:underline"
-                  >
-                    <Icon name="externalLink" size={12} className="shrink-0" />
-                    {url}
-                  </a>
-                </li>
-              ))}
+              {task.resources.map((url) => {
+                const { label, isFile } = formatResourceLabel(url);
+                return (
+                  <li key={url}>
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      title={url}
+                      className="inline-flex items-center gap-1.5 break-all text-[13px] text-primary hover:underline"
+                    >
+                      <Icon name={isFile ? 'paperclip' : 'externalLink'} size={12} className="shrink-0" />
+                      {label}
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -278,7 +302,7 @@ export function TaskDetailModal({
                         />
                       </div>
 
-                      {decision === 'accept' && (
+                      {decision === 'accept' ? (
                         <label className="flex flex-col gap-1.5">
                           <span className="text-[13px] font-semibold text-ink">Your review:</span>
                           <textarea
@@ -303,11 +327,22 @@ export function TaskDetailModal({
                             }}
                           />
                         </label>
+                      ) : (
+                        <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-surface2/60 px-3 py-2 text-[12px] leading-relaxed text-ink-secondary">
+                          <Icon
+                            name="info"
+                            size={14}
+                            className="mt-0.5 shrink-0 text-muted"
+                            aria-hidden="true"
+                          />
+                          <span>Opens the Create a rework task form linked to this task.</span>
+                        </div>
                       )}
 
-                      <div style={{ display: 'flex', justifyContent: 'flex-end', marginTop: 2 }}>
+                      <div className="mt-1 flex justify-center">
                         <Button
-                          size="sm"
+                          size="md"
+                          block
                           variant={decision === 'accept' ? 'green' : 'red'}
                           icon={decision === 'accept' ? 'check' : 'rotateCcw'}
                           disabled={!canSubmitEval}

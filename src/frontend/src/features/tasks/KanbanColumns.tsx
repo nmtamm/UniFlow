@@ -40,6 +40,7 @@ export function KanbanColumns({
   move,
   onOpen,
   onRework,
+  onDelete,
   optimistic,
 }: {
   tasks: Task[];
@@ -50,6 +51,7 @@ export function KanbanColumns({
   move: MoveTask;
   onOpen: (task: Task) => void;
   onRework?: (task: Task) => void;
+  onDelete?: (task: Task) => void;
   optimistic: Record<number, TaskStatus>;
 }) {
   const showToast = useToast();
@@ -76,6 +78,10 @@ export function KanbanColumns({
           : 'This task cannot be moved by dragging.',
         'warn',
       );
+      return;
+    }
+    if (target === 'done') {
+      onOpen(task);
       return;
     }
     void move(task, target);
@@ -164,6 +170,7 @@ export function KanbanColumns({
                                 busy={busy}
                                 onOpen={() => onOpen(task)}
                                 onRework={onRework}
+                                onDelete={onDelete}
                                 provided={provided}
                                 isDragging={snapshot.isDragging}
                               />

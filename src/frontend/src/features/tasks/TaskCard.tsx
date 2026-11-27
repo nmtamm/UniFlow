@@ -4,6 +4,7 @@ import { Avatar, Icon, Tag } from '@/components/ui';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, parseDate, today } from '@/utils/date';
+import { formatResourceLabel } from '@/utils/task';
 import { openChildOf, type BoardViewer } from './logic';
 import type { BoardProject, MoveTask } from './useBoard';
 import { TaskStatusActions } from './TaskStatusActions';
@@ -27,6 +28,7 @@ interface TaskCardProps {
   busy: boolean;
   onOpen: () => void;
   onRework?: (task: Task) => void;
+  onDelete?: (task: Task) => void;
   provided?: DraggableProvided;
   isDragging?: boolean;
 }
@@ -40,6 +42,7 @@ export function TaskCard({
   busy,
   onOpen,
   onRework,
+  onDelete,
   provided,
   isDragging,
 }: TaskCardProps) {
@@ -180,12 +183,15 @@ export function TaskCard({
       {task.resources && task.resources.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap mb-2">
           {task.resources.map((link, idx) => {
-            let label = link;
-            try {
-              const u = new URL(link);
-              label = u.hostname + (u.pathname !== '/' && u.pathname.length < 20 ? u.pathname : '');
-            } catch {
-              label = link.length > 25 ? `${link.slice(0, 22)}...` : link;
+            const parsed = formatResourceLabel(link);
+            let label = parsed.label;
+            if (!parsed.isFile) {
+              try {
+                const u = new URL(link);
+                label = u.hostname + (u.pathname !== '/' && u.pathname.length < 20 ? u.pathname : '');
+              } catch {
+                label = link.length > 25 ? `${link.slice(0, 22)}...` : link;
+              }
             }
             return (
               <a
@@ -197,7 +203,7 @@ export function TaskCard({
                 className="inline-flex items-center gap-1 font-mono text-[10px] text-primary hover:text-primary-hover bg-primary-light/70 hover:bg-primary-light px-1.5 py-0.5 rounded border border-primary-border/60 transition-colors max-w-[180px] truncate"
                 onClick={(e) => e.stopPropagation()}
               >
-                <Icon name="externalLink" size={9} className="shrink-0" />
+                <Icon name={parsed.isFile ? 'paperclip' : 'externalLink'} size={9} className="shrink-0" />
                 <span className="truncate">{label}</span>
               </a>
             );
@@ -220,22 +226,16 @@ export function TaskCard({
           <span>{dueLabel}</span>
         </div>
 
-        {task.status === 'pending-accept' ? (
-          <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
-            <Icon name="clock" size={12} />
-            Waiting for acceptance
-          </span>
-        ) : (
-          <TaskStatusActions
-            onRework={onRework}
-            onOpen={onOpen}
-            task={task}
-            allTasks={allTasks}
-            viewer={viewer}
-            move={move}
-            busy={busy}
-          />
-        )}
+        <TaskStatusActions
+          onRework={onRework}
+          onOpen={onOpen}
+          onDelete={onDelete}
+          task={task}
+          allTasks={allTasks}
+          viewer={viewer}
+          move={move}
+          busy={busy}
+        />
       </div>
     </article>
   );
