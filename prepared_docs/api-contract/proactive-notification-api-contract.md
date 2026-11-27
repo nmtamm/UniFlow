@@ -209,6 +209,10 @@ Owned by the database task. Most of it **shipped** in `05aabb5` on `main`: `[Pro
 scripts. The API additionally caps the cadence at 43200 minutes (30 days), which the
 constraint does not.
 
+The default is **1440 (one day)**, which is the behaviour this use case asks for.
+`0279146` briefly lowered it to 30; that was put back, and `prepared_docs/database/erd.mmd`
+documents 1440 as well. Only a manager's own change should take a project below a day.
+
 Still open, and both needed before the sweep can run:
 
 1. `CK_Notification_Event` still allows only `('assigned', 'resent', 'feedback_rejected')`.

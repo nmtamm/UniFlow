@@ -46,7 +46,7 @@ BEGIN
         [llm_cooldown_minutes] INT NOT NULL DEFAULT 30,
         [max_messages_per_llm_run] INT NOT NULL DEFAULT 200,
         [latest_reminder_time] DATETIME NULL,
-        [reminder_interval_minutes] INT NOT NULL DEFAULT 30,
+        [reminder_interval_minutes] INT NOT NULL DEFAULT 1440,
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram')),
         CONSTRAINT [CK_Project_ReminderInterval] CHECK ([reminder_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] >= 30),
