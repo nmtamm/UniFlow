@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useId, useState } from 'react';
+import { Select } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api } from '@/services/api';
 import type { Project } from '@/types';
@@ -51,11 +52,17 @@ export function SprintManagementPreview({ message }: { message: string }) {
 
 export function NewSprintModal({
   project,
+  projects,
   memberId,
   enabled,
   onClose,
   onCreated,
-}: SetupProps & { onCreated: (id: number) => void }) {
+}: SetupProps & { projects?: Project[]; onCreated: (id: number) => void }) {
+  const fieldId = useId();
+  const projectChoices = projects && projects.length > 0 ? projects : [project];
+  const [selectedProjectId, setSelectedProjectId] = useState(project.id);
+  const targetProject =
+    projectChoices.find(({ id }) => id === selectedProjectId) ?? projectChoices[0];
   const [name, setName] = useState('');
   const [description, setDescription] = useState('');
   const [start, setStart] = useState('');
@@ -67,13 +74,13 @@ export function NewSprintModal({
 
   const submit = () =>
     void run(async () => {
-      const id = await api.tasks.createSprint(project.id, {
+      const id = await api.tasks.createSprint(targetProject.id, {
         name: name.trim(),
         description: description.trim(),
         start_date: start,
         end_date: end,
       });
-      await refresh(project.id, { sprints: true });
+      await refresh(targetProject.id, { sprints: true });
       showToast('Sprint created.', 'success');
       onCreated(id);
     });
@@ -81,7 +88,7 @@ export function NewSprintModal({
   return (
     <BoardRequestForm
       title="New sprint"
-      subtitle={project.name}
+      subtitle={projectChoices.length > 1 ? undefined : targetProject.name}
       icon="layers"
       className="sprint-management"
       action="Create sprint"
@@ -93,6 +100,23 @@ export function NewSprintModal({
       onSubmit={submit}
     >
       {!enabled && <SprintManagementPreview message="Sprint creation is unavailable." />}
+      {projectChoices.length > 1 && (
+        <div className="flex flex-col gap-1">
+          <span id={`${fieldId}-project-label`} className="field-label">
+            Target Project
+          </span>
+          <Select
+            id={`${fieldId}-project`}
+            ariaLabelledBy={`${fieldId}-project-label`}
+            value={String(targetProject.id)}
+            onValueChange={(value) => setSelectedProjectId(Number(value))}
+            options={projectChoices.map((item) => ({
+              value: String(item.id),
+              label: item.name,
+            }))}
+          />
+        </div>
+      )}
       <SetupNameField label="Sprint name" value={name} maxLength={100} onChange={setName} />
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="flex min-w-0 flex-col gap-1">

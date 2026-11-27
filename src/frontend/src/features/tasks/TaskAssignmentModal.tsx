@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Icon } from '@/components/ui';
+import { Button, Icon, Select } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api } from '@/services/api';
 import {
@@ -295,22 +295,21 @@ export function TaskAssignmentModal({
     >
       <div className="organize-head">
         {isAll && (
-          <label className="sprint-planning-field">
-            <span className="field-label">Project</span>
-            <select
+          <div className="sprint-planning-field">
+            <span id="organize-project-label" className="field-label">
+              Project
+            </span>
+            <Select
+              ariaLabelledBy="organize-project-label"
               value={selected ? projectId : ''}
-              onChange={(e) => changeProject(e.target.value)}
-            >
-              <option value="" disabled>
-                Select a project
-              </option>
-              {projects.map(({ project }) => (
-                <option key={project.id} value={project.id}>
-                  {project.name}
-                </option>
-              ))}
-            </select>
-          </label>
+              placeholder="Select a project"
+              onValueChange={changeProject}
+              options={projects.map(({ project }) => ({
+                value: String(project.id),
+                label: project.name,
+              }))}
+            />
+          </div>
         )}
 
         <div className="organize-axis" role="group" aria-label="Organize tasks by">

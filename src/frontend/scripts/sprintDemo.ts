@@ -20,8 +20,8 @@ type Task = {
 };
 
 const accounts = [
-  { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
-  { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
+  { id: 7, name: 'manager_dev', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
+  { id: 8, name: 'member_dev', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
 ];
 /** Everyone on the demo boards. Only the `accounts` above can sign in. */
 const teammates = [
@@ -300,8 +300,8 @@ export function sprintDemo(): Plugin {
     if (path === '/api/auth/login' && req.method === 'POST') {
       const input = await readBody(req);
       const user = accounts.find(({ name }) => input.username === name);
-      if (!user || input.password !== 'demo-password') {
-        return problem(res, 401, 'Use manager or member with the demo password.');
+      if (!user || input.password !== '123456') {
+        return problem(res, 401, 'Use manager_dev or member_dev with password 123456.');
       }
       return reply(res, 200, { user, token: token(user.id) });
     }

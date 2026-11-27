@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Icon, Segmented, Tag } from '@/components/ui';
+import { Button, Icon, Segmented, Select, Tag } from '@/components/ui';
 import { Topbar } from '@/components/layout';
+import { sprintManagementEnabled } from '@/services/api/tasks';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
 import type { Task, TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
@@ -14,6 +15,7 @@ import {
   groupTasks,
   type GroupBy,
 } from './logic';
+import { NewSprintModal } from './SprintSetupModals';
 import { TaskManageModal } from './TaskManageModal';
 import { useBoard, useBoardMoves, type MoveTask } from './useBoard';
 import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
@@ -34,6 +36,7 @@ export function TaskBoardView() {
     useBoard();
   const { move, optimistic } = useBoardMoves(viewer, tasks);
   const [reworkTarget, setReworkTarget] = useState<Task>();
+  const [showNewSprint, setShowNewSprint] = useState(false);
   const [pendingMove, setPendingMove] = useState<{
     task: Task;
     target: ConfirmableStatus;
@@ -211,59 +214,67 @@ export function TaskBoardView() {
         >
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
-            <select
-              aria-label="Filter by member"
-              value={assigneeFilter}
+            <Select
+              size="sm"
+              ariaLabel="Filter by member"
+              value={String(assigneeFilter)}
               disabled={isLoading}
-              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink focus:border-primary disabled:text-muted disabled:bg-clay-surface shadow-card-sm"
-              onChange={(e) =>
+              onValueChange={(value) =>
                 setAssigneeSelection({
                   context: selectionContext,
-                  value: e.target.value === 'PROJECT' ? 'PROJECT' : Number(e.target.value),
+                  value: value === 'PROJECT' ? 'PROJECT' : Number(value),
                 })
               }
-            >
-              <option value="PROJECT">All project members</option>
-              {[...members.values()].map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.id === member.id
-                    ? `${member.name} (you)`
-                    : person.fullName || person.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter by status"
+              options={[
+                { value: 'PROJECT', label: 'All project members' },
+                ...[...members.values()].map((person) => ({
+                  value: String(person.id),
+                  label:
+                    person.id === member.id
+                      ? `${member.name} (you)`
+                      : person.fullName || person.name,
+                })),
+              ]}
+            />
+            <Select
+              size="sm"
+              ariaLabel="Filter by status"
               value={filters.status}
-              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
-              onChange={(e) =>
-                setFilters((f) => ({ ...f, status: e.target.value as TaskStatus | 'ALL' }))
+              onValueChange={(value) =>
+                setFilters((f) => ({ ...f, status: value as TaskStatus | 'ALL' }))
               }
-            >
-              <option value="ALL">All statuses</option>
-              {TASK_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {TASK_STATUS_LABEL[s]}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter by sprint"
+              options={[
+                { value: 'ALL', label: 'All statuses' },
+                ...TASK_STATUSES.map((s) => ({
+                  value: s,
+                  label: TASK_STATUS_LABEL[s],
+                })),
+              ]}
+            />
+            <Select
+              size="sm"
+              ariaLabel="Filter by sprint"
               value={filters.sprint}
-              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
-              onChange={(e) => setFilters((f) => ({ ...f, sprint: e.target.value }))}
-            >
-              <option value="ALL">All sprints</option>
-              {sprintOptions.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                  {sprintOptions.some(([otherId, label]) => otherId !== id && label === name)
-                    ? ` · ${sprintProjects.get(id) ?? id}`
-                    : ''}
-                </option>
-              ))}
-              <option value="NONE">Unsprinted</option>
-            </select>
+              onValueChange={(value) => setFilters((f) => ({ ...f, sprint: value }))}
+              options={[
+                { value: 'ALL', label: 'All sprints' },
+                ...sprintOptions.map(([id, name]) => ({
+                  value: String(id),
+                  label: sprintOptions.some(([otherId, label]) => otherId !== id && label === name)
+                    ? `${name} · ${sprintProjects.get(id) ?? id}`
+                    : name,
+                })),
+                { value: 'NONE', label: 'Unsprinted' },
+              ]}
+              footerAction={
+                isManager
+                  ? {
+                      label: 'New sprint',
+                      onSelect: () => setShowNewSprint(true),
+                    }
+                  : undefined
+              }
+            />
 
             {/* Integrated sprint status indicator */}
             <div
@@ -393,6 +404,19 @@ export function TaskBoardView() {
           tasks={tasks}
           viewer={viewer}
           onClose={() => setReworkTarget(undefined)}
+        />
+      )}
+      {showNewSprint && isManager && managedProjects.length > 0 && (
+        <NewSprintModal
+          project={managedProjects[0].project}
+          projects={managedProjects.map(({ project }) => project)}
+          memberId={member.id}
+          enabled={sprintManagementEnabled()}
+          onClose={() => setShowNewSprint(false)}
+          onCreated={(id) => {
+            setFilters((f) => ({ ...f, sprint: String(id) }));
+            setShowNewSprint(false);
+          }}
         />
       )}
       {!isLoading && taskId > 0 && !projectId && !selectedTask && (

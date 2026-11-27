@@ -22,6 +22,7 @@ export interface SelectProps {
   placeholder?: string;
   disabled?: boolean;
   required?: boolean;
+  size?: 'sm' | 'md';
   ariaLabel?: string;
   ariaLabelledBy?: string;
   className?: string;
@@ -37,6 +38,7 @@ export function Select({
   placeholder = 'Select an option',
   disabled = false,
   required,
+  size = 'md',
   ariaLabel,
   ariaLabelledBy,
   className,
@@ -57,7 +59,7 @@ export function Select({
         id={id}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
-        className={cn('ui-select-trigger', className)}
+        className={cn('ui-select-trigger', size === 'sm' && 'ui-select-trigger-sm', className)}
       >
         <span className="ui-select-value">
           <SelectPrimitive.Value placeholder={placeholder} />

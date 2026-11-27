@@ -19,7 +19,7 @@ import type {
 } from '@/types';
 
 /** Every sample account signs in with this password until it is changed. */
-export const DEMO_PASSWORD = 'demo-password';
+export const DEMO_PASSWORD = '123456';
 
 export const PURPOSES = [
   'AI & LLM Pipeline',

@@ -144,6 +144,32 @@ describe('Task board creation', () => {
     expect(screen.queryByRole('button', { name: 'New sprint' })).not.toBeInTheDocument();
   });
 
+  it('lets a manager create a sprint from the board sprint filter and hides it for non-managers', async () => {
+    const user = userEvent.setup();
+    const sprints = [{ id: 11, name: 'Sprint 1' }];
+    const { post } = renderBoard({ sprints });
+    post.mockImplementationOnce(async (url: string, body?: unknown) => {
+      if (url.endsWith('/projects/1/sprints')) {
+        const name = (body as { name: string }).name;
+        sprints.push({ id: 77, name });
+        return { status: 201, data: { id: 77, project_id: 1 } };
+      }
+      return { status: 200, data: {} };
+    });
+
+    await screen.findByText('Build project board');
+    await user.click(screen.getByLabelText('Filter by sprint'));
+    await user.click(await screen.findByRole('button', { name: 'New sprint' }));
+    const sprintDialog = await screen.findByRole('dialog', { name: 'New sprint' });
+    await user.type(within(sprintDialog).getByLabelText('Sprint name'), 'Sprint Board New');
+    await user.type(within(sprintDialog).getByLabelText('Start date'), '2026-11-28');
+    await user.type(within(sprintDialog).getByLabelText('End date'), '2026-12-05');
+    await user.click(within(sprintDialog).getByRole('button', { name: 'Create sprint' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Filter by sprint')).toHaveTextContent('Sprint Board New'),
+    );
+  });
+
   it.each(['project', 'personal'] as const)(
     'locks the %s request and keeps its failed draft',
     async (mode) => {

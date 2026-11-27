@@ -209,7 +209,8 @@ describe('New personal task', () => {
       if (role === 'manager') {
         await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
         expect(await card('My private checklist')).toHaveTextContent('Personal');
-        await user.selectOptions(screen.getByLabelText('Filter by member'), '7');
+        await user.click(screen.getByLabelText('Filter by member'));
+        await user.click(await screen.findByRole('option', { name: 'Alex (you)' }));
       }
       expect(await card('My private checklist')).toHaveTextContent('Personal');
       expect(post).toHaveBeenCalledExactlyOnceWith(
@@ -306,13 +307,12 @@ describe('Manual sprint management', () => {
     await card('Build project board');
     await user.click(button(entry));
     const project = modal(entry).getByLabelText('Project');
-    expect(project).toHaveValue('');
-    expect(
-      within(project)
-        .getAllByRole('option')
-        .map((option) => option.textContent),
-    ).toEqual(['Select a project', 'First Project']);
-    await user.selectOptions(project, '1');
+    expect(project).toHaveTextContent('Select a project');
+    await user.click(project);
+    expect(screen.getAllByRole('option').map((option) => option.textContent)).toEqual([
+      'First Project',
+    ]);
+    await user.click(await screen.findByRole('option', { name: 'First Project' }));
 
     const initially = modal(entry);
     expect(
@@ -583,7 +583,8 @@ describe('Sprint proposals', () => {
       ).not.toBeInTheDocument();
       await user.click(management.getByRole('button', { name: 'Suggest with AI' }));
       expect(management.getByRole('button', { name: 'Get suggestions' })).toBeDisabled();
-      await user.selectOptions(management.getByLabelText('Project'), '1');
+      await user.click(management.getByLabelText('Project'));
+      await user.click(await screen.findByRole('option', { name: 'First Project' }));
       await management.findByRole('button', { name: 'Apply sprint suggestions' });
       return management;
     };
@@ -634,7 +635,8 @@ describe('Sprint proposals', () => {
     const assign = 'Organize tasks';
     await user.click(await screen.findByRole('button', { name: assign }));
     const next = modal(assign);
-    await user.selectOptions(next.getByLabelText('Project'), '1');
+    await user.click(next.getByLabelText('Project'));
+    await user.click(await screen.findByRole('option', { name: 'First Project' }));
     await user.click(next.getByRole('button', { name: 'Suggest with AI' }));
     const empty = modal(assign);
     expect(await empty.findByText('There are no tasks to assign to a sprint.')).toBeVisible();
@@ -790,7 +792,11 @@ it('generates new purpose suggestions when the project does not have a label yet
   expect(post).toHaveBeenCalledTimes(1);
 });
 
-it('opens previews while rework and sprint writes are unavailable by default', async () => {
+it('opens previews while rework and sprint writes are disabled via env', async () => {
+  vi.stubEnv('VITE_TASK_SPRINT_MANAGEMENT_API', 'false');
+  vi.stubEnv('VITE_TASK_PURPOSE_ASSIGNMENT_API', 'false');
+  vi.stubEnv('VITE_TASK_SPRINT_API', 'false');
+  vi.stubEnv('VITE_TASK_PURPOSE_PROPOSAL_API', 'false');
   const user = userEvent.setup();
   const { get, post } = renderBoard({ legacyTaskApi: true });
   await card('Review prototype');
