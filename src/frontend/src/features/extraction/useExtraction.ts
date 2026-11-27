@@ -17,7 +17,7 @@ export function useVisibleExtractedTasks() {
     queryKey: [...queryKeys.extractedTasks, user_id, scope],
     queryFn: () => {
       console.log('Fetching extracted tasks for user_id:', user_id, 'scope:', scope);
-      api.extraction.listExtractedTasks(user_id, Number(scope))
+      return api.extraction.listExtractedTasks(user_id, Number(scope))
     },
     enabled: isManager && Number(scope) > 0,
     refetchInterval: 5000,
