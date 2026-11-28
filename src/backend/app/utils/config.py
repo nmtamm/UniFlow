@@ -38,9 +38,10 @@ GEMINI_MODELS = [
 
 
 # Get all GEMINI API KEYS from environment variables
-GEMINI_API_KEYS = []
-for i in range(1, 11):
-    model_key = f"GEMINI_API_KEY_{i}"
-    if not os.getenv(model_key):
-        raise ValueError(f"Environment variable {model_key} is not set.")
-    GEMINI_API_KEYS.append(os.getenv(model_key))
+GEMINI_API_KEYS = [
+    os.getenv(f"GEMINI_API_KEY_{i}")
+    for i in range(1, 11)
+    if os.getenv(f"GEMINI_API_KEY_{i}")
+]
+if not GEMINI_API_KEYS and os.getenv("GEMINI_API_KEY"):
+    GEMINI_API_KEYS.append(os.getenv("GEMINI_API_KEY"))
