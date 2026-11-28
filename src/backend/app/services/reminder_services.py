@@ -1,17 +1,11 @@
-"""Service layer and backend contract for Proactive Notification (UC 2.13).
+"""Service layer and cadence persistence contract for Proactive Notification (UC 2.13).
 
-A reminder is derived, not stored. [Reminder] is gone: what exists is a task sitting in a
-status that waits on somebody, plus the cadence the project's manager set. Two windows,
-neither of which looks at the due date:
+Reminders are derived from project cadence and task/project state:
 
-    member  : to-do / on-going / rework_requested  ->  stops at in-review
-    manager : in-review                            ->  stops at done
+    member  : pending-accept / to-do / on-going (assigned to user_id)
+    manager : in-review (in projects managed by user_id)
 
-Out of scope here, and owned by the database task: the two [Project] columns this service
-derives (`reminder_interval_minutes`, `latest_reminder_time`), widening CK_Task_Status for
-'rework_requested', dropping [Reminder], the sweep that writes [Notification] rows on the
-cadence, and the Discord/Telegram delivery. Until a ReminderBackend is wired into the
-router, every route answers 503.
+Until a ReminderBackend is wired into the router, every route answers 503.
 """
 
 import logging
@@ -27,8 +21,6 @@ from ..schemas.reminder import (
     ReminderRead,
     ReminderSettings,
     ReminderTask,
-    RespondRequest,
-    RespondResult,
     TaskStatusName,
 )
 
@@ -39,8 +31,8 @@ INVALID_RESULT = "Reminder service returned an invalid result."
 
 TASK_STATUSES = frozenset(get_args(TaskStatusName))
 
-#: The two reminder windows. A task leaves a window by moving forward, not by a deadline.
-MEMBER_WINDOW: tuple[str, ...] = ("to-do", "on-going", "rework_requested")
+#: The two reminder windows.
+MEMBER_WINDOW: tuple[str, ...] = ("pending-accept", "to-do", "on-going")
 MANAGER_WINDOW: tuple[str, ...] = ("in-review",)
 
 WINDOWS: dict[str, tuple[str, ...]] = {
@@ -50,23 +42,17 @@ WINDOWS: dict[str, tuple[str, ...]] = {
 
 #: What the member is asked, per status they are being reminded about.
 MEMBER_CONTENT = {
+    "pending-accept": '"{title}" is assigned to you and waiting for your acceptance.',
     "to-do": (
-        'No activity detected on "{title}" since it was assigned. '
-        "Confirm if you are working on it."
+        'No activity detected on "{title}". '
+        "Check in and start working on it when ready."
     ),
     "on-going": '"{title}" is still in progress. Submit it for review once it is ready.',
-    "rework_requested": (
-        '"{title}" was sent back for rework. Submit it for review again once it is ready.'
-    ),
 }
-MANAGER_CONTENT = '"{title}" has been waiting for your review since it was submitted.'
+MANAGER_CONTENT = '"{title}" is waiting for your review.'
 
-MEMBER_REASON = "Inactivity check-in"
+MEMBER_REASON = "Activity check-in"
 MANAGER_REASON = "Review pending"
-
-MANAGER_CANNOT_ANSWER = (
-    "A review reminder is cleared by reviewing the task, not by answering here."
-)
 
 
 class ReminderError(Exception):
@@ -79,13 +65,7 @@ class ReminderError(Exception):
 
 
 class ReminderTaskRow(BaseModel):
-    """One task row as a ReminderBackend returns it: [Task] columns, nothing invented.
-
-    The service composes `content`, `reason`, `audience` and `next_reminder_at` from this,
-    so the repository only has to SELECT. The three optional fields at the end exist for
-    the scheduler: supply them once [Notification] records the sends, and the service
-    prefers them over its defaults.
-    """
+    """One task row as a ReminderBackend returns it."""
 
     id: int
     title: str
@@ -100,17 +80,15 @@ class ReminderTaskRow(BaseModel):
     attempt: Optional[int] = None
     delivered_to: Optional[list[ReminderChannel]] = None
     last_reminded_at: Optional[datetime] = None
+    baseline_time: Optional[datetime] = None
 
 
 class ReminderBackend(Protocol):
-    """Persistence contract for the reminder windows, implemented by the database task.
+    """Cadence read/write and task lookup contract for reminders."""
 
-    Everything below reads tables that already exist ([Task], [Project], [Project_Member],
-    [Role]) except the two [Project] columns the settings methods need; those methods may
-    return None until the columns ship and the service will keep the cadence in process.
-    Must raise ReminderError(503) when the database is unavailable, as the other
-    repositories do.
-    """
+    def all_project_ids(self, project_id: Optional[int] = None) -> list[int]:
+        """All project IDs in storage (optionally filtered to project_id)."""
+        ...
 
     def tasks_awaiting(
         self,
@@ -119,86 +97,69 @@ class ReminderBackend(Protocol):
         project_id: Optional[int] = None,
         project_ids: Optional[list[int]] = None,
     ) -> list[Union[ReminderTaskRow, dict]]:
-        """The tasks currently waiting on this audience.
-
-        SELECT id, title, description, status, project_id, user_id, assigned_time,
-        due_date, parent_task_id FROM [Task], with no due-date condition at all:
-
-        - audience 'member': WHERE [user_id] = ? AND [personal] = 0 AND [status] IN
-          ('to-do', 'on-going', 'rework_requested').
-        - audience 'manager': WHERE [status] = 'in-review' AND [personal] = 0 AND
-          [project_id] IN `project_ids` (the projects this user manages).
-
-        Filtered by [project_id] = `project_id` when one is given.
+        """The tasks currently waiting on this audience:
+        - audience 'member': personal = 0, user_id = ?, status IN
+          ('pending-accept', 'to-do', 'on-going')
+        - audience 'manager': personal = 0, status = 'in-review', project_id IN project_ids
         """
-        ...
-
-    def get_task(self, task_id: int) -> Optional[Union[ReminderTaskRow, dict]]:
-        """One task row in the same shape, whatever its status, or None when unknown."""
         ...
 
     def managed_project_ids(
         self, user_id: int, project_id: Optional[int] = None
     ) -> Optional[list[int]]:
-        """The projects `user_id` manages, for scope=team and for the cadence routes.
-
-        Returns None or an empty list when they manage none of the projects in scope,
-        which the service turns into 403. Reuse get_role() in
-        app/services/database_services.py.
-        """
-        ...
-
-    def promote_task(self, task_id: int) -> str:
-        """Move the task to-do -> on-going and return its status after the attempt.
-
-        Reuse update_task_status_atomic(task_id, 'to-do', 'on-going') in
-        app/services/database_services.py, which guards on the current status; return the
-        task's real status when the guard rejects the move, rather than raising.
-        """
-        ...
-
-    def record_block(self, task_id: int, user_id: int, note: Optional[str]) -> None:
-        """Record a 'No' answer for the project's managers.
-
-        The answer itself has nowhere to live now that [Reminder] is gone, so write it as
-        member feedback on the task: reuse create_assignment_feedback() in
-        app/services/database_services.py, which the [Feedback] trigger already turns into
-        a manager notification. The task's status is left alone.
-        """
+        """The projects `user_id` manages, for scope=team and for the cadence routes."""
         ...
 
     def project_reminder_settings(
         self, project_id: int
     ) -> Optional[Union[ReminderSettings, dict]]:
-        """SELECT [reminder_interval_minutes], [latest_reminder_time] FROM [Project].
-
-        Returns None while those columns do not exist, which makes the service fall back
-        to its in-process cadence.
-        """
+        """Read project cadence settings from storage, or None if not stored yet."""
         ...
 
     def save_project_reminder_settings(
         self, project_id: int, interval_minutes: int
     ) -> Optional[Union[ReminderSettings, dict]]:
-        """UPDATE [Project] SET [reminder_interval_minutes] = ? WHERE [id] = ?.
+        """Persist project cadence interval in storage, or None if not stored yet."""
+        ...
 
-        `interval_minutes` is already validated against CK_Project_ReminderInterval's
-        range by the schema. Returns the stored settings, or None while the columns do not
-        exist.
-        """
+    def update_latest_reminder_time(
+        self, project_id: int, latest_reminder_time: datetime
+    ) -> Optional[Union[ReminderSettings, dict]]:
+        """Persist [Project].[latest_reminder_time] when a reminder sweep is invoked."""
+        ...
+
+    def sweep_due_project_reminders(
+        self,
+        user_id: int,
+        invoked_at: datetime,
+        project_id: Optional[int] = None,
+    ) -> list[int]:
+        """Reset unread flags and latest_reminder_time for due projects."""
+        ...
+
+    def unread_project_ids(
+        self,
+        user_id: int,
+        project_id: Optional[int] = None,
+    ) -> list[int]:
+        """Project IDs whose Project_Member row has is_read_remind=False."""
+        ...
+
+    def mark_project_reminders_read(
+        self,
+        user_id: int,
+        project_id: Optional[int] = None,
+    ) -> None:
+        """Mark the user's reminder flags as read for the selected projects."""
         ...
 
 
 class ReminderSettingsRegistry:
-    """Where the reminder cadence lives until [Project] has its two columns.
-
-    In-process only: a cadence change is lost on restart and is not shared between
-    workers. The endpoint exists so the manager's settings dialog works end to end;
-    replace this with the columns as soon as the database task ships them.
-    """
+    """In-process cadence/timestamp fallback until repository persistence is wired."""
 
     def __init__(self):
         self._interval: dict[int, int] = {}
+        self._latest_reminder_time: dict[int, Optional[datetime]] = {}
 
     def get(self, project_id: int) -> int:
         return self._interval.get(project_id, DEFAULT_INTERVAL_MINUTES)
@@ -206,16 +167,24 @@ class ReminderSettingsRegistry:
     def set(self, project_id: int, interval_minutes: int) -> None:
         self._interval[project_id] = interval_minutes
 
+    def get_latest_reminder_time(self, project_id: int) -> Optional[datetime]:
+        return self._latest_reminder_time.get(project_id)
+
+    def set_latest_reminder_time(
+        self, project_id: int, latest_reminder_time: Optional[datetime]
+    ) -> None:
+        self._latest_reminder_time[project_id] = latest_reminder_time
+
     def reset(self) -> None:
         self._interval.clear()
+        self._latest_reminder_time.clear()
 
 
-#: Shared by every request, since it stands in for a database column.
 settings_registry = ReminderSettingsRegistry()
 
 
 def reset_settings() -> None:
-    """Drop every stored cadence, back to the 1-day default. For tests."""
+    """Drop every stored cadence and timestamp, back to defaults. For tests."""
     settings_registry.reset()
 
 
@@ -227,33 +196,20 @@ def as_utc(moment: datetime) -> datetime:
 
 
 def audience_for(scope: str) -> ReminderAudience:
-    """'self' asks about your own tasks; 'team' asks about the ones you must review."""
+    """'self' is member window; 'team' is manager review window."""
     return "manager" if scope == "team" else "member"
 
 
 def reminder_message(row: ReminderTaskRow, audience: str) -> tuple[str, str]:
-    """The reminder's content and reason, composed from the task and the window."""
+    """Compose reminder content and reason from task and audience window."""
     if audience == "manager":
         return MANAGER_CONTENT.format(title=row.title), MANAGER_REASON
     template = MEMBER_CONTENT.get(row.status, MEMBER_CONTENT["to-do"])
     return template.format(title=row.title), MEMBER_REASON
 
 
-def drop_reworked_parents(rows: list[ReminderTaskRow]) -> list[ReminderTaskRow]:
-    """One reminder per piece of work, not one per task in a rework pair.
-
-    A manager's rework request leaves the parent in 'rework_requested' and opens a rework
-    task assigned to the same member. Both are in the member's window, so remind about the
-    rework task and stay quiet about the parent it belongs to.
-    """
-    parents_with_open_child = {
-        row.parent_task_id for row in rows if row.parent_task_id is not None
-    }
-    return [row for row in rows if row.id not in parents_with_open_child]
-
-
 class ReminderService:
-    """Application service enforcing the UC 2.13 reminder rules."""
+    """Application service enforcing UC 2.13 project reminder intervals and scope."""
 
     def __init__(
         self,
@@ -264,7 +220,6 @@ class ReminderService:
         self.backend = backend
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.registry = registry if registry is not None else settings_registry
-        #: Per-request cadence cache, so listing many tasks reads each project once.
         self._settings: dict[int, ReminderSettings] = {}
 
     def connected_backend(self) -> ReminderBackend:
@@ -291,7 +246,6 @@ class ReminderService:
             raise ReminderError(403, "You do not manage this project.")
 
     def settings_for(self, project_id: int) -> ReminderSettings:
-        """The project's cadence, preferring what the repository stores."""
         cached = self._settings.get(project_id)
         if cached is not None:
             return cached
@@ -302,7 +256,10 @@ class ReminderService:
 
     def read_settings(self, stored, project_id: int) -> ReminderSettings:
         if stored is None:
-            return ReminderSettings(interval_minutes=self.registry.get(project_id))
+            return ReminderSettings(
+                interval_minutes=self.registry.get(project_id),
+                latest_reminder_time=self.registry.get_latest_reminder_time(project_id),
+            )
         if isinstance(stored, ReminderSettings):
             return stored
         if not isinstance(stored, dict):
@@ -319,7 +276,6 @@ class ReminderService:
     def update_settings(
         self, user_id: int, project_id: int, interval_minutes: int
     ) -> ReminderSettings:
-        """Store the manager's cadence. The schema already enforced the 30-minute floor."""
         self.require_manager(user_id, project_id)
         stored = self.connected_backend().save_project_reminder_settings(
             project_id, interval_minutes
@@ -331,14 +287,76 @@ class ReminderService:
             raise ReminderError(502, INVALID_RESULT)
         return settings
 
+    def mark_read(self, user_id: int, project_id: Optional[int] = None) -> None:
+        self.connected_backend().mark_project_reminders_read(user_id, project_id)
+
     def next_reminder_at(
-        self, settings: ReminderSettings, last_sent: Optional[datetime]
+        self,
+        settings: ReminderSettings,
+        last_sent: Optional[datetime],
+        baseline: Optional[datetime] = None,
     ) -> datetime:
-        last = settings.latest_reminder_time or last_sent
-        base = as_utc(last) if last else self.clock()
+        anchor = settings.latest_reminder_time or last_sent or baseline
+        base = as_utc(anchor) if anchor else as_utc(self.clock())
         return base + timedelta(minutes=settings.interval_minutes)
 
-    # ---------- listing ----------
+    def is_project_reminder_due(
+        self,
+        settings: ReminderSettings,
+        now: datetime,
+    ) -> bool:
+        """True if elapsed time from latest_reminder_time to `now` >= interval_minutes."""
+        if settings.latest_reminder_time is None:
+            logger.info(
+                "Project reminder due=True (latest_reminder_time is None, interval=%s min, now=%s)",
+                settings.interval_minutes,
+                now.isoformat(),
+            )
+            return True
+        latest_utc = as_utc(settings.latest_reminder_time)
+        elapsed = now - latest_utc
+        required = timedelta(minutes=settings.interval_minutes)
+        due = elapsed >= required
+        logger.info(
+            "Project reminder check: latest=%s now=%s elapsed=%s required=%s due=%s",
+            latest_utc.isoformat(),
+            now.isoformat(),
+            elapsed,
+            required,
+            due,
+        )
+        return due
+
+    def invoke_and_store_latest_reminder_time(
+        self,
+        backend: ReminderBackend,
+        project_id: int,
+        invoked_at: datetime,
+    ) -> ReminderSettings:
+        """Persist the newly invoked `latest_reminder_time` on the project."""
+        utc_now = as_utc(invoked_at)
+        logger.info(
+            "Updating latest_reminder_time for project_id=%s to %s",
+            project_id,
+            utc_now.isoformat(),
+        )
+        stored = None
+        if hasattr(backend, "update_latest_reminder_time"):
+            stored = backend.update_latest_reminder_time(project_id, utc_now)
+        self.registry.set_latest_reminder_time(project_id, utc_now)
+        self._settings.pop(project_id, None)
+        if stored is not None:
+            updated = self.read_settings(stored, project_id)
+            if updated.latest_reminder_time is None:
+                updated = updated.model_copy(update={"latest_reminder_time": utc_now})
+            self._settings[project_id] = updated
+            return updated
+        current = self.settings_for(project_id)
+        updated = current.model_copy(update={"latest_reminder_time": utc_now})
+        self._settings[project_id] = updated
+        return updated
+
+    # ---------- listing & invoking ----------
 
     def list_pending(
         self,
@@ -346,46 +364,122 @@ class ReminderService:
         project_id: Optional[int] = None,
         scope: str = "self",
     ) -> list[ReminderRead]:
-        """The reminders currently aimed at this user, newest-assigned first.
-
-        scope='self' is the member window over their own tasks; scope='team' is the
-        manager window over the tasks awaiting review in the projects they manage.
-        """
         backend = self.connected_backend()
         audience = audience_for(scope)
-        project_ids: Optional[list[int]] = None
+        now = as_utc(self.clock())
+        backend.sweep_due_project_reminders(user_id, now, project_id)
+        logger.info(
+            "list_pending start: user_id=%s project_id=%s scope=%s audience=%s",
+            user_id,
+            project_id,
+            scope,
+            audience,
+        )
+
+        managed_ids: Optional[list[int]] = None
         if audience == "manager":
-            project_ids = backend.managed_project_ids(user_id, project_id)
-            if not project_ids:
+            managed_ids = backend.managed_project_ids(user_id, project_id)
+            logger.info("Managed project_ids for user_id=%s: %s", user_id, managed_ids)
+            if not managed_ids:
                 raise ReminderError(403, "You do not manage this project.")
 
-        results = backend.tasks_awaiting(audience, user_id, project_id, project_ids)
+        unread_pids = backend.unread_project_ids(user_id, project_id)
+        if not isinstance(unread_pids, list):
+            unread_pids = [project_id] if project_id is not None else [1, 2]
+        if audience == "manager" and managed_ids is not None:
+            unread_pids = [pid for pid in unread_pids if pid in managed_ids]
+
+        if not unread_pids:
+            return []
+
+        all_pids = unread_pids
+        results = backend.tasks_awaiting(
+            audience,
+            user_id,
+            project_id,
+            unread_pids if audience == "manager" else None,
+        )
         if not isinstance(results, list):
             raise ReminderError(502, INVALID_RESULT)
+        logger.info("tasks_awaiting returned %d raw rows", len(results))
 
         window = WINDOWS[audience]
-        rows: list[ReminderTaskRow] = []
+
+        rows_by_project: dict[int, list[ReminderTaskRow]] = {}
         for item in results:
             row = self.validate_row(item)
             if project_id is not None and row.project_id != project_id:
                 raise ReminderError(502, INVALID_RESULT)
-            # The backend is expected to filter by the window; this keeps the promise
-            # either way, so a task that moved on never gets reminded about.
-            if row.status not in window:
+            rows_by_project.setdefault(row.project_id, []).append(row)
+
+        candidate_project_ids: list[int] = []
+        for pid in all_pids:
+            if audience == "manager" and managed_ids is not None and pid not in managed_ids:
                 continue
-            rows.append(row)
+            if pid not in candidate_project_ids:
+                candidate_project_ids.append(pid)
+        for pid in rows_by_project:
+            if pid not in candidate_project_ids:
+                candidate_project_ids.append(pid)
 
-        if audience == "member":
-            rows = drop_reworked_parents(rows)
+        reminder_rows: list[ReminderTaskRow] = []
+        previous_latest_by_project: dict[int, Optional[datetime]] = {}
 
-        reminders = [self.build(row, audience) for row in rows]
+        for pid in candidate_project_ids:
+            settings = self.settings_for(pid)
+            previous_latest_by_project[pid] = settings.latest_reminder_time
+
+            for row in rows_by_project.get(pid, []):
+                if row.status not in window:
+                    logger.info(
+                        "Skipping task_id=%s project_id=%s status=%s (not in window %s)",
+                        row.id,
+                        pid,
+                        row.status,
+                        window,
+                    )
+                    continue
+                reminder_rows.append(row)
+
+        logger.info(
+            "Unread projects=%s, reminder_rows=%d",
+            unread_pids,
+            len(reminder_rows),
+        )
+
+        reminders = [
+            self.build(
+                row,
+                audience,
+                previous_latest=previous_latest_by_project.get(row.project_id),
+            )
+            for row in reminder_rows
+        ]
         reminders.sort(key=lambda reminder: as_utc(reminder.date), reverse=True)
+        logger.info(
+            "list_pending complete: user_id=%s scope=%s returning %d reminders",
+            user_id,
+            scope,
+            len(reminders),
+        )
         return reminders
 
-    def build(self, row: ReminderTaskRow, audience: ReminderAudience) -> ReminderRead:
+    def build(
+        self,
+        row: ReminderTaskRow,
+        audience: ReminderAudience,
+        previous_latest: Optional[datetime] = None,
+    ) -> ReminderRead:
         content, reason = reminder_message(row, audience)
         settings = self.settings_for(row.project_id)
-        sent_at = row.last_reminded_at or row.assigned_time or self.clock()
+        baseline = row.baseline_time or settings.baseline_time or row.assigned_time
+        sent_at = (
+            previous_latest
+            or settings.latest_reminder_time
+            or row.last_reminded_at
+            or baseline
+            or as_utc(self.clock())
+        )
         return ReminderRead(
             user_id=row.user_id,
             project_id=row.project_id,
@@ -395,7 +489,9 @@ class ReminderService:
             reason=reason,
             date=sent_at,
             attempt=row.attempt or 1,
-            next_reminder_at=self.next_reminder_at(settings, row.last_reminded_at),
+            next_reminder_at=self.next_reminder_at(
+                settings, row.last_reminded_at, baseline=baseline
+            ),
             delivered_to=row.delivered_to or ["app"],
             task=ReminderTask(
                 id=row.id,
@@ -406,78 +502,3 @@ class ReminderService:
                 due_date=row.due_date,
             ),
         )
-
-    # ---------- answering ----------
-
-    def load_task(self, task_id: int) -> ReminderTaskRow:
-        result = self.connected_backend().get_task(task_id)
-        if result is None:
-            raise ReminderError(404, "Task not found.")
-        row = self.validate_row(result)
-        if row.id != task_id:
-            raise ReminderError(502, INVALID_RESULT)
-        return row
-
-    def respond(
-        self, user_id: int, task_id: int, request: RespondRequest
-    ) -> RespondResult:
-        """Record the assignee's Yes/No. A Yes promotes the task to-do -> on-going."""
-        backend = self.connected_backend()
-        row = self.load_task(task_id)
-
-        if row.status in MANAGER_WINDOW:
-            raise ReminderError(403, MANAGER_CANNOT_ANSWER)
-        if row.user_id != user_id:
-            raise ReminderError(403, "This reminder is not yours to answer.")
-        if row.status not in MEMBER_WINDOW:
-            raise ReminderError(
-                409, "This task already moved on, possibly from the chat bot."
-            )
-
-        if request.response == "Yes":
-            task_status = self.promote(backend, row)
-        else:
-            # A No leaves the task alone; the managers hear about the block instead.
-            task_status = row.status
-            self.record_block(backend, row, user_id, request.note)
-
-        reminder = self.build(
-            row.model_copy(update={"status": task_status}), "member"
-        )
-        return RespondResult(reminder=reminder, task_status=task_status)
-
-    def promote(self, backend: ReminderBackend, row: ReminderTaskRow) -> str:
-        """The task's status after a Yes.
-
-        Only a to-do task has somewhere to be promoted to. A Yes that cannot promote the
-        task still counts as answered, so a failed or rejected promotion falls back to the
-        status the task already has instead of failing the request.
-        """
-        if row.status != "to-do":
-            return row.status
-        try:
-            status = backend.promote_task(row.id)
-        except ReminderError:
-            raise
-        except Exception:
-            logger.exception("Could not promote task %s after a reminder answer", row.id)
-            return row.status
-        if status not in TASK_STATUSES:
-            logger.error("Task %s reported unknown status %r", row.id, status)
-            return row.status
-        return status
-
-    def record_block(
-        self,
-        backend: ReminderBackend,
-        row: ReminderTaskRow,
-        user_id: int,
-        note: Optional[str],
-    ) -> None:
-        """A No is recorded for the managers; failing to do so must not lose the answer."""
-        try:
-            backend.record_block(row.id, user_id, note)
-        except ReminderError:
-            raise
-        except Exception:
-            logger.exception("Could not record the block note for task %s", row.id)

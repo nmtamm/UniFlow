@@ -3,8 +3,8 @@
 Wire shapes are fixed by prepared_docs/api-contract/proactive-notification-api-contract.md
 and by the web client in src/frontend/src/services/api/dto/reminder.dto.ts.
 
-A reminder is derived, not stored: [Reminder] is gone, so there is no reminder id and no
-stored response. One pending reminder exists per (task_id, audience).
+Reminders are read-only and derived from task/project state. One pending reminder
+exists per (task_id, audience).
 """
 
 from datetime import datetime
@@ -15,9 +15,8 @@ from pydantic import BaseModel, ConfigDict, Field, StrictStr
 
 DatabaseId = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 
-ReminderAnswer = Literal["Yes", "No"]
 ReminderChannel = Literal["app", "discord", "telegram"]
-#: Who a reminder is aimed at, which is also who may answer it.
+#: Who a reminder is aimed at.
 ReminderAudience = Literal["member", "manager"]
 TaskStatusName = Literal[
     "pending-accept", "to-do", "on-going", "in-review", "rework_requested", "done"
@@ -45,11 +44,7 @@ class ReminderTask(BaseModel):
 
 
 class ReminderRead(BaseModel):
-    """One pending reminder as the API returns it, keyed by `task_id` + `audience`.
-
-    `attempt`, `next_reminder_at` and `delivered_to` have no storage until the scheduler
-    exists; ReminderService derives them. See ReminderBackend.
-    """
+    """One pending reminder as the API returns it, keyed by `task_id` + `audience`."""
 
     user_id: DatabaseId
     project_id: DatabaseId
@@ -57,7 +52,7 @@ class ReminderRead(BaseModel):
     audience: ReminderAudience
     content: StrictStr
     reason: Optional[StrictStr] = None
-    #: When this reminder was last sent, or the task's assigned_time before the first sweep.
+    #: Baseline / last-reminded timestamp used to track elapsed reminder time.
     date: datetime
     #: 1 is the first prompt; higher means it was re-sent.
     attempt: int = Field(default=1, ge=1)
@@ -66,34 +61,12 @@ class ReminderRead(BaseModel):
     task: ReminderTask
 
 
-class RespondRequest(BaseModel):
-    """Body of POST /{user_id}/reminders/{task_id}/respond.
-
-    The client always sends `note` explicitly, as a string or null.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    response: ReminderAnswer
-    note: Optional[StrictStr] = None
-
-
-class RespondResult(BaseModel):
-    """Answer of POST /{user_id}/reminders/{task_id}/respond.
-
-    `task_status` is the task's status after the call, so the client never has to guess
-    whether the to-do -> on-going promotion happened.
-    """
-
-    reminder: ReminderRead
-    task_status: TaskStatusName
-
-
 class ReminderSettings(BaseModel):
     """A project's reminder cadence, read and written by its managers.
 
-    Whole minutes, at least MIN_INTERVAL_MINUTES apart. Maps onto the two [Project]
-    columns the database task adds; until then ReminderService keeps it in process.
+    Whole minutes, at least MIN_INTERVAL_MINUTES apart. Maps onto the [Project]
+    columns once the repository/database task ships them; until then ReminderService
+    keeps it in process.
     """
 
     model_config = ConfigDict(extra="forbid")
@@ -105,6 +78,8 @@ class ReminderSettings(BaseModel):
     )
     #: UTC moment of the project's last sweep; read-only, null until one happens.
     latest_reminder_time: Optional[datetime] = None
+    #: Optional project / oldest-task baseline timestamp when provided by backend.
+    baseline_time: Optional[datetime] = None
 
 
 class ReminderSettingsUpdate(BaseModel):

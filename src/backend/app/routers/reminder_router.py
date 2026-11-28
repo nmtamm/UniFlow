@@ -12,10 +12,8 @@ from ..schemas.reminder import (
     ReminderRead,
     ReminderSettings,
     ReminderSettingsUpdate,
-    RespondRequest,
-    RespondResult,
 )
-from ..services.reminder_fixtures import demo_backend, demo_enabled
+from ..services.reminder_repository import DatabaseReminderBackend
 from ..services.reminder_services import ReminderError, ReminderService
 
 
@@ -27,17 +25,8 @@ Scope = Annotated[Literal["self", "team"], Query()]
 
 
 def get_reminder_service() -> ReminderService:
-    """Wire the implemented ReminderRepository in here once the database task ships it.
-
-    No repository exists yet, so every route answers 503. The persistence contract the
-    repository has to satisfy is ReminderBackend in app/services/reminder_services.py.
-
-    With REMINDER_DEMO_DATA=true the routes run on in-memory demo data instead, for
-    manual testing without a database. See app/services/reminder_fixtures.py.
-    """
-    if demo_enabled():
-        return ReminderService(demo_backend)
-    return ReminderService()
+    """Connect DatabaseReminderBackend for live requests."""
+    return ReminderService(backend=DatabaseReminderBackend())
 
 
 Service = Annotated[ReminderService, Depends(get_reminder_service)]
@@ -54,9 +43,8 @@ def execute(operation):
 
 
 ERRORS = {
-    403: {"description": "Not the assignee, not a manager, or a manager's own reminder"},
+    403: {"description": "Not a manager or outside managed project scope"},
     404: {"description": "User, project or task does not exist"},
-    409: {"description": "The task already moved on, e.g. through a chat bot"},
     422: {"description": "Invalid request body or path parameter"},
     502: {"description": "Invalid reminder integration result"},
     503: {"description": "Reminder repository is not implemented or unavailable"},
@@ -74,24 +62,27 @@ def list_reminders(
     project_id: Optional[QueryId] = None,
     scope: Scope = "self",
 ):
-    """List the reminders aimed at this user, newest-assigned first.
+    """List the reminders aimed at this user, newest baseline first.
 
-    scope='self' is the member window (to-do / on-going / rework_requested); scope='team'
+    scope='self' is the member window (to-do / on-going); scope='team'
     is the manager window (in-review) over the projects they manage.
     """
     return execute(lambda: service.list_pending(user_id, project_id, scope))
 
 
 @router.post(
-    "/{user_id}/reminders/{task_id}/respond",
-    response_model=RespondResult,
+    "/{user_id}/reminders/read",
+    status_code=204,
     responses=ERRORS,
 )
-def respond_to_reminder(
-    user_id: PathId, task_id: PathId, request: RespondRequest, service: Service
+def mark_reminders_read(
+    user_id: PathId,
+    service: Service,
+    project_id: Optional[QueryId] = None,
 ):
-    """Record the assignee's Yes/No; a Yes also promotes the task to-do -> on-going."""
-    return execute(lambda: service.respond(user_id, task_id, request))
+    """Mark unread reminder flags as read for this user's selected projects."""
+    execute(lambda: service.mark_read(user_id, project_id))
+    return None
 
 
 @router.get(
