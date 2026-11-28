@@ -71,6 +71,10 @@ class DemoReminderBackend:
         self.seeded_members: set = set()
         self.seeded_projects: set = set()
         self.intervals: dict[int, int] = {}
+        self.latest_reminders: dict[int, datetime] = {}
+        self.unread_reminders: dict[int, set[int]] = {}
+        self.due_unread_projects: set[int] = set()
+        self.read_reminders: dict[int, set[int]] = {}
         self.blocks: list[dict] = []
         self.next_task_id = FIRST_DEMO_TASK_ID
 
@@ -264,6 +268,63 @@ class DemoReminderBackend:
             return None
         return [project_id] if project_id is not None else [DEFAULT_PROJECT_ID]
 
+    def sweep_due_project_reminders(
+        self,
+        user_id: int,
+        invoked_at: datetime,
+        project_id: Optional[int] = None,
+    ) -> list[int]:
+        project_ids = [project_id] if project_id is not None else [1, 2]
+        due_project_ids: list[int] = []
+        for pid in project_ids:
+            interval = self.intervals.get(
+                pid,
+                DEMO_INTERVALS.get(pid, FALLBACK_INTERVAL),
+            )
+            latest = self.latest_reminders.get(pid)
+            due = latest is None or invoked_at - latest >= timedelta(minutes=interval)
+            if due:
+                self.latest_reminders[pid] = invoked_at
+                self.due_unread_projects.add(pid)
+                self.unread_reminders.setdefault(user_id, set()).add(pid)
+                for read_project_ids in self.read_reminders.values():
+                    read_project_ids.discard(pid)
+                due_project_ids.append(pid)
+            elif pid in self.due_unread_projects:
+                if pid not in self.read_reminders.setdefault(user_id, set()):
+                    self.unread_reminders.setdefault(user_id, set()).add(pid)
+        return due_project_ids
+
+    def unread_project_ids(
+        self,
+        user_id: int,
+        project_id: Optional[int] = None,
+    ) -> list[int]:
+        project_ids = self.unread_reminders.setdefault(user_id, set()).copy()
+        project_ids.update(
+            pid
+            for pid in self.due_unread_projects
+            if pid not in self.read_reminders.setdefault(user_id, set())
+        )
+        if project_id is not None:
+            project_ids = {pid for pid in project_ids if pid == project_id}
+        return sorted(project_ids)
+
+    def mark_project_reminders_read(
+        self,
+        user_id: int,
+        project_id: Optional[int] = None,
+    ) -> None:
+        unread = self.unread_reminders.setdefault(user_id, set())
+        if project_id is None:
+            unread.clear()
+            self.read_reminders.setdefault(user_id, set()).update(
+                self.due_unread_projects
+            )
+        else:
+            unread.discard(project_id)
+            self.read_reminders.setdefault(user_id, set()).add(project_id)
+
     def promote_task(self, task_id: int) -> str:
         row = self.tasks.get(task_id)
         if row is None:
@@ -291,7 +352,7 @@ class DemoReminderBackend:
                 if stored is not None
                 else DEMO_INTERVALS.get(project_id, FALLBACK_INTERVAL)
             ),
-            "latest_reminder_time": None,
+            "latest_reminder_time": self.latest_reminders.get(project_id),
         }
 
     def save_project_reminder_settings(
@@ -307,6 +368,10 @@ class DemoReminderBackend:
         self.seeded_members.clear()
         self.seeded_projects.clear()
         self.intervals.clear()
+        self.latest_reminders.clear()
+        self.unread_reminders.clear()
+        self.due_unread_projects.clear()
+        self.read_reminders.clear()
         self.blocks.clear()
         self.next_task_id = FIRST_DEMO_TASK_ID
 

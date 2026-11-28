@@ -1,19 +1,15 @@
 import axios from 'axios';
-import type { CheckInResponse, PendingCheckIn, ReminderSettings, TaskStatus } from '@/types';
+import type { PendingCheckIn, ReminderSettings } from '@/types';
 import { apiRoot as API_URL, sessionConfig } from './client';
 import {
-  REMINDER_ANSWER,
   toPendingCheckIn,
   toReminderSettings,
   type ReminderResponse,
   type ReminderSettingsResponse,
-  type RespondInput,
-  type RespondResponse,
 } from './dto/reminder.dto';
 import {
   mockListReminders,
   mockReminderSettings,
-  mockRespondToReminder,
   mockUpdateReminderSettings,
 } from './reminders.mock';
 
@@ -36,11 +32,11 @@ export function proactiveApiEnabled(): boolean {
 
 export interface CheckInScope {
   projectId?: number;
-  /** 'team' is the manager window: the tasks waiting for their review. */
+  /** 'self' is member window (to-do / on-going); 'team' is manager window (in-review). */
   scope?: 'self' | 'team';
 }
 
-/** The reminders currently aimed at this user, newest-assigned first. */
+/** The read-only reminders currently aimed at this user within their scope. */
 export async function listPendingCheckIns(
   userId: number,
   options: CheckInScope = {},
@@ -58,34 +54,20 @@ export async function listPendingCheckIns(
   return (Array.isArray(data) ? data : []).map(toPendingCheckIn);
 }
 
-export interface CheckInResult {
-  checkIn: PendingCheckIn;
-  /** The task's status after the answer was recorded. */
-  taskStatus: TaskStatus;
-}
-
-/**
- * Records the assignee's answer. 'working' confirms activity and promotes a to-do task to
- * on-going; 'blocked' records a note for the project's managers and leaves the task alone.
- * A manager's review reminder cannot be answered this way — the backend returns 403.
- */
-export async function respondToCheckIn(
+/** Marks reminders in the selected project scope as read for this user. */
+export async function markRemindersRead(
   userId: number,
-  taskId: number,
-  response: CheckInResponse,
-  note?: string,
-): Promise<CheckInResult> {
-  const body: RespondInput = { response: REMINDER_ANSWER[response], note: note?.trim() || null };
-  const data = proactiveApiEnabled()
-    ? (
-        await axios.post<RespondResponse>(
-          `${API_URL}/${userId}/reminders/${taskId}/respond`,
-          body,
-          sessionConfig(),
-        )
-      ).data
-    : await mockRespondToReminder(userId, taskId, body);
-  return { checkIn: toPendingCheckIn(data.reminder), taskStatus: data.task_status };
+  projectId?: number,
+): Promise<void> {
+  if (!proactiveApiEnabled()) return;
+  await axios.post(
+    `${API_URL}/${userId}/reminders/read`,
+    undefined,
+    {
+      ...sessionConfig(),
+      params: projectId !== undefined ? { project_id: projectId } : undefined,
+    },
+  );
 }
 
 /** The project's reminder cadence. Managers only; the backend answers 403 otherwise. */
@@ -127,9 +109,4 @@ export function reminderError(error: unknown, fallback: string): string {
     return typeof detail === 'string' ? detail : fallback;
   }
   return error instanceof Error ? error.message : fallback;
-}
-
-/** True when the task already moved on, e.g. answered from the chat bot. */
-export function isCheckInConflict(error: unknown): boolean {
-  return axios.isAxiosError(error) && error.response?.status === 409;
 }

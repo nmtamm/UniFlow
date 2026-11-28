@@ -1,5 +1,7 @@
 import { create } from 'zustand';
 import type { Session } from '@/types';
+import { useModalsStore } from './modalsStore';
+import { useProjectScopeStore } from './projectScopeStore';
 
 const STORAGE_KEY = 'uniflow.session';
 
@@ -43,10 +45,14 @@ export const useSessionStore = create<SessionState>((set) => ({
     } catch {
       // Storage unavailable
     }
+    useModalsStore.getState().resetModals();
+    useProjectScopeStore.getState().resetScope();
     set({ session: next });
   },
   signOut: () => {
     clearStoredSession();
+    useModalsStore.getState().resetModals();
+    useProjectScopeStore.getState().resetScope();
     set({ session: null });
   },
   setSession: (session) => {

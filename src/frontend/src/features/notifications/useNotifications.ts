@@ -4,10 +4,10 @@ import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { api, queryKeys } from '@/services/api';
-import type { CheckInResponse, PendingCheckIn } from '@/types';
+import type { PendingCheckIn } from '@/types';
 
 /** How often the app asks the backend whether a new reminder is waiting. */
-const CHECK_IN_POLL_MS = 60_000;
+const CHECK_IN_POLL_MS = 1800_000;
 
 export function useNotifications() {
   const { member } = useRole();
@@ -36,9 +36,9 @@ export function useMarkAllRead(user_id: number, project_id: number) {
 }
 
 /**
- * The reminders aimed at this person (UC 2.13): their own tasks waiting on them, plus —
- * for a manager — the tasks waiting for their review. A manager holds both roles, so both
- * windows are fetched and merged. Polled so a reminder the sweep raises shows up on its own.
+ * Fetches read-only reminders within the user's scope:
+ * - member (`scope="self"`): `pending-accept`, `to-do` and `on-going`
+ * - manager (`scope="team"`): `in-review` across managed projects
  */
 export function usePendingCheckIns() {
   const { role, isManager, member } = useRole();
@@ -51,11 +51,12 @@ export function usePendingCheckIns() {
         projectId,
         scope: 'self',
       });
-      if (!isManager) return mine;
-      const toReview = await api.reminders.listPendingCheckIns(member.id, {
-        projectId,
-        scope: 'team',
-      });
+      const toReview = isManager
+        ? await api.reminders.listPendingCheckIns(member.id, {
+            projectId,
+            scope: 'team',
+          })
+        : [];
       return [...mine, ...toReview];
     },
     refetchInterval: CHECK_IN_POLL_MS,
@@ -63,45 +64,23 @@ export function usePendingCheckIns() {
   });
 }
 
-/** The tasks waiting for the signed-in manager's review. */
+/** The tasks waiting for the signed-in manager's review (`in-review`). */
 export function useReviewCheckIns(): PendingCheckIn[] {
   const { data = [] } = usePendingCheckIns();
   return data.filter((item) => item.audience === 'manager');
 }
 
-/** The first reminder waiting, for the places that only show one. */
+/** The first reminder waiting, for places that only show one. */
 export function usePendingCheckIn() {
   const query = usePendingCheckIns();
   return { ...query, data: query.data?.[0] ?? null };
 }
 
-/** The reminders the signed-in person must answer themselves, not the ones to review. */
+/** The reminders aimed at the signed-in user as a member. */
 export function useMyPendingCheckIns(): PendingCheckIn[] {
   const { member } = useRole();
   const { data = [] } = usePendingCheckIns();
   return data.filter((item) => item.audience === 'member' && item.memberId === member.id);
-}
-
-/** Refreshes the check-in prompt, the board and the inbox after any answer. */
-function useCheckInMutation<TInput, TResult>(fn: (input: TInput) => Promise<TResult>) {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: fn,
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.checkIn });
-      queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
-      queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
-      queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
-    },
-  });
-}
-
-export function useRespondToCheckIn() {
-  const { member } = useRole();
-  return useCheckInMutation(
-    ({ taskId, response, note }: { taskId: number; response: CheckInResponse; note?: string }) =>
-      api.reminders.respondToCheckIn(member.id, taskId, response, note),
-  );
 }
 
 /** One project's reminder cadence. Only a manager of that project may read it. */
@@ -122,47 +101,61 @@ export function useUpdateReminderSettings(projectId: number | undefined) {
       api.reminders.updateReminderSettings(member.id, projectId as number, intervalMinutes),
     onSuccess: (settings) => {
       queryClient.setQueryData(queryKeys.reminderSettings(projectId ?? 0), settings);
-      // The cadence changes every reminder's next_reminder_at.
       queryClient.invalidateQueries({ queryKey: queryKeys.checkIn });
     },
   });
 }
 
-/**
- * Which prompts have already interrupted this page load.
- *
- * Deliberately in memory rather than sessionStorage: that survives a reload, which left a
- * still-unanswered reminder silently hidden after every refresh. A reload is a deliberate
- * act, so it earns one prompt again; moving between screens does not, since the module
- * keeps its state while the app stays loaded.
- */
-const prompted = new Set<string>();
-
-/** A later attempt of the same reminder counts as a new prompt, so it may open again. */
-function promptId(checkIn: PendingCheckIn): string {
-  return `${checkIn.taskId}:${checkIn.attempt}`;
-}
-
-/** Drops the record of what has been prompted. For tests. */
-export function resetCheckInPrompts(): void {
-  prompted.clear();
-}
+/** Retained for compatibility with test/setup. Reminders are no longer suppressed by a session key. */
+export function resetCheckInPrompts(): void {}
 
 /**
- * Opens the check-in prompt by itself the first time one of the signed-in person's reminders
- * arrives, and never twice for the same attempt in one page load. Mounted once, inside the
- * signed-in shell.
+ * Triggers a backend check via useEffect when opening the app after the user's last check,
+ * and opens CheckInModal when reminders are found in the user's scope.
  */
 export function useCheckInPrompt(): void {
-  const mine = useMyPendingCheckIns();
-  const { modal, drawerOpen, openModal } = useModals();
-  const next = mine[0];
+  const { isManager, member } = useRole();
+  const { scope, isAll } = useProjectScope(member.id);
+  const { modal, drawerOpen, openModal, closeModal } = useModals();
 
   useEffect(() => {
-    if (!next || modal || drawerOpen) return;
-    const id = promptId(next);
-    if (prompted.has(id)) return;
-    prompted.add(id);
-    openModal({ id: 'checkIn', taskId: next.taskId });
-  }, [next, modal, drawerOpen, openModal]);
+    if (!member.id) return;
+    if (isAll) {
+      if (modal?.id === 'checkIn') closeModal();
+      return;
+    }
+    if (modal || drawerOpen) return;
+
+    let cancelled = false;
+    const projectId = Number(scope);
+
+    const checkScopedReminders = async () => {
+      try {
+        const ownReminders = await api.reminders.listPendingCheckIns(member.id, {
+          projectId,
+          scope: 'self',
+        });
+        const reviewReminders = isManager
+          ? await api.reminders.listPendingCheckIns(member.id, {
+              projectId,
+              scope: 'team',
+            })
+          : [];
+
+        if (cancelled) return;
+
+        if (ownReminders.length + reviewReminders.length > 0) {
+          openModal({ id: 'checkIn' });
+        }
+      } catch {
+        // Leave state clean when backend/repository is not connected yet.
+      }
+    };
+
+    void checkScopedReminders();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [member.id, isManager, scope, isAll, modal, drawerOpen, openModal, closeModal]);
 }

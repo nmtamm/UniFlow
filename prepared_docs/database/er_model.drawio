@@ -1,6 +1,6 @@
 <mxfile host="65bd71144e">
     <diagram name="Page-1" id="qI0B0g_ohjCpfbu5qvny">
-        <mxGraphModel dx="1555" dy="1770" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
+        <mxGraphModel dx="1286" dy="1337" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="850" pageHeight="1100" math="0" shadow="0">
             <root>
                 <mxCell id="0"/>
                 <mxCell id="1" parent="0"/>
@@ -50,7 +50,7 @@
                     <mxGeometry height="40" width="55" x="-110" y="80" as="geometry"/>
                 </mxCell>
                 <mxCell id="CmpZwGGbXJ4IeSuPWvtE-3" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Role ID" vertex="1">
-                    <mxGeometry height="45" width="70" x="32.5" y="195" as="geometry"/>
+                    <mxGeometry height="45" width="70" x="17.5" y="190" as="geometry"/>
                 </mxCell>
                 <mxCell id="CmpZwGGbXJ4IeSuPWvtE-4" edge="1" parent="1" source="CmpZwGGbXJ4IeSuPWvtE-1" style="endArrow=none;html=1;rounded=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;exitX=1;exitY=0;exitDx=0;exitDy=0;" target="ZbD9wgrRMWO-c6ut3id--2" value="">
                     <mxGeometry height="50" relative="1" width="50" as="geometry">
@@ -568,7 +568,7 @@
                     </mxGeometry>
                 </mxCell>
                 <mxCell id="7Ezyz64PXAnf0MNHx_IU-1" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Messaging account ID" vertex="1">
-                    <mxGeometry height="45" width="105" x="32.5" y="135" as="geometry"/>
+                    <mxGeometry height="45" width="105" x="5" y="128" as="geometry"/>
                 </mxCell>
                 <mxCell id="7Ezyz64PXAnf0MNHx_IU-2" edge="1" parent="1" source="7Ezyz64PXAnf0MNHx_IU-1" style="endArrow=none;html=1;rounded=0;entryX=0;entryY=0;entryDx=0;entryDy=0;exitX=0.5;exitY=1;exitDx=0;exitDy=0;" target="CmpZwGGbXJ4IeSuPWvtE-52" value="">
                     <mxGeometry height="50" relative="1" width="50" as="geometry">
@@ -1178,6 +1178,15 @@
                     <mxGeometry height="50" relative="1" width="50" as="geometry">
                         <mxPoint x="-175" y="303" as="sourcePoint"/>
                         <mxPoint x="55" y="325" as="targetPoint"/>
+                    </mxGeometry>
+                </mxCell>
+                <mxCell id="ohZny0vE-VRG3nRWu5Lv-1" parent="1" style="ellipse;whiteSpace=wrap;html=1;shapeInside=1;" value="Is read remind" vertex="1">
+                    <mxGeometry height="45" width="105" x="110" y="157" as="geometry"/>
+                </mxCell>
+                <mxCell id="ohZny0vE-VRG3nRWu5Lv-2" edge="1" parent="1" source="ohZny0vE-VRG3nRWu5Lv-1" style="endArrow=none;html=1;rounded=0;entryX=0;entryY=0;entryDx=0;entryDy=0;" target="CmpZwGGbXJ4IeSuPWvtE-52" value="">
+                    <mxGeometry height="50" relative="1" width="50" as="geometry">
+                        <mxPoint x="67" y="183" as="sourcePoint"/>
+                        <mxPoint x="155" y="247" as="targetPoint"/>
                     </mxGeometry>
                 </mxCell>
             </root>

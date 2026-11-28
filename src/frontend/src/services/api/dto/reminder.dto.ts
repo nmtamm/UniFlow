@@ -1,5 +1,4 @@
 import type {
-  CheckInResponse,
   PendingCheckIn,
   ReminderAudience,
   ReminderChannel,
@@ -9,11 +8,7 @@ import type {
 import { formatDue } from '@/utils/date';
 
 /**
- * Direct payload received from the backend for one pending reminder.
- * See prepared_docs/api-contract/proactive-notification-api-contract.md.
- *
- * A reminder is derived from the task's status, so it carries no id of its own and no
- * stored response: it is keyed by `task_id` + `audience`.
+ * Direct payload received from the backend for one read-only pending reminder.
  */
 export interface ReminderResponse {
   user_id: number;
@@ -22,7 +17,7 @@ export interface ReminderResponse {
   audience: ReminderAudience;
   content: string;
   reason: string | null;
-  /** UTC. When this reminder was last sent. */
+  /** UTC baseline / last-reminded timestamp. */
   date: string;
   /** 1 on the first prompt; higher once it was re-sent. */
   attempt: number;
@@ -38,29 +33,12 @@ export interface ReminderResponse {
   };
 }
 
-/** Body of `POST /api/{user_id}/reminders/{task_id}/respond`. */
-export interface RespondInput {
-  response: 'Yes' | 'No';
-  note: string | null;
-}
-
-export interface RespondResponse {
-  reminder: ReminderResponse;
-  /** The task's status after the call, so the client never guesses. */
-  task_status: TaskStatus;
-}
-
 /** Payload of `GET`/`PATCH /api/{user_id}/projects/{project_id}/reminder-settings`. */
 export interface ReminderSettingsResponse {
   interval_minutes: number;
   latest_reminder_time: string | null;
+  baseline_time?: string | null;
 }
-
-/** The only place the two UI answers meet the two values the contract accepts. */
-export const REMINDER_ANSWER: Record<CheckInResponse, 'Yes' | 'No'> = {
-  working: 'Yes',
-  blocked: 'No',
-};
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -105,8 +83,7 @@ export function toPendingCheckIn(dto: ReminderResponse): PendingCheckIn {
     isResent: (dto.attempt ?? 1) > 1,
     nextReminderAt: dto.next_reminder_at ?? null,
     deliveredTo: dto.delivered_to ?? [],
-    assignedAgo: timeAgo(dto.task.assigned_time),
-    // formatDue compares against a plain 'YYYY-MM-DD' today, so drop the time part first.
+    assignedAgo: timeAgo(dto.date ?? dto.task.assigned_time),
     dueLabel: dto.task.due_date
       ? `Due ${formatDue(dto.task.due_date.slice(0, 10))}`
       : 'No due date',

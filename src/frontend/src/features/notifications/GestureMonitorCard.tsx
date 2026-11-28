@@ -1,6 +1,7 @@
 import { SidebarCard } from '@/components/layout';
 import { Button, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
+import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { ReminderSettingsButton } from './ReminderSettings';
 import { useMyPendingCheckIns, useReviewCheckIns } from './useNotifications';
@@ -10,10 +11,13 @@ import { useMyPendingCheckIns, useReviewCheckIns } from './useNotifications';
  * the tasks waiting for their review, on top of any task still assigned to them.
  */
 export function GestureMonitorCard() {
-  const { isManager } = useRole();
+  const { isManager, member } = useRole();
+  const { isAll } = useProjectScope(member.id);
   const { openModal } = useModals();
   const mine = useMyPendingCheckIns();
   const toReview = useReviewCheckIns();
+
+  if (isAll) return null;
 
   const actionNeeded = mine.length > 0;
   const next = mine[0] ?? toReview[0];
