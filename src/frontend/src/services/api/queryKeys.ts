@@ -21,10 +21,11 @@ export const queryKeys = {
   /** One project's reminder cadence (UC 2.13). */
   reminderSettings: (projectId: number) =>
     ['notifications', 'reminder-settings', projectId] as const,
-  snapshots: ['reports', 'snapshots'] as const,
-  salaryProfiles: ['reports', 'salary-profiles'] as const,
   purposes: (projectId: number) => ['projects', 'purposes', projectId] as const,
   sprints: (projectId: number) => ['projects', 'sprints', projectId] as const,
+  performanceCycles: (projectId: number) => ['performance-review', 'cycles', projectId] as const,
+  performanceTracking: (projectId: number, cycleId: string) =>
+    ['performance-review', 'tracking', projectId, cycleId] as const,
 };
 
 export const mutationKeys = {

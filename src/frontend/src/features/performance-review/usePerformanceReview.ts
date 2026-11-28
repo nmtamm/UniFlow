@@ -1,0 +1,180 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, queryKeys } from '@/services/api';
+import { useToast } from '@/hooks/useToast';
+import type {
+  AiPerformanceReportInput,
+  CreateCycleInput,
+  FinalReportExportFormat,
+  PublishFinalReviewInput,
+  ResolveDeadlineInput,
+  SendCycleReminderPayload,
+  UpdateTaskWeightInput,
+  UpsertReviewReportInput,
+} from '@/types';
+
+export function usePerformanceCycles(projectId: number, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.performanceCycles(projectId),
+    queryFn: () => api.performanceReview.listPerformanceCycles(projectId),
+    enabled: enabled && projectId > 0,
+  });
+}
+
+export function useCycleTracking(projectId: number, cycleId: string | null, enabled = true) {
+  return useQuery({
+    queryKey: queryKeys.performanceTracking(projectId, cycleId ?? ''),
+    queryFn: () => api.performanceReview.getPerformanceCycleTracking(projectId, cycleId!),
+    enabled: enabled && projectId > 0 && Boolean(cycleId),
+  });
+}
+
+export function useProjectMembersForCycle(userId: number, projectId: number, enabled = true) {
+  return useQuery({
+    queryKey: [...queryKeys.projectMembers, userId, projectId],
+    queryFn: () => api.projects.listMembers(userId, projectId),
+    enabled: enabled && userId > 0 && projectId > 0,
+  });
+}
+
+export function usePerformanceReviewMutations(projectId: number, cycleId: string | null) {
+  const qc = useQueryClient();
+  const showToast = useToast();
+
+  const invalidateAll = () => {
+    void qc.invalidateQueries({ queryKey: queryKeys.performanceCycles(projectId) });
+    if (cycleId) {
+      void qc.invalidateQueries({ queryKey: queryKeys.performanceTracking(projectId, cycleId) });
+    }
+  };
+
+  const createCycle = useMutation({
+    mutationFn: (input: CreateCycleInput) =>
+      api.performanceReview.createPerformanceCycle(projectId, input),
+    onSuccess: () => {
+      showToast('Review cycle launched successfully!', 'success');
+      invalidateAll();
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to launch review cycle.', 'warn'),
+  });
+
+  const resolveDeadline = useMutation({
+    mutationFn: (args: { targetCycleId: string; input: ResolveDeadlineInput }) =>
+      api.performanceReview.resolvePerformanceCycleDeadline(
+        projectId,
+        args.targetCycleId,
+        args.input,
+      ),
+    onSuccess: () => {
+      showToast('Cycle deadline updated.', 'success');
+      invalidateAll();
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to update deadline.', 'warn'),
+  });
+
+  const skipPending = useMutation({
+    mutationFn: (args: { targetCycleId: string; reviewerIds: string[] }) =>
+      api.performanceReview.skipPendingPerformanceReviewers(
+        projectId,
+        args.targetCycleId,
+        args.reviewerIds,
+      ),
+    onSuccess: () => {
+      showToast('Pending reviewers skipped. Proceeding to Manager calibration.', 'info');
+      invalidateAll();
+    },
+    onError: (err: Error) =>
+      showToast(err.message || 'Failed to skip pending reviewers.', 'warn'),
+  });
+
+  const sendReminder = useMutation({
+    mutationFn: (payload: SendCycleReminderPayload) =>
+      api.performanceReview.sendPerformanceReviewReminder(payload),
+    onSuccess: (res) => {
+      showToast(
+        `Reminder sent to ${res.sentCount} pending reviewer${res.sentCount === 1 ? '' : 's'}.`,
+        'info',
+      );
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to send reminder.', 'warn'),
+  });
+
+  const updateWeight = useMutation({
+    mutationFn: (args: { userId: string; input: UpdateTaskWeightInput }) =>
+      api.performanceReview.updateReviewTaskWeight(projectId, cycleId!, args.userId, args.input),
+    onSuccess: () => {
+      showToast('Task weight updated.', 'success');
+      invalidateAll();
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to update task weight.', 'warn'),
+  });
+
+  const upsertReport = useMutation({
+    mutationFn: (input: UpsertReviewReportInput) =>
+      api.performanceReview.upsertPerformanceReviewReport(projectId, cycleId!, input),
+    onSuccess: (_, vars) => {
+      showToast(
+        vars.submit ? 'Review submitted successfully!' : 'Draft saved.',
+        vars.submit ? 'success' : 'info',
+      );
+      invalidateAll();
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to save review report.', 'warn'),
+  });
+
+  const publishFinal = useMutation({
+    mutationFn: (args: { userId: string; input: PublishFinalReviewInput }) =>
+      api.performanceReview.publishFinalPerformanceReview(
+        projectId,
+        cycleId!,
+        args.userId,
+        args.input,
+      ),
+    onSuccess: () => {
+      showToast('Performance review officially published!', 'success');
+      invalidateAll();
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to publish evaluation.', 'warn'),
+  });
+
+  const generateAiReport = useMutation({
+    mutationFn: (input: AiPerformanceReportInput) =>
+      api.performanceReview.generateAiPerformanceReport(projectId, cycleId!, input),
+    onError: (err: Error) => showToast(err.message || 'AI generation failed.', 'warn'),
+  });
+
+  const exportReport = useMutation({
+    mutationFn: async (args: { userId: string; format: FinalReportExportFormat }) => {
+      if (args.format === 'pdf') {
+        window.print();
+        return;
+      }
+      const blob = await api.performanceReview.exportFinalPerformanceReport(
+        projectId,
+        cycleId!,
+        args.userId,
+        args.format,
+      );
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `performance-report-${args.userId}.${args.format === 'markdown' ? 'md' : args.format}`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to export report.', 'warn'),
+  });
+
+  return {
+    createCycle,
+    resolveDeadline,
+    skipPending,
+    sendReminder,
+    updateWeight,
+    upsertReport,
+    publishFinal,
+    generateAiReport,
+    exportReport,
+  };
+}

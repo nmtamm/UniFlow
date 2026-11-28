@@ -100,7 +100,7 @@ function ShellLayout() {
         <NavLinkItem to="/account" icon="user" label="Account" onNavigate={closeMenu} />
         <NavGroupLabel>Project execution</NavGroupLabel>
         <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
-        <NavLinkItem to="/reports" icon="chart" label="Reports" onNavigate={closeMenu} />
+        <NavLinkItem to="/performance-review" icon="star" label="Performance review" onNavigate={closeMenu} />
         <NavGroupLabel>Data Retrieval</NavGroupLabel>
         <NavLinkItem
           to="/summary"
