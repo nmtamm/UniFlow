@@ -1,0 +1,896 @@
+"""SQL Server repository for the Performance Review module."""
+
+from __future__ import annotations
+
+import json
+from contextlib import contextmanager
+from datetime import date, datetime, time, timezone
+from typing import Any, Optional
+from uuid import uuid4
+
+from ..schemas.performance_review import (
+    CreateCycleRequest,
+    CycleTrackingSnapshotResponse,
+    MemberAssignmentResponse,
+    PeerEvaluationReportResponse,
+    PendingReviewerItemResponse,
+    PublishFinalReviewRequest,
+    PublishReviewResponse,
+    ResolveDeadlineRequest,
+    ReviewCycleResponse,
+    ReviewEvidenceTaskResponse,
+    RevieweeProgressResponse,
+    RevieweeStatsResponse,
+    SendCycleReminderRequest,
+    SendReminderResponse,
+    SkipPendingRequest,
+    TaskWeight,
+    UpdateTaskWeightRequest,
+    UpdateWeightResponse,
+    UpsertReviewReportRequest,
+    UpsertReviewResponse,
+)
+
+
+WEIGHT_POINTS: dict[str, int] = {"light": 1, "normal": 2, "heavy": 3}
+
+
+class PerformanceReviewError(Exception):
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+
+
+def _fmt_date(value: Any) -> str:
+    if isinstance(value, datetime):
+        return value.date().isoformat()
+    if isinstance(value, date):
+        return value.isoformat()
+    return str(value)[:10]
+
+
+def _fmt_span(start_str: str, end_str: str) -> str:
+    try:
+        s = date.fromisoformat(start_str)
+        e = date.fromisoformat(end_str)
+        return f"{s.strftime('%d/%m/%Y')} – {e.strftime('%d/%m/%Y')}"
+    except ValueError:
+        return f"{start_str} – {end_str}"
+
+
+def _fmt_dt(value: Optional[datetime]) -> str:
+    if value is None:
+        return ""
+    return value.strftime("%Y-%m-%d · %H:%M")
+
+
+def _fmt_delta(due: datetime, completed: datetime) -> str:
+    diff_minutes = int((due - completed).total_seconds() // 60)
+    if diff_minutes == 0:
+        return "on time"
+    abs_m = abs(diff_minutes)
+    hours, mins = divmod(abs_m, 60)
+    parts = []
+    if hours:
+        parts.append(f"{hours}h")
+    if mins or not parts:
+        parts.append(f"{mins}m")
+    suffix = "early" if diff_minutes > 0 else "late"
+    return f"{' '.join(parts)} {suffix}"
+
+
+def _parse_int_id(raw: str, label: str = "user_id") -> int:
+    try:
+        val = int(str(raw).strip())
+        if val <= 0:
+            raise ValueError
+        return val
+    except ValueError as exc:
+        raise PerformanceReviewError(400, f"Invalid {label}: {raw}") from exc
+
+
+class PerformanceReviewRepository:
+    def __init__(self, connection_factory=None):
+        self.connection_factory = connection_factory
+
+    @contextmanager
+    def connection(self):
+        factory = self.connection_factory
+        if factory is None:
+            from ..database.database_connection import get_db_connection
+
+            factory = get_db_connection
+        conn = factory()
+        if conn is None:
+            raise PerformanceReviewError(503, "Database is unavailable.")
+        try:
+            yield conn
+        finally:
+            conn.close()
+
+    def _require_project_role(self, cursor, project_id: int, user_id: int) -> str:
+        cursor.execute("SELECT 1 FROM [Project] WHERE [id] = ?", project_id)
+        if cursor.fetchone() is None:
+            raise PerformanceReviewError(404, f"Project {project_id} not found.")
+        cursor.execute(
+            """
+            SELECT r.[name]
+            FROM [Project_Member] pm
+            JOIN [Role] r ON r.[id] = pm.[role_id]
+            WHERE pm.[project_id] = ? AND pm.[user_id] = ?
+            """,
+            project_id,
+            user_id,
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise PerformanceReviewError(
+                403, "You are not a member of this project."
+            )
+        return str(row[0]).strip().lower()
+
+    def _require_manager(self, cursor, project_id: int, user_id: int) -> None:
+        role = self._require_project_role(cursor, project_id, user_id)
+        if role != "manager":
+            raise PerformanceReviewError(
+                403, "Only project managers can perform this action."
+            )
+
+    def _load_cycle_row(self, cursor, project_id: int, cycle_id: str):
+        cursor.execute(
+            """
+            SELECT [id], [project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json]
+            FROM [Performance_Cycle]
+            WHERE [id] = ? AND [project_id] = ?
+            """,
+            cycle_id,
+            project_id,
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise PerformanceReviewError(
+                404, f"Performance cycle '{cycle_id}' not found."
+            )
+        return row
+
+    def _build_cycle_response(
+        self, cursor, cycle_row, caller_id: int
+    ) -> ReviewCycleResponse:
+        cycle_id = str(cycle_row[0])
+        project_id = int(cycle_row[1])
+        name = str(cycle_row[2])
+        start_str = _fmt_date(cycle_row[4])
+        end_str = _fmt_date(cycle_row[5])
+        deadline_str = _fmt_date(cycle_row[6])
+        status = str(cycle_row[7])
+
+        cursor.execute(
+            """
+            SELECT [user_id], [excluded], [self_submitted], [self_skipped]
+            FROM [Performance_Reviewee]
+            WHERE [cycle_id] = ?
+            """,
+            cycle_id,
+        )
+        reviewee_rows = cursor.fetchall()
+        active_reviewees = [r for r in reviewee_rows if not bool(r[1])]
+        target_count = len(active_reviewees)
+
+        cursor.execute(
+            """
+            SELECT [reviewee_id], [reviewer_id], [submitted], [skipped]
+            FROM [Performance_Peer_Assignment]
+            WHERE [cycle_id] = ?
+            """,
+            cycle_id,
+        )
+        peer_rows = cursor.fetchall()
+
+        has_pending = any(
+            (not bool(r[2]) and not bool(r[3])) for r in active_reviewees
+        ) or any((not bool(p[2]) and not bool(p[3])) for p in peer_rows)
+
+        caller_reviewee = next(
+            (r for r in active_reviewees if int(r[0]) == caller_id), None
+        )
+        caller_peers = [p for p in peer_rows if int(p[1]) == caller_id]
+        if caller_reviewee is None and not caller_peers:
+            member_submitted = False
+        else:
+            self_done = True if caller_reviewee is None else bool(caller_reviewee[2])
+            peers_done = all(bool(p[2]) for p in caller_peers)
+            member_submitted = self_done and peers_done
+
+        return ReviewCycleResponse(
+            id=cycle_id,
+            projectId=project_id,
+            name=name,
+            timeSpan=_fmt_span(start_str, end_str),
+            startDate=start_str,
+            endDate=end_str,
+            deadline=deadline_str,
+            status=status,  # type: ignore[arg-type]
+            targetCount=target_count,
+            memberSubmitted=member_submitted,
+            hasPending=has_pending,
+        )
+
+    def list_cycles(self, project_id: int, caller_id: int) -> list[ReviewCycleResponse]:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_project_role(cursor, project_id, caller_id)
+            cursor.execute(
+                """
+                SELECT [id], [project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json]
+                FROM [Performance_Cycle]
+                WHERE [project_id] = ?
+                ORDER BY [created_at] DESC
+                """,
+                project_id,
+            )
+            rows = cursor.fetchall()
+            return [self._build_cycle_response(cursor, row, caller_id) for row in rows]
+
+    def create_cycle(
+        self, project_id: int, caller_id: int, body: CreateCycleRequest
+    ) -> ReviewCycleResponse:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_manager(cursor, project_id, caller_id)
+
+            cycle_id = f"cycle-{uuid4().hex[:8]}"
+            metrics_json = json.dumps(body.metrics)
+            cursor.execute(
+                """
+                INSERT INTO [Performance_Cycle]
+                    ([id], [project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json], [created_by])
+                VALUES (?, ?, ?, ?, ?, ?, ?, 'peer_reviewing', ?, ?)
+                """,
+                cycle_id,
+                project_id,
+                body.name.strip(),
+                body.preset,
+                body.startDate,
+                body.endDate,
+                body.deadline,
+                metrics_json,
+                caller_id,
+            )
+
+            for assignment in body.assignments:
+                rev_id = _parse_int_id(assignment.revieweeId, "revieweeId")
+                cursor.execute(
+                    """
+                    INSERT INTO [Performance_Reviewee] ([cycle_id], [user_id], [excluded])
+                    VALUES (?, ?, ?)
+                    """,
+                    cycle_id,
+                    rev_id,
+                    1 if assignment.excluded else 0,
+                )
+                if not assignment.excluded:
+                    seen_peers: set[int] = set()
+                    for raw_peer_id in assignment.peerIds:
+                        peer_id = _parse_int_id(raw_peer_id, "peerId")
+                        if peer_id == rev_id or peer_id in seen_peers:
+                            continue
+                        seen_peers.add(peer_id)
+                        cursor.execute(
+                            """
+                            INSERT INTO [Performance_Peer_Assignment] ([cycle_id], [reviewee_id], [reviewer_id])
+                            VALUES (?, ?, ?)
+                            """,
+                            cycle_id,
+                            rev_id,
+                            peer_id,
+                        )
+
+            conn.commit()
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            return self._build_cycle_response(cursor, cycle_row, caller_id)
+
+    def _apply_skips(self, cursor, cycle_id: str, reviewer_ids: list[str]) -> None:
+        for item_id in reviewer_ids:
+            if item_id.startswith("self-"):
+                uid = _parse_int_id(item_id[5:], "reviewerId")
+                cursor.execute(
+                    """
+                    UPDATE [Performance_Reviewee]
+                    SET [self_skipped] = 1
+                    WHERE [cycle_id] = ? AND [user_id] = ? AND [self_submitted] = 0
+                    """,
+                    cycle_id,
+                    uid,
+                )
+            elif item_id.startswith("peer-"):
+                parts = item_id.split("-")
+                if len(parts) == 3:
+                    rev_id = _parse_int_id(parts[1], "revieweeId")
+                    peer_id = _parse_int_id(parts[2], "reviewerId")
+                    cursor.execute(
+                        """
+                        UPDATE [Performance_Peer_Assignment]
+                        SET [skipped] = 1
+                        WHERE [cycle_id] = ? AND [reviewee_id] = ? AND [reviewer_id] = ? AND [submitted] = 0
+                        """,
+                        cycle_id,
+                        rev_id,
+                        peer_id,
+                    )
+
+    def resolve_deadline(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+        body: ResolveDeadlineRequest,
+    ) -> ReviewCycleResponse:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_manager(cursor, project_id, caller_id)
+            self._load_cycle_row(cursor, project_id, cycle_id)
+
+            cursor.execute(
+                """
+                UPDATE [Performance_Cycle]
+                SET [deadline] = ?, [status] = 'deadline_extended'
+                WHERE [id] = ? AND [project_id] = ?
+                """,
+                body.extendedDeadline,
+                cycle_id,
+                project_id,
+            )
+            if body.skippedReviewerIds:
+                self._apply_skips(cursor, cycle_id, body.skippedReviewerIds)
+
+            conn.commit()
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            return self._build_cycle_response(cursor, cycle_row, caller_id)
+
+    def skip_pending(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+        body: SkipPendingRequest,
+    ) -> ReviewCycleResponse:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_manager(cursor, project_id, caller_id)
+            self._load_cycle_row(cursor, project_id, cycle_id)
+
+            if body.reviewerIds:
+                self._apply_skips(cursor, cycle_id, body.reviewerIds)
+            else:
+                cursor.execute(
+                    """
+                    UPDATE [Performance_Reviewee]
+                    SET [self_skipped] = 1
+                    WHERE [cycle_id] = ? AND [self_submitted] = 0
+                    """,
+                    cycle_id,
+                )
+                cursor.execute(
+                    """
+                    UPDATE [Performance_Peer_Assignment]
+                    SET [skipped] = 1
+                    WHERE [cycle_id] = ? AND [submitted] = 0
+                    """,
+                    cycle_id,
+                )
+
+            cursor.execute(
+                """
+                UPDATE [Performance_Cycle]
+                SET [status] = 'manager_reviewing'
+                WHERE [id] = ? AND [project_id] = ?
+                """,
+                cycle_id,
+                project_id,
+            )
+            conn.commit()
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            return self._build_cycle_response(cursor, cycle_row, caller_id)
+
+    def _fetch_reviewee_tasks(
+        self,
+        cursor,
+        project_id: int,
+        cycle_id: str,
+        user_id: int,
+        start_str: str,
+        end_str: str,
+    ) -> tuple[list[ReviewEvidenceTaskResponse], RevieweeStatsResponse]:
+        cursor.execute(
+            """
+            SELECT [task_id], [self_weight], [manager_weight]
+            FROM [Performance_Task_Weight]
+            WHERE [cycle_id] = ? AND [reviewee_id] = ?
+            """,
+            cycle_id,
+            user_id,
+        )
+        weight_map: dict[int, tuple[TaskWeight, TaskWeight]] = {
+            int(r[0]): (r[1], r[2]) for r in cursor.fetchall()
+        }
+
+        end_dt = datetime.combine(date.fromisoformat(end_str), time(23, 59, 59))
+        start_dt = datetime.combine(date.fromisoformat(start_str), time(0, 0, 0))
+
+        cursor.execute(
+            """
+            SELECT [id], [title], [due_date], [complete_time], [status], [review]
+            FROM [Task]
+            WHERE [project_id] = ?
+              AND [personal] = 0
+              AND [user_id] = ?
+              AND (
+                  ([due_date] >= ? AND [due_date] <= ?)
+                  OR ([assigned_time] >= ? AND [assigned_time] <= ?)
+              )
+            ORDER BY [due_date] ASC, [id] ASC
+            """,
+            project_id,
+            user_id,
+            start_dt,
+            end_dt,
+            start_dt,
+            end_dt,
+        )
+        rows = cursor.fetchall()
+
+        now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+        evidence_tasks: list[ReviewEvidenceTaskResponse] = []
+        done_count = 0
+        on_time_count = 0
+
+        for r in rows:
+            tid = int(r[0])
+            title = str(r[1])
+            due_dt: datetime = r[2]
+            comp_dt: Optional[datetime] = r[3]
+            status_raw = str(r[4])
+            review_note = str(r[5]) if r[5] is not None else ""
+
+            is_done = status_raw == "done"
+            if is_done:
+                done_count += 1
+
+            if comp_dt is not None:
+                on_time = comp_dt <= due_dt
+                comp_str = f"{_fmt_dt(comp_dt)} ({_fmt_delta(due_dt, comp_dt)})"
+            else:
+                on_time = not is_done and now_utc <= due_dt
+                comp_str = "In progress" if not is_done else _fmt_dt(due_dt)
+
+            if on_time:
+                on_time_count += 1
+
+            self_w, mgr_w = weight_map.get(tid, ("normal", "normal"))
+            evidence_tasks.append(
+                ReviewEvidenceTaskResponse(
+                    id=tid,
+                    title=title,
+                    status="On-Time" if on_time else "Late",
+                    selfWeight=self_w,
+                    managerWeight=mgr_w,
+                    deadline=_fmt_dt(due_dt),
+                    completionTime=comp_str,
+                    managerReview=review_note,
+                )
+            )
+
+        total = len(evidence_tasks)
+        completion_pct = f"{round(done_count * 100 / total)}%" if total > 0 else "0%"
+        on_time_pct = f"{round(on_time_count * 100 / total)}%" if total > 0 else "0%"
+        return evidence_tasks, RevieweeStatsResponse(
+            completion=completion_pct, onTime=on_time_pct
+        )
+
+    def get_tracking(
+        self, project_id: int, cycle_id: str, caller_id: int
+    ) -> CycleTrackingSnapshotResponse:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_project_role(cursor, project_id, caller_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle = self._build_cycle_response(cursor, cycle_row, caller_id)
+
+            cursor.execute(
+                """
+                SELECT pr.[user_id], COALESCE(u.[fullname], u.[user_name]),
+                       pr.[excluded], pr.[self_submitted], pr.[self_markdown],
+                       pr.[self_skipped], pr.[manager_markdown], pr.[final_rating],
+                       pr.[is_calibrated]
+                FROM [Performance_Reviewee] pr
+                JOIN [User] u ON u.[id] = pr.[user_id]
+                WHERE pr.[cycle_id] = ?
+                ORDER BY pr.[id] ASC
+                """,
+                cycle_id,
+            )
+            reviewee_rows = cursor.fetchall()
+
+            cursor.execute(
+                """
+                SELECT pa.[reviewee_id], pa.[reviewer_id],
+                       COALESCE(u.[fullname], u.[user_name]),
+                       pa.[submitted], pa.[submitted_at], pa.[markdown], pa.[skipped]
+                FROM [Performance_Peer_Assignment] pa
+                JOIN [User] u ON u.[id] = pa.[reviewer_id]
+                WHERE pa.[cycle_id] = ?
+                ORDER BY pa.[id] ASC
+                """,
+                cycle_id,
+            )
+            peer_rows = cursor.fetchall()
+
+            peers_by_reviewee: dict[int, list[Any]] = {}
+            for p in peer_rows:
+                peers_by_reviewee.setdefault(int(p[0]), []).append(p)
+
+            reviewees: list[RevieweeProgressResponse] = []
+            pending_reviewers: list[PendingReviewerItemResponse] = []
+            member_assignments: list[MemberAssignmentResponse] = []
+
+            for r in reviewee_rows:
+                uid = int(r[0])
+                name = str(r[1])
+                excluded = bool(r[2])
+                self_submitted = bool(r[3])
+                self_markdown = str(r[4] or "")
+                self_skipped = bool(r[5])
+                manager_markdown = str(r[6] or "")
+                final_rating = int(r[7]) if r[7] is not None else None
+                is_calibrated = bool(r[8])
+
+                tasks, stats = self._fetch_reviewee_tasks(
+                    cursor, project_id, cycle_id, uid, cycle.startDate, cycle.endDate
+                )
+                tasks_count = len(tasks)
+                workload_status = (
+                    "no_tasks"
+                    if tasks_count == 0
+                    else ("low_tasks" if tasks_count <= 1 else "normal")
+                )
+
+                default_points = sum(WEIGHT_POINTS[t.managerWeight] for t in tasks)
+                self_points = sum(WEIGHT_POINTS[t.selfWeight] for t in tasks)
+
+                rev_peers = peers_by_reviewee.get(uid, [])
+                peer_ids = [str(int(p[1])) for p in rev_peers]
+                peers_submitted_count = sum(1 for p in rev_peers if bool(p[3]))
+                peer_reports = [
+                    PeerEvaluationReportResponse(
+                        reviewerId=str(int(p[1])),
+                        reviewerName=str(p[2]),
+                        submitted=bool(p[3]),
+                        submittedAt=_fmt_date(p[4]) if p[4] is not None else None,
+                        markdown=str(p[5] or ""),
+                    )
+                    for p in rev_peers
+                ]
+
+                reviewees.append(
+                    RevieweeProgressResponse(
+                        id=str(uid),
+                        name=name,
+                        excluded=excluded,
+                        status=workload_status,  # type: ignore[arg-type]
+                        tasksCount=tasks_count,
+                        hasSubmittedSelf=self_submitted,
+                        peers=peer_ids,
+                        peersSubmittedCount=peers_submitted_count,
+                        defaultPoints=default_points,
+                        selfCalibratedPoints=self_points if tasks_count > 0 else 0,
+                        isCalibrated=is_calibrated,
+                        stats=stats,
+                        tasks=tasks,
+                        selfReportMarkdown=self_markdown,
+                        peerReports=peer_reports,
+                        managerReportMarkdown=manager_markdown,
+                        finalRating=final_rating,
+                    )
+                )
+
+                if not excluded:
+                    if not self_submitted:
+                        pending_reviewers.append(
+                            PendingReviewerItemResponse(
+                                id=f"self-{uid}",
+                                revieweeId=str(uid),
+                                revieweeName=name,
+                                reviewerId=str(uid),
+                                reviewerName=name,
+                                type="Self-Review",
+                                skipped=self_skipped,
+                            )
+                        )
+                    for p in rev_peers:
+                        if not bool(p[3]):
+                            peer_uid = int(p[1])
+                            pending_reviewers.append(
+                                PendingReviewerItemResponse(
+                                    id=f"peer-{uid}-{peer_uid}",
+                                    revieweeId=str(uid),
+                                    revieweeName=name,
+                                    reviewerId=str(peer_uid),
+                                    reviewerName=str(p[2]),
+                                    type="Peer Review",
+                                    skipped=bool(p[6]),
+                                )
+                            )
+
+                    if uid == caller_id:
+                        member_assignments.append(
+                            MemberAssignmentResponse(
+                                id=str(uid),
+                                name=name,
+                                isSelf=True,
+                                submitted=self_submitted,
+                                stats=stats,
+                                tasks=tasks,
+                                draftMarkdown=self_markdown,
+                            )
+                        )
+                    for p in rev_peers:
+                        if int(p[1]) == caller_id:
+                            member_assignments.append(
+                                MemberAssignmentResponse(
+                                    id=str(uid),
+                                    name=name,
+                                    isSelf=False,
+                                    submitted=bool(p[3]),
+                                    stats=stats,
+                                    tasks=tasks,
+                                    draftMarkdown=str(p[5] or ""),
+                                )
+                            )
+
+            return CycleTrackingSnapshotResponse(
+                cycle=cycle,
+                reviewees=reviewees,
+                pendingReviewers=pending_reviewers,
+                memberAssignments=member_assignments,
+            )
+
+    def send_reminders(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+        body: SendCycleReminderRequest,
+    ) -> SendReminderResponse:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_manager(cursor, project_id, caller_id)
+            self._load_cycle_row(cursor, project_id, cycle_id)
+
+            sent_count = 0
+            for target in body.targets:
+                rev_id = _parse_int_id(target.revieweeId, "revieweeId")
+                reviewer_id = _parse_int_id(target.reviewerId, "reviewerId")
+                cursor.execute(
+                    """
+                    INSERT INTO [Performance_Cycle_Reminder]
+                        ([cycle_id], [project_id], [reviewee_id], [reviewer_id], [review_type], [scope], [sent_by])
+                    VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    cycle_id,
+                    project_id,
+                    rev_id,
+                    reviewer_id,
+                    target.reviewType,
+                    body.scope,
+                    caller_id,
+                )
+                sent_count += 1
+            conn.commit()
+            return SendReminderResponse(sentCount=sent_count, cycleId=cycle_id)
+
+    def update_task_weight(
+        self,
+        project_id: int,
+        cycle_id: str,
+        user_id: str,
+        caller_id: int,
+        body: UpdateTaskWeightRequest,
+    ) -> UpdateWeightResponse:
+        target_uid = _parse_int_id(user_id, "user_id")
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            role = self._require_project_role(cursor, project_id, caller_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+
+            if body.role == "manager" and role != "manager":
+                raise PerformanceReviewError(
+                    403, "Only managers can update calibrated manager weights."
+                )
+            if body.role == "self" and caller_id != target_uid:
+                raise PerformanceReviewError(
+                    403, "Members can only update self weights for their own tasks."
+                )
+
+            cursor.execute(
+                "SELECT 1 FROM [Task] WHERE [id] = ? AND [project_id] = ? AND [user_id] = ?",
+                body.taskId,
+                project_id,
+                target_uid,
+            )
+            if cursor.fetchone() is None:
+                raise PerformanceReviewError(404, f"Task {body.taskId} not found for reviewee.")
+
+            cursor.execute(
+                """
+                SELECT [id] FROM [Performance_Task_Weight]
+                WHERE [cycle_id] = ? AND [reviewee_id] = ? AND [task_id] = ?
+                """,
+                cycle_id,
+                target_uid,
+                body.taskId,
+            )
+            existing = cursor.fetchone()
+            col = "self_weight" if body.role == "self" else "manager_weight"
+            if existing is None:
+                self_w = body.weight if body.role == "self" else "normal"
+                mgr_w = body.weight if body.role == "manager" else "normal"
+                cursor.execute(
+                    """
+                    INSERT INTO [Performance_Task_Weight]
+                        ([cycle_id], [reviewee_id], [task_id], [self_weight], [manager_weight])
+                    VALUES (?, ?, ?, ?, ?)
+                    """,
+                    cycle_id,
+                    target_uid,
+                    body.taskId,
+                    self_w,
+                    mgr_w,
+                )
+            else:
+                cursor.execute(
+                    f"""
+                    UPDATE [Performance_Task_Weight]
+                    SET [{col}] = ?
+                    WHERE [id] = ?
+                    """,
+                    body.weight,
+                    int(existing[0]),
+                )
+
+            conn.commit()
+            tasks, _ = self._fetch_reviewee_tasks(
+                cursor,
+                project_id,
+                cycle_id,
+                target_uid,
+                _fmt_date(cycle_row[4]),
+                _fmt_date(cycle_row[5]),
+            )
+            field_attr = "selfWeight" if body.role == "self" else "managerWeight"
+            points = sum(WEIGHT_POINTS[getattr(t, field_attr)] for t in tasks)
+            return UpdateWeightResponse(calibratedPoints=points)
+
+    def upsert_review(
+        self,
+        project_id: int,
+        cycle_id: str,
+        kind: str,
+        caller_id: int,
+        body: UpsertReviewReportRequest,
+    ) -> UpsertReviewResponse:
+        target_uid = _parse_int_id(body.targetUserId, "targetUserId")
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_project_role(cursor, project_id, caller_id)
+            self._load_cycle_row(cursor, project_id, cycle_id)
+
+            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+            if kind == "self":
+                if caller_id != target_uid:
+                    raise PerformanceReviewError(
+                        403, "You can only edit your own self-review."
+                    )
+                cursor.execute(
+                    """
+                    UPDATE [Performance_Reviewee]
+                    SET [self_markdown] = ?,
+                        [self_submitted] = CASE WHEN ? = 1 THEN 1 ELSE [self_submitted] END,
+                        [self_submitted_at] = CASE WHEN ? = 1 THEN COALESCE([self_submitted_at], ?) ELSE [self_submitted_at] END
+                    WHERE [cycle_id] = ? AND [user_id] = ?
+                    """,
+                    body.markdown,
+                    1 if body.submit else 0,
+                    1 if body.submit else 0,
+                    now_utc,
+                    cycle_id,
+                    target_uid,
+                )
+                if cursor.rowcount == 0:
+                    raise PerformanceReviewError(404, "Reviewee not found in cycle.")
+            else:
+                cursor.execute(
+                    """
+                    UPDATE [Performance_Peer_Assignment]
+                    SET [markdown] = ?,
+                        [submitted] = CASE WHEN ? = 1 THEN 1 ELSE [submitted] END,
+                        [submitted_at] = CASE WHEN ? = 1 THEN COALESCE([submitted_at], ?) ELSE [submitted_at] END
+                    WHERE [cycle_id] = ? AND [reviewee_id] = ? AND [reviewer_id] = ?
+                    """,
+                    body.markdown,
+                    1 if body.submit else 0,
+                    1 if body.submit else 0,
+                    now_utc,
+                    cycle_id,
+                    target_uid,
+                    caller_id,
+                )
+                if cursor.rowcount == 0:
+                    raise PerformanceReviewError(
+                        403, "You are not assigned as a peer reviewer for this member."
+                    )
+
+            conn.commit()
+            return UpsertReviewResponse(
+                submitted=body.submit,
+                updatedAt=datetime.now(timezone.utc)
+                .replace(microsecond=0)
+                .isoformat()
+                .replace("+00:00", "Z"),
+            )
+
+    def publish_final_review(
+        self,
+        project_id: int,
+        cycle_id: str,
+        user_id: str,
+        caller_id: int,
+        body: PublishFinalReviewRequest,
+    ) -> PublishReviewResponse:
+        target_uid = _parse_int_id(user_id, "user_id")
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._require_manager(cursor, project_id, caller_id)
+            self._load_cycle_row(cursor, project_id, cycle_id)
+
+            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
+            cursor.execute(
+                """
+                UPDATE [Performance_Reviewee]
+                SET [final_rating] = ?,
+                    [manager_markdown] = ?,
+                    [is_calibrated] = 1,
+                    [published_at] = ?
+                WHERE [cycle_id] = ? AND [user_id] = ?
+                """,
+                body.rating,
+                body.markdown,
+                now_utc,
+                cycle_id,
+                target_uid,
+            )
+            if cursor.rowcount == 0:
+                raise PerformanceReviewError(404, "Reviewee not found in cycle.")
+
+            cursor.execute(
+                """
+                SELECT COUNT(*)
+                FROM [Performance_Reviewee]
+                WHERE [cycle_id] = ? AND [excluded] = 0 AND [is_calibrated] = 0
+                """,
+                cycle_id,
+            )
+            remaining = int(cursor.fetchone()[0])
+            if remaining == 0:
+                cursor.execute(
+                    """
+                    UPDATE [Performance_Cycle]
+                    SET [status] = 'completed'
+                    WHERE [id] = ? AND [project_id] = ?
+                    """,
+                    cycle_id,
+                    project_id,
+                )
+
+            conn.commit()
+            return PublishReviewResponse(published=True, rating=body.rating)
