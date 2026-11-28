@@ -122,7 +122,7 @@ export function ManageTask({
                     dueDate: task.dueDate ?? '',
                     purpose: task.purpose,
                     sprint: task.sprint,
-                    isPersonal: task.isPersonal,
+                    isPersonal: task.isPersonal ?? false,
                     parentId: task.parentId ?? null,
                     childId: null,
                     resources: task.resources,
@@ -369,6 +369,7 @@ function FeedbackComposer({
           setOpen(false);
           setMessage('');
           setProposed(null);
+          onClose?.();
         },
       },
     );

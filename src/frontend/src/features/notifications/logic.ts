@@ -37,7 +37,7 @@ export function visibleInbox<T extends InboxItem>(
     (item) =>
       item.recipientId === viewer.memberId &&
       viewer.projectIds.includes(item.projectId) &&
-      (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
+      // (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
       !(viewer.completedTaskIds?.has(item.taskId) && isFeedbackNotification(item)) &&
       (filter === 'all' || item.kind === filter),
   );
