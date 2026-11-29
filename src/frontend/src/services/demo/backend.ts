@@ -1,3 +1,6 @@
+import { avatarColorFor } from '@/utils/account';
+import type { ReviewCycle, CycleTrackingSnapshot } from '@/types';
+
 type Json = Record<string, unknown>;
 type SprintDates = { name: string; start_date: string; end_date: string };
 type Sprint = SprintDates & { id: number; project_id: number; description: string };
@@ -19,8 +22,8 @@ type Task = {
 
 /** The accounts that can sign in, in the shape the session store keeps. */
 export const demoAccounts = [
-  { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
-  { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
+  { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: avatarColorFor('manager') },
+  { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: avatarColorFor('member') },
 ];
 const accounts = demoAccounts;
 
@@ -335,6 +338,201 @@ export function createDemoBackend() {
     attachments: item.attachments ?? [],
   });
 
+  const demoCycles: ReviewCycle[] = [
+    {
+      id: 'cycle-demo-1',
+      projectId: 1,
+      name: 'Sprint 1 - Milestone Peer Review',
+      timeSpan: `${addDays(today, -14)} – ${addDays(today, -1)}`,
+      startDate: addDays(today, -14),
+      endDate: addDays(today, -1),
+      deadline: addDays(today, 2),
+      status: 'peer_reviewing',
+      targetCount: 4,
+      memberSubmitted: false,
+      hasPending: true,
+    },
+    {
+      id: 'cycle-demo-2',
+      projectId: 1,
+      name: 'Q3 2026 Comprehensive Evaluation',
+      timeSpan: '2026-07-01 – 2026-09-30',
+      startDate: '2026-07-01',
+      endDate: '2026-09-30',
+      deadline: '2026-10-07',
+      status: 'completed',
+      targetCount: 5,
+      memberSubmitted: true,
+      hasPending: false,
+    },
+  ];
+
+  const demoSnapshot: CycleTrackingSnapshot = {
+    cycle: demoCycles[0],
+    pendingReviewers: [
+      { id: '8', revieweeId: '8', revieweeName: 'Thu Linh', reviewerId: '9', reviewerName: 'Minh Khang', type: 'Peer Review', skipped: false },
+    ],
+    reviewees: [
+      {
+        id: '8',
+        name: 'Thu Linh',
+        role: 'member',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 2,
+        hasSubmittedSelf: true,
+        peers: ['7', '9'],
+        peersSubmittedCount: 1,
+        defaultPoints: 5,
+        selfCalibratedPoints: 5,
+        isCalibrated: false,
+        stats: { completion: '89%', onTime: '89%' },
+        tasks: [
+          {
+            id: 101,
+            title: 'Design database schema for Performance Review',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: `${addDays(today, -5)} · 18:00`,
+            completionTime: `${addDays(today, -5)} · 16:30 (1h 30m early)`,
+            managerReview: 'Clear normalization, covered edge cases with weight calibration.',
+          },
+          {
+            id: 102,
+            title: 'Implement FastAPI endpoints for review cycles',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: `${addDays(today, -3)} · 17:00`,
+            completionTime: `${addDays(today, -3)} · 15:45 (1h 15m early)`,
+            managerReview: 'Well documented with test coverage.',
+          },
+        ],
+        selfReportMarkdown: '### Self Evaluation\nCompleted core endpoints on schedule. Calibrated heavy tasks appropriately.',
+        peerReports: [
+          {
+            reviewerId: '7',
+            reviewerName: 'Minh Tâm',
+            submitted: true,
+            submittedAt: `${addDays(today, -1)}T14:30:00Z`,
+            markdown: 'Strong initiative in team synchronization and code reviews.',
+          },
+          {
+            reviewerId: '9',
+            reviewerName: 'Minh Khang',
+            submitted: false,
+            submittedAt: null,
+            markdown: '',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
+      {
+        id: '7',
+        name: 'Minh Tâm',
+        role: 'manager',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 2,
+        hasSubmittedSelf: false,
+        peers: ['8'],
+        peersSubmittedCount: 1,
+        defaultPoints: 6,
+        selfCalibratedPoints: null,
+        isCalibrated: false,
+        stats: { completion: '95%', onTime: '92%' },
+        tasks: [
+          {
+            id: 110,
+            title: 'Architecture specification & review guidelines',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: `${addDays(today, -4)} · 17:00`,
+            completionTime: `${addDays(today, -4)} · 16:00 (1h early)`,
+            managerReview: 'Clear and actionable technical guidance.',
+          },
+          {
+            id: 111,
+            title: 'Team sprint alignment and resource allocation',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: `${addDays(today, -2)} · 17:00`,
+            completionTime: `${addDays(today, -2)} · 16:30 (30m early)`,
+            managerReview: 'Effective coordination across sub-teams.',
+          },
+        ],
+        selfReportMarkdown: '',
+        peerReports: [
+          {
+            reviewerId: '8',
+            reviewerName: 'Thu Linh',
+            submitted: true,
+            submittedAt: `${addDays(today, -1)}T16:00:00Z`,
+            markdown: 'Excellent guidance, clear sprint goals, and very supportive in unblocking architectural decisions.',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
+    ],
+    memberAssignments: [
+      {
+        id: '8',
+        name: 'Thu Linh',
+        isSelf: true,
+        submitted: true,
+        stats: { completion: '89%', onTime: '89%' },
+        tasks: [
+          {
+            id: 101,
+            title: 'Design database schema for Performance Review',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: `${addDays(today, -5)} · 18:00`,
+            completionTime: `${addDays(today, -5)} · 16:30 (1h 30m early)`,
+            managerReview: 'Clear normalization, covered edge cases with weight calibration.',
+          },
+          {
+            id: 102,
+            title: 'Implement FastAPI endpoints for review cycles',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: `${addDays(today, -3)} · 17:00`,
+            completionTime: `${addDays(today, -3)} · 15:45 (1h 15m early)`,
+            managerReview: 'Well documented with test coverage.',
+          },
+        ],
+        draftMarkdown: '### Self Evaluation\nCompleted core endpoints on schedule. Calibrated heavy tasks appropriately.',
+      },
+      {
+        id: '7',
+        name: 'Minh Tâm',
+        isSelf: false,
+        submitted: true,
+        stats: { completion: '95%', onTime: '92%' },
+        tasks: [
+          {
+            id: 110,
+            title: 'Architecture specification & review guidelines',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: `${addDays(today, -4)} · 17:00`,
+            completionTime: `${addDays(today, -4)} · 16:00 (1h early)`,
+            managerReview: 'Clear and actionable technical guidance.',
+          },
+        ],
+        draftMarkdown: 'Excellent guidance, clear sprint goals, and very supportive in unblocking architectural decisions.',
+      },
+    ],
+  };
+
   /** Resolves undefined when no route in this switchboard owns the request. */
   async function route(req: DemoRequest): Promise<DemoResponse | undefined> {
     const path = req.path;
@@ -347,7 +545,10 @@ export function createDemoBackend() {
       return reply(200, { user, token: token(user.id) });
     }
 
-    const actor = accounts.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`);
+    const actor =
+      accounts.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`) ??
+      teammates.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`) ??
+      accounts[0];
     const markNotifications = /^\/api\/(\d+)\/projects\/(\d+)\/notifications\/mark-all-read$/.exec(path);
     if (markNotifications && req.method === 'POST' && actor?.id === Number(markNotifications[1])) {
       for (const item of notifications) {
@@ -415,11 +616,21 @@ export function createDemoBackend() {
         return problem(404, 'Task not found.');
       const manager = canManage(actor.id, item.project_id);
       const { expected_status, status, review } = await req.json();
-      if (
-        (item.user_id !== actor.id && !manager) ||
-        (status === 'done' && !manager && !item.personal)
-      )
-        return problem(403, 'You cannot move this task to that status.');
+      const isAssignee = item.user_id === actor.id;
+      if (item.personal) {
+        if (!isAssignee) return problem(403, 'Only the task owner can move personal tasks.');
+      } else {
+        if (status === 'on-going' || status === 'in-review') {
+          if (!isAssignee) {
+            return problem(
+              403,
+              'Only the task assignee can move this task to in-progress or in-review.',
+            );
+          }
+        } else if (status === 'done') {
+          if (!manager) return problem(403, 'Only project managers can approve a task to done.');
+        }
+      }
       const next = nextTaskStatus[item.status];
       if (item.status !== expected_status || !next || status !== next)
         return problem(409, 'Choose the next available status for this task.');
@@ -472,13 +683,13 @@ export function createDemoBackend() {
     }
 
     if (req.method === 'GET') {
-      if (/^\/api\/(7|8)\/projects$/.test(path)) return reply(200, projects);
+      if (/^\/api\/(\d+)\/projects$/.test(path)) return reply(200, projects);
       if (actor && path === `/api/${actor.id}/notifications`) {
         return reply(200, notifications.filter(({ user_id }) => user_id === actor.id));
       }
       if (actor && path === `/api/${actor.id}/feedbacks`) return reply(200, []);
       const metadata =
-        /^\/api\/(7|8)\/projects\/(\d+)\/(role|members|member-ids|sprints|purposes)$/.exec(
+        /^\/api\/(\d+)\/projects\/(\d+)\/(role|members|member-ids|sprints|purposes)$/.exec(
           path,
         );
       if (metadata) {
@@ -579,6 +790,15 @@ export function createDemoBackend() {
       if (is_rework === true && (isPersonal || parent?.status !== 'in-review')) {
         return problem(409, 'Choose a task in review before requesting rework.');
       }
+      if (
+        is_rework === true &&
+        tasks.some(
+          ({ parent_task_id: pid, status, project_id }) =>
+            project_id === projectId && pid === parent_task_id && status !== 'done',
+        )
+      ) {
+        return problem(409, 'Complete open rework before requesting another.');
+      }
       const item: Task = {
         ...task(nextTaskId++, projectId, taskTitle),
         description: firstParagraph === taskTitle ? paragraphs.join('\n\n') : description.trim(),
@@ -589,11 +809,105 @@ export function createDemoBackend() {
         parent_task_id: typeof parent_task_id === 'number' ? parent_task_id : null,
         attachments,
         personal: isPersonal,
-        status: isPersonal ? 'to-do' : 'pending-accept',
+        status: isPersonal || is_rework === true ? 'to-do' : 'pending-accept',
       };
       tasks.push(item);
       if (!isPersonal && item.sprint_id === null) markChanged(projectId);
       return reply(201, taskResponse(item));
+    }
+
+    // ── Performance Review routes ──
+    const prCyclesList = /^\/api\/projects\/(\d+)\/performance-cycles$/.exec(path);
+    if (prCyclesList) {
+      const projectId = Number(prCyclesList[1]);
+      if (req.method === 'GET') {
+        return reply(
+          200,
+          demoCycles.filter((c) => c.projectId === projectId),
+        );
+      }
+      if (req.method === 'POST') {
+        const body = (await req.json()) as any;
+        const newCycle: ReviewCycle = {
+          id: `cycle-${Date.now()}`,
+          projectId,
+          name: String(body.name ?? 'New Review Cycle'),
+          timeSpan: `${body.startDate ?? today} – ${body.endDate ?? addDays(today, 30)}`,
+          startDate: String(body.startDate ?? today),
+          endDate: String(body.endDate ?? addDays(today, 30)),
+          deadline: String(body.deadline ?? addDays(today, 37)),
+          status: 'peer_reviewing',
+          targetCount: Array.isArray(body.revieweeUserIds) ? body.revieweeUserIds.length : 1,
+          memberSubmitted: false,
+          hasPending: true,
+        };
+        demoCycles.unshift(newCycle);
+        return reply(201, newCycle);
+      }
+    }
+
+    const prTracking = /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/tracking$/.exec(path);
+    if (prTracking && req.method === 'GET') {
+      const cycleId = prTracking[2];
+      const cycle = demoCycles.find((c) => c.id === cycleId) ?? demoCycles[0];
+      return reply(200, { ...demoSnapshot, cycle });
+    }
+
+    const prDeadline = /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/deadline$/.exec(path);
+    if (prDeadline && req.method === 'PATCH') {
+      const cycleId = prDeadline[2];
+      const cycle = demoCycles.find((c) => c.id === cycleId) ?? demoCycles[0];
+      const body = (await req.json()) as any;
+      if (body.extendedDeadline) cycle.deadline = String(body.extendedDeadline);
+      return reply(200, cycle);
+    }
+
+    const prSkip = /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/skip-pending$/.exec(path);
+    if (prSkip && req.method === 'POST') {
+      const cycleId = prSkip[2];
+      const cycle = demoCycles.find((c) => c.id === cycleId) ?? demoCycles[0];
+      cycle.status = 'calibration';
+      cycle.hasPending = false;
+      return reply(200, cycle);
+    }
+
+    const prReminders = /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/reminders$/.exec(path);
+    if (prReminders && req.method === 'POST') {
+      return reply(200, { sentCount: 2, cycleId: prReminders[2] });
+    }
+
+    const prWeights =
+      /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/reviewees\/([^/]+)\/weights$/.exec(path);
+    if (prWeights && req.method === 'PATCH') {
+      return reply(200, { calibratedPoints: 85 });
+    }
+
+    const prReviews = /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/reviews\/([^/]+)$/.exec(
+      path,
+    );
+    if (prReviews && req.method === 'PUT') {
+      return reply(200, { submitted: true, updatedAt: new Date().toISOString() });
+    }
+
+    const prAi = /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/ai\/report$/.exec(path);
+    if (prAi && req.method === 'POST') {
+      return reply(200, {
+        markdown:
+          '### AI Draft Evaluation\nDemonstrates strong engineering discipline, high on-time delivery rate (89%), and thoughtful peer feedback.',
+      });
+    }
+
+    const prPublish =
+      /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/reviewees\/([^/]+)\/publish$/.exec(path);
+    if (prPublish && req.method === 'POST') {
+      const body = (await req.json()) as any;
+      return reply(200, { published: true, rating: Number(body.rating ?? 5) });
+    }
+
+    const prExport =
+      /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/reviewees\/([^/]+)\/export$/.exec(path);
+    if (prExport && req.method === 'GET') {
+      return reply(200, '# Performance Review Report\n\nEvaluation summary exported successfully.');
     }
 
     const operation =

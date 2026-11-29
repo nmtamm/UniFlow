@@ -23,6 +23,7 @@ class LoginResponse(BaseModel):
     """Kết quả trả về khi đăng nhập thành công."""
 
     user: MemberResponse
+    token: Optional[str] = None
 
 
 class RegisterRequest(BaseModel):
@@ -37,6 +38,7 @@ class RegisterResponse(BaseModel):
     """Kết quả trả về khi đăng ký thành công."""
 
     user: MemberResponse
+    token: Optional[str] = None
 
 
 class UpdateProfileRequest(BaseModel):

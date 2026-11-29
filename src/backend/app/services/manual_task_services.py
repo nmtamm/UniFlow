@@ -67,8 +67,8 @@ class ManualTaskService:
             result = backend.create(project_id, request)
         task = self.validate(ManualTaskResponse, result)
         # An assigned task starts at pending-accept so the member can accept it (UC 2.7);
-        # a personal task has no acceptance step and starts at to-do.
-        expected_status = "to-do" if request.personal else "pending-accept"
+        # a personal task or rework task has no acceptance step and starts at to-do.
+        expected_status = "to-do" if (request.personal or request.is_rework) else "pending-accept"
         if (
             task.project_id != project_id
             or task.user_id != request.user_id

@@ -5,7 +5,11 @@ const backendUrl = (BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
 export const apiRoot = backendUrl.endsWith('/api') ? backendUrl : `${backendUrl}/api`;
 
 export function sessionConfig() {
-  const token = useSessionStore.getState().session?.token ?? localStorage.getItem('auth_token');
+  const session = useSessionStore.getState().session;
+  const token =
+    session?.token ??
+    localStorage.getItem('auth_token') ??
+    (session?.member?.id ? `sprint-demo-user-${session.member.id}` : undefined);
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   return { headers };
 }

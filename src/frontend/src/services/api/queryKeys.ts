@@ -6,12 +6,17 @@ export const queryKeys = {
   projectMembers: ['projects', 'members'] as const,
   projectRoles: ['projects', 'roles'] as const,
   tasks: ['tasks'] as const,
+  /** One project's board tasks. Shared so the board and the calendar read the same rows. */
+  projectTasks: (userId: number, projectId: number) =>
+    ['tasks', 'board', userId, projectId] as const,
   sprintState: ['tasks', 'sprint-state'] as const,
   extractedTasks: ['extraction', 'tasks'] as const,
   summaries: ['extraction', 'summaries'] as const,
   summarySettings: (projectId: number) => ['extraction', 'summary-settings', projectId] as const,
   /** The real backend's stored summary for one project (summary-api-contract.md). */
   projectSummary: (projectId: number) => ['projects', 'summary', projectId] as const,
+  projectCheckpoints: (projectId: number) => ['projects', 'summary', 'checkpoints', projectId] as const,
+  summaryStatus: (projectId: number) => ['projects', 'summary', 'status', projectId] as const,
   feedback: ['division', 'feedback'] as const,
   notifications: ['notifications'] as const,
   inbox: ['inbox'] as const,
@@ -21,10 +26,11 @@ export const queryKeys = {
   /** One project's reminder cadence (UC 2.13). */
   reminderSettings: (projectId: number) =>
     ['notifications', 'reminder-settings', projectId] as const,
-  snapshots: ['reports', 'snapshots'] as const,
-  salaryProfiles: ['reports', 'salary-profiles'] as const,
   purposes: (projectId: number) => ['projects', 'purposes', projectId] as const,
   sprints: (projectId: number) => ['projects', 'sprints', projectId] as const,
+  performanceCycles: (projectId: number) => ['performance-review', 'cycles', projectId] as const,
+  performanceTracking: (projectId: number, cycleId: string) =>
+    ['performance-review', 'tracking', projectId, cycleId] as const,
 };
 
 export const mutationKeys = {

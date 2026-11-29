@@ -1,7 +1,9 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import axios from 'axios';
 import { Modal } from '@/components/modals';
 import { Button, Icon, Select, Tag } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
+import { useModalsStore } from '@/stores/modalsStore';
 import { deadlineWithOffset } from '@/services/api/inbox';
 import { isTaskConflict, sprintManagementEnabled } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
@@ -69,9 +71,13 @@ export function NewTaskModal({
   );
   const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? 0);
   const [parentId, setParentId] = useState(reworkFrom?.id ?? 0);
-  const [dueDate, setDueDate] = useState(
-    reworkFrom?.dueDate ? reworkFrom.dueDate.slice(0, 10) : today(),
-  );
+  const [dueDate, setDueDate] = useState(() => {
+    if (reworkFrom?.dueDate) {
+      const parentDate = reworkFrom.dueDate.slice(0, 10);
+      return parentDate >= today() ? parentDate : today();
+    }
+    return today();
+  });
   const [resources, setResources] = useState<string[]>([]);
   const [link, setLink] = useState('');
   const [invalidLink, setInvalidLink] = useState('');
@@ -101,17 +107,21 @@ export function NewTaskModal({
     if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
+  const isDateInvalid = Boolean(dueDate && dueDate < today());
+
   const canSubmit = Boolean(
     title.trim() &&
     (!isReworkMode || description.trim()) &&
     target &&
     dueDate &&
+    !isDateInvalid &&
     (personal
       ? true
       : target.members.some(({ id }) => id === assigneeId)),
   );
 
   const changeProject = (id: number) => {
+    if (isReworkMode) return;
     const next = projects.find(({ project }) => project.id === id);
     if (!next) return;
     setProjectId(id);
@@ -192,10 +202,22 @@ export function NewTaskModal({
           'success',
         );
 
+        if (isReworkMode && reworkFrom) {
+          useModalsStore.getState().clearReworkReview(reworkFrom.id);
+        }
         await refresh(projectId);
         onClose();
       } catch (err) {
         if (isTaskConflict(err)) await refresh(projectId);
+        const detail = axios.isAxiosError(err) ? String(err.response?.data?.detail ?? '') : '';
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          detail.includes('CK_Task_DueDate') ||
+          detail.includes('due_date') ||
+          msg.includes('CK_Task_DueDate')
+        ) {
+          throw new Error('Due date has to be larger than assigned date.');
+        }
         throw err;
       }
     });
@@ -410,7 +432,9 @@ export function NewTaskModal({
         <fieldset disabled={busy} className="task-creation-fields">
           <div className="task-creation-section">
             <label>
-              <span className="field-label">Task title</span>
+              <span className="field-label">
+                Task title<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="text"
                 value={title}
@@ -423,7 +447,9 @@ export function NewTaskModal({
               />
             </label>
             <label>
-              <span className="field-label">Description{isReworkMode ? ' *' : ''}</span>
+              <span className="field-label">
+                Description{isReworkMode && <span aria-hidden="true">*</span>}
+              </span>
               <textarea
                 value={description}
                 required={isReworkMode}
@@ -441,13 +467,13 @@ export function NewTaskModal({
           <div className="task-creation-section task-creation-grid">
             <div>
               <span id={`${formId}-project-label`} className="field-label">
-                Target Project
+                Target Project<span aria-hidden="true">*</span>
               </span>
               <Select
                 id={`${formId}-project`}
                 ariaLabelledBy={`${formId}-project-label`}
                 value={target ? String(target.project.id) : ''}
-                disabled={!isAll || projects.length === 0}
+                disabled={isReworkMode || !isAll || projects.length === 0}
                 onValueChange={(value) => changeProject(Number(value))}
                 options={projects.map(({ project }) => ({
                   value: String(project.id),
@@ -469,7 +495,7 @@ export function NewTaskModal({
               ) : (
                 <>
                   <span id={`${formId}-assignee-label`} className="field-label">
-                    Assignee
+                    Assignee<span aria-hidden="true">*</span>
                   </span>
                   <Select
                     id={`${formId}-assignee`}
@@ -477,7 +503,10 @@ export function NewTaskModal({
                     value={assigneeId ? String(assigneeId) : ''}
                     placeholder="Choose a project member"
                     required
-                    onValueChange={(value) => setAssigneeId(Number(value))}
+                    disabled={isReworkMode}
+                    onValueChange={(value) => {
+                      if (!isReworkMode) setAssigneeId(Number(value));
+                    }}
                     options={(target?.members ?? []).map((person) => ({
                       value: String(person.id),
                       label: person.fullName || person.name,
@@ -513,14 +542,23 @@ export function NewTaskModal({
               />
             </div>
             <label>
-              <span className="field-label">Deadline</span>
+              <span className="field-label">
+                Deadline<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="date"
                 required={!personal}
-                min={isReworkMode ? undefined : today()}
+                min={today()}
                 value={dueDate}
                 onChange={(event) => setDueDate(event.target.value)}
+                aria-invalid={isDateInvalid ? true : undefined}
+                aria-describedby={isDateInvalid ? `${formId}-date-error` : undefined}
               />
+              {isDateInvalid && (
+                <p id={`${formId}-date-error`} className="form-error" role="alert" style={{ marginTop: 4, fontSize: '11.5px' }}>
+                  Due date has to be larger than assigned date.
+                </p>
+              )}
             </label>
           </div>
 

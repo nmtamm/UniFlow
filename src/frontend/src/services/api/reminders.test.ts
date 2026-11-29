@@ -53,10 +53,7 @@ function useRealApi() {
 }
 
 describe('proactiveApiEnabled', () => {
-  it('is off unless the flag is exactly "true"', () => {
-    vi.stubEnv('VITE_PROACTIVE_API', 'false');
-    expect(proactiveApiEnabled()).toBe(false);
-    vi.stubEnv('VITE_PROACTIVE_API', 'true');
+  it('is always enabled', () => {
     expect(proactiveApiEnabled()).toBe(true);
   });
 });

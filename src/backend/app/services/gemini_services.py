@@ -1,10 +1,19 @@
+from typing import Type, TypeVar
+from uuid import uuid4
+
 from google import genai
+from pydantic import BaseModel
+
+from ..schemas.purpose import PurposeProposal, PurposeProposalDraft
+from ..schemas.sprint import SprintProposal, SprintProposalDraft
 from ..schemas.task import GeminiResponse, ExtractedTask, Message
 from ..utils.config import TASK_EXTRACTION_INS_FILE_PATH, GEMINI_MODELS
 import json
 import logging
 from dotenv import load_dotenv
 import os
+
+TModel = TypeVar("TModel", bound=BaseModel)
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -101,6 +110,98 @@ def extract_task(
     }
     tasks = extract_task_helper(client, payload)
     return tasks
+
+
+def _generate_structured_json(
+    client: genai.Client,
+    prompt: str,
+    schema: Type[TModel],
+    task_label: str,
+) -> TModel | None:
+    """Try each configured Gemini model in order until structured JSON validates."""
+    for index, model in enumerate(models):
+        try:
+            logger.info(
+                "Attempting %s using model %s (%d/%d)",
+                task_label,
+                model,
+                index + 1,
+                len(models),
+            )
+            response = client.models.generate_content(
+                model=model,
+                contents=prompt,
+                config={
+                    "response_mime_type": "application/json",
+                    "response_json_schema": schema.model_json_schema(),
+                },
+            )
+            if not response.text:
+                raise ValueError("Empty response from model")
+            return schema.model_validate_json(response.text)
+        except Exception as exc:
+            logger.warning("Model %s failed for %s: %s", model, task_label, exc)
+    logger.error("All models failed for %s.", task_label)
+    return None
+
+
+def propose_sprints_with_ai(
+    client: genai.Client,
+    existing_sprints: list[dict],
+    unsprinted_tasks: list[dict],
+) -> SprintProposal | None:
+    """Use Gemini to assign unsprinted tasks to existing or newly proposed sprints."""
+    payload = {
+        "existing_sprints": existing_sprints,
+        "unsprinted_tasks": unsprinted_tasks,
+    }
+    prompt = (
+        "You are a project planning assistant. Assign each unsprinted task to either an "
+        "existing sprint (keep its sprint_id and sprint_key='sprint-<id>') or propose new "
+        "sprints (sprint_id=null, sprint_key='new-1', 'new-2', ...) with valid YYYY-MM-DD "
+        "start_date and end_date (end_date >= start_date). Include every task_id from "
+        "unsprinted_tasks in assignments, with a concise reason.\n\n"
+        f"# Input\n{json.dumps(payload, indent=2, ensure_ascii=False)}\n"
+    )
+    draft = _generate_structured_json(
+        client, prompt, SprintProposalDraft, "sprint proposal"
+    )
+    if draft is None:
+        return None
+    return SprintProposal(
+        proposal_id=f"sprint-prop-{uuid4().hex[:12]}",
+        sprints=draft.sprints,
+        assignments=draft.assignments,
+    )
+
+
+def propose_purposes_with_ai(
+    client: genai.Client,
+    existing_purposes: list[dict],
+    unpurposed_tasks: list[dict],
+) -> PurposeProposal | None:
+    """Use Gemini to assign unpurposed tasks to existing or newly proposed purposes."""
+    payload = {
+        "existing_purposes": existing_purposes,
+        "unpurposed_tasks": unpurposed_tasks,
+    }
+    prompt = (
+        "You are a project planning assistant. Categorize each unpurposed task into either "
+        "an existing purpose (keep its purpose_id and purpose_key='purpose-<id>') or propose "
+        "new purposes (purpose_id=null, purpose_key='new-1', 'new-2', ...) with a concise "
+        "description. Include every task_id from unpurposed_tasks in assignments, with a concise reason.\n\n"
+        f"# Input\n{json.dumps(payload, indent=2, ensure_ascii=False)}\n"
+    )
+    draft = _generate_structured_json(
+        client, prompt, PurposeProposalDraft, "purpose proposal"
+    )
+    if draft is None:
+        return None
+    return PurposeProposal(
+        proposal_id=f"purpose-prop-{uuid4().hex[:12]}",
+        purposes=draft.purposes,
+        assignments=draft.assignments,
+    )
 
     # result = []
 

@@ -60,6 +60,12 @@ function createMockScreen(overrides: Partial<SummaryScreen> = {}): SummaryScreen
     },
     summarize: vi.fn(),
     selectScript: vi.fn(),
+    checkpoints: [],
+    selectedCheckpointId: null,
+    selectCheckpoint: vi.fn(),
+    searchQuery: '',
+    setSearchQuery: vi.fn(),
+    isCheckpointsLoading: false,
     ...overrides,
   };
 }
@@ -218,6 +224,45 @@ describe('SummaryCard', () => {
 
     await userEvent.click(screen.getByRole('button', { name: '14 new messages' }));
     expect(screenState.selectScript).toHaveBeenCalledWith('new_gemini');
+  });
+  it('renders checkpoints carousel and allows selecting past checkpoints', async () => {
+    const user = userEvent.setup();
+    const selectCheckpoint = vi.fn();
+    const checkpoints = [
+      {
+        id: 1,
+        projectId: 1,
+        checkpoint: '2026-10-07T14:30:00Z',
+        summary: '# Oct 7 Summary\nInitial kick-off notes.',
+        isLatest: false,
+      },
+      {
+        id: 2,
+        projectId: 1,
+        checkpoint: '2026-10-14T14:30:00Z',
+        summary: '# Oct 14 Summary\nSecond week progress.',
+        isLatest: true,
+      },
+    ];
+
+    render(
+      <SummaryCard
+        screen={createMockScreen({
+          checkpoints,
+          selectedCheckpointId: 2,
+          selectCheckpoint,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: 'Historical checkpoints' })).toBeInTheDocument();
+    expect(screen.getByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('#2')).toBeInTheDocument();
+    expect(screen.getAllByText('Latest').length).toBeGreaterThanOrEqual(1);
+
+    const firstCard = screen.getByRole('button', { name: /Checkpoint #1/i });
+    await user.click(firstCard);
+    expect(selectCheckpoint).toHaveBeenCalledWith(checkpoints[0]);
   });
 });
 

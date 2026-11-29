@@ -58,7 +58,8 @@ describe('Interactive Task Board', () => {
     expect(within(todo).getByRole('button', { name: 'Drag handle for task 2' })).toContainElement(
       within(todo).getByRole('heading', { name: 'Build project board' }),
     );
-    await userEvent.selectOptions(screen.getByLabelText('Filter by sprint'), 'NONE');
+    await userEvent.click(screen.getByLabelText('Filter by sprint'));
+    await userEvent.click(await screen.findByRole('option', { name: 'Unsprinted' }));
     expect(screen.queryByText('Build project board')).not.toBeInTheDocument();
     await userEvent.click(screen.getByRole('button', { name: 'Purpose' }));
     expect(
@@ -69,9 +70,7 @@ describe('Interactive Task Board', () => {
   it('uses per-project permissions and refreshes when scope changes', async () => {
     renderBoard({ scope: 'ALL' });
     expect(await screen.findByText('My review in second project')).toBeInTheDocument();
-    expect(screen.getByLabelText('Filter by member')).toHaveValue('PROJECT');
-    expect(screen.getByLabelText('Filter by member')).toHaveDisplayValue('All project members');
-    expect(screen.getByRole('option', { name: 'Alex (you)' })).toHaveValue('7');
+    expect(screen.getByLabelText('Filter by member')).toHaveTextContent('All project members');
     expect(screen.getByText('Peer task in second project')).toBeInTheDocument();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
     const myCard = screen.getByText('My review in second project').closest('article')!;
@@ -81,7 +80,7 @@ describe('Interactive Task Board', () => {
     act(() => useProjectScopeStore.getState().setScope(2));
     expect(await screen.findByText('My review in second project')).toBeInTheDocument();
     expect(screen.queryByText('Review prototype')).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Filter by member')).toHaveValue('7');
+    expect(screen.getByLabelText('Filter by member')).toHaveTextContent('Alex (you)');
     expect(screen.queryByText('Peer task in second project')).not.toBeInTheDocument();
   });
 
@@ -89,10 +88,11 @@ describe('Interactive Task Board', () => {
     renderBoard({ role: 'member', scope: 2 });
     expect(await screen.findByText('My review in second project')).toBeVisible();
     const filter = screen.getByLabelText('Filter by member');
-    expect(filter).toHaveDisplayValue('Alex (you)');
+    expect(filter).toHaveTextContent('Alex (you)');
     expect(screen.queryByText('Peer task in second project')).not.toBeInTheDocument();
 
-    await userEvent.selectOptions(filter, 'PROJECT');
+    await userEvent.click(filter);
+    await userEvent.click(await screen.findByRole('option', { name: 'All project members' }));
     expect(screen.getByText('My review in second project')).toBeVisible();
     const peerCard = screen.getByRole('article', {
       name: 'Peer task in second project. Open details',
@@ -101,7 +101,8 @@ describe('Interactive Task Board', () => {
     expect(within(peerCard).queryByRole('button', { name: '✓ Approve' })).not.toBeInTheDocument();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
 
-    await userEvent.selectOptions(filter, '8');
+    await userEvent.click(filter);
+    await userEvent.click(await screen.findByRole('option', { name: 'Robin Tran' }));
     expect(peerCard).toBeVisible();
     expect(screen.queryByText('My review in second project')).not.toBeInTheDocument();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
@@ -452,5 +453,65 @@ describe('Interactive Task Board', () => {
       { expected_status: 'in-review', status: 'done', review: 'Done cleanly.' },
       expect.anything(),
     );
+  });
+
+  it('disables dragging and forbids managers from moving another member’s task from to-do to in-progress or in-progress to in-review', async () => {
+    const { patch } = renderBoard({
+      role: 'manager',
+      scope: 1,
+      extraTasks: [
+        {
+          id: 50,
+          title: 'Robin todo task',
+          status: 'to-do',
+          project_id: 1,
+          user_id: 8,
+          description: 'Robin needs to do this.',
+          personal: false,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: 11,
+          purpose_id: 21,
+          parent_task_id: null,
+          attachments: [],
+          review: null,
+        },
+        {
+          id: 51,
+          title: 'Robin ongoing task',
+          status: 'on-going',
+          project_id: 1,
+          user_id: 8,
+          description: 'Robin is doing this.',
+          personal: false,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: 11,
+          purpose_id: 21,
+          parent_task_id: null,
+          attachments: [],
+          review: null,
+        },
+      ],
+    });
+
+    const robinTodo = (await screen.findByText('Robin todo task')).closest('article')!;
+    const robinOngoing = (await screen.findByText('Robin ongoing task')).closest('article')!;
+
+    // Manager (Alex, id=7) cannot drag Robin's tasks
+    expect(within(robinTodo).queryByTitle('Drag to move card')).not.toBeInTheDocument();
+    expect(within(robinOngoing).queryByTitle('Drag to move card')).not.toBeInTheDocument();
+
+    // Manager also does not see "Start task" or "Send to review" action buttons on Robin's cards
+    expect(within(robinTodo).queryByRole('button', { name: 'Start task' })).not.toBeInTheDocument();
+    expect(within(robinOngoing).queryByRole('button', { name: 'Send to review' })).not.toBeInTheDocument();
+
+    // Attempting to drop them results in no API patch and warning toast
+    dropTask(50, 'to-do', 'on-going');
+    expect(patch).not.toHaveBeenCalled();
+    expect(await screen.findByText('This task cannot be moved by dragging.')).toBeVisible();
+
+    dropTask(51, 'on-going', 'in-review');
+    expect(patch).not.toHaveBeenCalled();
   });
 });

@@ -38,10 +38,11 @@ def build_style_1():
             ["npm", "exec", "--", "vite", "build", "--mode", "prototype", "--outDir", output],
             cwd=FRONTEND_DIR,
             check=True,
+            shell=True,
         )
         assets = Path(output) / "assets"
-        (js_file,) = assets.glob("*.js")
-        (css_file,) = assets.glob("*.css")
+        js_file = next(assets.glob("*.js"))
+        css_file = next(assets.glob("*.css"))
         css = css_file.read_text(encoding="utf-8")
         js = re.sub(r"</script", r"<\\/script", js_file.read_text(encoding="utf-8"), flags=re.I)
 
@@ -86,7 +87,15 @@ if style != "2":
 if style == "1":
     raise SystemExit(0)
 
-# 1. Read built CSS and JS
+# 1. Build fresh dist for Style 2
+subprocess.run(
+    ["npm", "exec", "--", "vite", "build", "--mode", "prototype", "--outDir", DIST_DIR],
+    cwd=FRONTEND_DIR,
+    check=True,
+    shell=True,
+)
+
+# Read built CSS and JS
 assets_dir = os.path.join(DIST_DIR, "assets")
 css_file = [f for f in os.listdir(assets_dir) if f.endswith(".css")][0]
 js_file = [f for f in os.listdir(assets_dir) if f.endswith(".js")][0]
@@ -101,8 +110,10 @@ with open(js_path, "r", encoding="utf-8") as f:
     compiled_js = f.read()
 
 # 2. Find the illustration URLs replaced in Style 2
-giraffe_file = [f for f in os.listdir(assets_dir) if "cute-giraffe" in f][0]
-planning_file = [f for f in os.listdir(assets_dir) if "planning-list" in f][0]
+giraffe_matches = [f for f in os.listdir(assets_dir) if "cute-giraffe" in f]
+planning_matches = [f for f in os.listdir(assets_dir) if "planning-list" in f]
+giraffe_file = giraffe_matches[0] if giraffe_matches else None
+planning_file = planning_matches[0] if planning_matches else None
 
 # 3. Read the existing Style 2 template
 existing_style2_path = os.path.join(PREPARED_DOCS_DIR, "UI Prototype - Style 2.html")
@@ -158,8 +169,11 @@ print("Preparing Style 2 JS bundle...")
 # In Style 2, replace clayDocSummary and planningList with line icons (kz and Lz)
 # and use 1x1 transparent png for illustrations
 tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAKey="
-js_style2 = compiled_js.replace(f"/assets/{giraffe_file}", tiny_png)
-js_style2 = js_style2.replace(f"/assets/{planning_file}", tiny_png)
+js_style2 = compiled_js
+if giraffe_file:
+    js_style2 = js_style2.replace(f"/assets/{giraffe_file}", tiny_png)
+if planning_file:
+    js_style2 = js_style2.replace(f"/assets/{planning_file}", tiny_png)
 
 # In ICON_MAP: clayDocSummary:u3,planningList:d3 -> clayDocSummary:kz,planningList:Lz
 js_style2 = re.sub(r"clayDocSummary:\w+,planningList:\w+", "clayDocSummary:kz,planningList:Lz", js_style2)

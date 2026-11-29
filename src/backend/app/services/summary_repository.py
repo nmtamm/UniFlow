@@ -75,20 +75,117 @@ class SummaryRepository:
             )
 
     def get_project(self, conn, project_id):
-        row = conn.cursor().execute(
-            """SELECT id, server_id, platform, latest_summarization_time, latest_summary
-            FROM [Project] WHERE id = ?""",
+        cursor = conn.cursor()
+        row = cursor.execute(
+            """SELECT [id], [server_id], [platform], [latest_summarization_time]
+            FROM [Project] WHERE [id] = ?""",
             project_id,
         ).fetchone()
         if row is None:
             raise SummaryError(404, "Project not found.")
-        return ProjectSummary(row[0], row[1], row[2], utc(row[3]), row[4])
+        summary_row = cursor.execute(
+            """SELECT TOP 1 [summary], [checkpoint]
+            FROM [Summary]
+            WHERE [project_id] = ?
+            ORDER BY [checkpoint] DESC, [id] DESC""",
+            project_id,
+        ).fetchone()
+        latest_summary = summary_row[0] if summary_row else None
+        checkpoint = utc(row[3]) or (utc(summary_row[1]) if summary_row else None)
+        return ProjectSummary(row[0], row[1], row[2], checkpoint, latest_summary)
 
     def save(self, conn, project_id, summary, checkpoint):
-        # One statement updates both fields and fires the existing notification trigger.
-        conn.cursor().execute(
-            """UPDATE [Project] SET latest_summary = ?, latest_summarization_time = ?
-            WHERE id = ?""",
-            summary, checkpoint.replace(tzinfo=None), project_id,
+        naive_cp = checkpoint.replace(tzinfo=None)
+        cursor = conn.cursor()
+        cursor.execute(
+            """INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
+            VALUES (?, ?, ?)""",
+            naive_cp,
+            summary,
+            project_id,
         )
+        cursor.execute(
+            """UPDATE [Project] SET [latest_summarization_time] = ?
+            WHERE [id] = ?""",
+            naive_cp,
+            project_id,
+        )
+
+    def get_checkpoints(self, conn, project_id: int) -> list[dict]:
+        cursor = conn.cursor()
+        proj = cursor.execute(
+            """SELECT [id] FROM [Project] WHERE [id] = ?""",
+            project_id,
+        ).fetchone()
+        if proj is None:
+            raise SummaryError(404, "Project not found.")
+
+        rows = cursor.execute(
+            """SELECT [id], [project_id], [checkpoint], [summary]
+            FROM [Summary]
+            WHERE [project_id] = ?
+            ORDER BY [checkpoint] ASC, [id] ASC""",
+            project_id,
+        ).fetchall()
+
+        result = []
+        n = len(rows)
+        for idx, row in enumerate(rows):
+            result.append({
+                "id": row[0],
+                "project_id": row[1],
+                "checkpoint": utc(row[2]),
+                "summary": row[3],
+                "is_latest": idx == n - 1,
+            })
+        return result
+
+    # =========================================================================
+    # SAMPLE DATABASE CODE FOR SUMMARY SETTINGS TABLE (FOR DATABASE TEAM)
+    # Reference: prepared_docs/api-contract/summary-api-contract.md
+    # =========================================================================
+    # def get_settings(self, conn, project_id: int) -> dict:
+    #     cursor = conn.cursor()
+    #     row = cursor.execute(
+    #         """SELECT [project_id], [auto_summary_enabled], [min_time_minutes], [min_messages]
+    #         FROM [SummarySettings]
+    #         WHERE [project_id] = ?""",
+    #         project_id,
+    #     ).fetchone()
+    #     if row is None:
+    #         return {
+    #             "project_id": project_id,
+    #             "auto_summary_enabled": False,
+    #             "min_time_minutes": 30,
+    #             "min_messages": 10,
+    #         }
+    #     return {
+    #         "project_id": row[0],
+    #         "auto_summary_enabled": bool(row[1]),
+    #         "min_time_minutes": row[2],
+    #         "min_messages": row[3],
+    #     }
+    #
+    # def save_settings(self, conn, project_id: int, settings: dict):
+    #     cursor = conn.cursor()
+    #     cursor.execute(
+    #         """MERGE [SummarySettings] AS target
+    #         USING (SELECT ? AS project_id) AS source
+    #         ON target.project_id = source.project_id
+    #         WHEN MATCHED THEN
+    #             UPDATE SET auto_summary_enabled = ?, min_time_minutes = ?, min_messages = ?, updated_at = GETUTCDATE()
+    #         WHEN NOT MATCHED THEN
+    #             INSERT (project_id, auto_summary_enabled, min_time_minutes, min_messages, updated_at)
+    #             VALUES (?, ?, ?, ?, GETUTCDATE());""",
+    #         project_id,
+    #         settings.get("auto_summary_enabled", False),
+    #         settings.get("min_time_minutes", 30),
+    #         settings.get("min_messages", 10),
+    #         project_id,
+    #         settings.get("auto_summary_enabled", False),
+    #         settings.get("min_time_minutes", 30),
+    #         settings.get("min_messages", 10),
+    #     )
+
+
 

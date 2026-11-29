@@ -62,6 +62,9 @@ class TaskResponse(BaseModel):
     task_id: int | None = Field(
         None, description="Alias of id for backward compatibility"
     )
+    review: str | None = Field(
+        None, description="Review note when the task is completed"
+    )
 
     def model_post_init(self, __context):
         if self.task_id is None and self.id is not None:

@@ -8,7 +8,7 @@ afterEach(() => vi.restoreAllMocks());
 async function selectOption(
   user: ReturnType<typeof userEvent.setup>,
   container: HTMLElement,
-  label: string,
+  label: string | RegExp,
   optionLabel: string,
 ) {
   await user.click(within(container).getByLabelText(label));
@@ -22,10 +22,10 @@ describe('Task board creation', () => {
     await screen.findByText('Build project board');
     await user.click(await screen.findByRole('button', { name: 'Create task' }));
     const dialog = await screen.findByRole('dialog');
-    expect(within(dialog).getByLabelText('Target Project')).toBeDisabled();
-    await user.type(within(dialog).getByLabelText('Task title'), 'Add acceptance checklist');
+    expect(within(dialog).getByLabelText(/^Target Project/)).toBeDisabled();
+    await user.type(within(dialog).getByLabelText(/^Task title/), 'Add acceptance checklist');
     await user.type(within(dialog).getByLabelText('Description'), 'List review criteria.');
-    await selectOption(user, dialog, 'Assignee', 'Robin Tran');
+    await selectOption(user, dialog, /^Assignee/, 'Robin Tran');
     await selectOption(user, dialog, 'Sprint', 'Sprint 1');
     await user.type(
       within(dialog).getByLabelText('Relevant resources and documents'),
@@ -58,18 +58,18 @@ describe('Task board creation', () => {
     const dialog = screen.getByRole('dialog', { name: 'Create task' });
     const form = within(dialog);
     const toggle = form.getByRole('checkbox', { name: 'Personal task' });
-    const project = form.getByLabelText('Target Project');
+    const project = form.getByLabelText(/^Target Project/);
     expect(toggle).not.toBeChecked();
     expect(project).toBeEnabled();
     expect(project).toHaveTextContent('First Project');
-    await user.type(form.getByLabelText('Task title'), 'Shared draft');
-    await selectOption(user, dialog, 'Assignee', 'Robin Tran');
+    await user.type(form.getByLabelText(/^Task title/), 'Shared draft');
+    await selectOption(user, dialog, /^Assignee/, 'Robin Tran');
     await user.click(toggle);
-    expect(form.getByLabelText('Task title')).toHaveValue('Shared draft');
-    expect(form.getByLabelText('Assignee')).toHaveValue('Alex Nguyen (You)');
-    expect(form.getByLabelText('Assignee')).toHaveAttribute('readonly');
+    expect(form.getByLabelText(/^Task title/)).toHaveValue('Shared draft');
+    expect(form.getByLabelText(/^Assignee/)).toHaveValue('Alex Nguyen (You)');
+    expect(form.getByLabelText(/^Assignee/)).toHaveAttribute('readonly');
     await user.click(toggle);
-    expect(form.getByLabelText('Assignee')).toHaveTextContent('Robin Tran');
+    expect(form.getByLabelText(/^Assignee/)).toHaveTextContent('Robin Tran');
   });
 
   it('opens the personal form for a member and keeps that mode locked', async () => {
@@ -80,8 +80,8 @@ describe('Task board creation', () => {
     const toggle = form.getByRole('checkbox', { name: 'Personal task' });
     expect(toggle).toBeChecked();
     expect(toggle).toBeDisabled();
-    expect(form.getByLabelText('Target Project')).toBeDisabled();
-    expect(form.getByLabelText('Target Project')).toHaveTextContent('First Project');
+    expect(form.getByLabelText(/^Target Project/)).toBeDisabled();
+    expect(form.getByLabelText(/^Target Project/)).toHaveTextContent('First Project');
   });
 
   it('lets a manager create and auto-select a new purpose and sprint from the dropdowns', async () => {
@@ -144,6 +144,32 @@ describe('Task board creation', () => {
     expect(screen.queryByRole('button', { name: 'New sprint' })).not.toBeInTheDocument();
   });
 
+  it('lets a manager create a sprint from the board sprint filter and hides it for non-managers', async () => {
+    const user = userEvent.setup();
+    const sprints = [{ id: 11, name: 'Sprint 1' }];
+    const { post } = renderBoard({ sprints });
+    post.mockImplementationOnce(async (url: string, body?: unknown) => {
+      if (url.endsWith('/projects/1/sprints')) {
+        const name = (body as { name: string }).name;
+        sprints.push({ id: 77, name });
+        return { status: 201, data: { id: 77, project_id: 1 } };
+      }
+      return { status: 200, data: {} };
+    });
+
+    await screen.findByText('Build project board');
+    await user.click(screen.getByLabelText('Filter by sprint'));
+    await user.click(await screen.findByRole('button', { name: 'New sprint' }));
+    const sprintDialog = await screen.findByRole('dialog', { name: 'New sprint' });
+    await user.type(within(sprintDialog).getByLabelText('Sprint name'), 'Sprint Board New');
+    await user.type(within(sprintDialog).getByLabelText('Start date'), '2026-11-28');
+    await user.type(within(sprintDialog).getByLabelText('End date'), '2026-12-05');
+    await user.click(within(sprintDialog).getByRole('button', { name: 'Create sprint' }));
+    await waitFor(() =>
+      expect(screen.getByLabelText('Filter by sprint')).toHaveTextContent('Sprint Board New'),
+    );
+  });
+
   it.each(['project', 'personal'] as const)(
     'locks the %s request and keeps its failed draft',
     async (mode) => {
@@ -162,23 +188,23 @@ describe('Task board creation', () => {
       const form = within(dialog);
       const toggle = form.getByRole('checkbox', { name: 'Personal task' });
       if (mode === 'personal') await user.click(toggle);
-      await user.type(form.getByLabelText('Task title'), 'Keep this title');
+      await user.type(form.getByLabelText(/^Task title/), 'Keep this title');
       await user.type(form.getByLabelText('Description'), 'Keep this description');
       const submit = form.getByRole('button', { name: 'Create task' });
       await user.click(submit);
-      expect(form.getByLabelText('Task title')).toBeDisabled();
+      expect(form.getByLabelText(/^Task title/)).toBeDisabled();
       expect(toggle).toBeDisabled();
       expect(form.getByRole('button', { name: 'Close' })).toBeDisabled();
       expect(form.getByRole('button', { name: 'Cancel' })).toBeDisabled();
       expect(submit).toBeDisabled();
       await user.keyboard('{Escape}');
       fireEvent.mouseDown(dialog.parentElement!);
-      fireEvent.submit(form.getByLabelText('Task title').closest('form')!);
+      fireEvent.submit(form.getByLabelText(/^Task title/).closest('form')!);
       expect(post).toHaveBeenCalledTimes(1);
       expect(dialog).toBeInTheDocument();
       failRequest(new Error('Server rejected this task.'));
       expect(await form.findByRole('alert')).toHaveTextContent('Server rejected this task.');
-      expect(form.getByLabelText('Task title')).toHaveValue('Keep this title');
+      expect(form.getByLabelText(/^Task title/)).toHaveValue('Keep this title');
       expect(form.getByLabelText('Description')).toHaveValue('Keep this description');
       expect(toggle).toBeEnabled();
       expect(submit).toBeEnabled();

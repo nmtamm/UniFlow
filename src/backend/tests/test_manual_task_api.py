@@ -72,6 +72,14 @@ class ManualTaskApiTests(unittest.TestCase):
         self.assertTrue(response.json()["personal"])
         self.assertTrue(self.backend.create.call_args.args[1].personal)
 
+    def test_rework_task_is_created_ready_in_todo(self):
+        self.backend.create.return_value = {**task(), "status": "to-do", "personal": False, "parent_task_id": 3}
+        response = self.create({**self.body, "personal": False, "is_rework": True, "parent_task_id": 3})
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(response.json()["status"], "to-do")
+        self.assertFalse(response.json()["personal"])
+        self.assertTrue(self.backend.create.call_args.args[1].is_rework)
+
     def test_assigned_task_cannot_skip_the_acceptance_step(self):
         self.backend.create.return_value = {**task(), "status": "to-do"}
         self.assertEqual(self.create().status_code, 502)

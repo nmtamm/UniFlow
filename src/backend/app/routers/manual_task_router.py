@@ -78,6 +78,8 @@ async def create_manual_task(project_id: PathId, http_request: Request, service:
 
         raw_personal = form.get("personal")
         personal_val = False if raw_personal is None else str(raw_personal).lower() in ("true", "1", "yes")
+        raw_rework = form.get("is_rework")
+        rework_val = False if raw_rework is None else str(raw_rework).lower() in ("true", "1", "yes")
         title_val = form.get("title")
         desc_val = form.get("description") or title_val
         payload = {
@@ -86,6 +88,7 @@ async def create_manual_task(project_id: PathId, http_request: Request, service:
             "due_date": form.get("due_date"),
             "user_id": _opt_int("user_id"),
             "personal": personal_val,
+            "is_rework": rework_val,
             "parent_task_id": _opt_int("parent_task_id"),
             "sprint_id": _opt_int("sprint_id"),
             "purpose_id": _opt_int("purpose_id"),

@@ -744,6 +744,16 @@ label.check-item {
   color: var(--muted);
 }
 
+.ui-select-trigger-sm {
+  width: auto;
+  min-height: 29px;
+  padding: 4px 10px;
+  font-size: 12px;
+  border-radius: 7px;
+  box-shadow: var(--shadow-card-sm);
+}
+
+
 .ui-select-value {
   flex: 1;
   min-width: 0;

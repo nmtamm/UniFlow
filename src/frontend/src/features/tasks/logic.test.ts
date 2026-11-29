@@ -121,6 +121,10 @@ describe('task board rules', () => {
     expect(canMoveTask(task({}), 'in-review', manager, [])).toBe(false);
     expect(canMoveTask(task({}), 'on-going', member, [])).toBe(true);
     expect(canMoveTask(task({ assigneeId: 2 }), 'on-going', member, [])).toBe(false);
+    expect(canMoveTask(task({ assigneeId: 2, status: 'to-do' }), 'on-going', manager, [])).toBe(false);
+    expect(canMoveTask(task({ assigneeId: 2, status: 'on-going' }), 'in-review', manager, [])).toBe(false);
+    expect(canMoveTask(task({ assigneeId: 1, status: 'to-do' }), 'on-going', manager, [])).toBe(true);
+    expect(canMoveTask(task({ assigneeId: 1, status: 'on-going' }), 'in-review', manager, [])).toBe(true);
     expect(canMoveTask(task({ status: 'on-going' }), 'to-do', manager, [])).toBe(false);
     expect(canMoveTask(review, 'done', member, [])).toBe(false);
     expect(canMoveTask({ ...review, isPersonal: true }, 'done', member, [])).toBe(true);
