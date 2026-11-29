@@ -85,7 +85,7 @@ const TASK_EVENT: Record<
   assigned: { icon: 'fileText', tone: 'is-task', text: 'assigned you a task' },
   resent: { icon: 'refresh', tone: 'is-resent', text: 'updated your task after your feedback' },
   feedback_rejected: { icon: 'close', tone: 'is-rejected', text: 'kept your task as it was' },
-  feedback_replied: { icon: 'chat', tone: 'is-feedback', text: 'replied to your feedback' },
+  feedback: { icon: 'chat', tone: 'is-feedback', text: 'replied to your feedback' },
   submitted_for_review: { icon: 'fileText', tone: 'is-task', text: 'submitted a task for review' },
   task_updated: { icon: 'refresh', tone: 'is-task', text: 'updated the task' },
   rework_requested: { icon: 'refresh', tone: 'is-task', text: 'requested rework on the task' },
@@ -95,6 +95,9 @@ const TASK_EVENT: Record<
     icon: 'alertTriangle',
     tone: 'is-reminder-resent',
     text: 'sent the check-in reminder again',
+  },
+  reply: {
+    icon: 'reply', tone: 'is-feedback', text: 'replied to your feedback'
   },
 };
 

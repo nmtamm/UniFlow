@@ -201,10 +201,11 @@ interface ResendChanges {
   dueDate: string | null;
 }
 
-const FEEDBACK_STATUS_OF: Record<'reply' | 'resend' | 'reject', TaskFeedback['status']> = {
+const FEEDBACK_STATUS_OF: Record<'reply' | 'resend' | 'reject' | 'closed', TaskFeedback['status']> = {
   reply: 'open',
   resend: 'resent',
   reject: 'feedback_rejected',
+  closed: 'closed',
 };
 
 /**
@@ -217,7 +218,7 @@ const FEEDBACK_STATUS_OF: Record<'reply' | 'resend' | 'reject', TaskFeedback['st
 export async function answerFeedback(input: {
   taskId: number;
   feedbackId: number;
-  action: 'reply' | 'resend' | 'reject';
+  action: 'reply' | 'resend' | 'reject' | 'closed';
   note: string;
   changes?: ResendChanges;
 }): Promise<void> {
@@ -229,15 +230,15 @@ export async function answerFeedback(input: {
   const status = FEEDBACK_STATUS_OF[input.action];
   const note = input.note.trim() || null;
 
-  if (input.action === 'reply') {
-    const { data } = await axios.post<{ success?: boolean; message?: string }>(
-      `${apiRoot}/${userId}/projects/${projectId}/feedbacks/${input.feedbackId}/reply`,
-      { manager_feedback: note ?? '', status },
-      sessionConfig(),
-    );
-    confirm(data, 'The server did not record your answer.');
-    return;
-  }
+  // if (input.action === 'reply') {
+  //   const { data } = await axios.post<{ success?: boolean; message?: string }>(
+  //     `${apiRoot}/${userId}/projects/${projectId}/feedbacks/${input.feedbackId}/reply`,
+  //     { manager_feedback: note ?? '', status },
+  //     sessionConfig(),
+  //   );
+  //   confirm(data, 'The server did not record your answer.');
+  //   return;
+  // }
 
   const task = await getBoardTask(input.taskId, { userId, projectId });
   // Rejecting settles the question, so the task stops waiting and goes to the member's board.

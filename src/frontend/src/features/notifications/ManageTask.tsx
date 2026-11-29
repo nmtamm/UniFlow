@@ -250,13 +250,14 @@ export function TaskFeedbackSection({
   const hasOpen = myFeedback.some((item) => item.status === 'open');
   const canAccept = isAssignee && task.status === 'pending-accept';
   const canSendFeedback = isAssignee && !task.isPersonal && !unavailable && !hasOpen;
-
+  const latestFeedback = orderedFeedback[0];
   const renderFeedback = (item: TaskFeedback) => (
     <FeedbackCard
       key={item.id}
       feedback={item}
       task={task}
       canAnswer={isManager}
+      canRespond={isManager && item.id === latestFeedback?.id}
       focused={item.id === focusFeedbackId}
     />
   );
@@ -481,11 +482,13 @@ function FeedbackCard({
   feedback,
   task,
   canAnswer,
+  canRespond,
   focused,
 }: {
   feedback: TaskFeedback;
   task: ManagedTask;
   canAnswer: boolean;
+  canRespond: boolean;
   focused: boolean;
 }) {
   const memberOf = useMemberLookup(task.projectId);
@@ -494,6 +497,9 @@ function FeedbackCard({
   const [mode, setMode] = useState<'idle' | 'resend' | 'reject' | 'reply'>('idle');
   const ref = useRef<HTMLLIElement>(null);
   const isOpen = feedback.status === 'open';
+  const isResent = feedback.status === 'resent';
+  const canReply = task.status !== 'pending-accept';
+  const canUpdateTask = task.status === 'pending-accept';
 
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: 'nearest' });
@@ -535,29 +541,55 @@ function FeedbackCard({
         </div>
       )}
 
-      {canAnswer && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
+      {/* Manager actions: latest feedback only */}
+      {canRespond && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
         <div className="feedback-actions">
-          <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
-            {feedback.reply ? 'Edit reply' : 'Reply'}
-          </Button>
-          {isOpen && (
-            <>
-              <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
-                Reject
-              </Button>
-              <Button variant="primary" size="xs" icon="refresh" onClick={() => setMode('resend')}>
-                Resend
-              </Button>
-            </>
+          {task.status !== 'pending-accept' ? (
+            <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
+              {feedback.reply ? 'Edit reply' : 'Reply'}
+            </Button>
+          ) : (
+            isOpen && (
+              <>
+                <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
+                  Reject
+                </Button>
+
+                <Button
+                  variant="primary"
+                  size="xs"
+                  icon="refresh"
+                  onClick={() => setMode('resend')}
+                >
+                  Resend Update
+                </Button>
+              </>
+            )
           )}
         </div>
       )}
-      {canAnswer && mode === 'reply' && (
-        <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
+
+      {/* Reply form */}
+      {canRespond && task.status !== 'pending-accept' && mode === 'reply' && (
+        <FeedbackReplyForm
+          feedback={feedback}
+          onClose={() => setMode('idle')}
+        />
       )}
-      {canAnswer && isOpen && (mode === 'reject' || mode === 'resend') && (
-        <AnswerForm feedback={feedback} task={task} mode={mode} onCancel={() => setMode('idle')} />
-      )}
+
+      {/* Reject / Resend form */}
+      {canRespond &&
+        task.status === 'pending-accept' &&
+        isOpen &&
+        (mode === 'reject' || mode === 'resend') && (
+          <AnswerForm
+            feedback={feedback}
+            task={task}
+            mode={mode}
+            onCancel={() => setMode('idle')}
+          />
+        )}
+
     </li>
   );
 }

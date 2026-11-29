@@ -119,7 +119,7 @@ export function useInboxActions(projectId: number) {
     api.inbox.sendTaskFeedback({ projectId, ...input }),
   );
   const reply = useInboxMutation((input: FeedbackTarget) =>
-    api.inbox.answerFeedback({ ...input, action: 'reply' }),
+    api.inbox.answerFeedback({ ...input, action: 'closed' }),
   );
   const reject = useInboxMutation((input: FeedbackTarget) =>
     api.inbox.answerFeedback({ ...input, action: 'reject' }),
