@@ -461,18 +461,19 @@ class PerformanceReviewRepository:
                 on_time = comp_dt <= due_dt
                 comp_str = f"{_fmt_dt(comp_dt)} ({_fmt_delta(due_dt, comp_dt)})"
             else:
-                on_time = not is_done and now_utc <= due_dt
+                on_time = True if is_done else (now_utc <= due_dt)
                 comp_str = "In progress" if not is_done else _fmt_dt(due_dt)
 
-            if on_time:
+            if is_done and on_time:
                 on_time_count += 1
 
             self_w, mgr_w = weight_map.get(tid, ("normal", "normal"))
+            task_status = "Pending" if not is_done else ("On-Time" if on_time else "Late")
             evidence_tasks.append(
                 ReviewEvidenceTaskResponse(
                     id=tid,
                     title=title,
-                    status="On-Time" if on_time else "Late",
+                    status=task_status,  # type: ignore[arg-type]
                     selfWeight=self_w,
                     managerWeight=mgr_w,
                     deadline=_fmt_dt(due_dt),
@@ -483,7 +484,9 @@ class PerformanceReviewRepository:
 
         total = len(evidence_tasks)
         completion_pct = f"{round(done_count * 100 / total)}%" if total > 0 else "0%"
-        on_time_pct = f"{round(on_time_count * 100 / total)}%" if total > 0 else "0%"
+        on_time_pct = (
+            f"{round(on_time_count * 100 / done_count)}%" if done_count > 0 else "N/A"
+        )
         return evidence_tasks, RevieweeStatsResponse(
             completion=completion_pct, onTime=on_time_pct
         )
@@ -555,8 +558,12 @@ class PerformanceReviewRepository:
                     else ("low_tasks" if tasks_count <= 1 else "normal")
                 )
 
-                default_points = sum(WEIGHT_POINTS[t.managerWeight] for t in tasks)
-                self_points = sum(WEIGHT_POINTS[t.selfWeight] for t in tasks)
+                default_points = sum(
+                    WEIGHT_POINTS[t.managerWeight] for t in tasks if t.status != "Pending"
+                )
+                self_points = sum(
+                    WEIGHT_POINTS[t.selfWeight] for t in tasks if t.status != "Pending"
+                )
 
                 rev_peers = peers_by_reviewee.get(uid, [])
                 peer_ids = [str(int(p[1])) for p in rev_peers]
@@ -768,7 +775,11 @@ class PerformanceReviewRepository:
                 _fmt_date(cycle_row[5]),
             )
             field_attr = "selfWeight" if body.role == "self" else "managerWeight"
-            points = sum(WEIGHT_POINTS[getattr(t, field_attr)] for t in tasks)
+            points = sum(
+                WEIGHT_POINTS[getattr(t, field_attr)]
+                for t in tasks
+                if t.status != "Pending"
+            )
             return UpdateWeightResponse(calibratedPoints=points)
 
     def upsert_review(

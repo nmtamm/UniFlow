@@ -75,6 +75,16 @@ describe('performance review pure logic', () => {
         completionTime: '2026-09-02',
         managerReview: 'Great',
       },
+      {
+        id: 3,
+        title: 'Task C (Pending)',
+        status: 'Pending',
+        selfWeight: 'heavy',
+        managerWeight: 'heavy',
+        deadline: '2026-09-05',
+        completionTime: 'In progress',
+        managerReview: '',
+      },
     ];
     expect(calculateTaskPoints(tasks, 'selfWeight')).toBe(4);
     expect(calculateTaskPoints(tasks, 'managerWeight')).toBe(5);
@@ -165,5 +175,31 @@ describe('performance review pure logic', () => {
       endDate: '2026-09-30',
       deadline: '2026-10-07',
     });
+  });
+
+  it('handles manager review flow without self-review', () => {
+    const cycle = makeCycle({ status: 'peer_reviewing', hasPending: false });
+    const manager = makeMember({
+      id: 'mgr',
+      role: 'manager',
+      hasSubmittedSelf: false,
+      peers: ['u_1', 'u_2'],
+      peersSubmittedCount: 2,
+    });
+    // Manager has NOT submitted self, but all peers submitted -> Ready!
+    expect(resolveRevieweeStatus(manager, cycle)).toEqual({
+      label: 'Ready',
+      tone: 'klein',
+    });
+
+    const summary = computeCycleProgress([
+      manager,
+      makeMember({ id: 'u_1', role: 'member', hasSubmittedSelf: true, peers: ['mgr'], peersSubmittedCount: 1 }),
+    ]);
+    // selfExpectedTotal only includes u_1 (1), not mgr!
+    // Total req = 1 (self) + 3 (peers) = 4. Total done = 1 (self) + 3 (peers) = 4 -> 100%!
+    expect(summary.readyCount).toBe(2);
+    expect(summary.pendingRevieweesCount).toBe(0);
+    expect(summary.overallPct).toBe(100);
   });
 });

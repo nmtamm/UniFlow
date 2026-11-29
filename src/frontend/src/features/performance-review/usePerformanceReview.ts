@@ -4,6 +4,7 @@ import { useToast } from '@/hooks/useToast';
 import type {
   AiPerformanceReportInput,
   CreateCycleInput,
+  CycleTrackingSnapshot,
   FinalReportExportFormat,
   PublishFinalReviewInput,
   ResolveDeadlineInput,
@@ -101,11 +102,56 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   const updateWeight = useMutation({
     mutationFn: (args: { userId: string; input: UpdateTaskWeightInput }) =>
       api.performanceReview.updateReviewTaskWeight(projectId, cycleId!, args.userId, args.input),
-    onSuccess: () => {
-      showToast('Task weight updated.', 'success');
-      invalidateAll();
+    onMutate: async (args) => {
+      if (!cycleId) return {};
+      const trackingKey = queryKeys.performanceTracking(projectId, cycleId);
+      await qc.cancelQueries({ queryKey: trackingKey });
+      const previous = qc.getQueryData<CycleTrackingSnapshot>(trackingKey);
+      const field = args.input.role === 'self' ? 'selfWeight' : 'managerWeight';
+
+      if (previous) {
+        qc.setQueryData<CycleTrackingSnapshot>(trackingKey, {
+          ...previous,
+          memberAssignments: previous.memberAssignments.map((assignment) =>
+            assignment.id === args.userId
+              ? {
+                  ...assignment,
+                  tasks: assignment.tasks.map((task) =>
+                    task.id === args.input.taskId
+                      ? { ...task, [field]: args.input.weight }
+                      : task,
+                  ),
+                }
+              : assignment,
+          ),
+          reviewees: previous.reviewees.map((reviewee) =>
+            reviewee.id === args.userId
+              ? {
+                  ...reviewee,
+                  tasks: reviewee.tasks.map((task) =>
+                    task.id === args.input.taskId
+                      ? { ...task, [field]: args.input.weight }
+                      : task,
+                  ),
+                }
+              : reviewee,
+          ),
+        });
+      }
+
+      return { previous };
     },
-    onError: (err: Error) => showToast(err.message || 'Failed to update task weight.', 'warn'),
+    onError: (err: Error, _args, context) => {
+      if (cycleId && context?.previous) {
+        qc.setQueryData(queryKeys.performanceTracking(projectId, cycleId), context.previous);
+      }
+      showToast(err.message || 'Failed to update task weight.', 'warn');
+    },
+    onSettled: () => {
+      if (cycleId) {
+        void qc.invalidateQueries({ queryKey: queryKeys.performanceTracking(projectId, cycleId) });
+      }
+    },
   });
 
   const upsertReport = useMutation({

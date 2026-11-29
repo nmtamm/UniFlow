@@ -26,20 +26,6 @@ export function CyclesOverview({
 }: CyclesOverviewProps) {
   return (
     <div>
-      <div className="pr-page-header">
-        <div>
-          <h1 className="pr-page-title">Performance Review Cycles</h1>
-          <p className="pr-card-subtitle">
-            Manage review cycles, peer assignments, weight calibration, and final evaluations.
-          </p>
-        </div>
-        {isManager && (
-          <Button variant="primary" icon="plus" onClick={onCreateCycle}>
-            Create Review Cycle
-          </Button>
-        )}
-      </div>
-
       {errorMessage && (
         <div className="pr-card" style={{ marginBottom: '1rem', borderColor: 'var(--amber)' }}>
           <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--amber-ink)' }}>

@@ -150,6 +150,7 @@ def _fallback_ai_markdown(
     pts = sum(
         WEIGHT_POINTS[t.managerWeight if kind == "manager" else t.selfWeight]
         for t in reviewee.tasks
+        if t.status != "Pending"
     )
     on_time = [t for t in reviewee.tasks if t.status == "On-Time"]
     late = [t for t in reviewee.tasks if t.status == "Late"]

@@ -33,7 +33,7 @@ export interface ReviewCycle {
 export interface ReviewEvidenceTask {
   id: number;
   title: string;
-  status: 'On-Time' | 'Late';
+  status: 'On-Time' | 'Late' | 'Pending';
   selfWeight: TaskWeight;
   managerWeight: TaskWeight;
   deadline: string;
@@ -57,6 +57,7 @@ export interface PeerEvaluationReport {
 export interface RevieweeProgress {
   id: string;
   name: string;
+  role?: 'manager' | 'member';
   excluded: boolean;
   status: MemberWorkloadStatus;
   tasksCount: number;

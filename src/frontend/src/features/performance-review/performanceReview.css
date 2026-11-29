@@ -660,3 +660,282 @@
     width: 100%;
   }
 }
+
+/* ─────────────────────────────────────────────────────────────
+   Screen 2: Create Review Cycle Modal (Original Design)
+   ───────────────────────────────────────────────────────────── */
+.create-cycle-modal .form-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+
+.create-cycle-modal .form-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--muted, #64748b);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  margin: 0;
+}
+
+/* 1. Time Span: Segmented Control */
+.create-cycle-modal .segmented-control {
+  display: flex;
+  width: 100%;
+  gap: 0.25rem;
+  background: var(--clay-subtle, var(--bg-subtle, #f1f5f9));
+  padding: 0.25rem;
+  border-radius: var(--radius-md, 8px);
+  border: 1px solid var(--border, #e2e8f0);
+  box-sizing: border-box;
+}
+
+.create-cycle-modal .seg-btn {
+  flex: 1 1 0;
+  padding: 0.5rem 0.2rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  border: none;
+  background: transparent;
+  color: var(--muted, #64748b);
+  border-radius: var(--radius-sm, 6px);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  text-align: center;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.create-cycle-modal .seg-btn:hover {
+  color: var(--ink, #0f172a);
+}
+
+.create-cycle-modal .seg-btn.active {
+  background: var(--clay-card, #ffffff);
+  color: var(--primary-accent, #2563eb);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+.create-cycle-modal .input-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 1rem;
+}
+
+/* 3. Metric Toggle Group */
+.create-cycle-modal .metric-toggle-group {
+  display: flex;
+  gap: 0.75rem;
+  flex-wrap: wrap;
+  width: 100%;
+}
+
+.create-cycle-modal .metric-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.55rem 0.85rem;
+  border-radius: var(--radius-md, 8px);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: all 0.15s ease;
+  background: var(--clay-subtle, #f8fafc);
+  border: 1.5px solid var(--border, #e2e8f0);
+  color: var(--muted, #475569);
+  user-select: none;
+  position: relative;
+}
+
+.create-cycle-modal .metric-toggle-btn:hover {
+  border-color: var(--primary-accent, #2563eb);
+  background: var(--clay-card, #ffffff);
+}
+
+.create-cycle-modal .metric-toggle-btn.active {
+  background: rgba(37, 99, 235, 0.08);
+  border-color: var(--primary-accent, #2563eb);
+  color: var(--primary-accent, #2563eb);
+  box-shadow: 0 1px 2px rgba(37, 99, 235, 0.08);
+}
+
+.create-cycle-modal .metric-check-icon {
+  width: 16px;
+  height: 16px;
+  border-radius: 4px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--clay-card, #ffffff);
+  border: 1.5px solid var(--border, #cbd5e1);
+  transition: all 0.15s ease;
+  font-size: 0.72rem;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.create-cycle-modal .metric-toggle-btn.active .metric-check-icon {
+  background: var(--primary-accent, #2563eb);
+  border-color: var(--primary-accent, #2563eb);
+  color: #ffffff;
+}
+
+/* 4. Reviewees & Reviewers Table */
+.create-cycle-modal .member-avatar-chip {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.create-cycle-modal .avatar-circle {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: #ffffff;
+  font-size: 0.72rem;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.create-cycle-modal .info-tooltip-trigger {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 17px;
+  height: 17px;
+  border-radius: 50%;
+  background: var(--border, #e2e8f0);
+  color: var(--muted, #64748b);
+  font-size: 0.68rem;
+  font-weight: 700;
+  cursor: help;
+  transition: all 0.15s ease;
+  margin-left: 0.25rem;
+  flex-shrink: 0;
+}
+
+.create-cycle-modal .info-tooltip-trigger.amber {
+  background: #fef3c7;
+  color: #b45309;
+  border: 1px solid #fcd34d;
+}
+
+.create-cycle-modal .info-tooltip-content {
+  visibility: hidden;
+  opacity: 0;
+  position: absolute;
+  bottom: calc(100% + 7px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 230px;
+  max-width: 280px;
+  padding: 0.5rem 0.7rem;
+  background: #0f172a;
+  color: #f8fafc;
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.35;
+  border-radius: var(--radius-sm, 6px);
+  box-shadow: 0 10px 15px -3px rgba(0, 0, 0, 0.2);
+  z-index: 1000;
+  pointer-events: none;
+  transition: opacity 0.2s ease, visibility 0.2s ease;
+  white-space: normal;
+  text-align: left;
+}
+
+.create-cycle-modal .info-tooltip-content::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  transform: translateX(-50%);
+  border-width: 5px;
+  border-style: solid;
+  border-color: #0f172a transparent transparent transparent;
+}
+
+.create-cycle-modal .info-tooltip-trigger:hover .info-tooltip-content {
+  visibility: visible;
+  opacity: 1;
+}
+
+.create-cycle-modal .reviewer-select-wrap {
+  position: relative;
+  display: block;
+  width: 100%;
+}
+
+.create-cycle-modal .reviewer-select-trigger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.38rem 0.65rem;
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: var(--radius-md, 8px);
+  background: var(--clay-card, #ffffff);
+  font-size: 0.8rem;
+  color: var(--ink, #0f172a);
+  cursor: pointer;
+  transition: all 0.15s ease;
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.create-cycle-modal .reviewer-select-trigger:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.create-cycle-modal .reviewer-select-trigger:hover:not(:disabled) {
+  background: var(--clay-subtle, #f8fafc);
+  border-color: var(--muted, #cbd5e1);
+}
+
+.create-cycle-modal .reviewer-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  width: 100%;
+  box-sizing: border-box;
+  background: var(--clay-card, #ffffff);
+  border: 1px solid var(--border, #e2e8f0);
+  border-radius: var(--radius-md, 8px);
+  box-shadow: 0 10px 25px -5px rgba(0, 0, 0, 0.15);
+  padding: 0.5rem;
+  z-index: 500;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.create-cycle-modal .reviewer-option-label {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--radius-sm, 6px);
+  font-size: 0.78rem;
+  color: var(--ink, #0f172a);
+  cursor: pointer;
+  user-select: none;
+  transition: background 0.15s ease;
+}
+
+.create-cycle-modal .reviewer-option-label:hover {
+  background: var(--clay-subtle, #f1f5f9);
+}
+
+.create-cycle-modal .row-excluded {
+  opacity: 0.45;
+  background: var(--clay-subtle, #f8fafc);
+}

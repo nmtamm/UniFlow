@@ -22,6 +22,7 @@ import { MarkdownPreview } from './MarkdownPreview';
 interface ManagerCalibrationProps {
   projectId: number;
   snapshot: CycleTrackingSnapshot;
+  currentUserId?: string;
   onReturnOverview: () => void;
   onSendReminder: (payload: SendCycleReminderPayload) => Promise<void>;
   onUpdateManagerWeight: (userId: string, taskId: number, weight: TaskWeight) => Promise<void>;
@@ -43,6 +44,7 @@ const WEIGHT_OPTIONS: Array<{ key: TaskWeight; label: string }> = [
 export function ManagerCalibration({
   projectId,
   snapshot,
+  currentUserId,
   onReturnOverview,
   onSendReminder,
   onUpdateManagerWeight,
@@ -50,7 +52,10 @@ export function ManagerCalibration({
   onPublishReview,
 }: ManagerCalibrationProps) {
   const { cycle, reviewees } = snapshot;
-  const activeMembers = sortManagerReviewees(reviewees.filter((m) => !m.excluded));
+  const activeMembers = sortManagerReviewees(
+    reviewees.filter((m) => !m.excluded),
+    currentUserId,
+  );
   const [selectedId, setSelectedId] = useState<string>(activeMembers[0]?.id ?? '');
   const [tasksOpen, setTasksOpen] = useState(false);
   const [selfOpen, setSelfOpen] = useState(false);
@@ -68,6 +73,10 @@ export function ManagerCalibration({
   }, [activeMembers, selectedId]);
 
   const selected = activeMembers.find((m) => m.id === selectedId) ?? activeMembers[0];
+  const isSelectedManager = Boolean(
+    selected && (selected.role === 'manager' || selected.id === currentUserId),
+  );
+
   if (!selected) {
     return (
       <div className="pr-scope">
@@ -82,7 +91,7 @@ export function ManagerCalibration({
     );
   }
 
-  const progress = computeCycleProgress(reviewees);
+  const progress = computeCycleProgress(reviewees, currentUserId);
   const calibratedPoints =
     selected.tasks.length > 0
       ? calculateTaskPoints(selected.tasks, 'managerWeight')
@@ -92,7 +101,8 @@ export function ManagerCalibration({
 
   const buildRevieweeTargets = (member: RevieweeProgress): SendCycleReminderPayload['targets'] => {
     const targets: SendCycleReminderPayload['targets'] = [];
-    if (!member.hasSubmittedSelf) {
+    const isMemberManager = member.role === 'manager' || member.id === currentUserId;
+    if (!isMemberManager && !member.hasSubmittedSelf) {
       targets.push({ revieweeId: member.id, reviewerId: member.id, reviewType: 'self' });
     }
     member.peerReports
@@ -222,10 +232,13 @@ export function ManagerCalibration({
             <div className="ws-reviewee-card-grid">
               {activeMembers.map((member) => {
                 const isSelected = member.id === selected.id;
-                const badge = resolveRevieweeStatus(member, cycle);
-                const pending = hasPendingReviews(member);
+                const isMemberManager = Boolean(
+                  member.role === 'manager' || member.id === currentUserId,
+                );
+                const badge = resolveRevieweeStatus(member, cycle, currentUserId);
+                const pending = hasPendingReviews(member, currentUserId);
                 const peersComplete =
-                  member.peersSubmittedCount >= member.peers.length && member.peers.length > 0;
+                  member.peers.length === 0 || member.peersSubmittedCount >= member.peers.length;
 
                 return (
                   <div
@@ -251,11 +264,15 @@ export function ManagerCalibration({
                     </div>
                     <div className="ws-reviewee-meta-row">
                       <div className="ws-status-chips">
-                        <span
-                          className={`ws-status-chip ${member.hasSubmittedSelf ? 'done' : 'pending'}`}
-                        >
-                          {member.hasSubmittedSelf ? 'Self: Submitted' : 'Self: Pending'}
-                        </span>
+                        {isMemberManager ? (
+                          <span className="ws-status-chip done">Manager (Peer Review)</span>
+                        ) : (
+                          <span
+                            className={`ws-status-chip ${member.hasSubmittedSelf ? 'done' : 'pending'}`}
+                          >
+                            {member.hasSubmittedSelf ? 'Self: Submitted' : 'Self: Pending'}
+                          </span>
+                        )}
                         <span className={`ws-status-chip ${peersComplete ? 'done' : 'pending'}`}>
                           Peers: {member.peersSubmittedCount} / {member.peers.length}
                         </span>
@@ -365,32 +382,50 @@ export function ManagerCalibration({
                           <div className="task-mini-header">
                             <span className="task-title">{task.title}</span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                              <Tag tone={task.status === 'On-Time' ? 'green' : 'amber'}>
+                              <Tag
+                                tone={
+                                  task.status === 'On-Time'
+                                    ? 'green'
+                                    : task.status === 'Pending'
+                                      ? 'ghost'
+                                      : 'amber'
+                                }
+                              >
                                 {task.status}
                               </Tag>
-                              <Tag tone="ghost">Self: {task.selfWeight}</Tag>
+                              <Tag tone="ghost">
+                                Self: {task.status === 'Pending' ? '0 pts' : task.selfWeight}
+                              </Tag>
                             </div>
                           </div>
 
-                          <div
-                            className="weight-pills"
-                            onClick={(ev) => ev.stopPropagation()}
-                            role="group"
-                            aria-label="Manager weight calibration"
-                          >
-                            {WEIGHT_OPTIONS.map((opt) => (
-                              <button
-                                key={opt.key}
-                                type="button"
-                                className={`weight-pill ${task.managerWeight === opt.key ? 'selected' : ''}`}
-                                onClick={() =>
-                                  void onUpdateManagerWeight(selected.id, task.id, opt.key)
-                                }
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
+                          {task.status === 'Pending' ? (
+                            <div className="weight-pills">
+                              <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                                Weight: <strong>0 pts</strong> (Pending)
+                              </span>
+                            </div>
+                          ) : (
+                            <div
+                              className="weight-pills"
+                              role="group"
+                              aria-label="Manager weight calibration"
+                            >
+                              {WEIGHT_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  className={`weight-pill ${task.managerWeight === opt.key ? 'selected' : ''}`}
+                                  onClick={(ev) => {
+                                    ev.stopPropagation();
+                                    void onUpdateManagerWeight(selected.id, task.id, opt.key);
+                                  }}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
+                          )}
 
                           {isExpanded && (
                             <div className="task-detail-panel">
@@ -420,60 +455,62 @@ export function ManagerCalibration({
               )}
             </div>
 
-            {/* Accordion 2: Self-Review Report */}
-            <div className="ws-acc-item">
-              <div
-                role="button"
-                tabIndex={0}
-                aria-expanded={selfOpen}
-                className="ws-acc-trigger"
-                onClick={() => setSelfOpen((prev) => !prev)}
-                onKeyDown={(ev) => {
-                  if (ev.key === 'Enter' || ev.key === ' ') {
-                    ev.preventDefault();
-                    setSelfOpen((prev) => !prev);
-                  }
-                }}
-              >
-                <div>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                    <h4 className="ws-acc-title">Self-Review Report</h4>
-                    <Tag tone={selected.hasSubmittedSelf ? 'green' : 'amber'}>
-                      {selected.hasSubmittedSelf ? 'Submitted' : 'Pending'}
-                    </Tag>
+            {/* Accordion 2: Self-Review Report (omitted for Manager) */}
+            {!isSelectedManager && (
+              <div className="ws-acc-item">
+                <div
+                  role="button"
+                  tabIndex={0}
+                  aria-expanded={selfOpen}
+                  className="ws-acc-trigger"
+                  onClick={() => setSelfOpen((prev) => !prev)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault();
+                      setSelfOpen((prev) => !prev);
+                    }
+                  }}
+                >
+                  <div>
+                    <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                      <h4 className="ws-acc-title">Self-Review Report</h4>
+                      <Tag tone={selected.hasSubmittedSelf ? 'green' : 'amber'}>
+                        {selected.hasSubmittedSelf ? 'Submitted' : 'Pending'}
+                      </Tag>
+                    </div>
+                    <p className="pr-card-subtitle">
+                      {selfOpen
+                        ? `Self-review report for ${selected.name}`
+                        : 'Expand to read submitted Markdown self-review or send a reminder'}
+                    </p>
                   </div>
-                  <p className="pr-card-subtitle">
-                    {selfOpen
-                      ? `Self-review report for ${selected.name}`
-                      : 'Expand to read submitted Markdown self-review or send a reminder'}
-                  </p>
+                  <span className="collapse-toggle-pill">{selfOpen ? 'Collapse ▾' : 'Expand ▸'}</span>
                 </div>
-                <span className="collapse-toggle-pill">{selfOpen ? 'Collapse ▾' : 'Expand ▸'}</span>
-              </div>
 
-              {selfOpen && (
-                <div className="ws-acc-body">
-                  {selected.hasSubmittedSelf ? (
-                    <div className="pr-card" style={{ boxShadow: 'none' }}>
-                      <MarkdownPreview text={selected.selfReportMarkdown} framed={false} />
-                    </div>
-                  ) : (
-                    <div className="ws-pending-row">
-                      <span style={{ fontSize: '0.84rem', color: 'var(--amber-ink)' }}>
-                        Self-review has not been submitted yet by <strong>{selected.name}</strong>.
-                      </span>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => void handleRemindSingle(selected.id, selected.id, 'self')}
-                      >
-                        Remind Self-Review
-                      </Button>
-                    </div>
-                  )}
-                </div>
-              )}
-            </div>
+                {selfOpen && (
+                  <div className="ws-acc-body">
+                    {selected.hasSubmittedSelf ? (
+                      <div className="pr-card" style={{ boxShadow: 'none' }}>
+                        <MarkdownPreview text={selected.selfReportMarkdown} framed={false} />
+                      </div>
+                    ) : (
+                      <div className="ws-pending-row">
+                        <span style={{ fontSize: '0.84rem', color: 'var(--amber-ink)' }}>
+                          Self-review has not been submitted yet by <strong>{selected.name}</strong>.
+                        </span>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => void handleRemindSingle(selected.id, selected.id, 'self')}
+                        >
+                          Remind Self-Review
+                        </Button>
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* Accordion 3: Peer Review Reports */}
             <div className="ws-acc-item">

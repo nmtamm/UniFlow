@@ -25,7 +25,8 @@ if (import.meta.env.MODE === 'prototype') {
 ) {
   const state = useSessionStore.getState();
   if (!state.session && !/^#\/(login|register|logged-out)/.test(window.location.hash)) {
-    state.signIn({ member: members[0], role: 'manager' });
+    const member = members[0];
+    state.signIn({ member, role: 'manager', token: demoToken(member.id) });
   }
 }
 

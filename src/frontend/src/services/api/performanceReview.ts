@@ -137,10 +137,13 @@ export async function exportFinalPerformanceReport(
   format: FinalReportExportFormat,
 ): Promise<Blob> {
   const { headers } = sessionConfig();
-  const response = await fetch(
-    `${apiRoot}/projects/${projectId}/performance-cycles/${cycleId}/reviewees/${userId}/export?format=${format}`,
-    { headers },
-  );
+  const endpoint = `${cycleBase(projectId)}/${cycleId}/reviewees/${userId}/export?format=${format}`;
+  const baseUrl = import.meta.env.VITE_API_BASE_URL || '';
+  const url =
+    endpoint.startsWith('/api/') && baseUrl
+      ? `${apiRoot}${endpoint.slice(4)}`
+      : endpoint;
+  const response = await fetch(url, { headers });
   if (!response.ok) {
     throw new Error(`Export failed with HTTP ${response.status}`);
   }

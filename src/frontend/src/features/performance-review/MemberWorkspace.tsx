@@ -43,7 +43,7 @@ export function MemberWorkspace({
   const { cycle, memberAssignments } = snapshot;
   const sortedTargets = sortMemberWorkspaceTargets(memberAssignments);
   const [selectedId, setSelectedId] = useState<string>(sortedTargets[0]?.id ?? '');
-  const [tasksOpen, setTasksOpen] = useState(false);
+  const [tasksOpen, setTasksOpen] = useState(true);
   const [expandedTasks, setExpandedTasks] = useState<Record<number, boolean>>({});
   const [editorMode, setEditorMode] = useState<ReviewEditorMode>('write');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
@@ -297,7 +297,15 @@ export function MemberWorkspace({
                           <div className="task-mini-header">
                             <span className="task-title">{task.title}</span>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
-                              <Tag tone={task.status === 'On-Time' ? 'green' : 'amber'}>
+                              <Tag
+                                tone={
+                                  task.status === 'On-Time'
+                                    ? 'green'
+                                    : task.status === 'Pending'
+                                      ? 'ghost'
+                                      : 'amber'
+                                }
+                              >
                                 {task.status}
                               </Tag>
                               <span className="collapse-toggle-pill">
@@ -306,27 +314,34 @@ export function MemberWorkspace({
                             </div>
                           </div>
 
-                          {activeTarget.isSelf && (
-                            <div
-                              className="weight-pills"
-                              onClick={(ev) => ev.stopPropagation()}
-                              role="group"
-                              aria-label="Self scope weight"
-                            >
-                              {WEIGHT_OPTIONS.map((opt) => (
-                                <button
-                                  key={opt.key}
-                                  type="button"
-                                  className={`weight-pill ${task.selfWeight === opt.key ? 'selected' : ''}`}
-                                  onClick={() =>
-                                    void onUpdateSelfWeight(activeTarget.id, task.id, opt.key)
-                                  }
-                                >
-                                  {opt.label}
-                                </button>
-                              ))}
-                            </div>
-                          )}
+                          {activeTarget.isSelf &&
+                            (task.status === 'Pending' ? (
+                              <div className="weight-pills">
+                                <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
+                                  Weight: <strong>0 pts</strong> (Pending)
+                                </span>
+                              </div>
+                            ) : (
+                              <div
+                                className="weight-pills"
+                                role="group"
+                                aria-label="Self scope weight"
+                              >
+                                {WEIGHT_OPTIONS.map((opt) => (
+                                  <button
+                                    key={opt.key}
+                                    type="button"
+                                    className={`weight-pill ${task.selfWeight === opt.key ? 'selected' : ''}`}
+                                    onClick={(ev) => {
+                                      ev.stopPropagation();
+                                      void onUpdateSelfWeight(activeTarget.id, task.id, opt.key);
+                                    }}
+                                  >
+                                    {opt.label}
+                                  </button>
+                                ))}
+                              </div>
+                            ))}
 
                           {isExpanded && (
                             <div className="task-detail-panel">

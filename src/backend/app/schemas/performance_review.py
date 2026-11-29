@@ -97,7 +97,7 @@ class ReviewCycleResponse(BaseModel):
 class ReviewEvidenceTaskResponse(BaseModel):
     id: int
     title: str
-    status: Literal["On-Time", "Late"]
+    status: Literal["On-Time", "Late", "Pending"]
     selfWeight: TaskWeight
     managerWeight: TaskWeight
     deadline: str

@@ -33,7 +33,10 @@ export function calculateTaskPoints(
   tasks: ReviewEvidenceTask[],
   field: 'selfWeight' | 'managerWeight',
 ): number {
-  return tasks.reduce((sum, task) => sum + WEIGHT_POINTS[task[field]], 0);
+  return tasks.reduce(
+    (sum, task) => sum + (task.status === 'Pending' ? 0 : WEIGHT_POINTS[task[field]]),
+    0,
+  );
 }
 
 /**
@@ -44,18 +47,26 @@ export function isCycleOverdue(cycle: ReviewCycle): boolean {
   return cycle.status === 'manager_reviewing' && Boolean(cycle.hasPending);
 }
 
-export function hasPendingReviews(member: RevieweeProgress): boolean {
+export function isManagerMember(member: RevieweeProgress, currentUserId?: string): boolean {
+  return member.role === 'manager' || (Boolean(currentUserId) && member.id === currentUserId);
+}
+
+export function hasPendingReviews(member: RevieweeProgress, currentUserId?: string): boolean {
+  if (isManagerMember(member, currentUserId)) {
+    return member.peersSubmittedCount < member.peers.length;
+  }
   return !member.hasSubmittedSelf || member.peersSubmittedCount < member.peers.length;
 }
 
 export function resolveRevieweeStatus(
   member: RevieweeProgress,
   cycle: ReviewCycle,
+  currentUserId?: string,
 ): { label: RevieweeTrackingBadge; tone: 'green' | 'klein' | 'amber' | 'ghost' } {
   if (member.isCalibrated) {
     return { label: 'Published', tone: 'green' };
   }
-  if (!hasPendingReviews(member)) {
+  if (!hasPendingReviews(member, currentUserId)) {
     return { label: 'Ready', tone: 'klein' };
   }
   if (isCycleOverdue(cycle)) {
@@ -75,10 +86,13 @@ export function sortMemberWorkspaceTargets<T extends { submitted: boolean }>(tar
  * Option 1 sort for Manager Tracking & Calibration:
  * Rank 0: Pending/In Progress/Overdue -> Rank 1: Ready -> Rank 2: Published.
  */
-export function sortManagerReviewees(members: RevieweeProgress[]): RevieweeProgress[] {
+export function sortManagerReviewees(
+  members: RevieweeProgress[],
+  currentUserId?: string,
+): RevieweeProgress[] {
   const rank = (m: RevieweeProgress): number => {
     if (m.isCalibrated) return 2;
-    return hasPendingReviews(m) ? 0 : 1;
+    return hasPendingReviews(m, currentUserId) ? 0 : 1;
   };
   return [...members].sort((a, b) => rank(a) - rank(b));
 }
@@ -100,10 +114,16 @@ export interface CycleProgressSummary {
   overallPct: number;
 }
 
-export function computeCycleProgress(members: RevieweeProgress[]): CycleProgressSummary {
+export function computeCycleProgress(
+  members: RevieweeProgress[],
+  currentUserId?: string,
+): CycleProgressSummary {
   const active = members.filter((m) => !m.excluded);
   const totalTracked = active.length;
-  const selfDoneCount = active.filter((m) => m.hasSubmittedSelf).length;
+  const selfExpectedTotal = active.filter((m) => !isManagerMember(m, currentUserId)).length;
+  const selfDoneCount = active.filter(
+    (m) => !isManagerMember(m, currentUserId) && m.hasSubmittedSelf,
+  ).length;
   let peerExpectedTotal = 0;
   let peerSubmittedTotal = 0;
   let readyCount = 0;
@@ -114,14 +134,19 @@ export function computeCycleProgress(members: RevieweeProgress[]): CycleProgress
     const pDone = m.peersSubmittedCount;
     peerExpectedTotal += pTotal;
     peerSubmittedTotal += pDone;
-    if (m.hasSubmittedSelf && pDone >= pTotal && pTotal > 0) {
+    const isReady = isManagerMember(m, currentUserId)
+      ? pTotal === 0
+        ? true
+        : pDone >= pTotal
+      : m.hasSubmittedSelf && pDone >= pTotal && pTotal > 0;
+    if (isReady) {
       readyCount += 1;
     } else {
       pendingRevieweesCount += 1;
     }
   }
 
-  const totalReq = totalTracked + peerExpectedTotal;
+  const totalReq = selfExpectedTotal + peerExpectedTotal;
   const totalDone = selfDoneCount + peerSubmittedTotal;
   const overallPct = totalReq > 0 ? Math.round((totalDone / totalReq) * 100) : 0;
 
