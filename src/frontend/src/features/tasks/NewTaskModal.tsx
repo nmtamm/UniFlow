@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button, Icon, Select, Tag } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
+import { useModalsStore } from '@/stores/modalsStore';
 import { deadlineWithOffset } from '@/services/api/inbox';
 import { isTaskConflict, sprintManagementEnabled } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
@@ -193,6 +194,9 @@ export function NewTaskModal({
           'success',
         );
 
+        if (isReworkMode && reworkFrom) {
+          useModalsStore.getState().clearReworkReview(reworkFrom.id);
+        }
         await refresh(projectId);
         onClose();
       } catch (err) {

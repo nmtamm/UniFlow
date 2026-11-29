@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { TaskFeedbackSection, useTaskDetail } from '@/features/notifications';
 import { Modal } from '@/components/modals';
 import { Avatar, Button, Icon, Segmented, Tag } from '@/components/ui';
+import { useModalsStore } from '@/stores/modalsStore';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatLong, today } from '@/utils/date';
@@ -89,9 +90,14 @@ export function TaskDetailModal({
   const canEvaluatePersonal = isInReview && task.isPersonal && canApproveInReview;
   const moveActionsInEvalCard = canEvaluateOfficial || canEvaluatePersonal;
 
+  const savedReworkReview = useModalsStore((s) => s.reworkReviews[task.id]);
+  const setReworkReview = useModalsStore((s) => s.setReworkReview);
+
   const [evalExpanded, setEvalExpanded] = useState(true);
-  const [decision, setDecision] = useState<'accept' | 'rework'>('accept');
-  const [reviewText, setReviewText] = useState('');
+  const [decision, setDecision] = useState<'accept' | 'rework'>(
+    savedReworkReview ? 'rework' : 'accept',
+  );
+  const [reviewText, setReviewText] = useState(savedReworkReview ?? '');
   const [submittingEval, setSubmittingEval] = useState(false);
 
   const canSubmitEval =
@@ -99,9 +105,8 @@ export function TaskDetailModal({
     !submittingEval &&
     (canEvaluatePersonal
       ? canApproveInReview
-      : decision === 'accept'
-        ? reviewText.trim().length > 0 && canApproveInReview
-        : canReworkInReview);
+      : reviewText.trim().length > 0 &&
+        (decision === 'accept' ? canApproveInReview : canReworkInReview));
 
   const handleEvaluationSubmit = async () => {
     if (!canSubmitEval) return;
@@ -116,6 +121,7 @@ export function TaskDetailModal({
       return;
     }
     if (decision === 'rework') {
+      setReworkReview(task.id, reviewText.trim());
       onRework(task);
       return;
     }
@@ -316,42 +322,34 @@ export function TaskDetailModal({
                         />
                       </div>
 
-                      {decision === 'accept' ? (
-                        <label className="flex flex-col gap-1.5">
-                          <span className="text-[13px] font-semibold text-ink">Your review:</span>
-                          <textarea
-                            rows={3}
-                            required
-                            value={reviewText}
-                            onChange={(e) => setReviewText(e.target.value)}
-                            placeholder="Write your review before approving..."
-                            aria-label="Your review"
-                            style={{
-                              width: '100%',
-                              boxSizing: 'border-box',
-                              padding: '10px 12px',
-                              borderRadius: 'var(--radius-md)',
-                              border: '1px solid var(--border)',
-                              background: 'var(--clay-card)',
-                              color: 'var(--ink)',
-                              fontFamily: 'inherit',
-                              fontSize: 13.5,
-                              lineHeight: 1.5,
-                              resize: 'vertical',
-                            }}
-                          />
-                        </label>
-                      ) : (
-                        <div className="flex items-start gap-2 rounded-lg border border-border/70 bg-surface2/60 px-3 py-2 text-[12px] leading-relaxed text-ink-secondary">
-                          <Icon
-                            name="info"
-                            size={14}
-                            className="mt-0.5 shrink-0 text-muted"
-                            aria-hidden="true"
-                          />
-                          <span>Opens the Create a rework task form linked to this task.</span>
-                        </div>
-                      )}
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[13px] font-semibold text-ink">Your review:</span>
+                        <textarea
+                          rows={3}
+                          required
+                          value={reviewText}
+                          onChange={(e) => setReviewText(e.target.value)}
+                          placeholder={
+                            decision === 'accept'
+                              ? 'Write your review before approving...'
+                              : 'Write your review before requesting rework...'
+                          }
+                          aria-label="Your review"
+                          style={{
+                            width: '100%',
+                            boxSizing: 'border-box',
+                            padding: '10px 12px',
+                            borderRadius: 'var(--radius-md)',
+                            border: '1px solid var(--border)',
+                            background: 'var(--clay-card)',
+                            color: 'var(--ink)',
+                            fontFamily: 'inherit',
+                            fontSize: 13.5,
+                            lineHeight: 1.5,
+                            resize: 'vertical',
+                          }}
+                        />
+                      </label>
 
                       <div className="mt-1 flex justify-center">
                         <Button

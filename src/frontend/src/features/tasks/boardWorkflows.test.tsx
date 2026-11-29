@@ -56,9 +56,13 @@ describe('Request rework', () => {
       );
       await user.click(detail.getByRole('button', { name: 'Rework' }));
       expect(
-        detail.getByText('Opens the Create a rework task form linked to this task.'),
-      ).toBeVisible();
-      await user.click(detail.getByRole('button', { name: 'Submit request' }));
+        detail.queryByText('Opens the Create a rework task form linked to this task.'),
+      ).not.toBeInTheDocument();
+      const submitRequest = detail.getByRole('button', { name: 'Submit request' });
+      expect(submitRequest).toBeDisabled();
+      await user.type(detail.getByRole('textbox', { name: 'Your review' }), 'Needs mobile layout.');
+      expect(submitRequest).toBeEnabled();
+      await user.click(submitRequest);
 
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
       const form = modal('Create a rework task');
@@ -158,6 +162,7 @@ describe('Request rework', () => {
     );
     const detail = modal('Review prototype');
     await user.click(detail.getByRole('button', { name: 'Rework' }));
+    await user.type(detail.getByRole('textbox', { name: 'Your review' }), 'Please fix spacing.');
     await user.click(detail.getByRole('button', { name: 'Submit request' }));
 
     const form = modal('Create a rework task');
@@ -186,6 +191,33 @@ describe('Request rework', () => {
       }),
       expect.objectContaining(auth),
     );
+  });
+
+  it('saves the manager review on Submit request and pre-fills it if rework creation is cancelled', async () => {
+    const user = userEvent.setup();
+    renderBoard({ legacyTaskApi: true });
+    await user.click(
+      within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
+    );
+    const detail = modal('Review prototype');
+    await user.click(detail.getByRole('button', { name: 'Rework' }));
+    await user.type(
+      detail.getByRole('textbox', { name: 'Your review' }),
+      'Align cards on tablet.',
+    );
+    await user.click(detail.getByRole('button', { name: 'Submit request' }));
+
+    const form = modal('Create a rework task');
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+
+    await user.click(
+      within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
+    );
+    const reopened = modal('Review prototype');
+    expect(reopened.getByRole('textbox', { name: 'Your review' })).toHaveValue(
+      'Align cards on tablet.',
+    );
+    expect(reopened.getByRole('button', { name: 'Submit request' })).toBeEnabled();
   });
 });
 
