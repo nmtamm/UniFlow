@@ -10,6 +10,11 @@ from .summary_provider import SummaryGenerator, SummaryMessageSource
 from .summary_repository import SummaryError, SummaryRepository, utc
 
 
+# In-memory stores for background jobs and project settings across requests
+_job_status: dict[int, dict] = {}
+_project_settings: dict[int, dict] = {}
+
+
 class SummaryService:
     def __init__(self, repository=None, source: Optional[SummaryMessageSource] = None,
                  llm: Optional[SummaryGenerator] = None, clock=None):
@@ -34,6 +39,90 @@ class SummaryService:
     def get_checkpoints(self, project_id: int):
         with self.repository.connection() as conn:
             return self.repository.get_checkpoints(conn, project_id)
+
+    def get_status(self, project_id: int):
+        with self.repository.connection() as conn:
+            self.repository.get_project(conn, project_id)
+        return _job_status.get(
+            project_id,
+            {
+                "project_id": project_id,
+                "status": "idle",
+                "reason": None,
+                "latest_checkpoint_id": None,
+                "message": None,
+                "updated_at": datetime.now(timezone.utc),
+            },
+        )
+
+    def get_settings(self, project_id: int):
+        with self.repository.connection() as conn:
+            self.repository.get_project(conn, project_id)
+        return _project_settings.get(
+            project_id,
+            {
+                "project_id": project_id,
+                "auto_summary_enabled": False,
+                "min_time_minutes": 30,
+                "min_messages": 10,
+            },
+        )
+
+    def update_settings(self, project_id: int, settings: dict):
+        with self.repository.connection() as conn:
+            self.repository.get_project(conn, project_id)
+        data = {
+            "project_id": project_id,
+            "auto_summary_enabled": bool(settings.get("auto_summary_enabled", False)),
+            "min_time_minutes": max(0, int(settings.get("min_time_minutes", 30))),
+            "min_messages": max(1, int(settings.get("min_messages", 10))),
+        }
+        _project_settings[project_id] = data
+        return data
+
+    def run_background_summarize(self, project_id: int, request):
+        now = datetime.now(timezone.utc)
+        _job_status[project_id] = {
+            "project_id": project_id,
+            "status": "processing",
+            "reason": None,
+            "latest_checkpoint_id": None,
+            "message": "AI is summarizing conversations in background...",
+            "updated_at": now,
+        }
+        try:
+            res = self.summarize(project_id, request)
+            latest_id = None
+            try:
+                checkpoints = self.get_checkpoints(project_id)
+                if checkpoints:
+                    latest_id = checkpoints[-1]["id"]
+            except Exception:
+                pass
+
+            msg = "Conversation is up to date."
+            if res.reason == "generated":
+                msg = f"Summary updated with {res.new_messages_count} new messages."
+            elif res.reason == "insufficient_messages":
+                msg = f"Only {res.new_messages_count} new messages, below threshold."
+
+            _job_status[project_id] = {
+                "project_id": project_id,
+                "status": "completed",
+                "reason": res.reason,
+                "latest_checkpoint_id": latest_id,
+                "message": msg,
+                "updated_at": datetime.now(timezone.utc),
+            }
+        except Exception as exc:
+            _job_status[project_id] = {
+                "project_id": project_id,
+                "status": "failed",
+                "reason": "error",
+                "latest_checkpoint_id": None,
+                "message": str(exc),
+                "updated_at": datetime.now(timezone.utc),
+            }
 
     def summarize(self, project_id, request):
         with self.repository.connection() as conn:

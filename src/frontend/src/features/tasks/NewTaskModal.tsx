@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import axios from 'axios';
 import { Modal } from '@/components/modals';
 import { Button, Icon, Select, Tag } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
@@ -70,9 +71,13 @@ export function NewTaskModal({
   );
   const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? 0);
   const [parentId, setParentId] = useState(reworkFrom?.id ?? 0);
-  const [dueDate, setDueDate] = useState(
-    reworkFrom?.dueDate ? reworkFrom.dueDate.slice(0, 10) : today(),
-  );
+  const [dueDate, setDueDate] = useState(() => {
+    if (reworkFrom?.dueDate) {
+      const parentDate = reworkFrom.dueDate.slice(0, 10);
+      return parentDate >= today() ? parentDate : today();
+    }
+    return today();
+  });
   const [resources, setResources] = useState<string[]>([]);
   const [link, setLink] = useState('');
   const [invalidLink, setInvalidLink] = useState('');
@@ -102,11 +107,14 @@ export function NewTaskModal({
     if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
+  const isDateInvalid = Boolean(dueDate && dueDate < today());
+
   const canSubmit = Boolean(
     title.trim() &&
     (!isReworkMode || description.trim()) &&
     target &&
     dueDate &&
+    !isDateInvalid &&
     (personal
       ? true
       : target.members.some(({ id }) => id === assigneeId)),
@@ -201,6 +209,15 @@ export function NewTaskModal({
         onClose();
       } catch (err) {
         if (isTaskConflict(err)) await refresh(projectId);
+        const detail = axios.isAxiosError(err) ? String(err.response?.data?.detail ?? '') : '';
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          detail.includes('CK_Task_DueDate') ||
+          detail.includes('due_date') ||
+          msg.includes('CK_Task_DueDate')
+        ) {
+          throw new Error('Due date has to be larger than assigned date.');
+        }
         throw err;
       }
     });
@@ -531,10 +548,17 @@ export function NewTaskModal({
               <input
                 type="date"
                 required={!personal}
-                min={isReworkMode ? undefined : today()}
+                min={today()}
                 value={dueDate}
                 onChange={(event) => setDueDate(event.target.value)}
+                aria-invalid={isDateInvalid ? true : undefined}
+                aria-describedby={isDateInvalid ? `${formId}-date-error` : undefined}
               />
+              {isDateInvalid && (
+                <p id={`${formId}-date-error`} className="form-error" role="alert" style={{ marginTop: 4, fontSize: '11.5px' }}>
+                  Due date has to be larger than assigned date.
+                </p>
+              )}
             </label>
           </div>
 

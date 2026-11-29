@@ -6,7 +6,14 @@ import { useToast } from '@/hooks/useToast';
 import { api, queryKeys } from '@/services/api';
 import { summaryApiEnabled, summaryFailure } from '@/services/api/summary';
 import { setSummaryScript } from '@/services/api/summary.mock';
-import type { Project, SummaryCheckpointItem, SummaryFailure, SummaryReason, SummarySettings } from '@/types';
+import type {
+  Project,
+  SummaryCheckpointItem,
+  SummaryFailure,
+  SummaryProjectSettings,
+  SummaryReason,
+  SummarySettings,
+} from '@/types';
 import { formatCheckpoint } from './logic';
 import type { ScenarioScript } from './summaryScenarios';
 
@@ -37,6 +44,7 @@ export interface SummaryScreen {
   retrySeconds: number;
 
   settings: SummarySettings | undefined;
+  projectSettings?: SummaryProjectSettings;
   summarize: () => void;
 
   /** Historical checkpoints for carousel navigation. */
@@ -97,10 +105,32 @@ export function useSummaryScreen(): SummaryScreen {
   const projectId = Number(project?.id);
   const enabled = Number.isFinite(projectId) && projectId > 0;
 
-  const { data: settings } = useQuery({
+  const { data: projectSettings } = useQuery({
     queryKey: queryKeys.summarySettings(projectId),
-    queryFn: () => api.extraction.getSummarySettings(project!.id),
-    enabled: project !== null,
+    queryFn: () => api.summary.getSummarySettings(projectId),
+    enabled,
+  });
+
+  const { data: legacySettings } = useQuery({
+    queryKey: ['extraction', 'legacy-summary-settings', projectId],
+    queryFn: () => api.extraction.getSummarySettings(projectId),
+    enabled,
+  });
+
+  const settings: SummarySettings | undefined = projectSettings
+    ? {
+        cooldownMinutes: projectSettings.minTimeMinutes,
+        minNewMessages: projectSettings.minMessages,
+      }
+    : legacySettings;
+
+  const [isPollingJob, setIsPollingJob] = useState(false);
+  const statusKey = queryKeys.summaryStatus(projectId);
+  const { data: jobStatus } = useQuery({
+    queryKey: statusKey,
+    queryFn: () => api.summary.getSummaryStatus(projectId),
+    enabled: enabled && isPollingJob,
+    refetchInterval: isPollingJob ? 1500 : false,
   });
 
   const summaryKey = queryKeys.projectSummary(projectId);
@@ -108,7 +138,6 @@ export function useSummaryScreen(): SummaryScreen {
     queryKey: summaryKey,
     queryFn: () => api.summary.getProjectSummary(projectId),
     enabled,
-    // The stored summary only changes when someone runs a summary, which we write back by hand.
     staleTime: 60_000,
     retry: false,
   });
@@ -121,6 +150,30 @@ export function useSummaryScreen(): SummaryScreen {
     staleTime: 60_000,
     retry: false,
   });
+
+  useEffect(() => {
+    if (!isPollingJob || !jobStatus) return;
+    if (jobStatus.status === 'completed') {
+      setIsPollingJob(false);
+      queryClient.invalidateQueries({ queryKey: checkpointsKey });
+      queryClient.invalidateQueries({ queryKey: summaryKey });
+      setSelectedCheckpointId(null);
+      showToast(jobStatus.message || 'Summary updated successfully.', 'success');
+    } else if (jobStatus.status === 'failed') {
+      setIsPollingJob(false);
+      showToast(jobStatus.message || 'AI Summarization failed.', 'warn');
+    }
+  }, [isPollingJob, jobStatus, checkpointsKey, summaryKey, queryClient, showToast]);
+
+  // Periodic crawl when auto-summary is enabled
+  useEffect(() => {
+    if (!enabled || !projectSettings?.autoSummaryEnabled) return;
+    const interval = setInterval(() => {
+      queryClient.invalidateQueries({ queryKey: checkpointsKey });
+      queryClient.invalidateQueries({ queryKey: summaryKey });
+    }, 30_000);
+    return () => clearInterval(interval);
+  }, [enabled, projectSettings?.autoSummaryEnabled, checkpointsKey, summaryKey, queryClient]);
 
   // Keep selectedCheckpointId pointing to the latest checkpoint when not explicitly chosen
   useEffect(() => {
@@ -138,29 +191,12 @@ export function useSummaryScreen(): SummaryScreen {
   }, [checkpoints, selectedCheckpointId]);
 
   const summarizeMutation = useMutation({
-    mutationFn: () => api.summary.summarizeProject(projectId),
-    onSuccess: (result) => {
+    mutationFn: () => api.summary.triggerSummarize(projectId),
+    onSuccess: () => {
       setFailure(null);
-      queryClient.setQueryData(summaryKey, result);
-      queryClient.invalidateQueries({ queryKey: checkpointsKey });
-      setSelectedCheckpointId(null);
-      if (result.reason === 'generated') {
-        const count = result.newMessagesCount;
-        showToast(
-          `Summary updated with ${count} new ${count === 1 ? 'message' : 'messages'}.`,
-          'success',
-        );
-      } else if (result.reason === 'insufficient_messages') {
-        // UC 2.5 alternative 1: the server kept the previous summary on purpose.
-        showToast(
-          `Only ${result.newMessagesCount} new messages so far, which is below the server's threshold.`,
-          'info',
-        );
-      } else {
-        showToast('Conversation is up to date since the latest checkpoint.', 'info');
-      }
+      setIsPollingJob(true);
+      showToast('AI is summarizing conversation in background...', 'info');
     },
-    // UC 2.5 alternative 2: surface the failure but keep the stored summary on screen.
     onError: (error) => {
       const next = summaryFailure(error);
       setFailure(next);
@@ -220,11 +256,12 @@ export function useSummaryScreen(): SummaryScreen {
     hasNew: (summary?.newMessagesCount ?? 0) > 0,
     hasSummary: Boolean(markdown?.trim()),
     isLoading: enabled && (isPending || (checkpoints.length === 0 && isCheckpointsLoading)),
-    isSummarizing: summarizeMutation.isPending,
+    isSummarizing: summarizeMutation.isPending || isPollingJob,
     reason: summary?.reason ?? null,
     failure,
     retrySeconds,
     settings,
+    projectSettings,
     summarize,
     checkpoints,
     selectedCheckpointId,

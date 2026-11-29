@@ -29,3 +29,25 @@ class SummaryCheckpointResponse(BaseModel):
     checkpoint: datetime
     summary: str
     is_latest: bool = False
+
+
+class SummaryStatusResponse(BaseModel):
+    project_id: int
+    status: Literal["idle", "processing", "completed", "failed"]
+    reason: Optional[str] = None
+    latest_checkpoint_id: Optional[int] = None
+    message: Optional[str] = None
+    updated_at: Optional[datetime] = None
+
+
+class SummaryAsyncTriggerResponse(BaseModel):
+    status: Literal["processing", "queued"] = "processing"
+    message: str = "Summarization task scheduled in background."
+    project_id: int
+
+
+class SummarySettingsSchema(BaseModel):
+    project_id: int
+    auto_summary_enabled: bool = False
+    min_time_minutes: int = 30
+    min_messages: int = 10

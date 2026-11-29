@@ -5,17 +5,31 @@ import type {
   SummaryDepth,
   SummaryFailure,
   SummaryFailureKind,
+  SummaryProjectSettings,
+  SummaryStatus,
 } from '@/types';
 
 import { apiRoot as API_URL, sessionConfig } from './client';
 import {
   toProjectSummary,
   toSummaryCheckpointItem,
+  toSummaryProjectSettings,
+  toSummaryStatus,
   type SummarizeInput,
   type SummaryCheckpointResponse,
   type SummaryResponse,
+  type SummarySettingsResponse,
+  type SummaryStatusResponse,
 } from './dto/summary.dto';
-import { mockGetCheckpoints, mockGetSummary, mockSummarize } from './summary.mock';
+import {
+  mockGetCheckpoints,
+  mockGetSummary,
+  mockGetSummarySettings,
+  mockGetSummaryStatus,
+  mockSummarize,
+  mockTriggerSummarize,
+  mockUpdateSummarySettings,
+} from './summary.mock';
 
 export type * from './dto/summary.dto';
 
@@ -90,6 +104,75 @@ export async function summarizeProject(
     sessionConfig(),
   );
   return toProjectSummary(data);
+}
+
+/**
+ * Triggers background asynchronous summarization without waiting for LLM completion.
+ * Returns HTTP 202 Accepted.
+ */
+export async function triggerSummarize(
+  projectId: number,
+  depth?: SummaryDepth,
+): Promise<{ status: string; projectId: number }> {
+  if (!summaryApiEnabled()) {
+    const res = await mockTriggerSummarize(projectId);
+    return { status: res.status, projectId: res.project_id };
+  }
+  const body: SummarizeInput | undefined = depth ? { depth } : undefined;
+  const { data } = await axios.post<{ status: string; project_id: number }>(
+    `${API_URL}/projects/${projectId}/summarize?async_mode=true`,
+    body,
+    sessionConfig(),
+  );
+  return { status: data.status, projectId: data.project_id };
+}
+
+/**
+ * Checks the status of the background summarization job.
+ */
+export async function getSummaryStatus(projectId: number): Promise<SummaryStatus> {
+  if (!summaryApiEnabled()) return toSummaryStatus(await mockGetSummaryStatus(projectId));
+  const { data } = await axios.get<SummaryStatusResponse>(
+    `${API_URL}/projects/${projectId}/summary/status`,
+    sessionConfig(),
+  );
+  return toSummaryStatus(data);
+}
+
+/**
+ * Gets project AI summary configuration (Auto-summary switch, min interval, min messages).
+ */
+export async function getSummarySettings(projectId: number): Promise<SummaryProjectSettings> {
+  if (!summaryApiEnabled()) return toSummaryProjectSettings(await mockGetSummarySettings(projectId));
+  const { data } = await axios.get<SummarySettingsResponse>(
+    `${API_URL}/projects/${projectId}/summary/settings`,
+    sessionConfig(),
+  );
+  return toSummaryProjectSettings(data);
+}
+
+/**
+ * Updates project AI summary configuration.
+ */
+export async function updateSummarySettings(
+  projectId: number,
+  settings: Partial<SummaryProjectSettings>,
+): Promise<SummaryProjectSettings> {
+  if (!summaryApiEnabled()) {
+    return toSummaryProjectSettings(await mockUpdateSummarySettings(projectId, settings));
+  }
+  const payload = {
+    project_id: projectId,
+    auto_summary_enabled: Boolean(settings.autoSummaryEnabled),
+    min_time_minutes: settings.minTimeMinutes ?? 30,
+    min_messages: settings.minMessages ?? 10,
+  };
+  const { data } = await axios.put<SummarySettingsResponse>(
+    `${API_URL}/projects/${projectId}/summary/settings`,
+    payload,
+    sessionConfig(),
+  );
+  return toSummaryProjectSettings(data);
 }
 
 const FAILURE_BY_STATUS: Record<number, { kind: SummaryFailureKind; message: string }> = {
