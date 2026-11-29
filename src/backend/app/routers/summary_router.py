@@ -4,6 +4,7 @@ from typing import Annotated, Optional
 from fastapi import APIRouter, Depends, HTTPException, Path
 
 from ..schemas.summary import SummaryRequest, SummaryResponse
+from ..services.summary_adapters import GeminiSummaryGenerator, PlatformSummaryMessageSource
 from ..services.summary_repository import SummaryError
 from ..services.summary_services import SummaryService
 
@@ -13,7 +14,10 @@ router = APIRouter(prefix="/projects", tags=["AI Summary"])
 
 
 def get_summary_service():
-    return SummaryService()
+    return SummaryService(
+        source=PlatformSummaryMessageSource(),
+        llm=GeminiSummaryGenerator(),
+    )
 
 
 def execute(operation):
