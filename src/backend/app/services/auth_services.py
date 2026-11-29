@@ -139,12 +139,12 @@ class AuthService:
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT [id], [user_name], [password], [fullname] FROM [User] WHERE [user_name] = ?",
+                "SELECT [id], [user_name], [password], [fullname] FROM [User] WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CS_AS = ?",
                 cleaned_username,
             )
             user_row = cursor.fetchone()
 
-            if not user_row:
+            if not user_row or user_row.user_name != cleaned_username:
                 raise AuthError(401, "Account does not exist.")
             if not verify_password(cleaned_password, user_row.password):
                 raise AuthError(401, "Incorrect password.")
@@ -265,25 +265,28 @@ class AuthService:
         cleaned_username = data.username.strip()
         cleaned_new_password = data.new_password.strip()
 
-        if len(cleaned_new_password) < 8:
-            raise AuthError(400, "New password must be at least 8 characters long.")
-
         conn = self.get_connection()
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT [id] FROM [User] WHERE [user_name] = ?", cleaned_username
+                "SELECT [id], [password], [user_name] FROM [User] WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CS_AS = ?",
+                cleaned_username,
             )
-            if not cursor.fetchone():
+            user_row = cursor.fetchone()
+            if not user_row or user_row[2] != cleaned_username:
                 raise AuthError(404, "Account not found.")
+            if verify_password(cleaned_new_password, user_row[1]):
+                raise AuthError(400, "New password must be different from current password.")
+            if len(cleaned_new_password) < 8:
+                raise AuthError(400, "New password must be at least 8 characters long.")
 
             # Băm mật khẩu mới bằng bcrypt trước khi lưu
             hashed_new_pw = hash_password(cleaned_new_password)
 
             cursor.execute(
-                "UPDATE [User] SET [password] = ? WHERE [user_name] = ?",
+                "UPDATE [User] SET [password] = ? WHERE [id] = ?",
                 hashed_new_pw,
-                cleaned_username,
+                user_row[0],
             )
             conn.commit()
 
@@ -304,9 +307,11 @@ class AuthService:
         try:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT id FROM [User] WHERE user_name = ?", cleaned_username
+                "SELECT id, user_name FROM [User] WHERE user_name COLLATE SQL_Latin1_General_CP1_CS_AS = ?",
+                cleaned_username,
             )
-            exists = cursor.fetchone() is not None
+            row = cursor.fetchone()
+            exists = row is not None and row[1] == cleaned_username
 
             if not exists:
                 raise AuthError(404, "Account not found.")
@@ -329,11 +334,6 @@ class AuthService:
         cleaned_current = data.current_password.strip()
         cleaned_new = data.new_password.strip()
 
-        if len(cleaned_new) < 8:
-            raise AuthError(400, "New password must be at least 8 characters long.")
-        if cleaned_new == cleaned_current:
-            raise AuthError(400, "New password must be different from current password.")
-
         conn = self.get_connection()
         try:
             cursor = conn.cursor()
@@ -346,6 +346,10 @@ class AuthService:
                 raise AuthError(404, "User not found.")
             if not verify_password(cleaned_current, user_row[1]):
                 raise AuthError(401, "Current password is incorrect.")
+            if cleaned_new == cleaned_current or verify_password(cleaned_new, user_row[1]):
+                raise AuthError(400, "New password must be different from current password.")
+            if len(cleaned_new) < 8:
+                raise AuthError(400, "New password must be at least 8 characters long.")
 
             hashed_new = hash_password(cleaned_new)
             cursor.execute(
@@ -376,30 +380,25 @@ class AuthService:
             if not verify_password(cleaned_password, user_row[1]):
                 raise AuthError(401, "Password is incorrect.")
 
-            # Check if user still has official project tasks assigned
+            # Block deletion if user still has any tasks assigned (project or personal)
             cursor.execute(
-                "SELECT COUNT(*) FROM [Task] WHERE [user_id] = ? AND [personal] = 0",
+                "SELECT COUNT(*) FROM [Task] WHERE [user_id] = ?",
                 db_user_id,
             )
             if cursor.fetchone()[0] > 0:
                 raise AuthError(
                     409,
-                    "Cannot delete account while official project tasks are assigned to this user.",
+                    "Cannot delete account while tasks are still assigned to this user.",
                 )
 
-            # Clean up personal tasks & dependent user records
-            cursor.execute(
-                "DELETE FROM [Resource] WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [user_id] = ? AND [personal] = 1)",
-                db_user_id,
-            )
-            cursor.execute(
-                "DELETE FROM [Task] WHERE [user_id] = ? AND [personal] = 1",
-                db_user_id,
-            )
+            # Deep-clean dependent records referencing this user
             cursor.execute("DELETE FROM [Notification_User] WHERE [user_id] = ?", db_user_id)
-            cursor.execute("DELETE FROM [Reminder] WHERE [user_id] = ?", db_user_id)
             cursor.execute("DELETE FROM [Project_Member] WHERE [user_id] = ?", db_user_id)
             cursor.execute("DELETE FROM [Temp_Discord_Server] WHERE [user_id] = ?", db_user_id)
+            cursor.execute(
+                "UPDATE [Temp_Extracted_Task] SET [user_id] = NULL WHERE [user_id] = ?",
+                db_user_id,
+            )
             cursor.execute("DELETE FROM [User] WHERE [id] = ?", db_user_id)
             conn.commit()
             return AuthSuccessResponse(success=True)
