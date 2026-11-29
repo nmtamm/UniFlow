@@ -410,12 +410,13 @@ export function installPrototypeMockAdapter() {
       const body = parseJsonBody(config.data);
       const id = ++state.nextId;
       const personal = body.personal === true || body.personal === 'true';
+      const isRework = body.is_rework === true || body.is_rework === 'true';
       const created: TaskResponse = {
         id,
         project_id: pid,
         title: String(body.title ?? 'New task'),
         description: String(body.description ?? ''),
-        status: personal ? 'to-do' : 'pending-accept',
+        status: personal || isRework ? 'to-do' : 'pending-accept',
         user_id: Number(body.user_id ?? PROTOTYPE_MANAGER.id),
         personal,
         assigned_time: new Date().toISOString(),

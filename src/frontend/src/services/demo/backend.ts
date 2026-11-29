@@ -790,6 +790,15 @@ export function createDemoBackend() {
       if (is_rework === true && (isPersonal || parent?.status !== 'in-review')) {
         return problem(409, 'Choose a task in review before requesting rework.');
       }
+      if (
+        is_rework === true &&
+        tasks.some(
+          ({ parent_task_id: pid, status, project_id }) =>
+            project_id === projectId && pid === parent_task_id && status !== 'done',
+        )
+      ) {
+        return problem(409, 'Complete open rework before requesting another.');
+      }
       const item: Task = {
         ...task(nextTaskId++, projectId, taskTitle),
         description: firstParagraph === taskTitle ? paragraphs.join('\n\n') : description.trim(),
@@ -800,7 +809,7 @@ export function createDemoBackend() {
         parent_task_id: typeof parent_task_id === 'number' ? parent_task_id : null,
         attachments,
         personal: isPersonal,
-        status: isPersonal ? 'to-do' : 'pending-accept',
+        status: isPersonal || is_rework === true ? 'to-do' : 'pending-accept',
       };
       tasks.push(item);
       if (!isPersonal && item.sprint_id === null) markChanged(projectId);

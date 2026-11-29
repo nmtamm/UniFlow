@@ -72,7 +72,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             # 3. Verify parent task if provided
             if request.parent_task_id is not None:
                 cursor.execute(
-                    "SELECT [id], [project_id] FROM [Task] WHERE [id] = ?",
+                    "SELECT [id], [project_id], [status] FROM [Task] WHERE [id] = ?",
                     request.parent_task_id,
                 )
                 parent_row = cursor.fetchone()
@@ -80,6 +80,19 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                     raise ManualTaskError(
                         400, "Parent task not found or belongs to another project."
                     )
+                if request.is_rework:
+                    if parent_row[2] != "in-review":
+                        raise ManualTaskError(
+                            409, "Parent task must be in review to request rework."
+                        )
+                    cursor.execute(
+                        "SELECT 1 FROM [Task] WHERE [parent_task_id] = ? AND [status] <> 'done'",
+                        request.parent_task_id,
+                    )
+                    if cursor.fetchone():
+                        raise ManualTaskError(
+                            409, "Parent task already has an open rework task."
+                        )
 
             # 4. Verify sprint if provided
             if request.sprint_id is not None:
@@ -109,8 +122,8 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             task_title = (request.title or request.description.strip().splitlines()[0])[:100]
             personal_bit = 1 if request.personal else 0
             # An assigned task waits for the member to accept it (UC 2.7); that status is also
-            # what the notification trigger watches for. A personal task has nobody to accept it.
-            task_status = "to-do" if request.personal else "pending-accept"
+            # what the notification trigger watches for. A personal task or rework task starts directly in to-do.
+            task_status = "to-do" if (request.personal or request.is_rework) else "pending-accept"
 
             # Insert task with output table
             cursor.execute(
