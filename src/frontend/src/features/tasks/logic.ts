@@ -59,12 +59,27 @@ export function canDeleteTask(task: Task, viewer: BoardViewer): boolean {
   return role === 'manager' && task.status === 'pending-accept';
 }
 
-export function canMoveTask(
-  task: Task,
-  target: TaskStatus,
-  viewer: BoardViewer,
-  tasks: Task[],
-): boolean {
+/**
+ * A task the manager is reviewing, or has already signed off, keeps the shape the
+ * decision was made on. Mirrors EDIT_LOCKED_STATUSES in the backend service.
+ */
+const EDIT_LOCKED: TaskStatus[] = ['in-review', 'done'];
+
+/** Sprint and purpose are the manager's call, until the task reaches review. */
+export function canEditTaskMetadata(task: Task, viewer: BoardViewer): boolean {
+  if (task.isPersonal || EDIT_LOCKED.includes(task.status)) return false;
+  return viewer.roles.get(task.projectId) === 'manager';
+}
+
+/** Resources belong to the work, so the assignee may change them as well. */
+export function canEditTaskResources(task: Task, viewer: BoardViewer): boolean {
+  const role = viewer.roles.get(task.projectId);
+  if (!role || EDIT_LOCKED.includes(task.status)) return false;
+  if (task.isPersonal) return task.assigneeId === viewer.memberId;
+  return role === 'manager' || task.assigneeId === viewer.memberId;
+}
+
+export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {
   const role = viewer.roles.get(task.projectId);
   const isOwner = task.assigneeId === viewer.memberId;
   if (!role || nextStatus[task.status] !== target) return false;

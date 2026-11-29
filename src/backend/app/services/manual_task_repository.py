@@ -403,3 +403,89 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 resource_id,
                 task_id,
             )
+
+    def list_resources(self, task_id: int) -> list:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?", task_id
+            )
+            return [
+                {"id": int(row[0]), "link": row[1], "task_id": int(row[2])}
+                for row in cursor.fetchall()
+            ]
+
+    def task_context(self, task_id: int) -> Optional[Dict[str, Any]]:
+        """The facts ManualTaskService needs to decide who may change this task."""
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """SELECT t.[project_id], t.[status], t.[personal], t.[user_id],
+                          CASE WHEN EXISTS (
+                              SELECT 1 FROM [Task] child WHERE child.[parent_task_id] = t.[id]
+                          ) THEN 1 ELSE 0 END
+                   FROM [Task] AS t WHERE t.[id] = ?""",
+                task_id,
+            )
+            row = cursor.fetchone()
+            if not row:
+                return None
+            return {
+                "project_id": int(row[0]),
+                "status": row[1],
+                "personal": bool(row[2]),
+                "user_id": int(row[3]) if row[3] is not None else None,
+                "has_children": bool(row[4]),
+            }
+
+    def role_of(self, user_id: int, project_id: int) -> Optional[str]:
+        """Reuse the project membership lookup the status workflow already relies on."""
+        from .database_services import get_role
+
+        return get_role(user_id, project_id)
+
+    def delete_task(self, task_id: int, project_id: int) -> None:
+        """Remove the task and everything pointing at it, in one transaction.
+
+        No foreign key in the schema declares ON DELETE CASCADE, so every dependent row
+        has to go first and in this order, or SQL Server aborts the statement. A
+        pending-accept task always has at least one notification: a trigger writes it the
+        moment the task is inserted.
+        """
+        with self.connection() as conn:
+            previous_autocommit = getattr(conn, "autocommit", None)
+            conn.autocommit = False
+            cursor = conn.cursor()
+            try:
+                cursor.execute(
+                    """DELETE nu FROM [Notification_User] AS nu
+                       INNER JOIN [Notification] AS n ON n.[id] = nu.[notification_id]
+                       WHERE n.[task_id] = ?""",
+                    task_id,
+                )
+                cursor.execute("DELETE FROM [Notification] WHERE [task_id] = ?", task_id)
+                cursor.execute("DELETE FROM [Feedback] WHERE [task_id] = ?", task_id)
+                cursor.execute("DELETE FROM [Resource] WHERE [task_id] = ?", task_id)
+                # The guards are repeated here so a status change racing this delete loses.
+                cursor.execute(
+                    """DELETE FROM [Task]
+                       WHERE [id] = ? AND [project_id] = ?
+                         AND [personal] = 0 AND [status] = 'pending-accept'""",
+                    task_id,
+                    project_id,
+                )
+                if cursor.rowcount == 0:
+                    conn.rollback()
+                    raise ManualTaskError(
+                        409, "This task is no longer waiting for acceptance."
+                    )
+                conn.commit()
+            except ManualTaskError:
+                raise
+            except Exception as exc:
+                conn.rollback()
+                logger.exception("Failed to delete task %s", task_id)
+                raise ManualTaskError(502, "Unable to delete the task.") from exc
+            finally:
+                if previous_autocommit is not None:
+                    conn.autocommit = previous_autocommit

@@ -6,6 +6,7 @@ import { ApiError, apiRoot as API_URL, sessionConfig } from './client';
 import type {
   CreatedTaskReceipt,
   CreateTaskInput,
+  UpdateTaskMetadataInput,
   ProjectTaskScope,
   PurposeProposal,
   PurposeProposalDraft,
@@ -49,6 +50,12 @@ export const sprintProposalEnabled = () => true;
 export const sprintManagementEnabled = () => true;
 export const purposeAssignmentEnabled = () => true;
 export const purposeProposalEnabled = () => true;
+/** Editing an existing task's sprint, purpose and links (manual-task-api-contract.md). */
+export const taskEditEnabled = () => true;
+
+function requireTaskEdit() {
+  if (!taskEditEnabled()) throw new ApiError('Editing a saved task is unavailable.');
+}
 
 function requireSprintManagement() {
   if (!sprintManagementEnabled()) throw new ApiError('Manual sprint management is unavailable.');
@@ -451,14 +458,55 @@ export function isTaskConflict(error: unknown): boolean {
 }
 
 /**
+ * Change a saved task's sprint or purpose. Managers only, and the backend refuses once the
+ * task is in review or done (manual-task-api-contract.md).
+ * Corresponds to backend PATCH /api/tasks/{task_id}
+ */
+export async function updateTaskMetadata(
+  taskId: number,
+  patch: UpdateTaskMetadataInput,
+  userId: number,
+): Promise<Task> {
+  requireTaskEdit();
+  const { data } = await axios.patch<TaskResponse>(
+    `${API_URL}/tasks/${taskId}`,
+    patch,
+    { ...sessionConfig(), params: { user_id: userId } },
+  );
+  return toTask(data);
+}
+
+/**
+ * A task's resource links, each with the id that removing one requires. The board's task
+ * endpoints only return the URLs, so an edit view has to read this.
+ * Corresponds to backend GET /api/tasks/{task_id}/resources
+ */
+export async function listTaskResources(
+  taskId: number,
+  userId: number,
+): Promise<TaskResource[]> {
+  requireTaskEdit();
+  const { data } = await axios.get<TaskResource[]>(`${API_URL}/tasks/${taskId}/resources`, {
+    ...sessionConfig(),
+    params: { user_id: userId },
+  });
+  return data ?? [];
+}
+
+/**
  * Attach a resource link to an existing task.
  * Corresponds to backend POST /api/tasks/{task_id}/resources
  */
-export async function addTaskResource(taskId: number, link: string): Promise<TaskResource> {
+export async function addTaskResource(
+  taskId: number,
+  link: string,
+  userId: number,
+): Promise<TaskResource> {
+  requireTaskEdit();
   const { data } = await axios.post<TaskResource>(
     `${API_URL}/tasks/${taskId}/resources`,
     { link },
-    sessionConfig(),
+    { ...sessionConfig(), params: { user_id: userId } },
   );
   return data;
 }
@@ -467,8 +515,16 @@ export async function addTaskResource(taskId: number, link: string): Promise<Tas
  * Remove an attached resource from a task.
  * Corresponds to backend DELETE /api/tasks/{task_id}/resources/{resource_id}
  */
-export async function removeTaskResource(taskId: number, resourceId: number): Promise<void> {
-  await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, sessionConfig());
+export async function removeTaskResource(
+  taskId: number,
+  resourceId: number,
+  userId: number,
+): Promise<void> {
+  requireTaskEdit();
+  await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, {
+    ...sessionConfig(),
+    params: { user_id: userId },
+  });
 }
 
 /**

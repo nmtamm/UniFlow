@@ -6,7 +6,7 @@ import { Button, EmptyState, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import type { PendingCheckIn, ReminderChannel } from '@/types';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE, taskBoardSpotlightHref } from '@/utils/task';
 import { nextReminderLabel } from './logic';
 import { usePendingCheckIns } from './useNotifications';
 import { api, queryKeys } from '@/services/api';
@@ -50,7 +50,12 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
       await api.reminders.markRemindersRead(user_id);
       queryClient.setQueryData([...queryKeys.checkIn, role, user_id, scope], []);
       onClose();
-      navigate('/tasks');
+      navigate(
+        taskBoardSpotlightHref(
+          reminders.map((item: PendingCheckIn) => item.taskId),
+          'reminders',
+        ),
+      );
     } catch (error) {
       setMarkReadError(
         error instanceof Error ? error.message : 'Could not mark reminders as read.',

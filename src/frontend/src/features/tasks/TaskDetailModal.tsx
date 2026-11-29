@@ -6,8 +6,9 @@ import { useModalsStore } from '@/stores/modalsStore';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatLong, today } from '@/utils/date';
-import { formatResourceLabel, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 import { TaskStatusActions } from './TaskStatusActions';
+import { TaskEditPanel } from './TaskEditPanel';
 import {
   canDeleteTask,
   canMoveTask,
@@ -61,6 +62,10 @@ export function TaskDetailModal({
         parentId: data.task.parentId ?? null,
         resources: data.task.resources,
         review: data.task.review ?? boardTask.review ?? null,
+        // Carry the ids, not just the labels: the edit selects bind to them, and reading the
+        // id from the board row while the label came from here would show the wrong option.
+        purpose_id: data.task.purpose_id,
+        sprint_id: data.task.sprint_id,
         purpose:
           project.purposes.find(({ id }) => id === data.task.purpose_id)?.description ?? null,
         sprint: project.sprints.find(({ id }) => id === data.task.sprint_id)?.name ?? null,
@@ -210,14 +215,6 @@ export function TaskDetailModal({
               {assignee?.name ?? 'Unassigned'}
             </dd>
           </div>
-          {!task.isPersonal && (
-            <div>
-              <dt className="text-[12px] font-semibold text-muted">Purpose</dt>
-              <dd className="m-0 mt-1 text-[13.5px] font-semibold text-ink">
-                {task.purpose ?? 'No purpose'}
-              </dd>
-            </div>
-          )}
           {task.parentId !== null && (
             <div>
               <dt className="text-[12px] font-semibold text-muted">Parent task</dt>
@@ -236,30 +233,7 @@ export function TaskDetailModal({
           )}
         </dl>
 
-        {task.resources && task.resources.length > 0 && (
-          <div>
-            <h3 className="m-0 mb-2 text-[13px] font-bold text-ink">Links</h3>
-            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-              {task.resources.map((url) => {
-                const { label, isFile } = formatResourceLabel(url);
-                return (
-                  <li key={url}>
-                    <a
-                      href={url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      title={url}
-                      className="inline-flex items-center gap-1.5 break-all text-[13px] text-primary hover:underline"
-                    >
-                      <Icon name={isFile ? 'paperclip' : 'externalLink'} size={12} className="shrink-0" />
-                      {label}
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
+        <TaskEditPanel task={task} project={project} viewer={viewer} userId={viewer.memberId} />
         {showEvaluationCard && (
           <section className="manage-feedback" aria-label="Evaluation">
             <button

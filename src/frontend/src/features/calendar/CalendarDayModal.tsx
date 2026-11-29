@@ -5,7 +5,7 @@ import { useProjectScope } from '@/hooks/useProjectScope';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE, taskBoardSpotlightHref } from '@/utils/task';
 import { dayKey, formatDue, formatLong, formatShort, today } from '@/utils/date';
 import { useSession } from "@/hooks/useSession";
 
@@ -47,7 +47,12 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
             variant="dark"
             onClick={() => {
               onClose();
-              navigate('/tasks');
+              navigate(
+                taskBoardSpotlightHref(
+                  tasks.map((task) => task.id),
+                  'calendar',
+                ),
+              );
             }}
           >
             Open task board

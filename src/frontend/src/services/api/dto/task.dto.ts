@@ -68,6 +68,15 @@ export interface ProjectTaskScope {
   projectId: number;
 }
 
+/**
+ * The fields PATCH /api/tasks/{id} accepts for an existing task. The backend schema sets
+ * extra="forbid", so resources and status must go through their own routes.
+ */
+export interface UpdateTaskMetadataInput {
+  sprint_id?: number | null;
+  purpose_id?: number | null;
+}
+
 export interface TaskResource {
   id: number;
   task_id: number;

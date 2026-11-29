@@ -12,6 +12,11 @@ from app.schemas.manual_tasks import ManualTaskResponse
 from app.services.manual_task_services import ManualTaskError, ManualTaskService
 
 
+MANAGER_ID = 1
+ASSIGNEE_ID = 2
+OUTSIDER_ID = 9
+
+
 def task():
     return {
         "id": 10, "project_id": 1, "description": "Write manual assignment API tests.",
@@ -29,6 +34,13 @@ class ManualTaskApiTests(unittest.TestCase):
         self.backend.add_resource.return_value = {
             "id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf",
         }
+        # The permission rules read these two; MANAGER_ID manages the project, and the
+        # task is assigned to ASSIGNEE_ID.
+        self.backend.task_context.return_value = {
+            "project_id": 1, "status": "pending-accept", "personal": False,
+            "user_id": ASSIGNEE_ID, "has_children": False,
+        }
+        self.backend.role_of.return_value = "Manager"
         self.service = ManualTaskService(self.backend)
         self.app = FastAPI()
         self.app.include_router(router, prefix="/api")
@@ -43,14 +55,25 @@ class ManualTaskApiTests(unittest.TestCase):
     def create(self, body=None):
         return self.client.post("/api/projects/1/tasks", json=self.body if body is None else body)
 
-    def patch(self, body):
-        return self.client.patch("/api/tasks/10", json=body)
+    def patch(self, body, user_id=MANAGER_ID):
+        return self.client.patch(f"/api/tasks/10?user_id={user_id}", json=body)
 
-    def add(self, body=None):
-        return self.client.post("/api/tasks/10/resources", json=body or {"link": "https://files.example.com/spec.pdf"})
+    def add(self, body=None, user_id=MANAGER_ID):
+        return self.client.post(
+            f"/api/tasks/10/resources?user_id={user_id}",
+            json=body or {"link": "https://files.example.com/spec.pdf"},
+        )
 
-    def remove(self):
-        return self.client.delete("/api/tasks/10/resources/20")
+    def remove(self, user_id=MANAGER_ID):
+        return self.client.delete(f"/api/tasks/10/resources/20?user_id={user_id}")
+
+    def delete_task(self, user_id=MANAGER_ID, project_id=1, task_id=10):
+        return self.client.delete(f"/api/{user_id}/projects/{project_id}/tasks/{task_id}")
+
+    def given_task(self, **changes):
+        self.backend.task_context.return_value = {
+            **self.backend.task_context.return_value, **changes,
+        }
 
     def test_create_returns_201_with_assigned_project_task(self):
         response = self.create()
@@ -163,11 +186,181 @@ class ManualTaskApiTests(unittest.TestCase):
                 self.assertEqual(self.patch(body).status_code, 422)
         self.backend.update.assert_not_called()
 
-    def test_manager_only_core_edit_denial_is_preserved(self):
-        self.backend.update.side_effect = ManualTaskError(403, "Only managers can modify core task details")
+    def test_only_a_manager_can_edit_core_metadata(self):
+        self.backend.role_of.return_value = "Member"
         response = self.patch({"description": "New"})
         self.assertEqual(response.status_code, 403)
         self.assertEqual(response.json(), {"detail": "Only managers can modify core task details"})
+        self.backend.update.assert_not_called()
+
+    def test_a_caller_outside_the_project_cannot_edit_core_metadata(self):
+        self.backend.role_of.return_value = None
+        self.assertEqual(self.patch({"description": "New"}, user_id=OUTSIDER_ID).status_code, 403)
+        self.backend.update.assert_not_called()
+
+    def test_manager_edits_sprint_and_purpose_of_a_task_in_progress(self):
+        for current in ("pending-accept", "to-do", "on-going"):
+            with self.subTest(status=current):
+                self.given_task(status=current)
+                response = self.patch({"sprint_id": 11, "purpose_id": 21})
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(
+                    self.backend.update.call_args.args[1].model_dump(exclude_unset=True),
+                    {"sprint_id": 11, "purpose_id": 21},
+                )
+
+    def test_a_task_in_review_or_done_can_no_longer_be_edited(self):
+        for current in ("in-review", "done"):
+            with self.subTest(status=current):
+                self.given_task(status=current)
+                response = self.patch({"sprint_id": 11})
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(
+                    response.json(),
+                    {"detail": "A task in review or done can no longer be edited."},
+                )
+        self.backend.update.assert_not_called()
+
+    def test_the_most_specific_refusal_wins(self):
+        """404 before 403 before 409, so a caller learns the real reason."""
+        self.backend.role_of.return_value = "Member"
+        self.given_task(status="done")
+        # Not a manager and the task is closed: the permission answer is the useful one.
+        self.assertEqual(self.patch({"sprint_id": 11}).status_code, 403)
+        self.backend.role_of.return_value = "Manager"
+        self.assertEqual(self.patch({"sprint_id": 11}).status_code, 409)
+        # A body that cannot be parsed never reaches either check.
+        self.backend.task_context.return_value = None
+        self.assertEqual(self.patch({"status": "done"}).status_code, 422)
+        self.assertEqual(self.patch({"sprint_id": 11}).status_code, 404)
+
+    def test_editing_a_task_that_is_gone_reports_404(self):
+        self.backend.task_context.return_value = None
+        self.assertEqual(self.patch({"description": "New"}).status_code, 404)
+        self.backend.update.assert_not_called()
+
+    def test_resources_are_listed_with_the_id_needed_to_remove_them(self):
+        self.backend.list_resources.return_value = [
+            {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"},
+        ]
+        response = self.client.get(f"/api/tasks/10/resources?user_id={MANAGER_ID}")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [
+            {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"},
+        ])
+
+    def test_reading_resources_stays_open_after_review(self):
+        self.backend.list_resources.return_value = []
+        self.given_task(status="done")
+        self.assertEqual(
+            self.client.get(f"/api/tasks/10/resources?user_id={ASSIGNEE_ID}").status_code, 200
+        )
+
+    def test_someone_outside_the_project_cannot_read_resources(self):
+        self.backend.role_of.return_value = None
+        response = self.client.get(f"/api/tasks/10/resources?user_id={OUTSIDER_ID}")
+        self.assertEqual(response.status_code, 403)
+        self.backend.list_resources.assert_not_called()
+
+    def test_the_assignee_may_change_resources_without_being_a_manager(self):
+        self.backend.role_of.return_value = "Member"
+        self.assertEqual(self.add(user_id=ASSIGNEE_ID).status_code, 201)
+        self.assertEqual(self.remove(user_id=ASSIGNEE_ID).status_code, 204)
+
+    def test_someone_who_is_neither_assignee_nor_manager_cannot_change_resources(self):
+        self.backend.role_of.return_value = "Member"
+        for response in (self.add(user_id=OUTSIDER_ID), self.remove(user_id=OUTSIDER_ID)):
+            self.assertEqual(response.status_code, 403)
+            self.assertEqual(response.json(), {
+                "detail": "Only the assigned member or a project manager can change resources",
+            })
+        self.backend.add_resource.assert_not_called()
+        self.backend.remove_resource.assert_not_called()
+
+    def test_resources_are_frozen_once_the_task_is_in_review_or_done(self):
+        for current in ("in-review", "done"):
+            with self.subTest(status=current):
+                self.given_task(status=current)
+                self.assertEqual(self.add(user_id=ASSIGNEE_ID).status_code, 409)
+                self.assertEqual(self.remove(user_id=ASSIGNEE_ID).status_code, 409)
+        self.backend.add_resource.assert_not_called()
+        self.backend.remove_resource.assert_not_called()
+
+    def test_a_personal_task_stays_private_to_its_owner(self):
+        """A project manager has no reach into a member's personal task."""
+        self.given_task(personal=True, status="to-do")
+        self.backend.role_of.return_value = "Manager"
+        self.assertEqual(self.add(user_id=MANAGER_ID).status_code, 403)
+        self.assertEqual(self.remove(user_id=MANAGER_ID).status_code, 403)
+        self.assertEqual(
+            self.client.get(f"/api/tasks/10/resources?user_id={MANAGER_ID}").status_code, 403
+        )
+        self.backend.add_resource.assert_not_called()
+        self.backend.remove_resource.assert_not_called()
+        self.backend.list_resources.assert_not_called()
+
+    def test_its_owner_still_manages_a_personal_task_resources(self):
+        self.given_task(personal=True, status="to-do")
+        self.backend.list_resources.return_value = []
+        self.backend.role_of.return_value = None
+        self.assertEqual(self.add(user_id=ASSIGNEE_ID).status_code, 201)
+        self.assertEqual(self.remove(user_id=ASSIGNEE_ID).status_code, 204)
+        self.assertEqual(
+            self.client.get(f"/api/tasks/10/resources?user_id={ASSIGNEE_ID}").status_code, 200
+        )
+
+    def test_a_personal_task_is_patched_through_its_own_route(self):
+        self.given_task(personal=True, status="to-do")
+        response = self.patch({"sprint_id": 11})
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("personal-tasks", response.json()["detail"])
+        self.backend.update.assert_not_called()
+
+    def test_manager_deletes_a_task_still_waiting_for_acceptance(self):
+        response = self.delete_task()
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.content, b"")
+        self.backend.delete_task.assert_called_once_with(10, 1)
+
+    def test_only_a_manager_of_that_project_can_delete_a_pending_task(self):
+        self.backend.role_of.return_value = "Member"
+        self.assertEqual(self.delete_task(user_id=ASSIGNEE_ID).status_code, 403)
+        self.backend.delete_task.assert_not_called()
+
+    def test_an_accepted_task_cannot_be_deleted(self):
+        for current in ("to-do", "on-going", "in-review", "done"):
+            with self.subTest(status=current):
+                self.given_task(status=current)
+                response = self.delete_task()
+                self.assertEqual(response.status_code, 409)
+                self.assertEqual(response.json(), {
+                    "detail": "Only a task still waiting for acceptance can be deleted.",
+                })
+        self.backend.delete_task.assert_not_called()
+
+    def test_a_personal_task_is_deleted_through_its_own_route(self):
+        self.given_task(personal=True)
+        response = self.delete_task()
+        self.assertEqual(response.status_code, 409)
+        self.assertIn("personal-tasks", response.json()["detail"])
+        self.backend.delete_task.assert_not_called()
+
+    def test_a_task_with_rework_children_cannot_be_deleted(self):
+        self.given_task(has_children=True)
+        response = self.delete_task()
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {"detail": "Delete the rework tasks of this task first."})
+        self.backend.delete_task.assert_not_called()
+
+    def test_deleting_a_task_of_another_project_reports_404(self):
+        response = self.delete_task(project_id=2)
+        self.assertEqual(response.status_code, 404)
+        self.backend.delete_task.assert_not_called()
+
+    def test_deleting_a_task_that_is_gone_reports_404(self):
+        self.backend.task_context.return_value = None
+        self.assertEqual(self.delete_task().status_code, 404)
+        self.backend.delete_task.assert_not_called()
 
     def test_add_resource_returns_201_with_association(self):
         response = self.add()
@@ -190,7 +383,8 @@ class ManualTaskApiTests(unittest.TestCase):
     def test_known_failures_propagate_on_every_route(self):
         operations = ((self.create, self.backend.create),
                       (lambda: self.patch({"description": "New"}), self.backend.update),
-                      (self.add, self.backend.add_resource), (self.remove, self.backend.remove_resource))
+                      (self.add, self.backend.add_resource), (self.remove, self.backend.remove_resource),
+                      (self.delete_task, self.backend.delete_task))
         for operation, method in operations:
             for code in (400, 401, 403, 404, 409, 503):
                 with self.subTest(method=method, code=code):
@@ -202,7 +396,8 @@ class ManualTaskApiTests(unittest.TestCase):
 
     def test_all_routes_fail_closed_until_backend_is_connected(self):
         self.app.dependency_overrides.clear()
-        for response in (self.create(), self.patch({"description": "New"}), self.add(), self.remove()):
+        for response in (self.create(), self.patch({"description": "New"}), self.add(),
+                         self.remove(), self.delete_task()):
             self.assertEqual(response.status_code, 503)
 
     def test_invalid_creation_response_cannot_report_success(self):
@@ -233,13 +428,16 @@ class ManualTaskApiTests(unittest.TestCase):
         self.backend.create.return_value = ManualTaskResponse.model_validate(task())
         self.assertEqual(self.create().status_code, 201)
 
-    def test_openapi_documents_four_routes_and_empty_delete_response(self):
+    def test_openapi_documents_every_route_and_empty_delete_responses(self):
         paths = self.client.get("/openapi.json").json()["paths"]
         self.assertIn("201", paths["/api/projects/{project_id}/tasks"]["post"]["responses"])
         self.assertIn("patch", paths["/api/tasks/{task_id}"])
         self.assertIn("201", paths["/api/tasks/{task_id}/resources"]["post"]["responses"])
-        delete = paths["/api/tasks/{task_id}/resources/{resource_id}"]["delete"]
-        self.assertNotIn("content", delete["responses"]["204"])
+        for path in ("/api/tasks/{task_id}/resources/{resource_id}",
+                     "/api/{user_id}/projects/{project_id}/tasks/{task_id}"):
+            with self.subTest(path=path):
+                delete = paths[path]["delete"]
+                self.assertNotIn("content", delete["responses"]["204"])
 
 
 if __name__ == "__main__":

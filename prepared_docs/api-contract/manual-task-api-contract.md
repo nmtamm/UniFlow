@@ -16,12 +16,19 @@ All paths below include the `/api` prefix.
 | Method | Path | Success |
 | --- | --- | --- |
 | POST | `/projects/{project_id}/tasks` | `201` with the created official or personal task under the proposed create contract. |
-| PATCH | `/tasks/{task_id}` | `200` with updated core metadata. |
+| PATCH | `/tasks/{task_id}?user_id={user_id}` | `200` with updated core metadata. |
 | DELETE | `/api/{user_id}/projects/{project_id}/tasks/{task_id}` | `204`, empty body (Manager only, `pending-accept` official tasks). |
-| POST | `/tasks/{task_id}/resources` | `201` with the added resource association. |
-| DELETE | `/tasks/{task_id}/resources/{resource_id}` | `204`, empty body. |
+| GET | `/tasks/{task_id}/resources?user_id={user_id}` | `200` with `[{id, task_id, link}]`, or `[]`. |
+| POST | `/tasks/{task_id}/resources?user_id={user_id}` | `201` with the added resource association. |
+| DELETE | `/tasks/{task_id}/resources/{resource_id}?user_id={user_id}` | `204`, empty body. |
 | POST | `/projects/{project_id}/purposes` | `201` with the created project purpose (Manager only). |
 | POST | `/projects/{project_id}/sprints` | `201` with the created project sprint (Manager only). |
+
+`user_id` identifies the caller on every write, and on reading a task's resources. It is
+**client-asserted**: the backend has no authentication layer yet, so `LoginResponse` carries no
+token and nothing verifies that the caller is who they claim. The role and status rules below are
+therefore a usability guard, not a security boundary; they stop the wrong button, not a crafted
+request. Replace this with a verified identity when authentication lands.
 
 Path IDs and body IDs are positive SQL Server `INT` primary keys, maximum
 2147483647. JSON body IDs must be integers, not strings, floats, or booleans.
@@ -125,9 +132,23 @@ edit must return `403`, with the Scenario 7 message:
 {"detail": "Only managers can modify core task details"}
 ```
 
+A task that has reached `in-review` or `done` can no longer be edited: the metadata is what
+the reviewer based the decision on. Both the core-metadata PATCH and the two resource writes
+must return `409` for such a task. The checks run in this order, so the most specific reason
+wins: schema validation (`422`), task exists (`404`), caller holds the required role (`403`),
+task still open (`409`). A member editing a finished task therefore gets `403`, not `409`:
+
+```json
+{"detail": "A task in review or done can no longer be edited."}
+```
+
+`rework_requested` stays editable, since it precedes a fresh review. To change a finished
+task, request rework first. Reading resources stays open at every status.
+
 A successful PATCH returns the task response above, preserving its current state.
 The response supports the actual database statuses: `pending-accept`, `to-do`,
-`on-going`, `in-review`, and `done`.
+`on-going`, `in-review`, and `done` — the last two only as a response, never as a target of
+an edit.
 
 ## Resource links
 
@@ -147,10 +168,25 @@ Response (`201`):
 must check that resource 20 belongs to task 10 before deleting the association.
 The endpoint removes the resource link, not the underlying hosted file.
 
+`GET /api/tasks/10/resources` returns `200` with `[{"id": 20, "task_id": 10, "link": "..."}]`,
+or `[]` when the task has none. A client needs it because the board's task endpoints return
+only `attachments` as bare URL strings, and removing a link requires its `id`. Reading follows
+reading the task: any member of the task's project, and the assignee, may list them; anyone
+else gets `403`.
+
+A personal task is private to its owner, so these routes refuse everyone else, a project
+manager included: reads return `403` and writes return `403`, while `PATCH /api/tasks/{task_id}`
+returns `409` pointing at `/api/personal-tasks/{task_id}`. Project membership grants nothing
+over someone's personal task.
+
 For resource changes the integration must authorize the assigned member or the
 project manager. It must enforce task access rather than allow arbitrary project
 members to modify other assignees' resources. Links are never fetched by the
 REST layer; embedded file upload/storage is a separate task.
+
+Note the stored column is `[Resource].[url]` while this contract's field is `link`; the
+repository maps between them. A stored URL may be a Backblaze presigned link that expires
+after seven days, and no route re-signs one, so an old attachment can stop resolving.
 
 ## Purposes and sprints (Manager setup)
 
@@ -218,7 +254,8 @@ Allows a project Manager to delete an official task that was created by mistake 
 - **Persistence / FK deletion order**: Because `[Task]` foreign keys (`FK_Resource_Task`, `FK_Notification_Task`, `FK_Feedback_Task`, and `[Notification_User]`) do not define `ON DELETE CASCADE`, execute inside one database transaction:
   1. Delete `[Notification_User]` rows joined to `[Notification]` where `task_id = {task_id}`.
   2. Delete `[Notification]` rows where `task_id = {task_id}`.
-  3. Delete `[Assignment_Feedback]` rows where `task_id = {task_id}`.
+  3. Delete `[Feedback]` rows where `task_id = {task_id}`. (The schema names this table
+     `[Feedback]`; there is no `[Assignment_Feedback]` table.)
   4. Delete `[Resource]` rows where `task_id = {task_id}`.
   5. Delete `[Task]` where `id = {task_id}` AND `project_id = {project_id}` AND `personal = 0` AND `status = 'pending-accept'`.
 - **Response**: `204 No Content` with an empty body.

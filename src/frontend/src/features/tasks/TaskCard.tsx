@@ -31,6 +31,8 @@ interface TaskCardProps {
   onDelete?: (task: Task) => void;
   provided?: DraggableProvided;
   isDragging?: boolean;
+  /** Marked for a few seconds because the person arrived on the board to see this task. */
+  isSpotlit?: boolean;
 }
 
 export function TaskCard({
@@ -45,6 +47,7 @@ export function TaskCard({
   onDelete,
   provided,
   isDragging,
+  isSpotlit,
 }: TaskCardProps) {
   const dragHandle = provided?.dragHandleProps;
   const openChild = openChildOf(task, allTasks);
@@ -86,6 +89,7 @@ export function TaskCard({
       }}
       className={cn(
         'cursor-pointer',
+        isSpotlit && 'task-spotlight',
         'bg-clay-card rounded-[11px] p-2.5 md:p-3 shadow-card-sm border border-border transition-[border-color,box-shadow] duration-150 hover:border-primary/35 hover:shadow-card',
         task.parentId && 'border-l-[3px] border-l-red',
         task.isPersonal && 'border-l-[3px] border-l-purple',
