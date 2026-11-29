@@ -18,8 +18,6 @@ interface NotificationResponse {
   note: string;
   feedback_id: number | null;
   feedback_reason?: FeedbackReason | null;
-  /** Set on 'reminder' and 'reminder_resent' cards (UC 2.13). */
-  reminder_id?: number | null;
 }
 
 /**

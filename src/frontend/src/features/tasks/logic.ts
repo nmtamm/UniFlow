@@ -44,15 +44,28 @@ export function canRequestRework(task: Task, viewer: BoardViewer, tasks: Task[])
 }
 
 const nextStatus: Partial<Record<TaskStatus, TaskStatus>> = {
+  'pending-accept': 'to-do',
   'to-do': 'on-going',
   'on-going': 'in-review',
   'in-review': 'done',
 };
 
+export function canDeleteTask(task: Task, viewer: BoardViewer): boolean {
+  const role = viewer.roles.get(task.projectId);
+  if (!role) return false;
+  if (task.isPersonal) {
+    return task.assigneeId === viewer.memberId;
+  }
+  return role === 'manager' && task.status === 'pending-accept';
+}
+
 export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {
   const role = viewer.roles.get(task.projectId);
   const isOwner = task.assigneeId === viewer.memberId;
   if (!role || nextStatus[task.status] !== target) return false;
+  if (task.status === 'pending-accept' && target === 'to-do') {
+    return !task.isPersonal && isOwner;
+  }
   if (task.isPersonal ? !isOwner : !isOwner && role !== 'manager') return false;
   return (
     target !== 'done' || ((task.isPersonal || role === 'manager') && !openChildOf(task, tasks))
@@ -61,7 +74,10 @@ export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer,
 
 export function getTaskDropTarget(task: Task, viewer: BoardViewer, tasks: Task[]) {
   const target = nextStatus[task.status];
-  if (!target || (target === 'done' && viewer.roles.get(task.projectId) !== 'manager')) {
+  if (
+    !target ||
+    (target === 'done' && !task.isPersonal && viewer.roles.get(task.projectId) !== 'manager')
+  ) {
     return undefined;
   }
   return canMoveTask(task, target, viewer, tasks) ? target : undefined;

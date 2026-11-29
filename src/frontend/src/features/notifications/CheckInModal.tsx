@@ -1,13 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
 import { Button, EmptyState, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
-import { useToast } from '@/hooks/useToast';
-import { useMemberLookup } from '@/hooks/useWorkspace';
-import { isCheckInConflict, reminderError } from '@/services/api/reminders';
-import type { CheckInResponse, PendingCheckIn, ReminderChannel } from '@/types';
-import { usePendingCheckIns, useRespondToCheckIn, useSnoozeCheckIn } from './useNotifications';
+import type { PendingCheckIn, ReminderChannel } from '@/types';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { nextReminderLabel } from './logic';
+import { usePendingCheckIns } from './useNotifications';
+import { api, queryKeys } from '@/services/api';
+// import { relative } from 'path';
 
 const CHANNEL_LABEL: Record<ReminderChannel, string> = {
   app: 'UniFlow',
@@ -15,7 +18,6 @@ const CHANNEL_LABEL: Record<ReminderChannel, string> = {
   telegram: 'Telegram',
 };
 
-/** "UniFlow and Discord" */
 function deliveryLabel(channels: ReminderChannel[]): string | null {
   const names = channels.map((channel) => CHANNEL_LABEL[channel] ?? channel);
   if (names.length === 0) return null;
@@ -23,170 +25,105 @@ function deliveryLabel(channels: ReminderChannel[]): string | null {
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
 }
 
-/** "Are you working on this?" prompt shown when an assignee has not reacted to a task. */
-export function CheckInModal({
-  onClose,
-  reminderId,
-}: {
-  onClose: () => void;
-  reminderId?: number;
-}) {
-  const { data: waiting = [], isLoading } = usePendingCheckIns();
-  const respond = useRespondToCheckIn();
-  const snooze = useSnoozeCheckIn();
-  const memberOf = useMemberLookup();
-  const { member } = useRole();
+/**
+ * Read-only reminder modal showing all tasks in the user's current scope:
+ * - members: `pending-accept`, `to-do` and `on-going` tasks
+ * - managers: `in-review` tasks across managed projects
+ */
+export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number }) {
+  const { data: reminders = [], isLoading } = usePendingCheckIns();
+  const { member, role } = useRole();
   const user_id = member.id;
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { projects } = useProjectScope(user_id);
-  const showToast = useToast();
-  const [error, setError] = useState<string | null>(null);
+  const { projects, scope } = useProjectScope(user_id);
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const [markingRead, setMarkingRead] = useState(false);
+  const [markReadError, setMarkReadError] = useState<string | null>(null);
 
-  const pending: PendingCheckIn | undefined =
-    waiting.find((item) => item.reminderId === reminderId) ?? waiting[0];
-  // A manager's team view is read-only: only the assignee may answer their own reminder.
-  const isMine = pending?.memberId === user_id;
-  const busy = respond.isPending || snooze.isPending;
-
-  // The reminder can be answered from the chat bot while this prompt is open.
-  useEffect(() => {
-    if (!isLoading && reminderId && !waiting.some((item) => item.reminderId === reminderId)) {
+  const openTasks = async () => {
+    setMarkingRead(true);
+    setMarkReadError(null);
+    try {
+      await api.reminders.markRemindersRead(user_id);
+      queryClient.setQueryData([...queryKeys.checkIn, role, user_id, scope], []);
       onClose();
-    }
-  }, [isLoading, reminderId, waiting, onClose]);
-
-  const fail = (err: unknown, fallback: string) => {
-    if (isCheckInConflict(err)) {
-      showToast('This reminder was already answered elsewhere.', 'info');
-      onClose();
-      return;
-    }
-    setError(reminderError(err, fallback));
-  };
-
-  const answer = (response: CheckInResponse) => {
-    if (!pending || !isMine) return;
-    setError(null);
-    if (response === 'snooze') {
-      snooze.mutate(
-        { reminderId: pending.reminderId },
-        {
-          onSuccess: () => {
-            onClose();
-            showToast('Snoozed for 30 minutes.', 'info');
-          },
-          onError: (err) => fail(err, 'Could not snooze this reminder.'),
-        },
+      navigate('/tasks');
+    } catch (error) {
+      setMarkReadError(
+        error instanceof Error ? error.message : 'Could not mark reminders as read.',
       );
-      return;
+    } finally {
+      setMarkingRead(false);
     }
-
-    respond.mutate(
-      { reminderId: pending.reminderId, response },
-      {
-        onSuccess: ({ taskStatus }) => {
-          onClose();
-          if (response === 'working') {
-            showToast(
-              taskStatus === 'on-going'
-                ? `"${pending.task.title}" moved to On going.`
-                : `"${pending.task.title}" stays ${taskStatus}.`,
-              'success',
-            );
-          } else {
-            // The answer is stored; nothing notifies the manager yet, so don't claim it does.
-            showToast('Answer recorded as blocked.', 'warn');
-          }
-        },
-        onError: (err) => fail(err, 'Could not record your answer.'),
-      },
-    );
   };
-
-  const assignee = pending ? memberOf(pending.memberId) : undefined;
-  const project = pending ? projects.find((p) => p.id === pending.task.projectId) : undefined;
-  const delivered = pending ? deliveryLabel(pending.deliveredTo) : null;
 
   return (
     <Modal
       open
       onClose={onClose}
+      closeDisabled
+      hideCloseButton
       icon="alert"
       iconStyle="amber"
       accent="amber"
-      maxWidth={540}
-      title="Task activity check-in"
+      maxWidth={600}
+      title="Your reminders"
       badge={
-        pending?.isResent ? (
-          <Tag tone="red">Reminder {pending.attempt}×</Tag>
-        ) : (
-          <Tag tone="amber">No activity</Tag>
-        )
+        <Tag tone={reminders.length > 0 ? 'amber' : 'klein'}>
+          {reminders.length} {reminders.length === 1 ? 'task' : 'tasks'}
+        </Tag>
       }
       footer={
-        pending &&
-        (isMine ? (
-          /* The question shares the footer row with the buttons that answer it. */
-          <>
-            <p className="checkin-question">Are you working on this task?</p>
-            <div className="checkin-actions">
-              <Button onClick={() => answer('snooze')} disabled={busy}>
-                Snooze 30m
-              </Button>
-              <Button variant="amber" onClick={() => answer('blocked')} disabled={busy}>
-                No
-              </Button>
-              <Button variant="green" onClick={() => answer('working')} disabled={busy}>
-                Yes
-              </Button>
-            </div>
-          </>
-        ) : (
-          <Button onClick={onClose}>Close preview</Button>
-        ))
+        <div className="checkin-actions">
+          <Button variant="green" onClick={() => void openTasks()} disabled={markingRead}>
+            {markingRead ? 'Opening tasks…' : 'View task'}
+          </Button>
+        </div>
       }
     >
       {isLoading && <div className="text-muted">Loading…</div>}
-      {!isLoading && !pending && (
-        <EmptyState title="No check-ins waiting">
-          Every assigned task has had activity since it was assigned.
+      {markReadError && <div className="form-error" role="alert">{markReadError}</div>}
+      {!isLoading && reminders.length === 0 && (
+        <EmptyState title="No reminders waiting">
+          No tasks in your current reminder window need attention right now.
         </EmptyState>
       )}
-      {pending && (
-        <>
-          {!isMine && assignee && (
-            <div className="callout callout-amber">
-              Preview of the prompt <strong>{assignee.name}</strong> sees. Only they can answer it.
-            </div>
-          )}
-          {/* The task comes first: it is what the prompt interrupts the member about. */}
-          <div className="checkin-task">
-            <div className="row-between">
-              <Tag tone={project?.tone ?? 'klein'}>{project?.name ?? pending.task.projectId}</Tag>
-              <Tag tone="red">{pending.dueLabel}</Tag>
-            </div>
-            <div className="checkin-task-title">{pending.task.title}</div>
-            <div className="text-muted whitespace-pre-line break-words" style={{ fontSize: 12 }}>
-              {pending.task.description}
-            </div>
-            <div className="checkin-meta">
-              Assigned {pending.assignedAgo} · no activity since
-              {delivered && ` · also sent through ${delivered}`}
-            </div>
-          </div>
-          {pending.isResent && (
-            <div className="checkin-resent">
-              Reminder <strong>{pending.attempt}</strong> — the previous one went unanswered.
-            </div>
-          )}
-          {error && (
-            <div className="callout callout-red" role="alert">
-              {error}
-            </div>
-          )}
-        </>
+      {!isLoading && reminders.length > 0 && (
+        <div className="checkin-list">
+          {reminders.map((item: PendingCheckIn) => {
+            const project = projects.find((p) => p.id === item.task.projectId);
+            const delivered = deliveryLabel(item.deliveredTo);
+            const nextAt = nextReminderLabel(item.nextReminderAt);
+
+            return (
+              <div key={`${item.audience}-${item.taskId}`} className="checkin-task" style={{ marginBottom: 10 }}>
+                <div className="row-between">
+                  <Tag tone={project?.tone ?? 'klein'}>
+                    {project?.name ?? `Project #${item.task.projectId}`}
+                  </Tag>
+                  <div className="row" style={{ gap: 6 }}>
+                    <Tag tone={TASK_STATUS_TONE[item.task.status]}>
+                      {TASK_STATUS_LABEL[item.task.status]}
+                    </Tag>
+                    <Tag tone="red">{item.dueLabel}</Tag>
+                  </div>
+                </div>
+                <div className="checkin-task-title">{item.task.title}</div>
+                {item.task.description && (
+                  <div
+                    className="text-muted whitespace-pre-line break-words"
+                    style={{ fontSize: 12 }}
+                  >
+                    {item.task.description}
+                  </div>
+                )}
+              </div>
+            );
+          })}
+        </div>
       )}
     </Modal>
   );

@@ -27,6 +27,7 @@ from .routers import task_router
 from .routers import project_router
 from .routers import organize_router
 from .routers import reminder_router
+from .routers import performance_review_router
 
 # Import services
 from .discord_bot.bot import start_discord_client, client
@@ -76,6 +77,7 @@ app.include_router(task_router.router, prefix="/api")
 app.include_router(project_router.router, prefix="/api")
 app.include_router(organize_router.router, prefix="/api")
 app.include_router(reminder_router.router, prefix="/api")
+app.include_router(performance_review_router.router, prefix="/api")
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

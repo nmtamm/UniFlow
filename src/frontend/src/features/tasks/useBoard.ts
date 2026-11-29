@@ -17,8 +17,6 @@ export interface BoardProject {
   sprints: Sprint[];
 }
 
-const projectTasksKey = (userId: number, projectId: number) =>
-  [...queryKeys.tasks, 'board', userId, projectId] as const;
 const boardProjectKey = (userId: number, projectId: number) =>
   ['task-board-project', userId, projectId] as const;
 
@@ -31,7 +29,7 @@ export function useBoardRefresh(memberId: number) {
     const detailKeys = (options.taskIds ?? []).map(queryKeys.taskDetail);
     await Promise.all(detailKeys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
     const keys: ReadonlyArray<readonly unknown[]> = [
-      projectTasksKey(memberId, projectId),
+      queryKeys.projectTasks(memberId, projectId),
       ...detailKeys,
       ...(options.sprints ? [queryKeys.sprints(projectId)] : []),
       ...(options.purposes
@@ -77,7 +75,7 @@ export function useBoard() {
   });
   const taskQueries = useQueries({
     queries: projectIds.map((projectId) => ({
-      queryKey: projectTasksKey(member.id, projectId),
+      queryKey: queryKeys.projectTasks(member.id, projectId),
       queryFn: () => api.tasks.listTasks(member.id, projectId),
     })),
   });
@@ -121,7 +119,11 @@ export function useBoard() {
   };
 }
 
-export type MoveTask = (task: Task, status: TaskStatus) => Promise<void>;
+export type MoveTask = (
+  task: Task,
+  status: TaskStatus,
+  options?: { review?: string },
+) => Promise<void>;
 
 export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
   const queryClient = useQueryClient();
@@ -129,26 +131,67 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
   const pending = useRef(new Set<number>());
   const [optimistic, setOptimistic] = useState<Record<number, TaskStatus>>({});
 
-  const move: MoveTask = async (task, status) => {
+  const move: MoveTask = async (task, status, options) => {
     if (pending.current.has(task.id) || !canMoveTask(task, status, viewer, tasks)) return;
     pending.current.add(task.id);
     setOptimistic((previous) => ({ ...previous, [task.id]: status }));
-    const queryKey = projectTasksKey(viewer.memberId, task.projectId);
+    const queryKey = queryKeys.projectTasks(viewer.memberId, task.projectId);
     try {
-      const saved = await api.tasks.updateTaskStatus(task, status, viewer.memberId);
+      const saved =
+        task.status === 'pending-accept' && status === 'to-do'
+          ? await api.tasks.acceptBoardTask(task.id, {
+              userId: viewer.memberId,
+              projectId: task.projectId,
+            })
+          : await api.tasks.updateTaskStatus(task, status, viewer.memberId, options?.review);
+
+      let autoCompletedParent: Task | undefined;
       if (saved.status === 'done' && task.parentId !== null) {
-        // The server can also complete the parent. Reload before unlocking its actions.
         await Promise.all([
-          queryClient.invalidateQueries({ queryKey }),
+          queryClient.refetchQueries({ queryKey, exact: true }),
           queryClient.invalidateQueries({ queryKey: queryKeys.taskDetail(task.parentId) }),
         ]);
+        const latestTasks = queryClient.getQueryData<Task[]>(queryKey) ?? tasks;
+        const parent = latestTasks.find(
+          (item) => item.id === task.parentId && item.projectId === task.projectId,
+        );
+        const hasOtherOpenChild = latestTasks.some(
+          (item) =>
+            item.projectId === task.projectId &&
+            item.id !== saved.id &&
+            (item.parentId === task.parentId || item.id === parent?.childId) &&
+            item.status !== 'done',
+        );
+        if (parent && !hasOtherOpenChild) {
+          if (parent.status === 'done') {
+            autoCompletedParent = parent;
+          } else if (canMoveTask(parent, 'done', viewer, latestTasks.map((t) => (t.id === saved.id ? saved : t)))) {
+            autoCompletedParent = await api.tasks.updateTaskStatus(
+              parent,
+              'done',
+              viewer.memberId,
+            );
+            await queryClient.cancelQueries({ queryKey, exact: true });
+            queryClient.setQueryData<Task[]>(queryKey, (previous) =>
+              previous?.map((item) =>
+                item.id === autoCompletedParent!.id ? autoCompletedParent! : item,
+              ),
+            );
+            await queryClient.invalidateQueries({ queryKey: queryKeys.taskDetail(parent.id) });
+          }
+        }
       } else {
         await queryClient.cancelQueries({ queryKey, exact: true });
         queryClient.setQueryData<Task[]>(queryKey, (previous) =>
           previous?.map((item) => (item.id === saved.id ? saved : item)),
         );
       }
-      showToast(`Moved "${saved.title}" to ${TASK_STATUS_LABEL[saved.status]}.`, 'success');
+      showToast(
+        autoCompletedParent
+          ? `Moved "${saved.title}" to Done. Parent task "${autoCompletedParent.title}" was automatically completed.`
+          : `Moved "${saved.title}" to ${TASK_STATUS_LABEL[saved.status]}.`,
+        'success',
+      );
     } catch (error) {
       showToast(taskApiError(error, 'Could not update the task. Try again.'), 'warn');
     } finally {
@@ -178,6 +221,35 @@ export function useCreateTask() {
         queryClient.invalidateQueries({ queryKey: queryKeys.inbox }),
         queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
       ]);
+    },
+  });
+}
+
+export function useDeleteBoardTask(userId: number) {
+  const queryClient = useQueryClient();
+  const showToast = useToast();
+  return useMutation({
+    mutationFn: (task: Task) => api.tasks.deleteBoardTask(task, userId),
+    onSuccess: async (_data, task) => {
+      await queryClient.cancelQueries({ queryKey: queryKeys.tasks });
+      queryClient.setQueriesData<Task[]>({ queryKey: queryKeys.tasks }, (previous) =>
+        previous?.filter((item) => item.id !== task.id),
+      );
+      showToast(
+        task.isPersonal
+          ? `Deleted personal task "${task.title}".`
+          : `Deleted pending task "${task.title}".`,
+        'success',
+      );
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: queryKeys.tasks }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.taskDetail(task.id) }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.inbox }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+      ]);
+    },
+    onError: (error) => {
+      showToast(taskApiError(error, 'Could not delete the task. Try again.'), 'warn');
     },
   });
 }

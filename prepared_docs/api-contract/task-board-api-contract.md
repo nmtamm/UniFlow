@@ -204,9 +204,9 @@ Schema SQL hiện yêu cầu `Task.due_date` có giá trị. Để triển khai 
 | `on-going` | `in-review` | Assignee hoặc Manager của project |
 | `in-review` | `done` | Manager của project |
 
-Chủ sở hữu thực hiện các bước chuyển của task cá nhân. Dùng endpoint Accept cho bước `pending-accept → to-do`. Các bước thực thi đi lần lượt.
+Chủ sở hữu thực hiện các bước chuyển của task cá nhân (bao gồm tự review/hoàn tất từ `in-review → done` qua `TaskDetailModal` kèm trường `review` tùy chọn trong payload `PATCH .../status`). Dùng endpoint Accept cho bước `pending-accept → to-do`. Các bước thực thi đi lần lượt.
 
-Khi kéo thả, Board chỉ đánh dấu cột kế tiếp hợp lệ và gửi request khi thả đúng cột đó. Member kéo task được giao đến tối đa **In review**. Manager của project có thể kéo từ **In review** sang **Done** nếu task không còn rework đang mở. **Pending** dùng nút **Accept**, và Member có thể hoàn tất task cá nhân bằng nút **Complete**. Thả cùng cột, kéo lùi, nhảy cột hoặc hủy thao tác đều không phát sinh request. Kéo thả và nút chuyển trạng thái dùng chung REST client.
+Khi kéo thả, Board chỉ đánh dấu cột kế tiếp hợp lệ và gửi request khi thả đúng cột đó. Member kéo task được giao đến tối đa **In review**; với task cá nhân của chính mình, chủ sở hữu (Member hoặc Manager) có thể kéo hoặc bấm **Review task** để mở `TaskDetailModal` tự review (tùy chọn) và hoàn tất sang **Done**. Manager của project có thể kéo từ **In review** sang **Done** nếu task không còn rework đang mở. **Pending** dùng nút **Accept**, và thả cùng cột, kéo lùi, nhảy cột hoặc hủy thao tác đều không phát sinh request. Kéo thả và nút chuyển trạng thái dùng chung REST client.
 
 Backend kiểm tra quyền và đối chiếu `expected_status` với trạng thái hiện tại trong cùng thao tác ghi (khóa lạc quan - optimistic locking). Nếu trạng thái đã thay đổi hoặc bước chuyển không hợp lệ, trả `409 Conflict`. Frontend dùng task trả về để cập nhật thẻ. Khi gặp `409`, frontend khôi phục thẻ và tải lại danh sách. Khi task nhóm chuyển thành công sang `in-review`, lưu trạng thái và thông báo cho Manager trong cùng giao dịch. Gửi lại yêu cầu sau khi lần ghi trước đã thành công không được tạo thông báo review thứ hai.
 

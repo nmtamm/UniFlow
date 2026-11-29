@@ -7,7 +7,7 @@ from typing import Optional
 
 from ..schemas.summary import SummaryResponse
 from .summary_provider import SummaryGenerator, SummaryMessageSource
-from .summary_repository import SummaryError, SummaryRepository
+from .summary_repository import SummaryError, SummaryRepository, utc
 
 
 class SummaryService:
@@ -41,11 +41,9 @@ class SummaryService:
                 cutoff = self.clock().replace(microsecond=0)
                 if self.source is None:
                     raise SummaryError(503, "Summary message source is not connected.")
-                max_messages = int(os.getenv("SUMMARY_MAX_MESSAGES", "1000"))
+                max_messages = max(1, int(os.getenv("SUMMARY_MAX_MESSAGES", "1000")))
                 messages = self.source.fetch(conn, project, cutoff, max_messages)
                 messages = [m for m in messages if m.get("content", "").strip() or m.get("attachments")]
-                if len(messages) > max_messages:
-                    raise SummaryError(413, "Message window exceeds SUMMARY_MAX_MESSAGES.")
                 if not messages:
                     return self.response(project, "up_to_date")
                 minimum = max(1, int(os.getenv("SUMMARY_MIN_NEW_MESSAGES", "10")))
@@ -58,13 +56,31 @@ class SummaryService:
                         raise SummaryError(429, "Summary cooldown is active.", math.ceil(remaining))
                 if self.llm is None:
                     raise SummaryError(503, "AI summary generator is not connected.")
-                result = self.llm.generate(project.summary, messages, request.depth)
-                if not result.text or not result.text.strip():
-                    raise SummaryError(502, "AI summary generator returned an empty summary.")
-                self.repository.save(conn, project.id, result.text, cutoff)
-                project.summary = result.text
-                project.checkpoint = cutoff
+
+                batches = [
+                    messages[i : i + max_messages]
+                    for i in range(0, len(messages), max_messages)
+                ]
+                total_tokens = 0
+                last_model = ""
+                for idx, batch in enumerate(batches):
+                    result = self.llm.generate(project.summary, batch, request.depth)
+                    if not result.text or not result.text.strip():
+                        raise SummaryError(502, "AI summary generator returned an empty summary.")
+                    batch_cp = (
+                        utc(batch[-1].get("timestamp")) or cutoff
+                        if idx < len(batches) - 1
+                        else cutoff
+                    )
+                    self.repository.save(conn, project.id, result.text, batch_cp)
+                    if hasattr(conn, "commit"):
+                        conn.commit()
+                    project.summary = result.text
+                    project.checkpoint = batch_cp
+                    total_tokens += result.tokens_used
+                    last_model = result.model
+
                 return self.response(
                     project, "generated", new_messages_count=len(messages),
-                    model=result.model, tokens_used=result.tokens_used,
+                    model=last_model, tokens_used=total_tokens,
                 )

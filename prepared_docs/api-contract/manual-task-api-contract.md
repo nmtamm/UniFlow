@@ -17,6 +17,7 @@ All paths below include the `/api` prefix.
 | --- | --- | --- |
 | POST | `/projects/{project_id}/tasks` | `201` with the created official or personal task under the proposed create contract. |
 | PATCH | `/tasks/{task_id}` | `200` with updated core metadata. |
+| DELETE | `/api/{user_id}/projects/{project_id}/tasks/{task_id}` | `204`, empty body (Manager only, `pending-accept` official tasks). |
 | POST | `/tasks/{task_id}/resources` | `201` with the added resource association. |
 | DELETE | `/tasks/{task_id}/resources/{resource_id}` | `204`, empty body. |
 | POST | `/projects/{project_id}/purposes` | `201` with the created project purpose (Manager only). |
@@ -203,6 +204,24 @@ Project Managers may create a new purpose or sprint inline from the task creatio
   "end_date": "2026-12-05T00:00:00Z"
 }
 ```
+
+## Delete pending official task
+
+### `DELETE /api/{user_id}/projects/{project_id}/tasks/{task_id}`
+
+Allows a project Manager to delete an official task that was created by mistake while it is still waiting for assignee acceptance (`pending-accept`). Personal tasks already use `DELETE /api/personal-tasks/{task_id}?user_id={user_id}`.
+
+- **Authorization**: Requires an authenticated user matching `{user_id}` who holds the `Manager` role in `project_id` (`401` if unauthenticated, `403` for non-managers, assignees, or members outside the project).
+- **Preconditions**:
+  - Task `{task_id}` must exist in `project_id` (`404` otherwise).
+  - Task must be an official task (`personal = 0`) currently in `pending-accept` status; return `409` (or `400`) if `personal = 1` or if the task has already been accepted (`to-do`, `on-going`, `in-review`, `done`), or if any child task references `parent_task_id = {task_id}`.
+- **Persistence / FK deletion order**: Because `[Task]` foreign keys (`FK_Resource_Task`, `FK_Notification_Task`, `FK_Feedback_Task`, and `[Notification_User]`) do not define `ON DELETE CASCADE`, execute inside one database transaction:
+  1. Delete `[Notification_User]` rows joined to `[Notification]` where `task_id = {task_id}`.
+  2. Delete `[Notification]` rows where `task_id = {task_id}`.
+  3. Delete `[Assignment_Feedback]` rows where `task_id = {task_id}`.
+  4. Delete `[Resource]` rows where `task_id = {task_id}`.
+  5. Delete `[Task]` where `id = {task_id}` AND `project_id = {project_id}` AND `personal = 0` AND `status = 'pending-accept'`.
+- **Response**: `204 No Content` with an empty body.
 
 ## Integration gaps
 

@@ -15,7 +15,7 @@ export function ModalsProvider({ children }: { children: ReactNode }) {
       <NotificationsDrawer />
       {modal?.id === 'aiSummary' && <AiSummaryModal onClose={closeModal} />}
       {modal?.id === 'checkIn' && (
-        <CheckInModal onClose={closeModal} reminderId={modal.reminderId} />
+        <CheckInModal onClose={closeModal} taskId={modal.taskId} />
       )}
       {modal?.id === 'taskDivision' && (
         <TaskDivisionModal onClose={closeModal} />

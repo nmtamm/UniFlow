@@ -199,10 +199,15 @@ class SummaryApiTests(unittest.TestCase):
         self.assert_unchanged()
 
     def test_window_limit_does_not_silently_skip_messages(self):
-        with patch.dict(os.environ, {"SUMMARY_MAX_MESSAGES": "9"}):
-            self.assertEqual(self.post().status_code, 413)
-        self.generator.generate.assert_not_called()
-        self.assert_unchanged()
+        with patch.dict(os.environ, {"SUMMARY_MAX_MESSAGES": "4"}):
+            response = self.post()
+        self.assertEqual(response.status_code, 200)
+        body = response.json()
+        self.assertEqual(body["reason"], "generated")
+        self.assertEqual(body["new_messages_count"], 10)
+        # 10 messages with batch size 4 -> 3 incremental runs (4 + 4 + 2)
+        self.assertEqual(self.generator.generate.call_count, 3)
+        self.assertEqual(len(self.repo.saves), 3)
 
     def test_missing_integrations_return_503(self):
         self.service.source = None
@@ -236,13 +241,14 @@ class SummaryApiTests(unittest.TestCase):
 class SummaryRepositoryTests(unittest.TestCase):
     def test_project_lookup_uses_database_id_and_normalizes_checkpoint(self):
         conn = Mock()
-        conn.cursor.return_value.execute.return_value.fetchone.return_value = (
-            1, "server-1", "Discord", NOW.replace(tzinfo=None), "Saved summary",
-        )
+        conn.cursor.return_value.execute.return_value.fetchone.side_effect = [
+            (1, "server-1", "Discord", NOW.replace(tzinfo=None)),
+            ("Saved summary", NOW.replace(tzinfo=None)),
+        ]
         project = SummaryRepository().get_project(conn, 1)
         self.assertEqual(project.checkpoint, NOW)
         self.assertEqual(project.summary, "Saved summary")
-        self.assertEqual(conn.cursor.return_value.execute.call_args.args[1], 1)
+        self.assertEqual(conn.cursor.return_value.execute.call_args_list[0].args[1], 1)
 
     def test_missing_project(self):
         conn = Mock()
@@ -286,9 +292,11 @@ class SummaryRepositoryTests(unittest.TestCase):
     def test_save_both_fields_in_one_parameterized_statement(self):
         conn = Mock()
         SummaryRepository().save(conn, 1, "Summary ' with quotes", NOW)
-        args = conn.cursor.return_value.execute.call_args.args
-        self.assertIn("latest_summary = ?, latest_summarization_time = ?", args[0])
-        self.assertEqual(args[1:], ("Summary ' with quotes", NOW.replace(tzinfo=None), 1))
+        calls = conn.cursor.return_value.execute.call_args_list
+        self.assertIn("INSERT INTO [Summary]", calls[0].args[0])
+        self.assertEqual(calls[0].args[1:], (NOW.replace(tzinfo=None), "Summary ' with quotes", 1))
+        self.assertIn("latest_summarization_time", calls[1].args[0])
+        self.assertEqual(calls[1].args[1:], (NOW.replace(tzinfo=None), 1))
 
     def test_checkpoint_normalized_to_utc(self):
         self.assertEqual(utc("2026-11-13T19:30:00+07:00"), NOW.replace(microsecond=0))

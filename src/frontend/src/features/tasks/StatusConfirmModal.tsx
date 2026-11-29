@@ -4,7 +4,7 @@ import type { Task } from '@/types';
 import { formatLong } from '@/utils/date';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 
-export type ConfirmableStatus = 'on-going' | 'in-review';
+export type ConfirmableStatus = 'to-do' | 'on-going' | 'in-review';
 
 interface TransitionCopy {
   title: string;
@@ -17,6 +17,14 @@ interface TransitionCopy {
 }
 
 const TRANSITION_COPY: Record<ConfirmableStatus, TransitionCopy> = {
+  'to-do': {
+    title: 'Accept this task?',
+    icon: 'check',
+    iconStyle: 'soft',
+    buttonVariant: 'green',
+    confirmLabel: 'Accept task',
+    note: 'Accepting moves this task to To do so you can begin working on it.',
+  },
   'on-going': {
     title: 'Start this task?',
     icon: 'play',

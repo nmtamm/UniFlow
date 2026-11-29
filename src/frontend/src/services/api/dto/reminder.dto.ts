@@ -1,25 +1,27 @@
-import type { CheckInResponse, PendingCheckIn, ReminderChannel, TaskStatus } from '@/types';
+import type {
+  PendingCheckIn,
+  ReminderAudience,
+  ReminderChannel,
+  ReminderSettings,
+  TaskStatus,
+} from '@/types';
 import { formatDue } from '@/utils/date';
 
 /**
- * Direct payload received from the backend for one inactivity reminder.
- * See docs/api-contract/proactive-notification-api-contract.md.
+ * Direct payload received from the backend for one read-only pending reminder.
  */
 export interface ReminderResponse {
-  id: number;
   user_id: number;
   project_id: number;
   task_id: number;
+  audience: ReminderAudience;
   content: string;
   reason: string | null;
-  /** Null while the reminder is still waiting for an answer. */
-  response: 'Yes' | 'No' | null;
-  /** UTC. When this reminder was last sent. */
+  /** UTC baseline / last-reminded timestamp. */
   date: string;
-  /** 1 on the first prompt; higher once the scheduler re-sent it. */
+  /** 1 on the first prompt; higher once it was re-sent. */
   attempt: number;
   next_reminder_at: string | null;
-  snoozed_until: string | null;
   delivered_to: ReminderChannel[];
   task: {
     id: number;
@@ -31,32 +33,12 @@ export interface ReminderResponse {
   };
 }
 
-/** Body of `POST /api/reminders/{id}/respond`. */
-export interface RespondInput {
-  response: 'Yes' | 'No';
-  note: string | null;
+/** Payload of `GET`/`PATCH /api/{user_id}/projects/{project_id}/reminder-settings`. */
+export interface ReminderSettingsResponse {
+  interval_minutes: number;
+  latest_reminder_time: string | null;
+  baseline_time?: string | null;
 }
-
-/** Body of `POST /api/reminders/{id}/snooze`. */
-export interface SnoozeInput {
-  minutes: number;
-}
-
-export interface RespondResponse {
-  reminder: ReminderResponse;
-  /** The task's status after the call, so the client never guesses. */
-  task_status: TaskStatus;
-}
-
-/**
- * The only place the three UI answers meet the two values `CK_Reminder_Response` allows.
- * 'snooze' writes no response at all and goes to the snooze endpoint instead.
- */
-export const REMINDER_ANSWER: Record<CheckInResponse, 'Yes' | 'No' | null> = {
-  working: 'Yes',
-  blocked: 'No',
-  snooze: null,
-};
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
@@ -78,17 +60,30 @@ export function timeAgo(iso: string | null, now: number = Date.now()): string {
   return `${value} ${unit}${value === 1 ? '' : 's'} ago`;
 }
 
+/** "1440 minutes · 1 day" — the cadence in the unit the manager typed, plus a reading of it. */
+export function cadenceLabel(minutes: number): string {
+  const days = Math.floor(minutes / (24 * 60));
+  const hours = Math.floor((minutes % (24 * 60)) / 60);
+  const rest = minutes % 60;
+  const parts = [
+    days > 0 && `${days} day${days === 1 ? '' : 's'}`,
+    hours > 0 && `${hours} hour${hours === 1 ? '' : 's'}`,
+    rest > 0 && `${rest} min`,
+  ].filter(Boolean);
+  return `${minutes} minutes · ${parts.join(' ')}`;
+}
+
 export function toPendingCheckIn(dto: ReminderResponse): PendingCheckIn {
   return {
-    reminderId: dto.id,
+    taskId: dto.task_id,
     memberId: dto.user_id,
+    audience: dto.audience,
     content: dto.content,
     attempt: dto.attempt ?? 1,
     isResent: (dto.attempt ?? 1) > 1,
     nextReminderAt: dto.next_reminder_at ?? null,
     deliveredTo: dto.delivered_to ?? [],
-    assignedAgo: timeAgo(dto.task.assigned_time),
-    // formatDue compares against a plain 'YYYY-MM-DD' today, so drop the time part first.
+    assignedAgo: timeAgo(dto.date ?? dto.task.assigned_time),
     dueLabel: dto.task.due_date
       ? `Due ${formatDue(dto.task.due_date.slice(0, 10))}`
       : 'No due date',
@@ -101,5 +96,12 @@ export function toPendingCheckIn(dto: ReminderResponse): PendingCheckIn {
       assignedTime: dto.task.assigned_time ?? null,
       dueDate: dto.task.due_date ?? null,
     },
+  };
+}
+
+export function toReminderSettings(dto: ReminderSettingsResponse): ReminderSettings {
+  return {
+    intervalMinutes: dto.interval_minutes,
+    latestReminderTime: dto.latest_reminder_time ?? null,
   };
 }

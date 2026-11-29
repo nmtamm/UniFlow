@@ -48,3 +48,39 @@ export function countByStatus(tasks: Task[]): Record<TaskStatus, number> {
   for (const task of tasks) counts[task.status] += 1;
   return counts;
 }
+
+/**
+ * Extract a readable filename for S3/Backblaze/file attachment URLs (stripping query params
+ * and the UUID prefix added during upload), while leaving regular web links untouched.
+ */
+export function formatResourceLabel(url: string): { label: string; isFile: boolean } {
+  try {
+    const parsed = new URL(url);
+    const segments = parsed.pathname.split('/').filter(Boolean);
+    const rawSegment = segments[segments.length - 1] ?? '';
+    let decoded = rawSegment;
+    try {
+      decoded = decodeURIComponent(rawSegment);
+    } catch {
+      // Keep rawSegment if percent-encoding is malformed.
+    }
+    const isPresignedS3 =
+      parsed.searchParams.has('X-Amz-Signature') || parsed.searchParams.has('X-Amz-Algorithm');
+    const isStorageHost =
+      /(^|\.)(backblazeb2\.com|amazonaws\.com|r2\.cloudflarestorage\.com|storage\.googleapis\.com)$/i.test(
+        parsed.hostname,
+      ) || /^s3[.-]/i.test(parsed.hostname);
+    const hasFileExt =
+      /\.[a-z0-9]{1,8}$/i.test(decoded) && !/\.(html?|php|aspx?)$/i.test(decoded);
+
+    if (decoded && (isPresignedS3 || isStorageHost || hasFileExt)) {
+      const cleanName = decoded
+        .replace(/^[0-9a-f]{32}_/i, '')
+        .replace(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}_/i, '');
+      return { label: cleanName || decoded, isFile: true };
+    }
+  } catch {
+    // Fall back to raw string for non-URL values.
+  }
+  return { label: url, isFile: false };
+}

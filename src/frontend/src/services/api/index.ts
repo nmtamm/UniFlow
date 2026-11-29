@@ -1,22 +1,15 @@
 // The only module the UI uses to read or change data. It serves sample data for now; swap the
 // implementations for HTTP calls when the backend exists, keeping the same signatures.
 
-import { db } from '@/services/mock';
-import type { ReportSnapshot, SalaryProfile } from '@/types';
 import * as auth from './auth';
-import { respond } from './client';
 import * as extraction from './extraction';
 import * as inbox from './inbox';
 import * as notifications from './notifications';
+import * as performanceReview from './performanceReview';
 import * as projects from './projects';
 import * as reminders from './reminders';
 import * as summary from './summary';
 import * as tasks from './tasks';
-
-const reports = {
-  listSnapshots: (): Promise<ReportSnapshot[]> => respond(db.reportSnapshots),
-  listSalaryProfiles: (): Promise<SalaryProfile[]> => respond(db.salaryProfiles),
-};
 
 export const api = {
   auth,
@@ -25,8 +18,8 @@ export const api = {
   extraction,
   inbox,
   notifications,
+  performanceReview,
   reminders,
-  reports,
   summary,
 };
 

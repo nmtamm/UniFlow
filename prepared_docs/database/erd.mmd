@@ -106,6 +106,7 @@ erDiagram
 		int user_id PK,FK ""  
 		nvarchar messaging_account_id  "Not null" 
 		int role_id FK "Not null" 
+		bit is_read_remind "Not null; Default: 1"
 	}
 
 	Temp_Discord_Server {

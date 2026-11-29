@@ -1,5 +1,6 @@
 import { taskApiError, taskBoardContractEnabled } from '@/services/api/tasks';
 import type { Task } from '@/types';
+import { formatResourceLabel } from '@/utils/task';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import {
   Avatar,
@@ -44,12 +45,14 @@ export function ManageTask({
   projectId,
   boardTask,
   focusFeedbackId,
+  onDelete,
   onClose,
 }: {
   taskId: number;
   projectId?: number;
   boardTask?: Task;
   focusFeedbackId: number | null;
+  onDelete?: (task: Task) => void;
   onClose?: () => void;
 }) {
   const session = useSession();
@@ -92,7 +95,7 @@ export function ManageTask({
   return (
     <div className="manage-layout">
       <Panel className="manage-task">
-        <div className="manage-tags">
+        <div className="manage-tags flex flex-wrap items-center gap-2">
           {task.status && task.status !== 'pending-accept' ? (
             <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
           ) : (
@@ -101,6 +104,37 @@ export function ManageTask({
             </Tag>
           )}
           <Tag tone="ghost">{project?.name ?? task.projectId}</Tag>
+          {isManager && !task.isPersonal && task.status === 'pending-accept' && onDelete && (
+            <Button
+              variant="red"
+              size="xs"
+              icon="trash"
+              className="ml-auto"
+              onClick={() =>
+                onDelete(
+                  boardTask ?? {
+                    id: task.id,
+                    title: task.title,
+                    projectId: task.projectId,
+                    description: task.description,
+                    assigneeId: task.assigneeId,
+                    status: task.status ?? 'pending-accept',
+                    dueDate: task.dueDate ?? '',
+                    purpose: task.purpose,
+                    sprint: task.sprint,
+                    isPersonal: task.isPersonal ?? false,
+                    parentId: task.parentId ?? null,
+                    childId: null,
+                    resources: task.resources,
+                    sprint_id: task.sprint_id ?? null,
+                    purpose_id: task.purpose_id ?? null,
+                  },
+                )
+              }
+            >
+              Delete task
+            </Button>
+          )}
         </div>
         <h2 className="manage-title">{task.title}</h2>
         {task.description && (
@@ -151,14 +185,17 @@ export function ManageTask({
           <div className="manage-links">
             <h3>Links</h3>
             <ul>
-              {task.resources.map((url) => (
-                <li key={url}>
-                  <a href={url} target="_blank" rel="noreferrer">
-                    <Icon name="link" size={13} />
-                    {url}
-                  </a>
-                </li>
-              ))}
+              {task.resources.map((url) => {
+                const { label, isFile } = formatResourceLabel(url);
+                return (
+                  <li key={url}>
+                    <a href={url} target="_blank" rel="noreferrer" title={url}>
+                      <Icon name={isFile ? 'paperclip' : 'link'} size={13} />
+                      {label}
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
@@ -332,6 +369,7 @@ function FeedbackComposer({
           setOpen(false);
           setMessage('');
           setProposed(null);
+          onClose?.();
         },
       },
     );

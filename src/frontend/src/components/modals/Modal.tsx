@@ -7,6 +7,7 @@ interface ModalProps {
   open: boolean;
   onClose: () => void;
   closeDisabled?: boolean;
+  hideCloseButton?: boolean;
   title: ReactNode;
   subtitle?: ReactNode;
   icon?: IconName;
@@ -26,6 +27,7 @@ export function Modal({
   open,
   onClose,
   closeDisabled = false,
+  hideCloseButton = false,
   title,
   subtitle,
   icon,
@@ -95,15 +97,17 @@ export function Modal({
               {subtitle && <div className="modal-subtitle">{subtitle}</div>}
             </div>
           </div>
-          <button
-            type="button"
-            className="close-btn"
-            onClick={close}
-            disabled={closeDisabled}
-            aria-label="Close"
-          >
-            <Icon name="close" size={14} />
-          </button>
+          {!hideCloseButton && (
+            <button
+              type="button"
+              className="close-btn"
+              onClick={close}
+              disabled={closeDisabled}
+              aria-label="Close"
+            >
+              <Icon name="close" size={14} />
+            </button>
+          )}
         </div>
         <div className="modal-body">{children}</div>
         {footer && (

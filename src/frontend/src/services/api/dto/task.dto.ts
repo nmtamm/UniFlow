@@ -15,6 +15,7 @@ export interface TaskResponse {
   purpose_id: number | null;
   parent_task_id?: number | null;
   attachments: string[];
+  review?: string | null;
 }
 
 export type CreatedTaskReceipt = Pick<
@@ -30,6 +31,7 @@ export interface CreateTaskInput {
   assigneeId: number;
   dueDate: string;
   personal?: boolean;
+  isRework?: boolean;
   parentId?: number | null;
   sprintId?: number | null;
   purposeId?: number | null;

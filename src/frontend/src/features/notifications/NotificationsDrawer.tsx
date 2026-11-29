@@ -21,9 +21,9 @@ export function NotificationsDrawer() {
   const markAllRead = useMarkAllRead(user_id, Number(scope));
   const showToast = useToast();
 
-  const openCheckIn = (reminderId: number) => {
+  const openCheckIn = (taskId: number) => {
     setDrawerOpen(false);
-    openModal({ id: 'checkIn', reminderId });
+    openModal({ id: 'checkIn', taskId });
   };
 
   return (
@@ -52,10 +52,10 @@ export function NotificationsDrawer() {
       )}
       {checkIns.map((checkIn) => (
         <button
-          key={checkIn.reminderId}
+          key={checkIn.taskId}
           type="button"
           className="notif-item unread notif-item-action"
-          onClick={() => openCheckIn(checkIn.reminderId)}
+          onClick={() => openCheckIn(checkIn.taskId)}
         >
           <span className={cn('notif-dot', checkIn.isResent && 'warn')} aria-hidden="true" />
           <div style={{ flex: 1 }}>

@@ -1,6 +1,7 @@
 // Sample data ported from UI_prototype_v1.html. Only services/api reads it.
 // Google Calendar mentions were removed: that integration was dropped (Weekly Report 2).
 
+import { avatarColorFor, initialsFor } from '@/utils/account';
 import type {
   AppNotification,
   ConversationSummary,
@@ -35,8 +36,8 @@ export const members: (Member & Record<string, any>)[] = [
     fullName: 'Nguyen Minh Tam',
     email: 'minhtam24125042@student.hcmus.edu.vn',
     handle: '@minhtam_lead',
-    initials: 'MT',
-    avatarColor: '#1B365D',
+    initials: initialsFor('Nguyen Minh Tam'),
+    avatarColor: avatarColorFor('nmtam'),
     focus: 'Manager',
     skills: ['LLM Benchmark', 'LaTeX'],
     strongPurposes: [],
@@ -50,8 +51,8 @@ export const members: (Member & Record<string, any>)[] = [
     fullName: 'Doan Tuan Anh',
     email: 'tuananh24125002@student.hcmus.edu.vn',
     handle: '@tuananh_qa',
-    initials: 'TA',
-    avatarColor: '#0E6655',
+    initials: initialsFor('Doan Tuan Anh'),
+    avatarColor: avatarColorFor('dtanh'),
     focus: 'QA',
     skills: ['Prompt Design', 'QA Audit'],
     strongPurposes: ['AI & LLM Pipeline'],
@@ -65,8 +66,8 @@ export const members: (Member & Record<string, any>)[] = [
     fullName: 'Hoang Duc Hung Phat',
     email: 'hungphat24125016@student.hcmus.edu.vn',
     handle: '@hungphat_hci',
-    initials: 'HP',
-    avatarColor: '#8B5E00',
+    initials: initialsFor('Hoang Duc Hung Phat'),
+    avatarColor: avatarColorFor('hdhphat'),
     focus: 'HCI',
     skills: ['User Interviews', 'Langfuse'],
     strongPurposes: ['Documentation & Report'],
@@ -80,8 +81,8 @@ export const members: (Member & Record<string, any>)[] = [
     fullName: 'Nguyen Chanh Chuong',
     email: 'chuong24125005@student.hcmus.edu.vn',
     handle: '@chuong_fe',
-    initials: 'CC',
-    avatarColor: '#3B4CC0',
+    initials: initialsFor('Nguyen Chanh Chuong'),
+    avatarColor: avatarColorFor('ncchuong'),
     focus: 'UI',
     skills: ['HTML/CSS Clay', 'Prototyping'],
     strongPurposes: ['UI/UX & Frontend'],
@@ -95,8 +96,8 @@ export const members: (Member & Record<string, any>)[] = [
     fullName: 'Tran Trung Hau',
     email: 'trunghau24125055@student.hcmus.edu.vn',
     handle: '@trunghau_devops',
-    initials: 'TH',
-    avatarColor: '#C41230',
+    initials: initialsFor('Tran Trung Hau'),
+    avatarColor: avatarColorFor('tthau'),
     focus: 'DevOps',
     skills: ['CI/CD', 'Repo Secrets'],
     strongPurposes: ['DevOps & Infrastructure'],
@@ -630,73 +631,4 @@ export const crawlParticipants: Array<{ memberId: string; note: string }> = [
   { memberId: 'u_chuong', note: 'UI Prototype & Frontend' },
   { memberId: 'u_phat', note: 'HCI Research & Interviews' },
   { memberId: 'u_hau', note: 'DevOps & Repo Secrets' },
-];
-
-export const reportSnapshots: ReportSnapshot[] = [
-  {
-    id: 'snap-1',
-    title: 'Sprint 1 & Rework Quality Audit',
-    meta: 'Oct 17, 2026 — Parent-child rework chains included',
-    format: 'md',
-  },
-  {
-    id: 'snap-2',
-    title: 'Team Capability & Workload Balance',
-    meta: 'Oct 16, 2026 — 5 members, 96% avg skill fit',
-    format: 'tex',
-  },
-  {
-    id: 'snap-3',
-    title: 'Gesture & Responsiveness SLA Log',
-    meta: 'Oct 15, 2026 — 94% confirmation rate',
-    format: 'csv',
-  },
-];
-
-export const salaryProfiles: SalaryProfile[] = [
-  {
-    memberId: 'u_tam',
-    role: 'Project Manager & Lead Architect',
-    tier: 'Tier 1 — High Impact Merit',
-    baseIncrease: 15,
-    competencies: 'System architecture, local LLM evaluation & sprint tracking',
-    justification:
-      'Outstanding sprint orchestration and technical oversight. Delivered local Qwen2.5-7B evaluation framework with 0% rework across sprints.',
-  },
-  {
-    memberId: 'u_anh',
-    role: 'AI Engineer & Prompt Specialist',
-    tier: 'Tier 1 — High Impact Merit',
-    baseIncrease: 14,
-    competencies: 'Prompt engineering, cross-project LLM tuning & UX validation',
-    justification:
-      'High cross-project volume bridging CS300 bot integration and Vietnamese dialogue fine-tuning. Rapid turnaround on Gemini and Qwen prompt schemas.',
-  },
-  {
-    memberId: 'u_phat',
-    role: 'UX Researcher & Qualitative Lead',
-    tier: 'Tier 2 — Solid Contributor',
-    baseIncrease: 12,
-    competencies: 'User interviews, pain-point quantification & report writing',
-    justification:
-      'Demonstrated rapid accountability. Promptly addressed rework on PA0 interview methodology by incorporating structured pain-point frequency tables.',
-  },
-  {
-    memberId: 'u_chuong',
-    role: 'Frontend Architect & Exporter Specialist',
-    tier: 'Tier 2 — Solid Contributor',
-    baseIncrease: 12,
-    competencies: 'Overleaf LaTeX pipelines, UI implementation & tool onboarding guides',
-    justification:
-      'Flawless frontend delivery and multi-format report exporter (LaTeX, CSV, Markdown) implemented ahead of milestone schedule.',
-  },
-  {
-    memberId: 'u_hau',
-    role: 'DevOps & Systems Integration Engineer',
-    tier: 'Tier 2 — Solid Contributor',
-    baseIncrease: 11,
-    competencies: 'CI/CD automation, bot deployment & secret hygiene',
-    justification:
-      'Hardened project CI/CD workflows and deployed the Discord and Telegram ingestion bots with secure credential handling.',
-  },
 ];

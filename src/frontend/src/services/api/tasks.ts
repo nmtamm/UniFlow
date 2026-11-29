@@ -32,6 +32,7 @@ function toTask(task: TaskResponse): Task {
     parentId: task.parent_task_id ?? null,
     childId: null,
     resources: task.attachments ?? [],
+    review: task.review ?? null,
     sprint_id: task.sprint_id,
     purpose_id: task.purpose_id,
   };
@@ -168,6 +169,7 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
     formData.append('user_id', String(input.assigneeId));
     formData.append('personal', String(Boolean(input.personal)));
     if (input.parentId) formData.append('parent_task_id', String(input.parentId));
+    if (input.isRework) formData.append('is_rework', 'true');
     if (input.sprintId) formData.append('sprint_id', String(input.sprintId));
     if (input.purposeId) formData.append('purpose_id', String(input.purposeId));
 
@@ -189,6 +191,7 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
       sprint_id: input.sprintId || null,
       purpose_id: input.purposeId || null,
       resources: input.resources ?? [],
+      ...(input.isRework ? { is_rework: true } : {}),
     };
   }
 
@@ -340,12 +343,18 @@ export async function updateTaskStatus(
   task: Task,
   status: TaskStatus,
   userId: number,
+  review?: string,
 ): Promise<Task> {
   const config = sessionConfig();
+  const trimmedReview = review?.trim();
   if (taskBoardContractEnabled()) {
     const { data } = await axios.patch<TaskResponse>(
       `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}/status`,
-      { expected_status: task.status, status },
+      {
+        expected_status: task.status,
+        status,
+        ...(trimmedReview ? { review: trimmedReview } : {}),
+      },
       config,
     );
     return toTask(data);
@@ -372,7 +381,13 @@ export async function updateTaskStatus(
   // Send the raw server record so fields omitted or normalized by the board stay intact.
   const { data } = await axios.post<{ success: boolean; message?: string }>(
     url,
-    { task: { ...current, status } },
+    {
+      task: {
+        ...current,
+        status,
+        ...(trimmedReview ? { review: trimmedReview } : {}),
+      },
+    },
     config,
   );
   if (data?.success !== true) {
@@ -457,4 +472,25 @@ export async function addTaskResource(taskId: number, link: string): Promise<Tas
  */
 export async function removeTaskResource(taskId: number, resourceId: number): Promise<void> {
   await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, sessionConfig());
+}
+
+/**
+ * Delete a personal task (any status, owner only) or an unaccepted official task
+ * (pending-accept, Manager only).
+ */
+export async function deleteBoardTask(
+  task: Pick<Task, 'id' | 'projectId' | 'isPersonal'>,
+  userId: number,
+): Promise<void> {
+  if (task.isPersonal) {
+    await axios.delete(`${API_URL}/personal-tasks/${task.id}`, {
+      ...sessionConfig(),
+      params: { user_id: userId },
+    });
+    return;
+  }
+  await axios.delete(
+    `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}`,
+    sessionConfig(),
+  );
 }

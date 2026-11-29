@@ -10,11 +10,16 @@ describe('Task board details', () => {
   it('saves a status change from the task detail via the current backend', async () => {
     const { post } = renderBoard({ path: '/tasks?taskId=4&projectId=1', legacyTaskApi: true });
     const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: '✓ Approve' }));
+    const reviewBox = await within(dialog).findByRole('textbox', { name: 'Your review' });
+    const submitBtn = within(dialog).getByRole('button', { name: 'Submit review' });
+    expect(submitBtn).toBeDisabled();
+    await userEvent.type(reviewBox, 'Looks solid and ready.');
+    expect(submitBtn).toBeEnabled();
+    await userEvent.click(submitBtn);
     expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
     expect(post).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/),
-      { task: expect.objectContaining({ id: 4, status: 'done' }) },
+      { task: expect.objectContaining({ id: 4, status: 'done', review: 'Looks solid and ready.' }) },
       expect.anything(),
     );
   });
@@ -51,9 +56,11 @@ describe('Task board details', () => {
     await userEvent.keyboard('{Enter}');
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Assignee')).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Request rework' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
+    expect(within(dialog).getByRole('region', { name: 'Evaluation' })).toBeVisible();
+    expect(within(dialog).getByRole('button', { name: 'Submit review' })).toBeDisabled();
+    expect(within(dialog).getByRole('button', { name: 'Feedback' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
     );
     await userEvent.keyboard('{Escape}');
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
@@ -81,6 +88,36 @@ describe('Task board details', () => {
         'Awaiting acceptance',
       ),
     ).toBeVisible();
+  });
+
+  it('displays long S3/Backblaze attachment URLs as clean filenames in Task Detail', async () => {
+    const attachmentUrl =
+      'https://s3.us-east-005.backblazeb2.com/uniflow-bucket/tasks/a1b2c3d4e5f678901234567890abcdef_architecture%20spec.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=123456';
+    const webUrl = 'https://docs.example.com/guide';
+    renderBoard({
+      path: '/tasks?taskId=99&projectId=1',
+      extraTasks: [
+        {
+          id: 99,
+          title: 'Review S3 attachment',
+          status: 'to-do',
+          project_id: 1,
+          user_id: 7,
+          description: 'Verify attachment display.',
+          personal: false,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: 11,
+          purpose_id: 21,
+          parent_task_id: null,
+          attachments: [attachmentUrl, webUrl],
+        },
+      ],
+    });
+    const dialog = await screen.findByRole('dialog');
+    const fileLink = await within(dialog).findByRole('link', { name: 'architecture spec.pdf' });
+    expect(fileLink).toHaveAttribute('href', attachmentUrl);
+    expect(within(dialog).getByRole('link', { name: webUrl })).toHaveAttribute('href', webUrl);
   });
 });
 
@@ -264,6 +301,140 @@ describe('Consolidated task feedback', () => {
           status: 'resent',
         }),
       },
+      expect.anything(),
+    );
+  });
+
+  it('lets a manager delete a pending official task from TaskManageModal', async () => {
+    const { del } = renderBoard({ path: '/tasks?taskId=11&projectId=1' });
+    const dialog = await screen.findByRole('dialog', { name: 'Task details' });
+    await userEvent.click(await within(dialog).findByRole('button', { name: 'Delete task' }));
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Delete pending task?' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete task' }));
+
+    expect(await screen.findByText('Deleted pending task "Device rollout".')).toBeVisible();
+    expect(del).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/11$/),
+      expect.anything(),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('lets the owner delete a personal task from TaskDetailModal', async () => {
+    const { del } = renderBoard({
+      path: '/tasks?taskId=98&projectId=1',
+      extraTasks: [
+        {
+          id: 98,
+          title: 'Personal checklist',
+          status: 'in-review',
+          project_id: 1,
+          user_id: 7,
+          description: 'Check personal items.',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+        },
+      ],
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Personal checklist' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Delete task' }));
+
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Delete personal task?' });
+    await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete task' }));
+
+    expect(await screen.findByText('Deleted personal task "Personal checklist".')).toBeVisible();
+    expect(del).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/personal-tasks\/98$/),
+      expect.objectContaining({ params: { user_id: 7 } }),
+    );
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+  });
+
+  it('lets a member self-review and complete their own personal task in In review', async () => {
+    const { patch } = renderBoard({
+      role: 'member',
+      path: '/tasks?taskId=97&projectId=1',
+      extraTasks: [
+        {
+          id: 97,
+          title: 'Personal study plan',
+          status: 'in-review',
+          project_id: 1,
+          user_id: 7,
+          description: 'Review my study milestones.',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+        },
+      ],
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Personal study plan' });
+    const evalSection = within(dialog).getByRole('region', { name: 'Evaluation' });
+    expect(
+      within(evalSection).queryByText('This task is currently in manager review.'),
+    ).not.toBeInTheDocument();
+    expect(within(evalSection).queryByRole('button', { name: 'Rework' })).not.toBeInTheDocument();
+
+    const completeBtn = within(evalSection).getByRole('button', { name: 'Complete task' });
+    expect(completeBtn).toBeEnabled();
+
+    await userEvent.type(
+      within(evalSection).getByRole('textbox', { name: 'Your review' }),
+      'Finished all practice sets.',
+    );
+    const submitBtn = within(evalSection).getByRole('button', { name: 'Submit review' });
+    await userEvent.click(submitBtn);
+
+    expect(await screen.findByText('Moved "Personal study plan" to Done.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/97\/status$/),
+      { expected_status: 'in-review', status: 'done', review: 'Finished all practice sets.' },
+      expect.anything(),
+    );
+    expect(await within(dialog).findByText('Self-review')).toBeVisible();
+    expect(within(dialog).getByText('Finished all practice sets.')).toBeVisible();
+  });
+
+  it('lets a member complete their own personal task without writing a review', async () => {
+    const { patch } = renderBoard({
+      role: 'member',
+      path: '/tasks?taskId=96&projectId=1',
+      extraTasks: [
+        {
+          id: 96,
+          title: 'Quick personal errand',
+          status: 'in-review',
+          project_id: 1,
+          user_id: 7,
+          description: 'Finish personal checklist.',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+        },
+      ],
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Quick personal errand' });
+    const evalSection = within(dialog).getByRole('region', { name: 'Evaluation' });
+    await userEvent.click(within(evalSection).getByRole('button', { name: 'Complete task' }));
+
+    expect(await screen.findByText('Moved "Quick personal errand" to Done.')).toBeVisible();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/96\/status$/),
+      { expected_status: 'in-review', status: 'done' },
       expect.anything(),
     );
   });

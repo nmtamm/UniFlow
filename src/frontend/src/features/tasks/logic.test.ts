@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Task } from '@/types';
 import {
   DEFAULT_FILTERS,
+  canDeleteTask,
   canMoveTask,
   filterBoardTasks,
   groupTasks,
@@ -112,8 +113,11 @@ describe('task board rules', () => {
 
   it('requires the next stage, the right actor and completion of every child', () => {
     const pending = task({ status: 'pending-accept' });
+    const pendingOther = task({ status: 'pending-accept', assigneeId: 2 });
     const review = task({ status: 'in-review' });
-    expect(canMoveTask(pending, 'to-do', member, [])).toBe(false);
+    expect(canMoveTask(pending, 'to-do', member, [])).toBe(true);
+    expect(canMoveTask(pendingOther, 'to-do', manager, [])).toBe(false);
+    expect(canMoveTask(pending, 'on-going', member, [])).toBe(false);
     expect(canMoveTask(task({}), 'in-review', manager, [])).toBe(false);
     expect(canMoveTask(task({}), 'on-going', member, [])).toBe(true);
     expect(canMoveTask(task({ assigneeId: 2 }), 'on-going', member, [])).toBe(false);
@@ -128,5 +132,26 @@ describe('task board rules', () => {
       ]),
     ).toBe(false);
     expect(canMoveTask(review, 'done', manager, [])).toBe(true);
+  });
+
+  it('restricts deletion to managers on pending official tasks and owners on personal tasks', () => {
+    const pendingOfficial = task({ id: 10, projectId: 1, status: 'pending-accept', assigneeId: 2 });
+    const pendingAssignedToMember = task({
+      id: 11,
+      projectId: 1,
+      status: 'pending-accept',
+      assigneeId: 1,
+    });
+    expect(canDeleteTask(pendingOfficial, manager)).toBe(true);
+    expect(canDeleteTask(task({ id: 12, projectId: 1, status: 'to-do' }), manager)).toBe(false);
+    expect(canDeleteTask({ ...pendingOfficial, projectId: 2 }, manager)).toBe(false);
+    expect(canDeleteTask(pendingAssignedToMember, member)).toBe(false);
+
+    for (const status of ['to-do', 'on-going', 'in-review', 'done'] as const) {
+      expect(canDeleteTask(task({ isPersonal: true, assigneeId: 1, status }), member)).toBe(true);
+    }
+    expect(canDeleteTask(task({ isPersonal: true, assigneeId: 2, status: 'to-do' }), manager)).toBe(
+      false,
+    );
   });
 });

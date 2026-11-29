@@ -1,28 +1,27 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { ReminderResponse } from './dto/reminder.dto';
-import { timeAgo, toPendingCheckIn } from './dto/reminder.dto';
+import { cadenceLabel, timeAgo, toPendingCheckIn } from './dto/reminder.dto';
 import {
+  getReminderSettings,
   isCheckInConflict,
   listPendingCheckIns,
   proactiveApiEnabled,
   reminderError,
   respondToCheckIn,
-  snoozeCheckIn,
+  updateReminderSettings,
 } from './reminders';
 
 const REMINDER: ReminderResponse = {
-  id: 1201,
   user_id: 7,
   project_id: 1,
   task_id: 104,
+  audience: 'member',
   content: 'No activity detected on "Review prototype" since it was assigned.',
   reason: 'Inactivity check-in',
-  response: null,
   date: '2026-11-23T09:00:00Z',
   attempt: 2,
-  next_reminder_at: '2026-11-23T11:00:00Z',
-  snoozed_until: null,
+  next_reminder_at: '2026-11-24T09:00:00Z',
   delivered_to: ['app', 'discord'],
   task: {
     id: 104,
@@ -66,11 +65,12 @@ describe('toPendingCheckIn', () => {
   it('maps the contract payload onto the shape the prompt renders', () => {
     const checkIn = toPendingCheckIn(REMINDER);
     expect(checkIn).toMatchObject({
-      reminderId: 1201,
+      taskId: 104,
       memberId: 7,
+      audience: 'member',
       attempt: 2,
       isResent: true,
-      nextReminderAt: '2026-11-23T11:00:00Z',
+      nextReminderAt: '2026-11-24T09:00:00Z',
       deliveredTo: ['app', 'discord'],
     });
     expect(checkIn.task).toMatchObject({
@@ -80,6 +80,10 @@ describe('toPendingCheckIn', () => {
       status: 'to-do',
     });
     expect(checkIn.dueLabel).toContain('2026-11-25');
+  });
+
+  it('keys a reminder by its task, since a reminder has no id of its own', () => {
+    expect(toPendingCheckIn(REMINDER).taskId).toBe(REMINDER.task.id);
   });
 
   it('treats the first attempt as not resent', () => {
@@ -96,6 +100,15 @@ describe('toPendingCheckIn', () => {
   });
 });
 
+describe('cadenceLabel', () => {
+  it('reads a minute count back in days, hours and minutes', () => {
+    expect(cadenceLabel(1440)).toBe('1440 minutes · 1 day');
+    expect(cadenceLabel(90)).toBe('90 minutes · 1 hour 30 min');
+    expect(cadenceLabel(30)).toBe('30 minutes · 30 min');
+    expect(cadenceLabel(2880)).toBe('2880 minutes · 2 days');
+  });
+});
+
 describe('listPendingCheckIns', () => {
   useRealApi();
 
@@ -106,7 +119,7 @@ describe('listPendingCheckIns', () => {
       expect.stringMatching(/\/api\/7\/reminders$/),
       expect.objectContaining({ params: { project_id: 1, scope: 'self' } }),
     );
-    expect(checkIn.reminderId).toBe(1201);
+    expect(checkIn.taskId).toBe(104);
   });
 
   it('omits the project filter in the all-projects view', async () => {
@@ -130,13 +143,13 @@ describe('respondToCheckIn', () => {
   it('sends "Yes" for a member who confirms, and reports the promoted status', async () => {
     const post = vi.spyOn(axios, 'post').mockResolvedValue({
       data: {
-        reminder: { ...REMINDER, response: 'Yes', task: { ...REMINDER.task, status: 'on-going' } },
+        reminder: { ...REMINDER, task: { ...REMINDER.task, status: 'on-going' } },
         task_status: 'on-going',
       },
     });
-    const result = await respondToCheckIn(1201, 'working');
+    const result = await respondToCheckIn(7, 104, 'working');
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/reminders\/1201\/respond$/),
+      expect.stringMatching(/\/api\/7\/reminders\/104\/respond$/),
       { response: 'Yes', note: null },
       expect.anything(),
     );
@@ -148,45 +161,53 @@ describe('respondToCheckIn', () => {
     const post = vi
       .spyOn(axios, 'post')
       .mockResolvedValue({ data: { reminder: REMINDER, task_status: 'to-do' } });
-    await respondToCheckIn(1201, 'blocked', '  waiting on design  ');
+    await respondToCheckIn(7, 104, 'blocked', '  waiting on design  ');
     expect(post).toHaveBeenCalledWith(
       expect.anything(),
       { response: 'No', note: 'waiting on design' },
       expect.anything(),
     );
   });
-
-  it('refuses to post a snooze as an answer', async () => {
-    const post = vi.spyOn(axios, 'post');
-    // @ts-expect-error 'snooze' is excluded by the signature; guard the runtime too.
-    await expect(respondToCheckIn(1201, 'snooze')).rejects.toThrow();
-    expect(post).not.toHaveBeenCalled();
-  });
 });
 
-describe('snoozeCheckIn', () => {
+describe('reminder settings', () => {
   useRealApi();
 
-  it('posts the default 30 minutes and records no answer', async () => {
-    const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: REMINDER });
-    await snoozeCheckIn(1201);
-    expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/reminders\/1201\/snooze$/),
-      { minutes: 30 },
+  it('reads the project cadence', async () => {
+    const get = vi
+      .spyOn(axios, 'get')
+      .mockResolvedValue({ data: { interval_minutes: 1440, latest_reminder_time: null } });
+    const settings = await getReminderSettings(7, 1);
+    expect(get).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/reminder-settings$/),
       expect.anything(),
     );
+    expect(settings).toEqual({ intervalMinutes: 1440, latestReminderTime: null });
+  });
+
+  it('patches a minute-accurate cadence', async () => {
+    const patch = vi
+      .spyOn(axios, 'patch')
+      .mockResolvedValue({ data: { interval_minutes: 91, latest_reminder_time: null } });
+    const settings = await updateReminderSettings(7, 1, 91);
+    expect(patch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/reminder-settings$/),
+      { interval_minutes: 91 },
+      expect.anything(),
+    );
+    expect(settings.intervalMinutes).toBe(91);
   });
 });
 
 describe('errors', () => {
   useRealApi();
 
-  it('recognises a reminder answered somewhere else', async () => {
-    const conflict = httpError(409, 'This reminder was already answered.');
+  it('recognises a task that already moved on', async () => {
+    const conflict = httpError(409, 'This task already moved on.');
     vi.spyOn(axios, 'post').mockRejectedValue(conflict);
-    await expect(respondToCheckIn(1201, 'working')).rejects.toBe(conflict);
+    await expect(respondToCheckIn(7, 104, 'working')).rejects.toBe(conflict);
     expect(isCheckInConflict(conflict)).toBe(true);
-    expect(reminderError(conflict, 'fallback')).toBe('This reminder was already answered.');
+    expect(reminderError(conflict, 'fallback')).toBe('This task already moved on.');
   });
 
   it('falls back when the backend sends no readable detail', () => {
@@ -202,38 +223,79 @@ describe('with the flag off', () => {
   // Pinned, so a developer's .env.local with VITE_PROACTIVE_API=true cannot flip these.
   beforeEach(() => vi.stubEnv('VITE_PROACTIVE_API', 'false'));
 
-  it('serves the in-memory reminder and never touches the network', async () => {
+  it('serves in-memory reminders and never touches the network', async () => {
     const get = vi.spyOn(axios, 'get');
     const post = vi.spyOn(axios, 'post');
-    const [checkIn] = await listPendingCheckIns(7);
-    expect(checkIn.memberId).toBe(7);
-    expect(checkIn.attempt).toBe(1);
+    const mine = await listPendingCheckIns(7);
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every((item) => item.memberId === 7)).toBe(true);
+    expect(mine.every((item) => item.audience === 'member')).toBe(true);
 
-    const { taskStatus } = await respondToCheckIn(checkIn.reminderId, 'working');
+    const toDo = mine.find((item) => item.task.status === 'to-do')!;
+    const { taskStatus } = await respondToCheckIn(7, toDo.taskId, 'working');
     expect(taskStatus).toBe('on-going');
-    await expect(listPendingCheckIns(7)).resolves.toEqual([]);
     expect(get).not.toHaveBeenCalled();
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('re-sends the prompt after a "No", as the scheduler would', async () => {
-    const [first] = await listPendingCheckIns(7);
-    await respondToCheckIn(first.reminderId, 'blocked', 'waiting on design');
-    const [again] = await listPendingCheckIns(7);
-    expect(again.attempt).toBe(2);
-    expect(again.isResent).toBe(true);
+  it('reminds about the three member statuses and leaves in-review to the manager', async () => {
+    const mine = await listPendingCheckIns(7);
+    const statuses = new Set(mine.map((item) => item.task.status));
+    expect(statuses.has('in-review')).toBe(false);
+    expect(statuses.has('to-do')).toBe(true);
+    expect(statuses.has('on-going')).toBe(true);
+
+    const toReview = await listPendingCheckIns(7, { scope: 'team' });
+    expect(toReview.every((item) => item.task.status === 'in-review')).toBe(true);
+    expect(toReview.every((item) => item.audience === 'manager')).toBe(true);
+    // The queue holds teammates' work as well as the reviewer's own submitted task.
+    expect(toReview.some((item) => item.memberId !== 7)).toBe(true);
+    expect(toReview.some((item) => item.memberId === 7)).toBe(true);
   });
 
-  it('hides a snoozed reminder until its window passes', async () => {
-    const [first] = await listPendingCheckIns(7);
-    await snoozeCheckIn(first.reminderId);
-    await expect(listPendingCheckIns(7)).resolves.toEqual([]);
+  it('seeds a re-sent prompt so the "Reminder N×" badge can be seen', async () => {
+    const mine = await listPendingCheckIns(7);
+    expect(mine.some((item) => item.attempt === 1 && !item.isResent)).toBe(true);
+    expect(mine.some((item) => item.attempt > 1 && item.isResent)).toBe(true);
+    expect(mine.some((item) => item.deliveredTo.length === 3)).toBe(true);
   });
 
-  it('rejects a second answer to the same reminder with a conflict', async () => {
+  it('hides a reworked parent behind its open rework task', async () => {
+    const mine = await listPendingCheckIns(7);
+    expect(mine.some((item) => item.task.title.startsWith('Rework task from'))).toBe(true);
+    expect(mine.some((item) => item.task.title === 'Finalize the API contract')).toBe(false);
+  });
+
+  it('keeps the task where it is after a "No"', async () => {
     const [first] = await listPendingCheckIns(7);
-    await respondToCheckIn(first.reminderId, 'working');
-    const error = await respondToCheckIn(first.reminderId, 'working').catch((e) => e);
-    expect(isCheckInConflict(error)).toBe(true);
+    const { taskStatus } = await respondToCheckIn(7, first.taskId, 'blocked', 'waiting on design');
+    expect(taskStatus).toBe(first.task.status);
+    const again = await listPendingCheckIns(7);
+    expect(again.some((item) => item.taskId === first.taskId)).toBe(true);
+  });
+
+  it('refuses to answer a review reminder', async () => {
+    const [review] = await listPendingCheckIns(7, { scope: 'team' });
+    const error = await respondToCheckIn(7, review.taskId, 'working').catch((e) => e);
+    expect(axios.isAxiosError(error) && error.response?.status).toBe(403);
+  });
+
+  it('refuses to answer somebody else’s reminder', async () => {
+    const [mine] = await listPendingCheckIns(7);
+    const error = await respondToCheckIn(8, mine.taskId, 'working').catch((e) => e);
+    expect(axios.isAxiosError(error) && error.response?.status).toBe(403);
+  });
+
+  it('keeps the cadence per project, with a 30-minute floor', async () => {
+    // The demo gives project 1 the 1-day default and project 2 a 90-minute cadence, so
+    // the prompt and the dialog can be seen reading different values.
+    expect((await getReminderSettings(7, 1)).intervalMinutes).toBe(1440);
+    expect((await getReminderSettings(7, 2)).intervalMinutes).toBe(90);
+    expect((await updateReminderSettings(7, 1, 45)).intervalMinutes).toBe(45);
+    expect((await getReminderSettings(7, 1)).intervalMinutes).toBe(45);
+    expect((await getReminderSettings(7, 2)).intervalMinutes).toBe(90);
+
+    const tooSoon = await updateReminderSettings(7, 1, 29).catch((e) => e);
+    expect(axios.isAxiosError(tooSoon) && tooSoon.response?.status).toBe(422);
   });
 });

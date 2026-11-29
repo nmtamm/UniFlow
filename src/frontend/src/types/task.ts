@@ -1,6 +1,11 @@
 import type { ProjectId } from './project';
 
-export type TaskStatus = 'pending-accept' | 'to-do' | 'on-going' | 'in-review' | 'done';
+export type TaskStatus =
+    | 'pending-accept'
+    | 'to-do'
+    | 'on-going'
+    | 'in-review'
+    | 'done';
 
 export interface Task {
     id: number;
@@ -20,6 +25,8 @@ export interface Task {
     childId: number | null;
     /** Initial embedded documents or shared resource links (UC 2.7 / Scenario 7) */
     resources?: string[];
+    /** Manager review comment stored when approving a task from in-review to done. */
+    review?: string | null;
     sprint_id: number | null;
     purpose_id: number | null;
 }
@@ -105,6 +112,7 @@ export interface ManagedTask {
     purpose: string | null;
     sprint: string | null;
     resources: string[];
+    review?: string | null;
     isRework: boolean;
     isPersonal?: boolean;
     parentId?: number | null;

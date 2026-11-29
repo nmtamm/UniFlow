@@ -27,6 +27,7 @@ function task(id: number, title: string, status: TaskStatus, projectId = 1, user
     purpose_id: 21 as number | null,
     parent_task_id: null as number | null,
     attachments: [] as string[],
+    review: null as string | null,
   };
 }
 
@@ -175,12 +176,16 @@ export function renderBoard(
           title?: string;
           description?: string;
           user_id?: number;
+          personal?: boolean;
+          is_rework?: boolean;
+          parent_task_id?: number | null;
           resources?: string[];
           reason?: TaskFeedback['reason'];
           member_feedback?: string;
           requested_due_date?: string;
           task?: {
             status: TaskStatus;
+            review?: string | null;
             title?: string;
             description?: string;
             due_date?: string | null;
@@ -201,7 +206,10 @@ export function renderBoard(
       const row = rows.find(
         ({ id, project_id }) => id === Number(edit[2]) && project_id === Number(edit[1]),
       );
-      if (row) row.status = body.task.status;
+      if (row) {
+        row.status = body.task.status;
+        if (body.task.review !== undefined) row.review = body.task.review;
+      }
       return response({ success: Boolean(row) });
     }
     if (path.endsWith('/extracted-tasks/15/promote')) {
@@ -279,6 +287,7 @@ export function renderBoard(
       // The server stores the title it was sent, and only falls back to the description.
       const title = body?.title || (body?.description?.split('\n\n')[0] ?? '');
       const fresh = task(10, title, 'to-do', 1, body?.user_id);
+      fresh.parent_task_id = body?.parent_task_id ?? null;
       fresh.attachments = body?.resources ?? [];
       rows.push(fresh);
       return Promise.resolve({ status: 201, data: fresh });
@@ -290,10 +299,35 @@ export function renderBoard(
     const status = path.match(/\/tasks\/(\d+)\/status$/);
     if (status) {
       const row = rows.find(({ id }) => id === Number(status[1]))!;
-      row.status = (data as { status: TaskStatus }).status;
+      const payload = data as { status: TaskStatus; review?: string };
+      row.status = payload.status;
+      if (payload.review !== undefined) row.review = payload.review;
       return response(row);
     }
     return Promise.reject(new Error(`Unexpected PATCH ${url}`));
+  });
+  const del = vi.spyOn(axios, 'delete').mockImplementation((url) => {
+    const path = new URL(url).pathname;
+    const personalMatch = path.match(/^\/api\/personal-tasks\/(\d+)$/);
+    if (personalMatch) {
+      const id = Number(personalMatch[1]);
+      const index = rows.findIndex((row) => row.id === id && row.personal);
+      if (index === -1) return Promise.reject(new Error(`Personal task ${id} not found`));
+      rows.splice(index, 1);
+      return Promise.resolve({ status: 204, data: undefined });
+    }
+    const officialMatch = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks\/(\d+)$/);
+    if (officialMatch) {
+      const projectId = Number(officialMatch[1]);
+      const id = Number(officialMatch[2]);
+      const index = rows.findIndex(
+        (row) => row.id === id && row.project_id === projectId && !row.personal,
+      );
+      if (index === -1) return Promise.reject(new Error(`Official task ${id} not found`));
+      rows.splice(index, 1);
+      return Promise.resolve({ status: 204, data: undefined });
+    }
+    return Promise.reject(new Error(`Unexpected DELETE ${url}`));
   });
   const view = render(
     <QueryClientProvider client={createQueryClient()}>
@@ -320,5 +354,5 @@ export function renderBoard(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, rows, get, post, patch };
+  return { ...view, rows, get, post, patch, del };
 }

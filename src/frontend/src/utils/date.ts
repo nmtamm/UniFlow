@@ -40,6 +40,14 @@ export function toIsoDate(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+/**
+ * The 'YYYY-MM-DD' key a date or datetime belongs to. The API returns task due dates as DATETIME
+ * ('2026-11-21T17:00:00+07:00'), so anything grouping by calendar day has to cut the time off first.
+ */
+export function dayKey(value: string | null | undefined): string {
+  return value ? value.slice(0, 10) : '';
+}
+
 export function addDays(iso: string, days: number): string {
   const date = parseDate(iso);
   date.setDate(date.getDate() + days);

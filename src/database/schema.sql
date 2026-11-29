@@ -45,8 +45,8 @@ BEGIN
         [auto_extract_interval_minutes] INT NOT NULL DEFAULT 1440,
         [llm_cooldown_minutes] INT NOT NULL DEFAULT 30,
         [max_messages_per_llm_run] INT NOT NULL DEFAULT 200,
-        [latest_reminder_time] DATETIME NULL,
-        [reminder_interval_minutes] INT NOT NULL DEFAULT 30,
+        [latest_reminder_time] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        [reminder_interval_minutes] INT NOT NULL DEFAULT 1440,
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram')),
         CONSTRAINT [CK_Project_ReminderInterval] CHECK ([reminder_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] >= 30),
@@ -78,6 +78,7 @@ BEGIN
         [user_id] INT NOT NULL,
         [messaging_account_id] NVARCHAR(100) NOT NULL,
         [role_id] INT NOT NULL,
+        [is_read_remind] BIT NOT NULL DEFAULT 1,
         CONSTRAINT [PK_Project_Member] PRIMARY KEY ([project_id], [user_id]),
         CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
         CONSTRAINT [FK_Project_Member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
@@ -289,4 +290,104 @@ GO
 
 INSERT INTO [Role] ([name])
 VALUES ('Manager'), ('Member');
+GO
+
+-- =============================================================================
+-- Performance Review Module Tables
+-- =============================================================================
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Cycle')
+BEGIN
+    CREATE TABLE [Performance_Cycle] (
+        [id] VARCHAR(64) PRIMARY KEY,
+        [project_id] INT NOT NULL,
+        [name] NVARCHAR(255) NOT NULL,
+        [preset] VARCHAR(20) NOT NULL DEFAULT 'custom',
+        [start_date] DATE NOT NULL,
+        [end_date] DATE NOT NULL,
+        [deadline] DATE NOT NULL,
+        [status] VARCHAR(30) NOT NULL DEFAULT 'peer_reviewing',
+        [metrics_json] NVARCHAR(MAX) NOT NULL DEFAULT '["completion_rate","on_time_rate","calibrated_points"]',
+        [created_by] INT NULL,
+        [created_at] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([created_by]) REFERENCES [User]([id])
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Reviewee')
+BEGIN
+    CREATE TABLE [Performance_Reviewee] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [user_id] INT NOT NULL,
+        [excluded] BIT NOT NULL DEFAULT 0,
+        [self_submitted] BIT NOT NULL DEFAULT 0,
+        [self_submitted_at] DATETIME NULL,
+        [self_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
+        [self_skipped] BIT NOT NULL DEFAULT 0,
+        [manager_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
+        [final_rating] INT NULL,
+        [is_calibrated] BIT NOT NULL DEFAULT 0,
+        [published_at] DATETIME NULL,
+        CONSTRAINT [CK_Perf_Reviewee_Rating] CHECK ([final_rating] IS NULL OR ([final_rating] >= 1 AND [final_rating] <= 5)),
+        CONSTRAINT [UQ_Perf_Reviewee_Cycle_User] UNIQUE ([cycle_id], [user_id]),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id])
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Peer_Assignment')
+BEGIN
+    CREATE TABLE [Performance_Peer_Assignment] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [reviewee_id] INT NOT NULL,
+        [reviewer_id] INT NOT NULL,
+        [submitted] BIT NOT NULL DEFAULT 0,
+        [submitted_at] DATETIME NULL,
+        [markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
+        [skipped] BIT NOT NULL DEFAULT 0,
+        CONSTRAINT [UQ_Perf_Peer_Cycle_Pair] UNIQUE ([cycle_id], [reviewee_id], [reviewer_id]),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]),
+        FOREIGN KEY ([reviewer_id]) REFERENCES [User]([id])
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Task_Weight')
+BEGIN
+    CREATE TABLE [Performance_Task_Weight] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [reviewee_id] INT NOT NULL,
+        [task_id] INT NOT NULL,
+        [self_weight] VARCHAR(16) NOT NULL DEFAULT 'normal',
+        [manager_weight] VARCHAR(16) NOT NULL DEFAULT 'normal',
+        CONSTRAINT [UQ_Perf_Task_Weight] UNIQUE ([cycle_id], [reviewee_id], [task_id]),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]),
+        FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Cycle_Reminder')
+BEGIN
+    CREATE TABLE [Performance_Cycle_Reminder] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [project_id] INT NOT NULL,
+        [reviewee_id] INT NOT NULL,
+        [reviewer_id] INT NOT NULL,
+        [review_type] VARCHAR(16) NOT NULL,
+        [scope] VARCHAR(24) NOT NULL,
+        [sent_by] INT NULL,
+        [sent_at] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE
+    );
+END;
 GO

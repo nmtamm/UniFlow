@@ -1,6 +1,6 @@
 import { cn } from '@/utils/cn';
 
-export type StatTone = 'plain' | 'muted' | 'klein' | 'amber' | 'green' | 'primary-text';
+export type StatTone = 'plain' | 'muted' | 'klein' | 'amber' | 'green' | 'red' | 'primary-text';
 
 interface StatTileProps {
   value: string | number;

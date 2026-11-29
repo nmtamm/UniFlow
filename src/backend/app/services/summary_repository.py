@@ -75,20 +75,39 @@ class SummaryRepository:
             )
 
     def get_project(self, conn, project_id):
-        row = conn.cursor().execute(
-            """SELECT id, server_id, platform, latest_summarization_time, latest_summary
-            FROM [Project] WHERE id = ?""",
+        cursor = conn.cursor()
+        row = cursor.execute(
+            """SELECT [id], [server_id], [platform], [latest_summarization_time]
+            FROM [Project] WHERE [id] = ?""",
             project_id,
         ).fetchone()
         if row is None:
             raise SummaryError(404, "Project not found.")
-        return ProjectSummary(row[0], row[1], row[2], utc(row[3]), row[4])
+        summary_row = cursor.execute(
+            """SELECT TOP 1 [summary], [checkpoint]
+            FROM [Summary]
+            WHERE [project_id] = ?
+            ORDER BY [checkpoint] DESC, [id] DESC""",
+            project_id,
+        ).fetchone()
+        latest_summary = summary_row[0] if summary_row else None
+        checkpoint = utc(row[3]) or (utc(summary_row[1]) if summary_row else None)
+        return ProjectSummary(row[0], row[1], row[2], checkpoint, latest_summary)
 
     def save(self, conn, project_id, summary, checkpoint):
-        # One statement updates both fields and fires the existing notification trigger.
-        conn.cursor().execute(
-            """UPDATE [Project] SET latest_summary = ?, latest_summarization_time = ?
-            WHERE id = ?""",
-            summary, checkpoint.replace(tzinfo=None), project_id,
+        naive_cp = checkpoint.replace(tzinfo=None)
+        cursor = conn.cursor()
+        cursor.execute(
+            """INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
+            VALUES (?, ?, ?)""",
+            naive_cp,
+            summary,
+            project_id,
+        )
+        cursor.execute(
+            """UPDATE [Project] SET [latest_summarization_time] = ?
+            WHERE [id] = ?""",
+            naive_cp,
+            project_id,
         )
 
