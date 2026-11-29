@@ -272,6 +272,30 @@ class SummaryApiTests(unittest.TestCase):
                 self.assertEqual(self.post(json=body).status_code, 422)
         self.source.fetch.assert_not_called()
 
+    def test_get_summary_status(self):
+        res = self.client.get("/api/projects/1/summary/status")
+        self.assertEqual(res.status_code, 200)
+        self.assertIn(res.json()["status"], ["idle", "processing", "completed", "failed"])
+
+    def test_get_and_update_summary_settings(self):
+        get_res = self.client.get("/api/projects/1/summary/settings")
+        self.assertEqual(get_res.status_code, 200)
+        self.assertFalse(get_res.json()["auto_summary_enabled"])
+
+        put_res = self.client.put(
+            "/api/projects/1/summary/settings",
+            json={"project_id": 1, "auto_summary_enabled": True, "min_time_minutes": 15, "min_messages": 5},
+        )
+        self.assertEqual(put_res.status_code, 200)
+        self.assertTrue(put_res.json()["auto_summary_enabled"])
+        self.assertEqual(put_res.json()["min_time_minutes"], 15)
+
+    def test_summarize_async_mode_returns_202(self):
+        res = self.client.post("/api/projects/1/summarize?async_mode=true")
+        self.assertEqual(res.status_code, 202)
+        self.assertEqual(res.json()["status"], "processing")
+
+
 
 class SummaryRepositoryTests(unittest.TestCase):
     def test_project_lookup_uses_database_id_and_normalizes_checkpoint(self):

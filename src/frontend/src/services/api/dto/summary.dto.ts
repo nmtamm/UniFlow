@@ -55,3 +55,40 @@ export function toSummaryCheckpointItem(res: SummaryCheckpointResponse): import(
     isLatest: Boolean(res.is_latest),
   };
 }
+
+export interface SummaryStatusResponse {
+  project_id: number;
+  status: 'idle' | 'processing' | 'completed' | 'failed';
+  reason?: string | null;
+  latest_checkpoint_id?: number | null;
+  message?: string | null;
+  updated_at?: string | null;
+}
+
+export function toSummaryStatus(res: SummaryStatusResponse): import('@/types').SummaryStatus {
+  return {
+    projectId: res.project_id,
+    status: res.status,
+    reason: res.reason ?? null,
+    latestCheckpointId: res.latest_checkpoint_id ?? null,
+    message: res.message ?? null,
+    updatedAt: res.updated_at ?? null,
+  };
+}
+
+export interface SummarySettingsResponse {
+  project_id: number;
+  auto_summary_enabled: boolean;
+  min_time_minutes: number;
+  min_messages: number;
+}
+
+export function toSummaryProjectSettings(res: SummarySettingsResponse): import('@/types').SummaryProjectSettings {
+  return {
+    projectId: res.project_id,
+    autoSummaryEnabled: Boolean(res.auto_summary_enabled),
+    minTimeMinutes: res.min_time_minutes,
+    minMessages: res.min_messages,
+  };
+}
+
