@@ -38,6 +38,8 @@ const projects = [
 const token = (userId: number) => `sprint-demo-user-${userId}`;
 const canManage = (userId: number | undefined, projectId: number) =>
   userId === 7 && (projectId === 1 || projectId === 2);
+/** Mirrors EDIT_LOCKED_STATUSES in the backend service. */
+const EDIT_LOCKED = ['in-review', 'done'];
 const nextTaskStatus: Partial<Record<string, string>> = {
   'to-do': 'on-going',
   'on-going': 'in-review',
@@ -139,12 +141,17 @@ export function sprintDemo(): Plugin {
       status: 'in-review',
       user_id: 10,
       due_date: addDays(today, 2),
+      attachments: ['https://www.figma.com/file/uniflow-mobile-layout'],
     },
     {
       ...task(105, 1, 'Test sprint date validation'),
       sprint_id: 12,
       purpose_id: 23,
       due_date: addDays(today, 4),
+      attachments: [
+        'https://github.com/uniflow/g03/pull/42',
+        'https://docs.google.com/document/d/sprint-date-cases.pdf',
+      ],
     },
 
     // ── Project 1, the unsorted pile: no sprint, mixed everything else ──
@@ -287,13 +294,24 @@ export function sprintDemo(): Plugin {
   const markChanged = (id: number) => revisions.set(id, revision(id) + 1);
   const unsprinted = (id: number) =>
     tasks.filter((task) => task.project_id === id && !task.personal && task.sprint_id === null);
+  let nextResourceId = 600;
+  /** Resource rows carry the ids the edit panel needs; `attachments` is only their urls. */
+  const resourceRows = new Map<number, { id: number; link: string }[]>();
+  const resourcesOf = (item: Task) => {
+    let rows = resourceRows.get(item.id);
+    if (!rows) {
+      rows = (item.attachments ?? []).map((link) => ({ id: nextResourceId++, link }));
+      resourceRows.set(item.id, rows);
+    }
+    return rows;
+  };
   const taskResponse = (item: Task) => ({
     ...item,
     description: item.description ?? 'Sprint planning demo task.',
     assigned_time: null,
     due_date: item.due_date ?? null,
     parent_task_id: item.parent_task_id ?? null,
-    attachments: item.attachments ?? [],
+    attachments: resourcesOf(item).map(({ link }) => link),
   });
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string) {
@@ -334,6 +352,99 @@ export function sprintDemo(): Plugin {
       }
       item.status = next;
       return reply(res, 200, taskResponse(item));
+    }
+
+    // ── Editing a saved task: sprint and purpose for the manager, links for the assignee too ──
+    const resourcePath = /^\/api\/tasks\/(\d+)\/resources(?:\/(\d+))?$/.exec(path);
+    const metadataPath = req.method === 'PATCH' ? /^\/api\/tasks\/(\d+)$/.exec(path) : null;
+    if (resourcePath ?? metadataPath) {
+      if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+      const match = resourcePath ?? metadataPath;
+      const item = tasks.find(({ id }) => id === Number(match![1]));
+      if (!item) return problem(res, 404, 'Task not found.');
+      // A personal task stays private to its owner; being a manager grants nothing here.
+      if (item.personal)
+        return problem(res, 409, 'Edit a personal task through /api/personal-tasks/{task_id}.');
+      const manager = canManage(actor.id, item.project_id);
+      const locked = EDIT_LOCKED.includes(item.status);
+
+      if (metadataPath) {
+        if (!manager) return problem(res, 403, 'Only managers can modify core task details');
+        if (locked) return problem(res, 409, 'A task in review or done can no longer be edited.');
+        const patch = await readBody(req);
+        const pick = (field: 'sprint_id' | 'purpose_id', pool: { id: number }[]) => {
+          if (!(field in patch)) return undefined;
+          const value = patch[field];
+          if (value === null) return null;
+          if (typeof value !== 'number' || !pool.some(({ id }) => id === value)) return false;
+          return value;
+        };
+        const sprint = pick(
+          'sprint_id',
+          sprints.filter(({ project_id }) => project_id === item.project_id),
+        );
+        const purpose = pick(
+          'purpose_id',
+          purposes.filter(({ project_id }) => project_id === item.project_id),
+        );
+        if (sprint === false || purpose === false)
+          return problem(res, 422, 'Choose a sprint and purpose from this project.');
+        if (sprint !== undefined) {
+          item.sprint_id = sprint;
+          markChanged(item.project_id);
+        }
+        if (purpose !== undefined) item.purpose_id = purpose;
+        return reply(res, 200, taskResponse(item));
+      }
+
+      if (!manager && item.user_id !== actor.id)
+        return problem(res, 403, 'Only the assignee or a project manager can change resources.');
+      const rows = resourcesOf(item);
+      if (req.method === 'GET') return reply(res, 200, rows);
+      if (locked)
+        return problem(res, 409, 'A task in review or done can no longer be edited.');
+      if (req.method === 'POST') {
+        const { link } = await readBody(req);
+        if (typeof link !== 'string' || !/^https?:\/\/[^\s]+$/i.test(link))
+          return problem(res, 422, 'Send a link starting with http:// or https://.');
+        const row = { id: nextResourceId++, link };
+        rows.push(row);
+        return reply(res, 201, row);
+      }
+      if (req.method === 'DELETE' && resourcePath![2]) {
+        const at = rows.findIndex(({ id }) => id === Number(resourcePath![2]));
+        if (at < 0) return problem(res, 404, 'Resource not found.');
+        rows.splice(at, 1);
+        return reply(res, 204);
+      }
+      return problem(res, 405, 'That method is outside the sprint demo.');
+    }
+
+    // ── Deleting a task that is still waiting for acceptance ──
+    const pendingDelete =
+      req.method === 'DELETE'
+        ? /^\/api\/(\d+)\/projects\/(\d+)\/tasks\/(\d+)$/.exec(path)
+        : null;
+    if (pendingDelete) {
+      if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+      const projectId = Number(pendingDelete[2]);
+      const at = tasks.findIndex(
+        ({ id, project_id }) => id === Number(pendingDelete[3]) && project_id === projectId,
+      );
+      if (at < 0) return problem(res, 404, 'Task not found.');
+      const item = tasks[at];
+      if (!canManage(actor.id, projectId))
+        return problem(res, 403, 'Only a project manager can delete a task.');
+      if (item.personal)
+        return problem(res, 409, 'Delete a personal task through /api/personal-tasks/{task_id}.');
+      if (item.status !== 'pending-accept')
+        return problem(res, 409, 'This task is no longer waiting for acceptance.');
+      if (tasks.some(({ parent_task_id }) => parent_task_id === item.id))
+        return problem(res, 409, 'Resolve the rework tasks under this task first.');
+      tasks.splice(at, 1);
+      resourceRows.delete(item.id);
+      if (item.sprint_id === null) markChanged(projectId);
+      return reply(res, 204);
     }
 
     if (req.method === 'GET') {
