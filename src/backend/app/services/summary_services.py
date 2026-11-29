@@ -57,24 +57,32 @@ class SummaryService:
 
     def get_settings(self, project_id: int):
         with self.repository.connection() as conn:
-            self.repository.get_project(conn, project_id)
-        return _project_settings.get(
-            project_id,
-            {
-                "project_id": project_id,
-                "auto_summary_enabled": False,
-                "min_time_minutes": 30,
-                "min_messages": 10,
-            },
+            project = self.repository.get_project(conn, project_id)
+        mem = _project_settings.get(project_id, {})
+        db_min_time = (
+            project.auto_summary_interval_minutes
+            if project.auto_summary_interval_minutes is not None
+            else 30
         )
+        return {
+            "project_id": project_id,
+            "auto_summary_enabled": bool(mem.get("auto_summary_enabled", False)),
+            "min_time_minutes": mem.get("min_time_minutes", db_min_time)
+            if project.auto_summary_interval_minutes is None
+            else db_min_time,
+            "min_messages": int(mem.get("min_messages", 10)),
+        }
 
     def update_settings(self, project_id: int, settings: dict):
+        min_time = max(0, int(settings.get("min_time_minutes", 30)))
         with self.repository.connection() as conn:
             self.repository.get_project(conn, project_id)
+            if hasattr(self.repository, "save_min_time"):
+                self.repository.save_min_time(conn, project_id, min_time)
         data = {
             "project_id": project_id,
             "auto_summary_enabled": bool(settings.get("auto_summary_enabled", False)),
-            "min_time_minutes": max(0, int(settings.get("min_time_minutes", 30))),
+            "min_time_minutes": min_time,
             "min_messages": max(1, int(settings.get("min_messages", 10))),
         }
         _project_settings[project_id] = data
@@ -142,11 +150,31 @@ class SummaryService:
                 minimum = max(1, int(os.getenv("SUMMARY_MIN_NEW_MESSAGES", "10")))
                 if len(messages) < minimum:
                     return self.response(project, "insufficient_messages", new_messages_count=len(messages))
-                cooldown = max(0, int(os.getenv("SUMMARY_COOLDOWN_MINUTES", "30")))
+                env_cd = max(0, int(os.getenv("SUMMARY_COOLDOWN_MINUTES", "30")))
+                llm_cd = (
+                    max(0, project.llm_cooldown_minutes)
+                    if project.llm_cooldown_minutes is not None
+                    else env_cd
+                )
+                auto_cd = (
+                    max(0, project.auto_summary_interval_minutes)
+                    if project.auto_summary_interval_minutes is not None
+                    else 0
+                )
+                remaining = 0.0
                 if project.checkpoint:
-                    remaining = cooldown * 60 - (cutoff - project.checkpoint).total_seconds()
-                    if remaining > 0:
-                        raise SummaryError(429, "Summary cooldown is active.", math.ceil(remaining))
+                    remaining = max(
+                        remaining,
+                        auto_cd * 60 - (cutoff - project.checkpoint).total_seconds(),
+                        llm_cd * 60 - (cutoff - project.checkpoint).total_seconds(),
+                    )
+                if project.last_extraction_time:
+                    remaining = max(
+                        remaining,
+                        llm_cd * 60 - (cutoff - project.last_extraction_time).total_seconds(),
+                    )
+                if remaining > 0:
+                    raise SummaryError(429, "Summary cooldown is active.", math.ceil(remaining))
                 if self.llm is None:
                     raise SummaryError(503, "AI summary generator is not connected.")
 

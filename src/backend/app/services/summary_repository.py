@@ -30,6 +30,9 @@ class ProjectSummary:
     platform: str
     checkpoint: Optional[datetime]
     summary: Optional[str]
+    llm_cooldown_minutes: Optional[int] = None
+    auto_summary_interval_minutes: Optional[int] = None
+    last_extraction_time: Optional[datetime] = None
 
 
 class SummaryRepository:
@@ -77,7 +80,9 @@ class SummaryRepository:
     def get_project(self, conn, project_id):
         cursor = conn.cursor()
         row = cursor.execute(
-            """SELECT [id], [server_id], [platform], [latest_summarization_time]
+            """SELECT [id], [server_id], [platform], [latest_summarization_time],
+                      [llm_cooldown_minutes], [auto_summary_interval_minutes],
+                      [latest_extraction_time]
             FROM [Project] WHERE [id] = ?""",
             project_id,
         ).fetchone()
@@ -92,7 +97,19 @@ class SummaryRepository:
         ).fetchone()
         latest_summary = summary_row[0] if summary_row else None
         checkpoint = utc(row[3]) or (utc(summary_row[1]) if summary_row else None)
-        return ProjectSummary(row[0], row[1], row[2], checkpoint, latest_summary)
+        llm_cd = int(row[4]) if len(row) > 4 and row[4] is not None else None
+        auto_cd = int(row[5]) if len(row) > 5 and row[5] is not None else None
+        last_ext = utc(row[6]) if len(row) > 6 and row[6] is not None else None
+        return ProjectSummary(
+            row[0],
+            row[1],
+            row[2],
+            checkpoint,
+            latest_summary,
+            llm_cooldown_minutes=llm_cd,
+            auto_summary_interval_minutes=auto_cd,
+            last_extraction_time=last_ext,
+        )
 
     def save(self, conn, project_id, summary, checkpoint):
         naive_cp = checkpoint.replace(tzinfo=None)
@@ -110,6 +127,17 @@ class SummaryRepository:
             naive_cp,
             project_id,
         )
+
+    def save_min_time(self, conn, project_id: int, min_time_minutes: int) -> None:
+        cursor = conn.cursor()
+        cursor.execute(
+            """UPDATE [Project] SET [auto_summary_interval_minutes] = ?
+            WHERE [id] = ?""",
+            max(0, int(min_time_minutes)),
+            project_id,
+        )
+        if hasattr(conn, "commit"):
+            conn.commit()
 
     def get_checkpoints(self, conn, project_id: int) -> list[dict]:
         cursor = conn.cursor()
