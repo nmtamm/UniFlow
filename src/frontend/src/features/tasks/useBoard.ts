@@ -17,8 +17,6 @@ export interface BoardProject {
   sprints: Sprint[];
 }
 
-const projectTasksKey = (userId: number, projectId: number) =>
-  [...queryKeys.tasks, 'board', userId, projectId] as const;
 const boardProjectKey = (userId: number, projectId: number) =>
   ['task-board-project', userId, projectId] as const;
 
@@ -31,7 +29,7 @@ export function useBoardRefresh(memberId: number) {
     const detailKeys = (options.taskIds ?? []).map(queryKeys.taskDetail);
     await Promise.all(detailKeys.map((queryKey) => queryClient.cancelQueries({ queryKey })));
     const keys: ReadonlyArray<readonly unknown[]> = [
-      projectTasksKey(memberId, projectId),
+      queryKeys.projectTasks(memberId, projectId),
       ...detailKeys,
       ...(options.sprints ? [queryKeys.sprints(projectId)] : []),
       ...(options.purposes
@@ -77,7 +75,7 @@ export function useBoard() {
   });
   const taskQueries = useQueries({
     queries: projectIds.map((projectId) => ({
-      queryKey: projectTasksKey(member.id, projectId),
+      queryKey: queryKeys.projectTasks(member.id, projectId),
       queryFn: () => api.tasks.listTasks(member.id, projectId),
     })),
   });
@@ -137,7 +135,7 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
     if (pending.current.has(task.id) || !canMoveTask(task, status, viewer, tasks)) return;
     pending.current.add(task.id);
     setOptimistic((previous) => ({ ...previous, [task.id]: status }));
-    const queryKey = projectTasksKey(viewer.memberId, task.projectId);
+    const queryKey = queryKeys.projectTasks(viewer.memberId, task.projectId);
     try {
       const saved =
         task.status === 'pending-accept' && status === 'to-do'
