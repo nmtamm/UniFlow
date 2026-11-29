@@ -5,7 +5,7 @@ import { Topbar } from '@/components/layout';
 import { sprintManagementEnabled } from '@/services/api/tasks';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
 import type { Task, TaskStatus } from '@/types';
-import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
+import { TASK_STATUS_LABEL, TASK_STATUSES, type TaskSpotlightSource } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
 import {
   canDeleteTask,
@@ -24,12 +24,20 @@ import { NewTaskModal } from './NewTaskModal';
 import { TaskDetailModal } from './TaskDetailModal';
 import { StatusConfirmModal, type ConfirmableStatus } from './StatusConfirmModal';
 import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
+import { useTaskSpotlight } from './useTaskSpotlight';
+import './taskSpotlight.css';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
   { value: 'time', label: 'Time' },
   { value: 'purpose', label: 'Purpose' },
 ];
+
+/** Why these cards are marked, said from where the person just came. */
+const SPOTLIGHT_SOURCE_NOTE: Record<TaskSpotlightSource, string> = {
+  reminders: 'from your reminders',
+  calendar: 'you opened from the calendar',
+};
 
 type AssigneeSelection = number | 'PROJECT';
 
@@ -161,6 +169,7 @@ export function TaskBoardView() {
       : 'ALL';
   const filters = { ...savedFilters, assigneeId: assigneeFilter, sprint: sprintFilter };
 
+  const spotlight = useTaskSpotlight(!isLoading);
   const [searchParams, setSearchParams] = useSearchParams();
   const taskId = Number(searchParams.get('taskId'));
   const projectId = Number(searchParams.get('projectId'));
@@ -192,6 +201,21 @@ export function TaskBoardView() {
     ({ project }) => project.id === selectedTask?.projectId,
   );
   const visible = filterBoardTasks(displayTasks, viewer, filters);
+  const visibleIds = new Set(visible.map((task) => task.id));
+  const spotlightFound = spotlight ? accessible.filter((task) => spotlight.ids.has(task.id)) : [];
+  const spotlightHidden = spotlightFound.filter((task) => !visibleIds.has(task.id)).length;
+  const spotlightNote = !spotlight
+    ? null
+    : spotlightFound.length === 0
+      ? 'Those tasks are not in this project view.'
+      : `Marked ${
+          spotlightFound.length === 1 ? 'the task' : `the ${spotlightFound.length} tasks`
+        } ${SPOTLIGHT_SOURCE_NOTE[spotlight.source]}.`;
+  // The mark is useless on a card a filter is hiding, so offer the one move that shows them all.
+  const showSpotlitTasks = () => {
+    setFilters((f) => ({ ...f, status: 'ALL', sprint: 'ALL' }));
+    setAssigneeSelection({ context: selectionContext, value: 'PROJECT' });
+  };
   const purposes = [
     ...new Set(
       boardProjects.flatMap(({ purposes }) => purposes.map((purpose) => purpose.description)),
@@ -207,6 +231,7 @@ export function TaskBoardView() {
     onRework: openRework,
     onDelete: requestDelete,
     optimistic,
+    spotlight: spotlight?.ids,
   };
   const sprintText = sprintOptions.length
     ? `${sprintOptions.length} ${sprintOptions.length === 1 ? 'sprint' : 'sprints'} scheduled`
@@ -368,6 +393,27 @@ export function TaskBoardView() {
           <p role="status" className="mb-3 text-sm text-muted">
             {accessible.length ? 'No tasks match these filters.' : 'No tasks in this view yet.'}
           </p>
+        )}
+        {spotlight && (
+          <div
+            role="status"
+            className="mb-3 inline-flex flex-wrap items-center gap-2 rounded-md border border-[color:var(--spotlight-border)] bg-[color:var(--spotlight-wash)] px-2.5 py-1 text-[11px] font-semibold text-[color:var(--spotlight-ink)]"
+          >
+            <Icon name="eye" size={12} className="text-[color:var(--spotlight-ink)]" />
+            <span>{spotlightNote}</span>
+            {spotlightHidden > 0 && (
+              <>
+                <span className="font-medium text-ink-secondary">
+                  {spotlightHidden === 1
+                    ? '1 is hidden by your filters.'
+                    : `${spotlightHidden} are hidden by your filters.`}
+                </span>
+                <Button size="xs" onClick={showSpotlitTasks}>
+                  Show these tasks
+                </Button>
+              </>
+            )}
+          </div>
         )}
         {!isLoading &&
           (groupBy === 'none' ? (

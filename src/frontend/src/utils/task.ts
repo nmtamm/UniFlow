@@ -84,3 +84,42 @@ export function formatResourceLabel(url: string): { label: string; isFile: boole
   }
   return { label: url, isFile: false };
 }
+
+export const TASK_SPOTLIGHT_PARAM = 'spotlight';
+export const TASK_SPOTLIGHT_SOURCE_PARAM = 'spotlightFrom';
+
+/** Where the person was when they asked to see these tasks on the board. */
+export type TaskSpotlightSource = 'reminders' | 'calendar';
+
+const TASK_SPOTLIGHT_SOURCES: TaskSpotlightSource[] = ['reminders', 'calendar'];
+
+/**
+ * Link to the task board with a set of tasks marked for a few seconds on arrival, so someone
+ * coming from a reminder or a calendar day can see where those tasks sit.
+ */
+export function taskBoardSpotlightHref(
+  taskIds: readonly number[],
+  source: TaskSpotlightSource,
+): string {
+  const ids = uniquePositive(taskIds);
+  if (ids.length === 0) return '/tasks';
+  const params = new URLSearchParams({
+    [TASK_SPOTLIGHT_PARAM]: ids.join(','),
+    [TASK_SPOTLIGHT_SOURCE_PARAM]: source,
+  });
+  return `/tasks?${params.toString()}`;
+}
+
+/** Read `?spotlight=4,9` into task ids, dropping anything that is not one. */
+export function parseTaskSpotlightIds(raw: string | null | undefined): number[] {
+  if (!raw) return [];
+  return uniquePositive(raw.split(',').map((part) => Number(part.trim())));
+}
+
+export function parseTaskSpotlightSource(raw: string | null | undefined): TaskSpotlightSource {
+  return TASK_SPOTLIGHT_SOURCES.find((source) => source === raw) ?? 'reminders';
+}
+
+function uniquePositive(values: readonly number[]): number[] {
+  return [...new Set(values.filter((value) => Number.isSafeInteger(value) && value > 0))];
+}

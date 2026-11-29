@@ -42,6 +42,7 @@ export function KanbanColumns({
   onRework,
   onDelete,
   optimistic,
+  spotlight,
 }: {
   tasks: Task[];
   allTasks: Task[];
@@ -53,6 +54,8 @@ export function KanbanColumns({
   onRework?: (task: Task) => void;
   onDelete?: (task: Task) => void;
   optimistic: Record<number, TaskStatus>;
+  /** Task ids to mark on arrival; see useTaskSpotlight. */
+  spotlight?: ReadonlySet<number>;
 }) {
   const showToast = useToast();
   const [drag, setDrag] = useState<{ source: TaskStatus; target: TaskStatus }>();
@@ -173,6 +176,7 @@ export function KanbanColumns({
                                 onDelete={onDelete}
                                 provided={provided}
                                 isDragging={snapshot.isDragging}
+                                isSpotlit={spotlight?.has(task.id)}
                               />
                             )}
                           </Draggable>

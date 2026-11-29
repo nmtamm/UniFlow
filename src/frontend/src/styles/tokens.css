@@ -38,6 +38,16 @@
   --purple-light: #f3e8ff;
   --purple-border: rgba(124, 58, 237, 0.2);
 
+  /* Spotlight: marks the tasks someone arrived on the board to see. Magenta sits in the one gap
+     the status colours leave, so a marked card is never mistaken for an overdue or personal one. */
+  --spotlight: #da0bb1;
+  --spotlight-ink: #a30b85;
+  --spotlight-ring: rgba(218, 11, 177, 0.85);
+  --spotlight-ring-hold: rgba(218, 11, 177, 0.55);
+  --spotlight-ring-gone: rgba(218, 11, 177, 0);
+  --spotlight-wash: rgba(218, 11, 177, 0.07);
+  --spotlight-border: rgba(218, 11, 177, 0.3);
+
   --surface2: #e8eef8;
   --kanban-col: #f8fafd;
   --unread-bg: #f6f9ff;
