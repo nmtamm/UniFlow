@@ -1,7 +1,7 @@
 from ..database.database_connection import get_db_connection
 import pandas as pd
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
 from fastapi import HTTPException
 from ..schemas.project import ProjectMember
@@ -1894,9 +1894,54 @@ def check_project_existence(server_id: str):
 
 
 # =============================================================================
-# Sprint & Purpose creation, assignment, and AI proposal persistence stubs
-# (Declared with parameter signatures and commented implementation for DB wiring)
+# Sprint & Purpose creation, assignment, and AI proposal persistence
 # =============================================================================
+
+
+def _open_organize_connection():
+    conn = get_db_connection()
+    if conn is None:
+        raise HTTPException(status_code=503, detail="Database connection is unavailable.")
+    return conn
+
+
+def _require_project_exists(cursor, project_id: int) -> None:
+    cursor.execute("SELECT 1 FROM [Project] WHERE [id] = ?", (project_id,))
+    if cursor.fetchone() is None:
+        raise HTTPException(status_code=404, detail=f"Project {project_id} not found.")
+
+
+def _validate_sprint_date_order(start_date: str, end_date: str) -> None:
+    try:
+        start = date.fromisoformat(str(start_date)[:10])
+        end = date.fromisoformat(str(end_date)[:10])
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="Sprint dates must be valid YYYY-MM-DD values."
+        ) from exc
+    if end < start:
+        raise HTTPException(
+            status_code=400, detail="End date must be on or after start date."
+        )
+
+
+def _require_valid_project_tasks(cursor, project_id: int, task_ids: list[int]) -> list[int]:
+    unique_ids = list(dict.fromkeys(int(tid) for tid in task_ids))
+    if not unique_ids:
+        return []
+    placeholders = ",".join("?" for _ in unique_ids)
+    cursor.execute(
+        f"SELECT [id] FROM [Task] WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
+        (project_id, *unique_ids),
+    )
+    found_ids = {int(row[0]) for row in cursor.fetchall()}
+    missing = [tid for tid in unique_ids if tid not in found_ids]
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Official task(s) {missing} not found in project {project_id}.",
+        )
+    return unique_ids
 
 
 def create_sprint(
@@ -1906,190 +1951,193 @@ def create_sprint(
     start_date: str,
     end_date: str,
 ) -> Sprint:
-    """
-    Insert a new row into [Sprint] for `project_id` and return the created `Sprint` model.
-    - Verify `project_id` exists in [Project] (raise 404 if missing).
-    - Validate `end_date >= start_date` (matching CK_Sprint_Dates).
-    - Execute:
-        INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
-        VALUES (?, ?, ?, ?, ?);
-        SELECT CAST(SCOPE_IDENTITY() AS INT);
-    - Commit and return Sprint(id=..., name=..., description=..., start_date=..., end_date=..., project_id=project_id).
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         cursor = conn.cursor()
-    #         cursor.execute(
-    #             """
-    #             SET NOCOUNT ON;
-    #             INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
-    #             VALUES (?, ?, ?, ?, ?);
-    #             SELECT CAST(SCOPE_IDENTITY() AS INT);
-    #             """,
-    #             (name, description, start_date, end_date, project_id),
-    #         )
-    #         sprint_id = cursor.fetchone()[0]
-    #         conn.commit()
-    #         return Sprint(
-    #             id=sprint_id,
-    #             name=name,
-    #             description=description,
-    #             start_date=start_date,
-    #             end_date=end_date,
-    #             project_id=project_id,
-    #         )
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("create_sprint DB implementation is not wired yet.")
+    """Insert a new row into [Sprint] for `project_id` and return the created `Sprint`."""
+    _validate_sprint_date_order(start_date, end_date)
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SET NOCOUNT ON;
+            INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
+            VALUES (?, ?, ?, ?, ?);
+            SELECT CAST(SCOPE_IDENTITY() AS INT);
+            """,
+            (name, description, start_date, end_date, project_id),
+        )
+        sprint_id = int(cursor.fetchone()[0])
+        conn.commit()
+        return Sprint(
+            id=sprint_id,
+            name=name,
+            description=description,
+            start_date=start_date,
+            end_date=end_date,
+            project_id=project_id,
+        )
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def create_purpose(project_id: int, description: str) -> Purpose:
-    """
-    Insert a new row into [Purpose] for `project_id` and return the created `Purpose` model.
-    - Verify `project_id` exists in [Project] (raise 404 if missing).
-    - Execute:
-        INSERT INTO [Purpose] ([description], [project_id]) VALUES (?, ?);
-        SELECT CAST(SCOPE_IDENTITY() AS INT);
-    - Commit and return Purpose(id=..., description=description, project_id=project_id).
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         cursor = conn.cursor()
-    #         cursor.execute(
-    #             """
-    #             SET NOCOUNT ON;
-    #             INSERT INTO [Purpose] ([description], [project_id])
-    #             VALUES (?, ?);
-    #             SELECT CAST(SCOPE_IDENTITY() AS INT);
-    #             """,
-    #             (description, project_id),
-    #         )
-    #         purpose_id = cursor.fetchone()[0]
-    #         conn.commit()
-    #         return Purpose(id=purpose_id, description=description, project_id=project_id)
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("create_purpose DB implementation is not wired yet.")
+    """Insert a new row into [Purpose] for `project_id` and return the created `Purpose`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SET NOCOUNT ON;
+            INSERT INTO [Purpose] ([description], [project_id])
+            VALUES (?, ?);
+            SELECT CAST(SCOPE_IDENTITY() AS INT);
+            """,
+            (description, project_id),
+        )
+        purpose_id = int(cursor.fetchone()[0])
+        conn.commit()
+        return Purpose(id=purpose_id, description=description, project_id=project_id)
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def assign_tasks_to_sprint(project_id: int, sprint_id: int, task_ids: list[int]) -> None:
-    """
-    Assign a list of `task_ids` in `project_id` to `sprint_id`.
-    - Verify `sprint_id` belongs to `project_id` in [Sprint].
-    - Verify all `task_ids` belong to `project_id` and `personal = 0` in [Task].
-    - Update:
-        UPDATE [Task] SET [sprint_id] = ? WHERE [project_id] = ? AND [id] IN (...)
-    - Commit transaction.
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         cursor = conn.cursor()
-    #         placeholders = ",".join("?" for _ in task_ids)
-    #         cursor.execute(
-    #             f"UPDATE [Task] SET [sprint_id] = ? WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
-    #             (sprint_id, project_id, *task_ids),
-    #         )
-    #         conn.commit()
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("assign_tasks_to_sprint DB implementation is not wired yet.")
+    """Assign official tasks in `project_id` to `sprint_id`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            "SELECT 1 FROM [Sprint] WHERE [id] = ? AND [project_id] = ?",
+            (sprint_id, project_id),
+        )
+        if cursor.fetchone() is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Sprint {sprint_id} not found in project {project_id}.",
+            )
+        unique_ids = _require_valid_project_tasks(cursor, project_id, task_ids)
+        if unique_ids:
+            placeholders = ",".join("?" for _ in unique_ids)
+            cursor.execute(
+                f"UPDATE [Task] SET [sprint_id] = ? WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
+                (sprint_id, project_id, *unique_ids),
+            )
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def assign_tasks_to_purpose(project_id: int, purpose_id: int, task_ids: list[int]) -> None:
-    """
-    Assign a list of `task_ids` in `project_id` to `purpose_id`.
-    - Verify `purpose_id` belongs to `project_id` in [Purpose].
-    - Verify all `task_ids` belong to `project_id` and `personal = 0` in [Task].
-    - Update:
-        UPDATE [Task] SET [purpose_id] = ? WHERE [project_id] = ? AND [id] IN (...)
-    - Commit transaction.
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         cursor = conn.cursor()
-    #         placeholders = ",".join("?" for _ in task_ids)
-    #         cursor.execute(
-    #             f"UPDATE [Task] SET [purpose_id] = ? WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
-    #             (purpose_id, project_id, *task_ids),
-    #         )
-    #         conn.commit()
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("assign_tasks_to_purpose DB implementation is not wired yet.")
+    """Assign official tasks in `project_id` to `purpose_id`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            "SELECT 1 FROM [Purpose] WHERE [id] = ? AND [project_id] = ?",
+            (purpose_id, project_id),
+        )
+        if cursor.fetchone() is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Purpose {purpose_id} not found in project {project_id}.",
+            )
+        unique_ids = _require_valid_project_tasks(cursor, project_id, task_ids)
+        if unique_ids:
+            placeholders = ",".join("?" for _ in unique_ids)
+            cursor.execute(
+                f"UPDATE [Task] SET [purpose_id] = ? WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
+                (purpose_id, project_id, *unique_ids),
+            )
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def get_unsprinted_tasks(project_id: int) -> list[dict[str, Any]]:
-    """
-    Fetch all official tasks (`personal = 0`) in `project_id` where `sprint_id IS NULL`.
-    Used as input for AI sprint proposal (`propose_sprints_with_ai`).
-    Returns list of dicts with: id, title, description, due_date, status, purpose_id.
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         cursor = conn.cursor()
-    #         cursor.execute(
-    #             """
-    #             SELECT [id], [title], [description], [due_date], [status], [purpose_id]
-    #             FROM [Task]
-    #             WHERE [project_id] = ? AND [personal] = 0 AND [sprint_id] IS NULL
-    #             ORDER BY [due_date] ASC, [id] ASC
-    #             """,
-    #             (project_id,),
-    #         )
-    #         return [
-    #             {
-    #                 "id": row[0],
-    #                 "title": row[1],
-    #                 "description": row[2],
-    #                 "due_date": row[3].isoformat() if row[3] else None,
-    #                 "status": row[4],
-    #                 "purpose_id": row[5],
-    #             }
-    #             for row in cursor.fetchall()
-    #         ]
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("get_unsprinted_tasks DB implementation is not wired yet.")
+    """Fetch all official tasks (`personal = 0`) in `project_id` where `sprint_id IS NULL`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SELECT [id], [title], [description], [due_date], [status], [purpose_id]
+            FROM [Task]
+            WHERE [project_id] = ? AND [personal] = 0 AND [sprint_id] IS NULL
+            ORDER BY [due_date] ASC, [id] ASC
+            """,
+            (project_id,),
+        )
+        return [
+            {
+                "id": int(row[0]),
+                "title": row[1],
+                "description": row[2],
+                "due_date": row[3].isoformat() if hasattr(row[3], "isoformat") else row[3],
+                "status": row[4],
+                "purpose_id": row[5],
+            }
+            for row in cursor.fetchall()
+        ]
+    finally:
+        conn.close()
 
 
 def get_unpurposed_tasks(project_id: int) -> list[dict[str, Any]]:
-    """
-    Fetch all official tasks (`personal = 0`) in `project_id` where `purpose_id IS NULL`.
-    Used as input for AI purpose proposal (`propose_purposes_with_ai`).
-    Returns list of dicts with: id, title, description, due_date, status, sprint_id.
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         cursor = conn.cursor()
-    #         cursor.execute(
-    #             """
-    #             SELECT [id], [title], [description], [due_date], [status], [sprint_id]
-    #             FROM [Task]
-    #             WHERE [project_id] = ? AND [personal] = 0 AND [purpose_id] IS NULL
-    #             ORDER BY [id] ASC
-    #             """,
-    #             (project_id,),
-    #         )
-    #         return [
-    #             {
-    #                 "id": row[0],
-    #                 "title": row[1],
-    #                 "description": row[2],
-    #                 "due_date": row[3].isoformat() if row[3] else None,
-    #                 "status": row[4],
-    #                 "sprint_id": row[5],
-    #             }
-    #             for row in cursor.fetchall()
-    #         ]
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("get_unpurposed_tasks DB implementation is not wired yet.")
+    """Fetch all official tasks (`personal = 0`) in `project_id` where `purpose_id IS NULL`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SELECT [id], [title], [description], [due_date], [status], [sprint_id]
+            FROM [Task]
+            WHERE [project_id] = ? AND [personal] = 0 AND [purpose_id] IS NULL
+            ORDER BY [id] ASC
+            """,
+            (project_id,),
+        )
+        return [
+            {
+                "id": int(row[0]),
+                "title": row[1],
+                "description": row[2],
+                "due_date": row[3].isoformat() if hasattr(row[3], "isoformat") else row[3],
+                "status": row[4],
+                "sprint_id": row[5],
+            }
+            for row in cursor.fetchall()
+        ]
+    finally:
+        conn.close()
 
 
 def apply_sprint_proposal_to_db(
@@ -2097,50 +2145,68 @@ def apply_sprint_proposal_to_db(
     sprints: list[dict[str, Any]],
     assignments: list[dict[str, Any]],
 ) -> None:
-    """
-    Atomically apply an approved AI sprint proposal in a single transaction:
-    1. For each item in `sprints`:
-       - If `sprint_id` is None: INSERT into [Sprint] and map `sprint_key -> new sprint_id`.
-       - Else: verify `sprint_id` belongs to `project_id` and map `sprint_key -> sprint_id`.
-    2. For each item in `assignments` where `sprint_key` is not None:
-       - UPDATE [Task] SET [sprint_id] = mapped_id WHERE [id] = task_id AND [project_id] = project_id AND [sprint_id] IS NULL.
-       - If any task was already assigned concurrently, rollback and raise 409 Conflict.
-    3. Commit transaction.
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         conn.autocommit = False
-    #         cursor = conn.cursor()
-    #         key_to_id: dict[str, int] = {}
-    #         for sprint in sprints:
-    #             if sprint.get("sprint_id") is not None:
-    #                 key_to_id[sprint["sprint_key"]] = int(sprint["sprint_id"])
-    #             else:
-    #                 cursor.execute(
-    #                     """
-    #                     SET NOCOUNT ON;
-    #                     INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
-    #                     VALUES (?, ?, ?, ?, ?);
-    #                     SELECT CAST(SCOPE_IDENTITY() AS INT);
-    #                     """,
-    #                     (sprint["name"], sprint.get("description"), sprint["start_date"], sprint["end_date"], project_id),
-    #                 )
-    #                 key_to_id[sprint["sprint_key"]] = int(cursor.fetchone()[0])
-    #         for item in assignments:
-    #             if not item.get("sprint_key"):
-    #                 continue
-    #             cursor.execute(
-    #                 "UPDATE [Task] SET [sprint_id] = ? WHERE [id] = ? AND [project_id] = ? AND [sprint_id] IS NULL",
-    #                 (key_to_id[item["sprint_key"]], item["task_id"], project_id),
-    #             )
-    #         conn.commit()
-    #     except Exception:
-    #         conn.rollback()
-    #         raise
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("apply_sprint_proposal_to_db DB implementation is not wired yet.")
+    """Atomically apply an approved AI sprint proposal in a single transaction."""
+    conn = _open_organize_connection()
+    try:
+        conn.autocommit = False
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        key_to_id: dict[str, int] = {}
+        for sprint in sprints:
+            if sprint.get("sprint_id") is not None:
+                sid = int(sprint["sprint_id"])
+                cursor.execute(
+                    "SELECT 1 FROM [Sprint] WHERE [id] = ? AND [project_id] = ?",
+                    (sid, project_id),
+                )
+                if cursor.fetchone() is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Sprint {sid} not found in project {project_id}.",
+                    )
+                key_to_id[sprint["sprint_key"]] = sid
+            else:
+                _validate_sprint_date_order(sprint["start_date"], sprint["end_date"])
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
+                    VALUES (?, ?, ?, ?, ?);
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);
+                    """,
+                    (
+                        sprint["name"],
+                        sprint.get("description"),
+                        sprint["start_date"],
+                        sprint["end_date"],
+                        project_id,
+                    ),
+                )
+                key_to_id[sprint["sprint_key"]] = int(cursor.fetchone()[0])
+
+        for item in assignments:
+            sprint_key = item.get("sprint_key")
+            if not sprint_key:
+                continue
+            if sprint_key not in key_to_id:
+                raise HTTPException(
+                    status_code=400, detail=f"Unknown sprint_key '{sprint_key}'."
+                )
+            cursor.execute(
+                "UPDATE [Task] SET [sprint_id] = ? WHERE [id] = ? AND [project_id] = ? AND [personal] = 0 AND [sprint_id] IS NULL",
+                (key_to_id[sprint_key], int(item["task_id"]), project_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Task {item['task_id']} was already assigned to a sprint or does not exist.",
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 
 def apply_purpose_proposal_to_db(
@@ -2148,47 +2214,58 @@ def apply_purpose_proposal_to_db(
     purposes: list[dict[str, Any]],
     assignments: list[dict[str, Any]],
 ) -> None:
-    """
-    Atomically apply an approved AI purpose proposal in a single transaction:
-    1. For each item in `purposes`:
-       - If `purpose_id` is None: INSERT into [Purpose] and map `purpose_key -> new purpose_id`.
-       - Else: verify `purpose_id` belongs to `project_id` and map `purpose_key -> purpose_id`.
-    2. For each item in `assignments` where `purpose_key` is not None:
-       - UPDATE [Task] SET [purpose_id] = mapped_id WHERE [id] = task_id AND [project_id] = project_id AND [purpose_id] IS NULL.
-       - If any task was already assigned concurrently, rollback and raise 409 Conflict.
-    3. Commit transaction.
-    """
-    # conn = get_db_connection()
-    # if conn:
-    #     try:
-    #         conn.autocommit = False
-    #         cursor = conn.cursor()
-    #         key_to_id: dict[str, int] = {}
-    #         for purpose in purposes:
-    #             if purpose.get("purpose_id") is not None:
-    #                 key_to_id[purpose["purpose_key"]] = int(purpose["purpose_id"])
-    #             else:
-    #                 cursor.execute(
-    #                     """
-    #                     SET NOCOUNT ON;
-    #                     INSERT INTO [Purpose] ([description], [project_id])
-    #                     VALUES (?, ?);
-    #                     SELECT CAST(SCOPE_IDENTITY() AS INT);
-    #                     """,
-    #                     (purpose["description"], project_id),
-    #                 )
-    #                 key_to_id[purpose["purpose_key"]] = int(cursor.fetchone()[0])
-    #         for item in assignments:
-    #             if not item.get("purpose_key"):
-    #                 continue
-    #             cursor.execute(
-    #                 "UPDATE [Task] SET [purpose_id] = ? WHERE [id] = ? AND [project_id] = ? AND [purpose_id] IS NULL",
-    #                 (key_to_id[item["purpose_key"]], item["task_id"], project_id),
-    #             )
-    #         conn.commit()
-    #     except Exception:
-    #         conn.rollback()
-    #         raise
-    #     finally:
-    #         conn.close()
-    raise NotImplementedError("apply_purpose_proposal_to_db DB implementation is not wired yet.")
+    """Atomically apply an approved AI purpose proposal in a single transaction."""
+    conn = _open_organize_connection()
+    try:
+        conn.autocommit = False
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        key_to_id: dict[str, int] = {}
+        for purpose in purposes:
+            if purpose.get("purpose_id") is not None:
+                pid = int(purpose["purpose_id"])
+                cursor.execute(
+                    "SELECT 1 FROM [Purpose] WHERE [id] = ? AND [project_id] = ?",
+                    (pid, project_id),
+                )
+                if cursor.fetchone() is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Purpose {pid} not found in project {project_id}.",
+                    )
+                key_to_id[purpose["purpose_key"]] = pid
+            else:
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    INSERT INTO [Purpose] ([description], [project_id])
+                    VALUES (?, ?);
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);
+                    """,
+                    (purpose["description"], project_id),
+                )
+                key_to_id[purpose["purpose_key"]] = int(cursor.fetchone()[0])
+
+        for item in assignments:
+            purpose_key = item.get("purpose_key")
+            if not purpose_key:
+                continue
+            if purpose_key not in key_to_id:
+                raise HTTPException(
+                    status_code=400, detail=f"Unknown purpose_key '{purpose_key}'."
+                )
+            cursor.execute(
+                "UPDATE [Task] SET [purpose_id] = ? WHERE [id] = ? AND [project_id] = ? AND [personal] = 0 AND [purpose_id] IS NULL",
+                (key_to_id[purpose_key], int(item["task_id"]), project_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Task {item['task_id']} was already assigned to a purpose or does not exist.",
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

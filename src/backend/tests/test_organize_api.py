@@ -54,14 +54,18 @@ class OrganizeApiTests(unittest.TestCase):
         self.assertEqual(res.json()["project_id"], 1)
 
     def test_create_sprint_returns_503_when_db_stub_not_implemented(self):
-        res = self.client.post(
-            "/api/projects/1/sprints",
-            json={
-                "name": "Sprint 4",
-                "start_date": "2026-12-01",
-                "end_date": "2026-12-10",
-            },
-        )
+        with patch(
+            "app.routers.organize_router.database_services.create_sprint",
+            side_effect=NotImplementedError("not wired"),
+        ):
+            res = self.client.post(
+                "/api/projects/1/sprints",
+                json={
+                    "name": "Sprint 4",
+                    "start_date": "2026-12-01",
+                    "end_date": "2026-12-10",
+                },
+            )
         self.assertEqual(res.status_code, 503)
 
     def test_create_purpose_returns_201(self):
