@@ -411,7 +411,9 @@ export function NewTaskModal({
         <fieldset disabled={busy} className="task-creation-fields">
           <div className="task-creation-section">
             <label>
-              <span className="field-label">Task title</span>
+              <span className="field-label">
+                Task title<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="text"
                 value={title}
@@ -424,7 +426,9 @@ export function NewTaskModal({
               />
             </label>
             <label>
-              <span className="field-label">Description{isReworkMode ? ' *' : ''}</span>
+              <span className="field-label">
+                Description{isReworkMode && <span aria-hidden="true">*</span>}
+              </span>
               <textarea
                 value={description}
                 required={isReworkMode}
@@ -442,7 +446,7 @@ export function NewTaskModal({
           <div className="task-creation-section task-creation-grid">
             <div>
               <span id={`${formId}-project-label`} className="field-label">
-                Target Project
+                Target Project<span aria-hidden="true">*</span>
               </span>
               <Select
                 id={`${formId}-project`}
@@ -470,7 +474,7 @@ export function NewTaskModal({
               ) : (
                 <>
                   <span id={`${formId}-assignee-label`} className="field-label">
-                    Assignee
+                    Assignee<span aria-hidden="true">*</span>
                   </span>
                   <Select
                     id={`${formId}-assignee`}
@@ -517,7 +521,9 @@ export function NewTaskModal({
               />
             </div>
             <label>
-              <span className="field-label">Deadline</span>
+              <span className="field-label">
+                Deadline<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="date"
                 required={!personal}
