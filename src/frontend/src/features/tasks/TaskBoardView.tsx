@@ -26,6 +26,7 @@ import { StatusConfirmModal, type ConfirmableStatus } from './StatusConfirmModal
 import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
 import { useTaskSpotlight } from './useTaskSpotlight';
 import './taskSpotlight.css';
+import './taskFocus.css';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
@@ -168,6 +169,8 @@ export function TaskBoardView() {
       ? savedFilters.sprint
       : 'ALL';
   const filters = { ...savedFilters, assigneeId: assigneeFilter, sprint: sprintFilter };
+  // Choosing one status opens it on its own instead of leaving four empty columns beside it.
+  const focus = filters.status === 'ALL' ? undefined : filters.status;
 
   const spotlight = useTaskSpotlight(!isLoading);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -232,6 +235,7 @@ export function TaskBoardView() {
     onDelete: requestDelete,
     optimistic,
     spotlight: spotlight?.ids,
+    focus,
   };
   const sprintText = sprintOptions.length
     ? `${sprintOptions.length} ${sprintOptions.length === 1 ? 'sprint' : 'sprints'} scheduled`
@@ -413,6 +417,13 @@ export function TaskBoardView() {
                 </Button>
               </>
             )}
+          </div>
+        )}
+        {focus && !isLoading && (
+          <div className="mb-2 flex justify-end">
+            <Button size="xs" onClick={() => setFilters((f) => ({ ...f, status: 'ALL' }))}>
+              Show all columns
+            </Button>
           </div>
         )}
         {!isLoading &&
