@@ -165,15 +165,6 @@ export function useSummaryScreen(): SummaryScreen {
     }
   }, [isPollingJob, jobStatus, checkpointsKey, summaryKey, queryClient, showToast]);
 
-  // Periodic crawl when auto-summary is enabled
-  useEffect(() => {
-    if (!enabled || !projectSettings?.autoSummaryEnabled) return;
-    const interval = setInterval(() => {
-      queryClient.invalidateQueries({ queryKey: checkpointsKey });
-      queryClient.invalidateQueries({ queryKey: summaryKey });
-    }, 30_000);
-    return () => clearInterval(interval);
-  }, [enabled, projectSettings?.autoSummaryEnabled, checkpointsKey, summaryKey, queryClient]);
 
   // Keep selectedCheckpointId pointing to the latest checkpoint when not explicitly chosen
   useEffect(() => {
@@ -207,6 +198,44 @@ export function useSummaryScreen(): SummaryScreen {
   const retrySeconds = useCountdown(
     failure?.kind === 'throttled' ? failure.retryAfterSeconds : undefined,
   );
+
+  // Auto-trigger POST /summarize periodically when autoSummaryEnabled is turned on
+  const autoTriggerState = useRef({
+    isPending: false,
+    isPolling: false,
+    retrySeconds: 0,
+    mutate: summarizeMutation.mutate,
+  });
+  autoTriggerState.current = {
+    isPending: summarizeMutation.isPending,
+    isPolling: isPollingJob,
+    retrySeconds,
+    mutate: summarizeMutation.mutate,
+  };
+
+  useEffect(() => {
+    if (!enabled || !projectSettings?.autoSummaryEnabled) return;
+    const intervalMs = Math.max(
+      30_000,
+      (projectSettings.minTimeMinutes > 0 ? projectSettings.minTimeMinutes : 1) * 60_000,
+    );
+    const interval = setInterval(() => {
+      const state = autoTriggerState.current;
+      if (!state.isPending && !state.isPolling && state.retrySeconds <= 0) {
+        state.mutate();
+      }
+      queryClient.invalidateQueries({ queryKey: checkpointsKey });
+      queryClient.invalidateQueries({ queryKey: summaryKey });
+    }, intervalMs);
+    return () => clearInterval(interval);
+  }, [
+    enabled,
+    projectSettings?.autoSummaryEnabled,
+    projectSettings?.minTimeMinutes,
+    checkpointsKey,
+    summaryKey,
+    queryClient,
+  ]);
 
   // Clear a stale failure when the project changes, so one project's error is never shown against
   // another project's summary.
