@@ -329,7 +329,8 @@ def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
                 t.[id], t.[title], t.[description], t.[due_date],
                 t.[personal], t.[user_id], t.[project_id],
                 t.[sprint_id], t.[purpose_id], t.[status],
-                t.[assigned_time], r.[url], t.[parent_task_id]
+                t.[assigned_time], r.[url], t.[parent_task_id],
+                t.[review]
             FROM [Task] t
             LEFT JOIN [Resource] r ON r.[task_id] = t.[id]
             WHERE t.[id] = ?
@@ -362,6 +363,7 @@ def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
             attachments=attachments,
             status=first[9],
             parent_task_id=first[12],
+            review=first[13] if len(first) > 13 else None,
         )
     except Exception as e:
         logger.error(f"Error retrieving task {task_id}: {e}")
@@ -1295,7 +1297,8 @@ def get_project_tasks(project_id: int):
                     t.sprint_id, t.purpose_id, t.status,
                     t.assigned_time,
                     r.url,
-                    t.parent_task_id
+                    t.parent_task_id,
+                    t.review
                 FROM Task t
                 LEFT JOIN Resource r ON r.task_id = t.id
                 WHERE t.project_id = ?
@@ -1323,6 +1326,7 @@ def get_project_tasks(project_id: int):
                         "status": row[9],
                         "assigned_time": row[10].isoformat() if row[10] else None,
                         "parent_task_id": row[12] if len(row) > 12 else None,
+                        "review": row[13] if len(row) > 13 else None,
                         "attachments": [],
                     }
 
@@ -1613,7 +1617,7 @@ def update_task(task: TaskResponse):
             cursor.execute(
                 """
                 UPDATE Task
-                SET title = ?, description = ?, assigned_time = ?, due_date = ?, personal = ?, user_id = ?, project_id = ?, sprint_id = ?, purpose_id = ?, status = ?
+                SET title = ?, description = ?, assigned_time = ?, due_date = ?, personal = ?, user_id = ?, project_id = ?, sprint_id = ?, purpose_id = ?, status = ?, review = ?
                 WHERE id = ?
                 """,
                 (
@@ -1627,6 +1631,7 @@ def update_task(task: TaskResponse):
                     task.sprint_id,
                     task.purpose_id,
                     task.status,
+                    task.review,
                     task.id,
                 ),
             )
