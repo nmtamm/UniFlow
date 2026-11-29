@@ -112,6 +112,7 @@ export function NewTaskModal({
   );
 
   const changeProject = (id: number) => {
+    if (isReworkMode) return;
     const next = projects.find(({ project }) => project.id === id);
     if (!next) return;
     setProjectId(id);
@@ -410,7 +411,9 @@ export function NewTaskModal({
         <fieldset disabled={busy} className="task-creation-fields">
           <div className="task-creation-section">
             <label>
-              <span className="field-label">Task title</span>
+              <span className="field-label">
+                Task title<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="text"
                 value={title}
@@ -423,7 +426,9 @@ export function NewTaskModal({
               />
             </label>
             <label>
-              <span className="field-label">Description{isReworkMode ? ' *' : ''}</span>
+              <span className="field-label">
+                Description{isReworkMode && <span aria-hidden="true">*</span>}
+              </span>
               <textarea
                 value={description}
                 required={isReworkMode}
@@ -441,13 +446,13 @@ export function NewTaskModal({
           <div className="task-creation-section task-creation-grid">
             <div>
               <span id={`${formId}-project-label`} className="field-label">
-                Target Project
+                Target Project<span aria-hidden="true">*</span>
               </span>
               <Select
                 id={`${formId}-project`}
                 ariaLabelledBy={`${formId}-project-label`}
                 value={target ? String(target.project.id) : ''}
-                disabled={!isAll || projects.length === 0}
+                disabled={isReworkMode || !isAll || projects.length === 0}
                 onValueChange={(value) => changeProject(Number(value))}
                 options={projects.map(({ project }) => ({
                   value: String(project.id),
@@ -469,7 +474,7 @@ export function NewTaskModal({
               ) : (
                 <>
                   <span id={`${formId}-assignee-label`} className="field-label">
-                    Assignee
+                    Assignee<span aria-hidden="true">*</span>
                   </span>
                   <Select
                     id={`${formId}-assignee`}
@@ -477,7 +482,10 @@ export function NewTaskModal({
                     value={assigneeId ? String(assigneeId) : ''}
                     placeholder="Choose a project member"
                     required
-                    onValueChange={(value) => setAssigneeId(Number(value))}
+                    disabled={isReworkMode}
+                    onValueChange={(value) => {
+                      if (!isReworkMode) setAssigneeId(Number(value));
+                    }}
                     options={(target?.members ?? []).map((person) => ({
                       value: String(person.id),
                       label: person.fullName || person.name,
@@ -513,7 +521,9 @@ export function NewTaskModal({
               />
             </div>
             <label>
-              <span className="field-label">Deadline</span>
+              <span className="field-label">
+                Deadline<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="date"
                 required={!personal}

@@ -1,3 +1,5 @@
+import { avatarColorFor } from '@/utils/account';
+
 type Json = Record<string, unknown>;
 type SprintDates = { name: string; start_date: string; end_date: string };
 type Sprint = SprintDates & { id: number; project_id: number; description: string };
@@ -19,8 +21,8 @@ type Task = {
 
 /** The accounts that can sign in, in the shape the session store keeps. */
 export const demoAccounts = [
-  { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
-  { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
+  { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: avatarColorFor('manager') },
+  { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: avatarColorFor('member') },
 ];
 const accounts = demoAccounts;
 

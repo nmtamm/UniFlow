@@ -5,7 +5,8 @@ import { useProjectScope } from '@/hooks/useProjectScope';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
-import { formatDue, formatLong, formatShort, today } from '@/utils/date';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { dayKey, formatDue, formatLong, formatShort, today } from '@/utils/date';
 import { useSession } from "@/hooks/useSession";
 
 interface CalendarDayModalProps {
@@ -24,7 +25,7 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
   const { label, projects } = useProjectScope(user_id);
   const memberOf = useMemberLookup();
   const navigate = useNavigate();
-  const ongoing = tasks.filter((t) => t.status === 'on-going').length;
+  const open = tasks.filter((t) => t.status !== 'done').length;
 
   return (
     <Modal
@@ -34,7 +35,11 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
       maxWidth={640}
       title={`${formatLong(date)}${date === today() ? ' (Today)' : ''}`}
       badge={<Tag tone="klein">{label}</Tag>}
-      subtitle={`${tasks.length} scheduled task(s) — ${ongoing} in progress, ${tasks.length - ongoing} to do`}
+      subtitle={
+        tasks.length === 1
+          ? `1 task due — ${open === 1 ? 'still open' : 'done'}`
+          : `${tasks.length} tasks due — ${open} still open`
+      }
       footer={
         <>
           <Button onClick={onClose}>Close</Button>
@@ -63,9 +68,7 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
           <div key={task.id} className={cn('day-task', isOngoing && 'ongoing')}>
             <div className="row-between">
               <div className="row" style={{ gap: 6 }}>
-                <Tag tone={isOngoing ? 'klein' : 'amber'}>
-                  {isOngoing ? 'In progress' : 'To do'}
-                </Tag>
+                <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
                 <span className="mono text-muted" style={{ fontSize: 11, fontWeight: 600 }}>
                   {task.isPersonal ? 'Personal' : task.id}
                 </span>
@@ -73,7 +76,7 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
                 {task.sprint && <span className="text-muted text-sm">• {task.sprint}</span>}
               </div>
               <span className="text-muted text-sm" style={{ fontWeight: 600 }}>
-                Due {formatDue(task.dueDate)}
+                Due {formatDue(dayKey(task.dueDate))}
               </span>
             </div>
             <div className="day-task-title">{task.title}</div>

@@ -72,7 +72,7 @@ describe('Request rework', () => {
       const create = form.getByRole('button', { name: 'Create task' });
       expect(create).toBeDisabled();
       await user.type(form.getByLabelText(/^Description/), 'Add mobile coverage');
-      fireEvent.change(form.getByLabelText('Deadline'), {
+      fireEvent.change(form.getByLabelText(/^Deadline/), {
         target: { value: '2026-12-01' },
       });
       await user.click(create);
@@ -219,7 +219,7 @@ describe('New personal task', () => {
       const toggle = form.getByRole('checkbox', { name: 'Personal task' });
       if (role === 'manager') await user.click(toggle);
       expect(toggle).toBeChecked();
-      const select = form.getByLabelText('Target Project');
+      const select = form.getByLabelText(/^Target Project/);
       const projectName = project === '2' ? 'Second Project' : 'First Project';
       if (scope === 'ALL') {
         expect(select).toBeEnabled();
@@ -229,7 +229,7 @@ describe('New personal task', () => {
         expect(select).toHaveTextContent(projectName);
         expect(select).toBeDisabled();
       }
-      await user.type(form.getByLabelText('Task title'), 'My private checklist');
+      await user.type(form.getByLabelText(/^Task title/), 'My private checklist');
       await user.type(form.getByLabelText('Description'), 'Review notes');
       await user.click(form.getByRole('button', { name: 'Create task' }));
       if (role === 'manager') {
@@ -272,10 +272,10 @@ describe('New personal task', () => {
     await card('Build project board');
     await user.click(button('Create task'));
     const form = modal('Create task');
-    await user.type(form.getByLabelText('Task title'), 'Keep this title');
+    await user.type(form.getByLabelText(/^Task title/), 'Keep this title');
     await user.click(form.getByRole('button', { name: 'Create task' }));
     expect(await form.findByRole('alert')).toHaveTextContent('The project changed. Try again.');
-    expect(form.getByLabelText('Task title')).toHaveValue('Keep this title');
+    expect(form.getByLabelText(/^Task title/)).toHaveValue('Keep this title');
     expect(get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/tasks'))).toHaveLength(
       2,
     );

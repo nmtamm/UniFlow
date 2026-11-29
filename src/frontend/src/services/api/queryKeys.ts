@@ -6,6 +6,9 @@ export const queryKeys = {
   projectMembers: ['projects', 'members'] as const,
   projectRoles: ['projects', 'roles'] as const,
   tasks: ['tasks'] as const,
+  /** One project's board tasks. Shared so the board and the calendar read the same rows. */
+  projectTasks: (userId: number, projectId: number) =>
+    ['tasks', 'board', userId, projectId] as const,
   sprintState: ['tasks', 'sprint-state'] as const,
   extractedTasks: ['extraction', 'tasks'] as const,
   summaries: ['extraction', 'summaries'] as const,
