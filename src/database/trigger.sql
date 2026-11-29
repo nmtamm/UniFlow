@@ -264,25 +264,6 @@ BEGIN
           FROM [Notification_User] nu
           WHERE nu.notification_id = n.id AND nu.user_id = i.user_id
       );
-
-    ------------------------------------------------------------------
-    -- 6. Manager đổi Assignee hoặc Assignee Accept Task -> Xóa Feedback cũ
-    ------------------------------------------------------------------
-    IF UPDATE(user_id) OR UPDATE(status)
-    BEGIN
-        DELETE FROM [Feedback]
-        WHERE task_id IN (
-            SELECT i.id
-            FROM inserted i
-            JOIN deleted d ON i.id = d.id
-            WHERE i.[personal] = 0
-              AND d.[personal] = 0
-              AND (
-                  (i.user_id <> d.user_id)
-                  OR (d.status = 'pending-accept' AND i.status = 'to-do')
-              )
-        );
-    END;
 END;
 GO
 
