@@ -59,6 +59,9 @@ class MemoryRepository:
         new_id = len(self.history) + 1
         self.history.append({"id": new_id, "project_id": project_id, "checkpoint": checkpoint, "summary": text})
 
+    def save_min_time(self, conn, project_id, min_time_minutes):
+        self.project.auto_summary_interval_minutes = min_time_minutes
+
     def get_checkpoints(self, conn, project_id):
         if project_id != 1:
             raise SummaryError(404, "Project not found.")
@@ -193,6 +196,27 @@ class SummaryApiTests(unittest.TestCase):
         self.assertEqual(response.headers["retry-after"], "1500")
         self.assertEqual(self.repo.saves, [])
         self.generator.generate.assert_not_called()
+
+    def test_both_llm_and_auto_summary_cooldowns_must_be_clear(self):
+        # 1. auto_summary_interval_minutes still in cooldown -> 429
+        self.repo.project.checkpoint = NOW.replace(microsecond=0) - timedelta(minutes=60)
+        self.repo.project.llm_cooldown_minutes = 30
+        self.repo.project.auto_summary_interval_minutes = 120
+        res1 = self.post()
+        self.assertEqual(res1.status_code, 429)
+        self.assertEqual(res1.headers["retry-after"], "3600")
+
+        # 2. auto_summary clear, but recent extraction puts llm_cooldown_minutes in cooldown -> 429
+        self.repo.project.checkpoint = NOW.replace(microsecond=0) - timedelta(minutes=180)
+        self.repo.project.last_extraction_time = NOW.replace(microsecond=0) - timedelta(minutes=10)
+        res2 = self.post()
+        self.assertEqual(res2.status_code, 429)
+        self.assertEqual(res2.headers["retry-after"], "1200")
+
+        # 3. Both clear -> 200
+        self.repo.project.last_extraction_time = NOW.replace(microsecond=0) - timedelta(minutes=45)
+        res3 = self.post()
+        self.assertEqual(res3.status_code, 200)
 
     def test_no_delta_during_cooldown_still_returns_cache(self):
         self.repo.project.checkpoint = NOW
