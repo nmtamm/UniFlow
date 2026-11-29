@@ -9,6 +9,7 @@ except ImportError:
 import pyodbc
 
 from ..database.database_connection import get_db_connection
+from ..utils.auth_token import create_access_token
 from ..schemas.auth import (
     LoginRequest,
     LoginResponse,
@@ -164,7 +165,7 @@ class AuthService:
                 username=user_row.user_name,
                 full_name=user_row.fullname,
             )
-            return LoginResponse(user=user_info)
+            return LoginResponse(user=user_info, token=create_access_token(user_info.id))
         finally:
             conn.close()
 
@@ -215,7 +216,7 @@ class AuthService:
                 username=cleaned_name,
                 full_name=cleaned_full_name,
             )
-            return RegisterResponse(user=new_user)
+            return RegisterResponse(user=new_user, token=create_access_token(new_user.id))
         except pyodbc.IntegrityError:
             raise AuthError(400, "This username is already taken.")
         finally:

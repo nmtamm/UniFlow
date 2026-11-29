@@ -1,4 +1,4 @@
-import type { ExportFormat } from '@/types';
+export type ExportFormat = 'md' | 'csv' | 'tex';
 
 const MIME: Record<ExportFormat, string> = {
   md: 'text/markdown',
