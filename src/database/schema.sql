@@ -167,7 +167,17 @@ BEGIN
         [project_id] INT NOT NULL,
         [task_id] INT NULL,
         [event] NVARCHAR(50) NOT NULL DEFAULT 'assigned',
-        CONSTRAINT [CK_Notification_Event] CHECK ([event] IN ('assigned', 'resent', 'feedback_rejected')),
+        CONSTRAINT [CK_Notification_Event] CHECK ([event] IN (
+            'assigned',
+            'submitted_for_review',
+            'task_updated',
+            'rework_requested',
+            'completed',
+            'resent',
+            'feedback_rejected',
+            'feedback',
+            'summary_created'
+        )),
         CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
         CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
@@ -201,7 +211,7 @@ BEGIN
         [requested_due_date] DATETIME NULL,
         [status] NVARCHAR(20) NOT NULL DEFAULT 'open',
         CHECK ([reason] IN ('deadline', 'scope', 'assignee', 'other')),
-        CHECK ([status] IN ('open', 'resent', 'rejected')),
+        CONSTRAINT [CK_Feedback_Status] CHECK ([status] IN ('open', 'resent', 'feedback_rejected')),
         CONSTRAINT [FK_Feedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
 END;

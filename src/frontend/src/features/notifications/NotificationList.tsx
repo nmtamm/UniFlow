@@ -88,6 +88,7 @@ const TASK_EVENT: Record<
   feedback_replied: { icon: 'chat', tone: 'is-feedback', text: 'replied to your feedback' },
   submitted_for_review: { icon: 'fileText', tone: 'is-task', text: 'submitted a task for review' },
   task_updated: { icon: 'refresh', tone: 'is-task', text: 'updated the task' },
+  rework_requested: { icon: 'refresh', tone: 'is-task', text: 'requested rework on the task' },
   completed: { icon: 'check', tone: 'is-task', text: 'completed the task' },
   reminder: { icon: 'alert', tone: 'is-reminder', text: 'is waiting for your check-in' },
   reminder_resent: {

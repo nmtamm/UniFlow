@@ -1417,18 +1417,20 @@ def get_notifications(user_id: int):
                     n.date,
                     n.project_id,
                     n.task_id,
+                    n.event,
                     nu.status,
                     t.title,
                     t.due_date,
                     t.status,
-                    af.id AS feedback_id
+                    af.id AS feedback_id,
+                    af.reason AS feedback_reason
                 FROM Notification_User nu
                 JOIN Notification n
                     ON nu.notification_id = n.id
-                JOIN [Task] t
+                LEFT JOIN [Task] t
                     ON n.task_id = t.id
                 OUTER APPLY (
-                    SELECT TOP 1 af.id
+                    SELECT TOP 1 af.id, af.reason
                     FROM Feedback af
                     WHERE af.task_id = n.task_id
                     ORDER BY af.id DESC
@@ -1441,12 +1443,16 @@ def get_notifications(user_id: int):
             notifications = []
 
             for row in cursor.fetchall():
-                unread = row[5] == "unread"
-                task_status = row[8] if row[8] else "unknown"
+                unread = row[6] == "unread"
+                task_status = row[9] if row[9] else "unknown"
 
-                feedback_id = row[9] if task_status == "pending-accept" else None
+                feedback_id = (
+                    row[10]
+                    if row[5] == "feedback" or task_status == "pending-accept"
+                    else None
+                )
 
-                kind = "feedback" if feedback_id else "task"
+                kind = "feedback" if row[5] == "feedback" else "task"
 
                 manager_id = get_manager_id(user_id, row[3])
 
@@ -1457,13 +1463,14 @@ def get_notifications(user_id: int):
                     task_id=row[4],
                     created_at=row[2].isoformat() if row[2] else None,
                     unread=unread,
-                    task_title=row[6],
-                    due_date=row[7].isoformat() if row[7] else None,
+                    task_title=row[7],
+                    due_date=row[8].isoformat() if row[8] else None,
                     kind=kind,
-                    event="assigned",
+                    event=row[5],
                     actor_id=manager_id,
                     note=row[1],
                     feedback_id=feedback_id,
+                    feedback_reason=row[11],
                 )
 
                 notifications.append(notification)

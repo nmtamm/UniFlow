@@ -96,5 +96,5 @@ export const REASON_LABEL: Record<FeedbackReason, string> = {
 export const FEEDBACK_STATUS: Record<TaskFeedbackStatus, { label: string; tone: Tone }> = {
   open: { label: 'Waiting for manager', tone: 'amber' },
   resent: { label: 'Resent', tone: 'green' },
-  rejected: { label: 'Rejected', tone: 'red' },
+  feedback_rejected: { label: 'Rejected', tone: 'red' },
 };

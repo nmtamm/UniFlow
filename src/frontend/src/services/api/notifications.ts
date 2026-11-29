@@ -13,24 +13,16 @@ interface NotificationResponse {
   task_title: string | null;
   due_date: string | null;
   kind: 'task' | 'feedback';
-  event: TaskInboxEvent | 'feedback_received' | 'project_summary';
+  event: TaskInboxEvent | 'feedback' | 'feedback_received' | 'project_summary' | 'summary_created';
   actor_id: number | null;
   note: string;
   feedback_id: number | null;
   feedback_reason?: FeedbackReason | null;
 }
 
-/**
- * The database triggers write one distinct sentence per event but leave `[Notification].[event]`
- * at its default, so every card arrives labelled `assigned`. The wording is what tells them
- * apart, so the client restores the real event from it. See src/database/trigger.sql.
- */
-
 export function classifyNotification(
   item: NotificationResponse,
 ): Pick<NotificationResponse, 'event' | 'kind'> {
-  // A server that already labels its events keeps its own answer.
-  if (item.event && item.event !== 'assigned') return { event: item.event, kind: item.kind };
   return { event: item.event ?? 'assigned', kind: item.kind ?? 'task' };
 }
 

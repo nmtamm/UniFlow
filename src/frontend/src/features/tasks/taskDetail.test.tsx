@@ -258,7 +258,7 @@ describe('Consolidated task feedback', () => {
         task: expect.objectContaining({ id: 11, status: 'to-do', title: 'Device rollout' }),
         feedback: expect.objectContaining({
           id: 6,
-          status: 'rejected',
+          status: 'feedback_rejected',
           manager_response: 'Keep the original scope.',
         }),
       },

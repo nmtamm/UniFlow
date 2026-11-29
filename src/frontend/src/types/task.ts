@@ -80,7 +80,7 @@ export interface DivisionFeedback {
 }
 
 export type FeedbackReason = 'deadline' | 'scope' | 'assignee' | 'other';
-export type TaskFeedbackStatus = 'open' | 'resent' | 'rejected';
+export type TaskFeedbackStatus = 'open' | 'resent' | 'feedback_rejected';
 
 /** A member's feedback on a task assigned to them, reviewed by the project's managers. */
 export interface TaskFeedback {
