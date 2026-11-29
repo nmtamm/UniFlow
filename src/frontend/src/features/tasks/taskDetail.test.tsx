@@ -19,7 +19,9 @@ describe('Task board details', () => {
     expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
     expect(post).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/),
-      { task: expect.objectContaining({ id: 4, status: 'done', review: 'Looks solid and ready.' }) },
+      {
+        task: expect.objectContaining({ id: 4, status: 'done', review: 'Looks solid and ready.' }),
+      },
       expect.anything(),
     );
   });
@@ -437,5 +439,157 @@ describe('Consolidated task feedback', () => {
       { expected_status: 'in-review', status: 'done' },
       expect.anything(),
     );
+  });
+});
+
+describe('Editing a saved task', () => {
+  /** Reading is the default state; every change below starts by asking to edit. */
+  const openEditor = async (dialog: HTMLElement) =>
+    userEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
+
+  it('holds the sprint and purpose until Save, then sends them in one request', async () => {
+    const { patch } = renderBoard({ path: '/tasks?taskId=7&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sprint' }), '11');
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Purpose' }), '21');
+    // Picking an option is a draft, not a write.
+    expect(patch).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('2 unsaved changes')).toBeVisible();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/tasks\/7$/),
+      { purpose_id: 21, sprint_id: 11 },
+      expect.objectContaining({ params: { user_id: 7 } }),
+    );
+    expect(await screen.findByText('Saved 2 changes.')).toBeVisible();
+  });
+
+  it('sends only the field that moved, and clears a sprint', async () => {
+    const { patch } = renderBoard({ path: '/tasks?taskId=3&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sprint' }), '');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/tasks\/3$/),
+      { sprint_id: null },
+      expect.anything(),
+    );
+    expect(await screen.findByText('Saved the change.')).toBeVisible();
+  });
+
+  it('asks once before discarding a draft, and keeps it when asked to', async () => {
+    const { patch } = renderBoard({ path: '/tasks?taskId=7&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+    await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sprint' }), '11');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    expect(within(dialog).getByText('Discard your changes?')).toBeVisible();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
+    expect(within(dialog).getByRole('combobox', { name: 'Sprint' })).toHaveValue('11');
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
+    expect(within(dialog).queryByRole('combobox', { name: 'Sprint' })).toBeNull();
+    expect(patch).not.toHaveBeenCalled();
+  });
+
+  it('keeps sprint and purpose read-only for a member who may still edit links', async () => {
+    renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Build project board')).toBeVisible();
+    // The read-only rows take over, each as a definition term beside its value.
+    for (const label of ['Sprint', 'Purpose']) {
+      expect(within(dialog).getByText(label, { selector: 'dt' })).toBeVisible();
+    }
+    await openEditor(dialog);
+    expect(within(dialog).queryByRole('combobox', { name: 'Sprint' })).toBeNull();
+    expect(within(dialog).queryByRole('combobox', { name: 'Purpose' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Add link' })).toBeVisible();
+  });
+
+  it('stages a link the assignee adds, and sends it on Save', async () => {
+    const { post } = renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+
+    const field = within(dialog).getByRole('textbox', { name: 'Link to add' });
+    await userEvent.type(field, 'https://docs.example.com/spec');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
+    expect(post).not.toHaveBeenCalled();
+    expect(within(dialog).getByText('1 unsaved change')).toBeVisible();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(post).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/api\/tasks\/2\/resources$/),
+      { link: 'https://docs.example.com/spec' },
+      expect.objectContaining({ params: { user_id: 7 } }),
+    );
+    expect(await screen.findByText('Saved the change.')).toBeVisible();
+  });
+
+  it('shows a link marked for removal until Save, and can put it back', async () => {
+    const { del } = renderBoard({
+      role: 'member',
+      path: '/tasks?taskId=2&projectId=1',
+      extraTasks: [],
+    });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Link to add' }),
+      'https://docs.example.com/spec',
+    );
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Saved the change.')).toBeVisible();
+
+    await openEditor(dialog);
+    const label = 'https://docs.example.com/spec';
+    await userEvent.click(
+      await within(dialog).findByRole('button', { name: `Remove link ${label}` }),
+    );
+    // Marked, not gone: the link is still listed and the removal is still reversible.
+    expect(within(dialog).getByTitle(label)).toBeVisible();
+    expect(del).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: `Keep link ${label}` }));
+    expect(within(dialog).getByText('No changes yet')).toBeVisible();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: `Remove link ${label}` }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(del).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/api\/tasks\/2\/resources\/500$/),
+      expect.objectContaining({ params: { user_id: 7 } }),
+    );
+  });
+
+  it('refuses a link that is not a web address without calling the server', async () => {
+    const { post } = renderBoard({ path: '/tasks?taskId=2&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Link to add' }), 'spec.pdf');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
+    expect(
+      await within(dialog).findByText('Enter a link starting with http:// or https://'),
+    ).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('offers no way in once the task is in review, and says why', async () => {
+    renderBoard({ path: '/tasks?taskId=4&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    expect(await within(dialog).findByText('Review prototype')).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Edit' })).toBeNull();
+    expect(
+      within(dialog).getByText(/A task in review or done can no longer be edited/),
+    ).toBeVisible();
   });
 });

@@ -27,6 +27,8 @@ export const queryKeys = {
     ['notifications', 'reminder-settings', projectId] as const,
   purposes: (projectId: number) => ['projects', 'purposes', projectId] as const,
   sprints: (projectId: number) => ['projects', 'sprints', projectId] as const,
+  /** One task's attached links, so an edit refreshes the detail view and the board. */
+  taskResources: (taskId: number) => ['tasks', 'resources', taskId] as const,
   performanceCycles: (projectId: number) => ['performance-review', 'cycles', projectId] as const,
   performanceTracking: (projectId: number, cycleId: string) =>
     ['performance-review', 'tracking', projectId, cycleId] as const,

@@ -23,7 +23,11 @@ export interface Task {
     parentId: number | null;
     /** Set on a task that was sent back: its rework task. */
     childId: number | null;
-    /** Initial embedded documents or shared resource links (UC 2.7 / Scenario 7) */
+    /**
+     * Embedded documents or shared resource links (UC 2.7 / Scenario 7). Set at creation and
+     * changed afterwards from Task Detail; these are URLs only, so removing one needs the ids
+     * from GET /api/tasks/{id}/resources.
+     */
     resources?: string[];
     /** Manager review comment stored when approving a task from in-review to done. */
     review?: string | null;

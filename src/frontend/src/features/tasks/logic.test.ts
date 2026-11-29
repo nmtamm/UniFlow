@@ -3,11 +3,16 @@ import type { Task } from '@/types';
 import {
   DEFAULT_FILTERS,
   canDeleteTask,
+  canEditTaskMetadata,
+  canEditTaskResources,
   canMoveTask,
   filterBoardTasks,
   groupTasks,
   type BoardViewer,
 } from './logic';
+
+const ALL_STATUSES = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'] as const;
+const OPEN_STATUSES = ['pending-accept', 'to-do', 'on-going'] as const;
 
 function task(overrides: Partial<Task>): Task {
   return {
@@ -157,5 +162,44 @@ describe('task board rules', () => {
     expect(canDeleteTask(task({ isPersonal: true, assigneeId: 2, status: 'to-do' }), manager)).toBe(
       false,
     );
+  });
+
+  it('lets only a managing manager change sprint and purpose, and only before review', () => {
+    for (const status of OPEN_STATUSES) {
+      expect(canEditTaskMetadata(task({ status }), manager)).toBe(true);
+      expect(canEditTaskMetadata(task({ status }), member)).toBe(false);
+    }
+    // A task under review keeps the shape the reviewer is looking at.
+    for (const status of ['in-review', 'done'] as const) {
+      expect(canEditTaskMetadata(task({ status }), manager)).toBe(false);
+    }
+    // Managing project 1 says nothing about project 2.
+    expect(canEditTaskMetadata(task({ projectId: 2 }), manager)).toBe(false);
+    // Sprint and purpose are project planning; a personal task has neither.
+    expect(canEditTaskMetadata(task({ isPersonal: true, assigneeId: 1 }), manager)).toBe(false);
+  });
+
+  it('lets the assignee change resources too, until the task reaches review', () => {
+    for (const status of OPEN_STATUSES) {
+      expect(canEditTaskResources(task({ status, assigneeId: 2 }), manager)).toBe(true);
+      expect(canEditTaskResources(task({ status, assigneeId: 1 }), member)).toBe(true);
+      expect(canEditTaskResources(task({ status, assigneeId: 2 }), member)).toBe(false);
+    }
+    for (const status of ['in-review', 'done'] as const) {
+      expect(canEditTaskResources(task({ status, assigneeId: 1 }), member)).toBe(false);
+      expect(canEditTaskResources(task({ status, assigneeId: 2 }), manager)).toBe(false);
+    }
+    expect(canEditTaskResources(task({ projectId: 2, assigneeId: 1 }), manager)).toBe(true);
+    expect(canEditTaskResources(task({ projectId: 3, assigneeId: 1 }), manager)).toBe(false);
+  });
+
+  it('keeps a personal task resource edit with its owner alone', () => {
+    for (const status of ALL_STATUSES) {
+      const personal = task({ isPersonal: true, status, assigneeId: 1 });
+      expect(canEditTaskResources(personal, member)).toBe(
+        !(['in-review', 'done'] as readonly string[]).includes(status),
+      );
+      expect(canEditTaskResources({ ...personal, assigneeId: 2 }, manager)).toBe(false);
+    }
   });
 });
