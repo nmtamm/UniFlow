@@ -112,6 +112,7 @@ export function NewTaskModal({
   );
 
   const changeProject = (id: number) => {
+    if (isReworkMode) return;
     const next = projects.find(({ project }) => project.id === id);
     if (!next) return;
     setProjectId(id);
@@ -447,7 +448,7 @@ export function NewTaskModal({
                 id={`${formId}-project`}
                 ariaLabelledBy={`${formId}-project-label`}
                 value={target ? String(target.project.id) : ''}
-                disabled={!isAll || projects.length === 0}
+                disabled={isReworkMode || !isAll || projects.length === 0}
                 onValueChange={(value) => changeProject(Number(value))}
                 options={projects.map(({ project }) => ({
                   value: String(project.id),
@@ -477,7 +478,10 @@ export function NewTaskModal({
                     value={assigneeId ? String(assigneeId) : ''}
                     placeholder="Choose a project member"
                     required
-                    onValueChange={(value) => setAssigneeId(Number(value))}
+                    disabled={isReworkMode}
+                    onValueChange={(value) => {
+                      if (!isReworkMode) setAssigneeId(Number(value));
+                    }}
                     options={(target?.members ?? []).map((person) => ({
                       value: String(person.id),
                       label: person.fullName || person.name,

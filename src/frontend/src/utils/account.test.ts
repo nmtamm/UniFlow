@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AVATAR_PALETTE,
+  avatarColorFor,
   initialsFor,
   passwordRules,
   passwordStrength,
@@ -43,9 +45,20 @@ describe('password rules', () => {
 });
 
 describe('initialsFor', () => {
-  it('uses the last two words', () => {
-    expect(initialsFor('Nguyen Chanh Chuong')).toBe('CC');
+  it('uses the first and last word initials', () => {
+    expect(initialsFor('Hoang Duc Hung Phat')).toBe('HP');
+    expect(initialsFor('Tran Trung Hau')).toBe('TH');
+    expect(initialsFor('Nguyen Chanh Chuong')).toBe('NC');
     expect(initialsFor('hafo')).toBe('H');
     expect(initialsFor('  ')).toBe('?');
+  });
+});
+
+describe('avatarColorFor', () => {
+  it('hashes the seed into AVATAR_PALETTE identically to backend generate_avatar_color', () => {
+    expect(avatarColorFor('')).toBe(AVATAR_PALETTE[0]);
+    // sum("dtanh") = 100+116+97+110+104 = 527; 527 % 8 = 7 -> #FF9F1C
+    expect(avatarColorFor('dtanh')).toBe('#FF9F1C');
+    expect(avatarColorFor('manager')).toBe(avatarColorFor('manager'));
   });
 });

@@ -64,10 +64,31 @@ export function validateNewPassword(password: string): string | null {
   return null;
 }
 
-/** "Nguyen Minh Tam" -> "MT": the last two words, as the sample data does. */
+export const AVATAR_PALETTE = [
+  '#4361EE',
+  '#3A0CA3',
+  '#7209B7',
+  '#F72585',
+  '#4CC9F0',
+  '#2EC4B6',
+  '#E71D36',
+  '#FF9F1C',
+] as const;
+
+/** Matches backend `generate_avatar_color(username)` so profile and board avatars use the same color. */
+export function avatarColorFor(seed: string): string {
+  if (!seed) return AVATAR_PALETTE[0];
+  let sum = 0;
+  for (const char of seed) {
+    sum += char.codePointAt(0) ?? 0;
+  }
+  return AVATAR_PALETTE[sum % AVATAR_PALETTE.length];
+}
+
+/** "Hoang Duc Hung Phat" -> "HP", "Tran Trung Hau" -> "TH": first and last word initials. */
 export function initialsFor(name: string): string {
   const words = name.trim().split(/\s+/).filter(Boolean);
-  const picked = words.length > 1 ? words.slice(-2) : words;
-  const initials = picked.map((w) => w[0]?.toUpperCase() ?? '').join('');
-  return initials || '?';
+  if (words.length === 0) return '?';
+  if (words.length === 1) return words[0][0]?.toUpperCase() ?? '?';
+  return `${words[0][0]?.toUpperCase() ?? ''}${words[words.length - 1][0]?.toUpperCase() ?? ''}` || '?';
 }
