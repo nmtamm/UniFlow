@@ -97,4 +97,5 @@ export const FEEDBACK_STATUS: Record<TaskFeedbackStatus, { label: string; tone: 
   open: { label: 'Waiting for manager', tone: 'amber' },
   resent: { label: 'Resent', tone: 'green' },
   feedback_rejected: { label: 'Rejected', tone: 'red' },
+  closed: { label: 'Closed', tone: 'ghost' },
 };

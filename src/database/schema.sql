@@ -211,7 +211,7 @@ BEGIN
         [requested_due_date] DATETIME NULL,
         [status] NVARCHAR(20) NOT NULL DEFAULT 'open',
         CHECK ([reason] IN ('deadline', 'scope', 'assignee', 'other')),
-        CONSTRAINT [CK_Feedback_Status] CHECK ([status] IN ('open', 'resent', 'feedback_rejected')),
+        CONSTRAINT [CK_Feedback_Status] CHECK ([status] IN ('open', 'resent', 'feedback_rejected','closed')),
         CONSTRAINT [FK_Feedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
     );
 END;

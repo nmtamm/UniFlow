@@ -349,6 +349,7 @@ BEGIN
         PRIMARY KEY ([task_id], [event])
     );
 
+    -- 1. New feedback created (status = 'open') -> Notify manager
     INSERT INTO @FeedbackEvents ([task_id], [event])
     SELECT DISTINCT i.[task_id], N'feedback'
     FROM inserted i
@@ -356,6 +357,7 @@ BEGIN
     WHERE d.[id] IS NULL
       AND i.[status] = N'open';
 
+    -- 2. Feedback status changed to 'resent' or 'feedback_rejected' -> Notify member
     INSERT INTO @FeedbackEvents ([task_id], [event])
     SELECT DISTINCT
         i.[task_id],
@@ -364,6 +366,13 @@ BEGIN
     INNER JOIN deleted d ON d.[id] = i.[id]
     WHERE i.[status] <> d.[status]
       AND i.[status] IN (N'resent', N'feedback_rejected');
+
+    -- 3. Manager replied to feedback while its status remains open
+    INSERT INTO @FeedbackEvents ([task_id], [event])
+    SELECT DISTINCT i.[task_id], N'reply'
+    FROM inserted i
+    INNER JOIN deleted d ON d.[id] = i.[id]
+    WHERE i.[status] = N'closed'
 
     DECLARE @CreatedNotifications TABLE (
         [notification_id] INT NOT NULL,
@@ -381,7 +390,9 @@ BEGIN
         CASE e.[event]
             WHEN N'feedback' THEN N'New feedback from member for task #' + CAST(t.[id] AS NVARCHAR(20))
             WHEN N'resent' THEN N'Manager has responded to feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
-            ELSE N'Manager rejected feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
+            WHEN N'feedback_rejected' THEN N'Manager rejected feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
+            WHEN N'reply' THEN N'Manager replied to feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
+            ELSE N'Feedback update for task #' + CAST(t.[id] AS NVARCHAR(20))
         END,
         GETDATE(),
         t.[project_id],
@@ -404,6 +415,6 @@ BEGIN
     SELECT cn.[notification_id], t.[user_id], N'unread'
     FROM @CreatedNotifications cn
     INNER JOIN [Task] t ON t.[id] = cn.[task_id]
-    WHERE cn.[event] IN (N'resent', N'feedback_rejected');
+    WHERE cn.[event] IN (N'resent', N'feedback_rejected', N'reply');
 END;
 GO

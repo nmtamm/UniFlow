@@ -19,7 +19,7 @@ export type TaskInboxEvent =
     | 'assigned'
     | 'resent'
     | 'feedback_rejected'
-    | 'feedback_replied'
+    | 'feedback'
     | 'submitted_for_review'
     | 'task_updated'
     | 'rework_requested'
@@ -27,7 +27,8 @@ export type TaskInboxEvent =
     /** First inactivity check-in prompt (UC 2.13). */
     | 'reminder'
     /** Any later prompt for the same task, after a missed or negative answer. */
-    | 'reminder_resent';
+    | 'reminder_resent'
+    | 'reply';
 
 interface InboxItemBase {
     id: number;

@@ -33,6 +33,7 @@ import {
   LogOut,
   Menu,
   MessageSquare,
+  MessageSquareReply,
   Paperclip,
   Pencil,
   Play,
@@ -154,6 +155,7 @@ const ICON_MAP = {
   user: UserRound,
   users: Users,
   server: Server,
+  reply: MessageSquareReply,
 } as const satisfies Record<string, React.ComponentType<LucideProps>>;
 
 export type IconName = keyof typeof ICON_MAP;
