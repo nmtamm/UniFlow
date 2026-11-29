@@ -43,15 +43,12 @@ export function taskBoardContractEnabled(): boolean {
   return import.meta.env.VITE_TASK_BOARD_API === 'contract';
 }
 
-export const taskReworkEnabled = () => import.meta.env.VITE_TASK_REWORK_API === 'true';
-export const personalTaskEnabled = () => import.meta.env.VITE_TASK_PERSONAL_API === 'true';
-export const sprintProposalEnabled = () => import.meta.env.VITE_TASK_SPRINT_API !== 'false';
-export const sprintManagementEnabled = () =>
-  import.meta.env.VITE_TASK_SPRINT_MANAGEMENT_API !== 'false';
-export const purposeAssignmentEnabled = () =>
-  import.meta.env.VITE_TASK_PURPOSE_ASSIGNMENT_API !== 'false';
-export const purposeProposalEnabled = () =>
-  import.meta.env.VITE_TASK_PURPOSE_PROPOSAL_API !== 'false';
+export const taskReworkEnabled = () => true;
+export const personalTaskEnabled = () => true;
+export const sprintProposalEnabled = () => true;
+export const sprintManagementEnabled = () => true;
+export const purposeAssignmentEnabled = () => true;
+export const purposeProposalEnabled = () => true;
 
 function requireSprintManagement() {
   if (!sprintManagementEnabled()) throw new ApiError('Manual sprint management is unavailable.');

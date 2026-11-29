@@ -1,6 +1,4 @@
 import { Button, Icon } from '@/components/ui';
-import { useToast } from '@/hooks/useToast';
-import { taskReworkEnabled } from '@/services/api/tasks';
 import type { Task } from '@/types';
 import { canDeleteTask, canMoveTask, canRequestRework, openChildOf, type BoardViewer } from './logic';
 import type { MoveTask } from './useBoard';
@@ -24,12 +22,10 @@ export function TaskStatusActions({
   onOpen?: () => void;
   onDelete?: (task: Task) => void;
 }) {
-  const showToast = useToast();
   const openChild = openChildOf(task, allTasks);
   const can = (status: Task['status']) => canMoveTask(task, status, viewer, allTasks);
   const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
-  const canRework = taskReworkEnabled() && Boolean(onRework);
-  const reworkUnavailable = 'Requesting rework is currently unavailable.';
+  const canRework = Boolean(onRework);
   const deleteTitle = task.isPersonal ? 'Delete personal task' : 'Delete pending task';
   const deleteLabel = `${deleteTitle} "${task.title}"`;
 
@@ -89,17 +85,12 @@ export function TaskStatusActions({
               >
                 {task.isPersonal ? 'Complete' : 'Approve'}
               </Button>
-              {canRequestRework(task, viewer, allTasks) && (
+              {canRequestRework(task, viewer, allTasks) && canRework && (
                 <Button
                   size="xs"
                   variant="red"
                   icon="rotateCcw"
-                  aria-disabled={canRework ? undefined : true}
-                  title={canRework ? undefined : reworkUnavailable}
-                  className={canRework ? undefined : 'opacity-70 cursor-not-allowed'}
-                  onClick={() =>
-                    canRework ? onRework?.(task) : showToast(reworkUnavailable, 'info')
-                  }
+                  onClick={() => onRework?.(task)}
                 >
                   Request rework
                 </Button>

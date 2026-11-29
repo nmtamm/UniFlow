@@ -27,7 +27,7 @@ export const MAX_INTERVAL_MINUTES = 43200;
  * While this is off the check-in prompt runs on in-memory reminders.
  */
 export function proactiveApiEnabled(): boolean {
-  return import.meta.env.VITE_PROACTIVE_API === 'true';
+  return true;
 }
 
 export interface CheckInScope {
