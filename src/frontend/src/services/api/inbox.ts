@@ -35,7 +35,12 @@ interface FeedbackResponse {
 export async function listInbox(userId: number): Promise<InboxEntry[]> {
   const notifications = await readNotifications(userId);
   return notifications.flatMap((item): InboxEntry[] => {
-    if (item.task_id === null || item.event === 'project_summary') return [];
+    if (
+      item.task_id === null ||
+      item.event === 'project_summary' ||
+      item.event === 'summary_created'
+    )
+      return [];
     const base = {
       id: item.id,
       recipientId: item.user_id,
@@ -48,7 +53,11 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
       actorId: item.actor_id,
       note: item.note,
     };
-    if (item.kind === 'feedback' || item.event === 'feedback_received') {
+    if (
+      item.kind === 'feedback' ||
+      item.event === 'feedback' ||
+      item.event === 'feedback_received'
+    ) {
       // The card stands even without an id: the task's feedback panel still opens.
       return [
         {
@@ -195,7 +204,7 @@ interface ResendChanges {
 const FEEDBACK_STATUS_OF: Record<'reply' | 'resend' | 'reject', TaskFeedback['status']> = {
   reply: 'open',
   resend: 'resent',
-  reject: 'rejected',
+  reject: 'feedback_rejected',
 };
 
 /**

@@ -417,7 +417,10 @@ describe('the inbox against a stand-in for the deployed backend', () => {
 
     // Never backwards: the status trigger would roll a regression back.
     expect(tasks[0].status).toBe('on-going');
-    expect(feedbacks[0]).toMatchObject({ status: 'rejected', manager_response: 'No change.' });
+    expect(feedbacks[0]).toMatchObject({
+      status: 'feedback_rejected',
+      manager_response: 'No change.',
+    });
   });
 
   it('resends the task with the manager’s changes in one request', async () => {

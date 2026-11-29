@@ -318,7 +318,7 @@ Các route metadata trả `200` với JSON trực tiếp. Danh sách project có
 ]
 ```
 
-Manager thấy feedback của task thuộc project mình quản lý. Member thấy những feedback do mình gửi. Trả `[]` nếu người gọi có quyền đọc và không có bản ghi phù hợp. Trạng thái feedback gồm `open`, `resent` và `rejected`, tách biệt với trạng thái Kanban.
+Manager thấy feedback của task thuộc project mình quản lý. Member thấy những feedback do mình gửi. Trả `[]` nếu người gọi có quyền đọc và không có bản ghi phù hợp. Trạng thái feedback gồm `open`, `resent` và `feedback_rejected`, tách biệt với trạng thái Kanban.
 
 ### Gửi feedback
 
@@ -344,7 +344,7 @@ Backend tạo feedback ở trạng thái `open`, lấy `requester_id` từ phiê
 | --- | --- |
 | `reply` | Gửi `manager_response` có nội dung. Lưu câu trả lời, giữ trạng thái feedback và task. |
 | `resend` | Gửi `manager_response` dạng chuỗi hoặc `null`. Có thể kèm `task` chứa metadata đã chỉnh. Lưu feedback thành `resent` và cập nhật metadata trong cùng giao dịch. Task Pending tiếp tục chờ assignee xác nhận. |
-| `reject` | Gửi `manager_response` dạng chuỗi hoặc `null`. Lưu feedback thành `rejected` và giữ trạng thái nhận task. |
+| `reject` | Gửi `manager_response` dạng chuỗi hoặc `null`. Lưu feedback thành `feedback_rejected` và giữ trạng thái nhận task. |
 
 Ví dụ `resend` kèm chỉnh sửa:
 
@@ -377,9 +377,9 @@ Handler hiện có `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{c
 
 Frontend tiếp tục đọc `GET /api/{user_id}/notifications` và đánh dấu đã đọc qua `POST /api/{user_id}/projects/{project_id}/notifications/mark-all-read`. Các bản ghi thông báo task dùng `id`, `user_id` của người nhận, `project_id`, `task_id`, `created_at`, `unread`, `task_title`, `due_date` (có thể `null`), `kind`, `event`, `actor_id`, `note` và `feedback_id` (có thể `null`).
 
-- Khi promote, dùng `kind: "task"` và `event: "assigned"` cho assignee. Khi gửi task nhóm vào In review, dùng `kind: "task"` và `event: "submitted_for_review"` cho Manager.
-- Khi có feedback mới, dùng `kind: "feedback"` và `event: "feedback_received"`. Bản ghi phải có đúng `task_id` và `feedback_id`. `feedback_reason` là trường tùy chọn để hiển thị nhãn.
-- Thông báo phản hồi dùng chung các event `feedback_replied`, `resent` và `feedback_rejected` theo thao tác. Khi thông báo dẫn tới một feedback, giữ đúng `feedback_id` để frontend mở thẳng bản ghi đó trong Task Detail.
+- Event là `assigned` khi tạo task `pending-accept`, `submitted_for_review` khi task chuyển sang `in-review`, `rework_requested` khi task chuyển sang `rework_requested`, và `completed` khi task chuyển sang `done`.
+- Thay đổi `attachments`, `purpose` hoặc `sprint` khi không đồng thời đổi trạng thái tạo event `task_updated`. Feedback mới ở trạng thái `open` tạo event `feedback` cho Manager; chuyển trạng thái feedback sang `resent` hoặc `feedback_rejected` tạo event tương ứng cho assignee.
+- Summary của project dùng thêm event `summary_created`. Notification cấp project có `task_id`, `task_title` và `due_date` bằng `null`; các notification feedback có `feedback_id` và `feedback_reason` khi có thể xác định.
 
 ## Quản lý metadata và tài nguyên trong Task Detail
 
