@@ -6,7 +6,7 @@ import { useToast } from '@/hooks/useToast';
 import { api, queryKeys } from '@/services/api';
 import { summaryApiEnabled, summaryFailure } from '@/services/api/summary';
 import { setSummaryScript } from '@/services/api/summary.mock';
-import type { Project, SummaryFailure, SummaryReason, SummarySettings } from '@/types';
+import type { Project, SummaryCheckpointItem, SummaryFailure, SummaryReason, SummarySettings } from '@/types';
 import { formatCheckpoint } from './logic';
 import type { ScenarioScript } from './summaryScenarios';
 
@@ -38,6 +38,14 @@ export interface SummaryScreen {
 
   settings: SummarySettings | undefined;
   summarize: () => void;
+
+  /** Historical checkpoints for carousel navigation. */
+  checkpoints: SummaryCheckpointItem[];
+  selectedCheckpointId: number | null;
+  selectCheckpoint: (checkpoint: SummaryCheckpointItem) => void;
+  searchQuery: string;
+  setSearchQuery: (query: string) => void;
+  isCheckpointsLoading: boolean;
 
   /** Demo switcher, only meaningful while the mock is serving. */
   activeScript: ScenarioScript;
@@ -81,6 +89,8 @@ export function useSummaryScreen(): SummaryScreen {
 
   const [activeScript, setActiveScript] = useState<ScenarioScript>('up_to_date');
   const [failure, setFailure] = useState<SummaryFailure | null>(null);
+  const [selectedCheckpointId, setSelectedCheckpointId] = useState<number | null>(null);
+  const [searchQuery, setSearchQuery] = useState<string>('');
 
   // One summary belongs to one project, so "All projects" still reads the first project in scope.
   const project = activeProject ?? projects.find((p) => projectIds.includes(p.id)) ?? null;
@@ -103,11 +113,37 @@ export function useSummaryScreen(): SummaryScreen {
     retry: false,
   });
 
+  const checkpointsKey = queryKeys.projectCheckpoints(projectId);
+  const { data: checkpoints = [], isPending: isCheckpointsLoading } = useQuery({
+    queryKey: checkpointsKey,
+    queryFn: () => api.summary.getProjectCheckpoints(projectId),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
+
+  // Keep selectedCheckpointId pointing to the latest checkpoint when not explicitly chosen
+  useEffect(() => {
+    if (checkpoints.length === 0) {
+      setSelectedCheckpointId(null);
+      return;
+    }
+    const exists = checkpoints.some((c) => c.id === selectedCheckpointId);
+    if (!exists) {
+      const latest = checkpoints.find((c) => c.isLatest) ?? checkpoints[checkpoints.length - 1];
+      if (latest) {
+        setSelectedCheckpointId(latest.id);
+      }
+    }
+  }, [checkpoints, selectedCheckpointId]);
+
   const summarizeMutation = useMutation({
     mutationFn: () => api.summary.summarizeProject(projectId),
     onSuccess: (result) => {
       setFailure(null);
       queryClient.setQueryData(summaryKey, result);
+      queryClient.invalidateQueries({ queryKey: checkpointsKey });
+      setSelectedCheckpointId(null);
       if (result.reason === 'generated') {
         const count = result.newMessagesCount;
         showToast(
@@ -143,6 +179,8 @@ export function useSummaryScreen(): SummaryScreen {
     if (lastProjectId.current !== projectId) {
       lastProjectId.current = projectId;
       setFailure(null);
+      setSelectedCheckpointId(null);
+      setSearchQuery('');
     }
   }, [projectId]);
 
@@ -152,6 +190,8 @@ export function useSummaryScreen(): SummaryScreen {
     if (isLive || !enabled) return;
     setSummaryScript(projectId, script);
     queryClient.invalidateQueries({ queryKey: summaryKey });
+    queryClient.invalidateQueries({ queryKey: checkpointsKey });
+    setSelectedCheckpointId(null);
   };
 
   const summarize = () => {
@@ -159,25 +199,39 @@ export function useSummaryScreen(): SummaryScreen {
     summarizeMutation.mutate();
   };
 
-  const markdown = summary?.markdown ?? null;
+  const selectCheckpoint = (checkpoint: SummaryCheckpointItem) => {
+    setSelectedCheckpointId(checkpoint.id);
+  };
+
+  const selectedCheckpoint = checkpoints.find((c) => c.id === selectedCheckpointId) ?? null;
+  const markdown = selectedCheckpoint?.summary ?? summary?.markdown ?? null;
+  const latestTime = selectedCheckpoint
+    ? formatCheckpoint(selectedCheckpoint.checkpoint)
+    : formatCheckpoint(summary?.latestSummarizationTime);
 
   return {
     project,
     isAll,
     isLive,
     markdown,
-    latestTime: formatCheckpoint(summary?.latestSummarizationTime),
+    latestTime,
     model: summary?.model ?? null,
     newMessagesCount: summary?.newMessagesCount ?? 0,
     hasNew: (summary?.newMessagesCount ?? 0) > 0,
     hasSummary: Boolean(markdown?.trim()),
-    isLoading: enabled && isPending,
+    isLoading: enabled && (isPending || (checkpoints.length === 0 && isCheckpointsLoading)),
     isSummarizing: summarizeMutation.isPending,
     reason: summary?.reason ?? null,
     failure,
     retrySeconds,
     settings,
     summarize,
+    checkpoints,
+    selectedCheckpointId,
+    selectCheckpoint,
+    searchQuery,
+    setSearchQuery,
+    isCheckpointsLoading,
     activeScript,
     selectScript,
   };

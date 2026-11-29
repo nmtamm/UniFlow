@@ -15,6 +15,7 @@ export const queryKeys = {
   summarySettings: (projectId: number) => ['extraction', 'summary-settings', projectId] as const,
   /** The real backend's stored summary for one project (summary-api-contract.md). */
   projectSummary: (projectId: number) => ['projects', 'summary', projectId] as const,
+  projectCheckpoints: (projectId: number) => ['projects', 'summary', 'checkpoints', projectId] as const,
   feedback: ['division', 'feedback'] as const,
   notifications: ['notifications'] as const,
   inbox: ['inbox'] as const,

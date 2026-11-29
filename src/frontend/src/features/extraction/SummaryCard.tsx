@@ -3,6 +3,7 @@ import { Button, Icon, Panel, Segmented } from '@/components/ui';
 import type { IconName } from '@/components/ui';
 import type { SummaryFailure } from '@/types';
 import { cn } from '@/utils/cn';
+import { CheckpointCarousel } from './CheckpointCarousel';
 import { formatRetryDelay } from './logic';
 import { MarkdownDocument } from './MarkdownDocument';
 import { DEMO_SCRIPTS } from './summaryScenarios';
@@ -108,6 +109,12 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
     reason,
     failure,
     retrySeconds,
+    checkpoints = [],
+    selectedCheckpointId = null,
+    selectCheckpoint = () => {},
+    searchQuery = '',
+    setSearchQuery = () => {},
+    isCheckpointsLoading = false,
   } = screen;
 
   const [viewMode, setViewMode] = useState<SummaryViewMode>('rendered');
@@ -207,6 +214,18 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
             )}
           </div>
         </div>
+
+        {/* Checkpoint Carousel: visual timeline of past summaries */}
+        {(checkpoints.length > 0 || isCheckpointsLoading) && (
+          <CheckpointCarousel
+            checkpoints={checkpoints}
+            selectedId={selectedCheckpointId}
+            onSelectCheckpoint={selectCheckpoint}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            isLoading={isCheckpointsLoading}
+          />
+        )}
 
         {showDocument && (
           <div className="summary-doc-toolbar" role="toolbar" aria-label="Markdown document actions">

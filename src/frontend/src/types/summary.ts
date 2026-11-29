@@ -80,3 +80,12 @@ export interface SummaryFailure {
     /** Seconds from the `Retry-After` header; only ever set for `throttled`. */
     retryAfterSeconds?: number;
 }
+
+/** Checkpoint entry in the project's historical timeline. */
+export interface SummaryCheckpointItem {
+    id: number;
+    projectId: number;
+    checkpoint: string;
+    summary: string;
+    isLatest?: boolean;
+}

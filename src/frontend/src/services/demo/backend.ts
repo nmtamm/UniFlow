@@ -616,11 +616,21 @@ export function createDemoBackend() {
         return problem(404, 'Task not found.');
       const manager = canManage(actor.id, item.project_id);
       const { expected_status, status, review } = await req.json();
-      if (
-        (item.user_id !== actor.id && !manager) ||
-        (status === 'done' && !manager && !item.personal)
-      )
-        return problem(403, 'You cannot move this task to that status.');
+      const isAssignee = item.user_id === actor.id;
+      if (item.personal) {
+        if (!isAssignee) return problem(403, 'Only the task owner can move personal tasks.');
+      } else {
+        if (status === 'on-going' || status === 'in-review') {
+          if (!isAssignee) {
+            return problem(
+              403,
+              'Only the task assignee can move this task to in-progress or in-review.',
+            );
+          }
+        } else if (status === 'done') {
+          if (!manager) return problem(403, 'Only project managers can approve a task to done.');
+        }
+      }
       const next = nextTaskStatus[item.status];
       if (item.status !== expected_status || !next || status !== next)
         return problem(409, 'Choose the next available status for this task.');

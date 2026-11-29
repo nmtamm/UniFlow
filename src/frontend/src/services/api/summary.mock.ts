@@ -4,6 +4,7 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import { respond } from './client';
 import type { SummaryResponse } from './dto/summary.dto';
+import type { SummaryCheckpointItem } from '@/types';
 import {
   AFTER_NEW_MESSAGES,
   SCENARIOS,
@@ -24,19 +25,65 @@ export function scenarioToMarkdown(state: ScenarioState): string {
   return blocks.join('\n\n');
 }
 
+interface MockHistoricalCheckpoint {
+  id: number;
+  checkpoint: string;
+  summary: string;
+}
+
 interface MockProjectState {
   script: ScenarioScript;
   markdown: string;
   latestIso: string;
+  pastCheckpoints: MockHistoricalCheckpoint[];
 }
 
 const INITIAL_CHECKPOINT = '2026-10-21T14:30:00.000Z';
 
-function initialState(script: ScenarioScript = 'up_to_date'): MockProjectState {
+function createDefaultPastCheckpoints(projectId: number): MockHistoricalCheckpoint[] {
+  return [
+    {
+      id: 101,
+      checkpoint: '2026-10-07T09:15:00.000Z',
+      summary: [
+        '## Overview',
+        'Project kickoff and technology stack alignment.',
+        '',
+        '## What the team agreed',
+        '- **Tech Stack:** React + Vite frontend, FastAPI backend, SQL Server database.',
+        '- **Sprint Cadence:** 2-week iteration cycles with weekly client check-ins.',
+        '',
+        '## Still open',
+        '- Choose between Discord bot and Telegram bot integration.',
+      ].join('\n'),
+    },
+    {
+      id: 102,
+      checkpoint: '2026-10-14T11:30:00.000Z',
+      summary: [
+        '## Overview',
+        'Database schema v1 and initial authentication wireframes.',
+        '',
+        '## What the team agreed',
+        '- **Database Schema:** Finalized User, Project, Task, and Role tables.',
+        '- **Security:** JWT authentication with HMAC-SHA256 tokens.',
+        '- **Bot Gateway:** Multi-platform bot architecture supporting Discord and Telegram.',
+      ].join('\n'),
+    },
+    {
+      id: 103,
+      checkpoint: '2026-10-21T14:30:00.000Z',
+      summary: scenarioToMarkdown(SCENARIOS.up_to_date),
+    },
+  ];
+}
+
+function initialState(script: ScenarioScript = 'up_to_date', projectId = 1): MockProjectState {
   return {
     script,
     markdown: scenarioToMarkdown(SCENARIOS[script]),
     latestIso: INITIAL_CHECKPOINT,
+    pastCheckpoints: createDefaultPastCheckpoints(projectId),
   };
 }
 
@@ -45,7 +92,7 @@ const projects = new Map<number, MockProjectState>();
 function stateFor(projectId: number): MockProjectState {
   let state = projects.get(projectId);
   if (!state) {
-    state = initialState();
+    state = initialState('up_to_date', projectId);
     projects.set(projectId, state);
   }
   return state;
@@ -57,6 +104,11 @@ export function setSummaryScript(projectId: number, script: ScenarioScript): voi
   state.script = script;
   state.markdown = scenarioToMarkdown(SCENARIOS[script]);
   state.latestIso = INITIAL_CHECKPOINT;
+  // Sync the latest checkpoint in pastCheckpoints as well
+  if (state.pastCheckpoints.length > 0) {
+    state.pastCheckpoints[state.pastCheckpoints.length - 1].summary = state.markdown;
+    state.pastCheckpoints[state.pastCheckpoints.length - 1].checkpoint = INITIAL_CHECKPOINT;
+  }
 }
 
 export function resetSummaryMock(): void {
@@ -93,6 +145,19 @@ export function mockGetSummary(projectId: number): Promise<SummaryResponse> {
   return respond(base(projectId, stateFor(projectId)), 120);
 }
 
+/** Returns the list of all historical checkpoints (Oldest -> Newest). */
+export function mockGetCheckpoints(projectId: number): Promise<SummaryCheckpointItem[]> {
+  const state = stateFor(projectId);
+  const items: SummaryCheckpointItem[] = state.pastCheckpoints.map((cp, idx) => ({
+    id: cp.id,
+    projectId,
+    checkpoint: cp.checkpoint,
+    summary: cp.summary,
+    isLatest: idx === state.pastCheckpoints.length - 1,
+  }));
+  return respond(items, 150);
+}
+
 export function mockSummarize(projectId: number): Promise<SummaryResponse> {
   const state = stateFor(projectId);
 
@@ -123,11 +188,24 @@ export function mockSummarize(projectId: number): Promise<SummaryResponse> {
   }
 
   // new_gemini: merge the delta and move the checkpoint, exactly as `generated` describes.
-  state.markdown = scenarioToMarkdown(AFTER_NEW_MESSAGES);
-  state.latestIso = new Date().toISOString();
+  const newText = scenarioToMarkdown(AFTER_NEW_MESSAGES);
+  const newIso = new Date().toISOString();
+  state.markdown = newText;
+  state.latestIso = newIso;
+
+  // Append new checkpoint to historical timeline
+  const nextId = (state.pastCheckpoints[state.pastCheckpoints.length - 1]?.id ?? 100) + 1;
+  state.pastCheckpoints.push({
+    id: nextId,
+    checkpoint: newIso,
+    summary: newText,
+  });
+
   return respond(
     {
       ...base(projectId, state),
+      summary: newText,
+      latest_summarization_time: newIso,
       is_new: true,
       new_messages_count: 14,
       model: 'Gemini 1.5 Flash',

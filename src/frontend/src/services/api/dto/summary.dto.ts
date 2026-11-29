@@ -37,3 +37,21 @@ export function toProjectSummary(response: SummaryResponse): ProjectSummary {
     reason: response.reason,
   };
 }
+
+export interface SummaryCheckpointResponse {
+  id: number;
+  project_id: number;
+  checkpoint: string;
+  summary: string;
+  is_latest?: boolean;
+}
+
+export function toSummaryCheckpointItem(res: SummaryCheckpointResponse): import('@/types').SummaryCheckpointItem {
+  return {
+    id: res.id,
+    projectId: res.project_id,
+    checkpoint: res.checkpoint,
+    summary: res.summary,
+    isLatest: Boolean(res.is_latest),
+  };
+}

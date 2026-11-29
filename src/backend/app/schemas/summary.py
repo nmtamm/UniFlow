@@ -21,3 +21,11 @@ class SummaryResponse(BaseModel):
     model: Optional[str] = None
     tokens_used: int = 0
     reason: Literal["generated", "up_to_date", "insufficient_messages", "cached"]
+
+
+class SummaryCheckpointResponse(BaseModel):
+    id: int
+    project_id: int
+    checkpoint: datetime
+    summary: str
+    is_latest: bool = False

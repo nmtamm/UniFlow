@@ -99,8 +99,8 @@ def update_task_status_service(
     - Checks expected_status against current database status for optimistic concurrency control (409 Conflict).
     - Validates sequential progression: to-do -> on-going -> in-review -> done (409 Conflict).
     - Enforces role-based permissions:
-      * to-do -> on-going: Assignee or Project Manager.
-      * on-going -> in-review: Assignee or Project Manager.
+      * to-do -> on-going: Assignee only.
+      * on-going -> in-review: Assignee only.
       * in-review -> done: Project Manager only (for project tasks) or Owner (for personal tasks).
     - Atomically updates status in the database.
     - Returns the full updated TaskResponse.
@@ -150,10 +150,10 @@ def update_task_status_service(
             is_manager = bool(role and role.lower() == "manager")
 
             if request.status in ("on-going", "in-review"):
-                if not is_assignee and not is_manager:
+                if not is_assignee:
                     raise HTTPException(
                         status_code=status.HTTP_403_FORBIDDEN,
-                        detail="Only the assignee or project manager can update this task.",
+                        detail="Only the task assignee can move this task to on-going or in-review.",
                     )
             elif request.status == "done":
                 if not is_manager:

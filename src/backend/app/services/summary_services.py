@@ -31,6 +31,10 @@ class SummaryService:
             project = self.repository.get_project(conn, project_id)
             return self.response(project, "cached")
 
+    def get_checkpoints(self, project_id: int):
+        with self.repository.connection() as conn:
+            return self.repository.get_checkpoints(conn, project_id)
+
     def summarize(self, project_id, request):
         with self.repository.connection() as conn:
             with self.repository.locked(conn, project_id):

@@ -3,7 +3,7 @@ from typing import Annotated, Optional
 
 from fastapi import APIRouter, Depends, HTTPException, Path
 
-from ..schemas.summary import SummaryRequest, SummaryResponse
+from ..schemas.summary import SummaryCheckpointResponse, SummaryRequest, SummaryResponse
 from ..services.summary_adapters import GeminiSummaryGenerator, PlatformSummaryMessageSource
 from ..services.summary_repository import SummaryError
 from ..services.summary_services import SummaryService
@@ -38,6 +38,15 @@ def get_summary(
 ):
     """Read the persisted summary without fetching messages or calling an LLM."""
     return execute(lambda: service.get(project_id))
+
+
+@router.get("/{project_id}/summary/checkpoints", response_model=list[SummaryCheckpointResponse])
+def get_summary_checkpoints(
+    project_id: Annotated[int, Path(gt=0, le=2147483647)],
+    service: Annotated[SummaryService, Depends(get_summary_service)],
+):
+    """Retrieve all historical summary checkpoints in chronological order."""
+    return execute(lambda: service.get_checkpoints(project_id))
 
 
 @router.post("/{project_id}/summarize", response_model=SummaryResponse)

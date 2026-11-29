@@ -59,17 +59,38 @@ export function canDeleteTask(task: Task, viewer: BoardViewer): boolean {
   return role === 'manager' && task.status === 'pending-accept';
 }
 
-export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {
+export function canMoveTask(
+  task: Task,
+  target: TaskStatus,
+  viewer: BoardViewer,
+  tasks: Task[],
+): boolean {
   const role = viewer.roles.get(task.projectId);
   const isOwner = task.assigneeId === viewer.memberId;
   if (!role || nextStatus[task.status] !== target) return false;
-  if (task.status === 'pending-accept' && target === 'to-do') {
-    return !task.isPersonal && isOwner;
+
+  // Personal tasks can only be transitioned by their owner
+  if (task.isPersonal) {
+    return isOwner;
   }
-  if (task.isPersonal ? !isOwner : !isOwner && role !== 'manager') return false;
-  return (
-    target !== 'done' || ((task.isPersonal || role === 'manager') && !openChildOf(task, tasks))
-  );
+
+  // Pending tasks can only be accepted by their assigned member
+  if (task.status === 'pending-accept' && target === 'to-do') {
+    return isOwner;
+  }
+
+  // Only the assigned member can start the task (to-do -> on-going) or send it to review (on-going -> in-review).
+  // Project managers cannot move tasks assigned to others during these stages.
+  if (target === 'on-going' || target === 'in-review') {
+    return isOwner;
+  }
+
+  // Only managers can approve a completed project task to 'done' (provided no open rework child)
+  if (target === 'done') {
+    return role === 'manager' && !openChildOf(task, tasks);
+  }
+
+  return false;
 }
 
 export function getTaskDropTarget(task: Task, viewer: BoardViewer, tasks: Task[]) {

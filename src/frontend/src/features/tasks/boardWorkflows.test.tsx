@@ -1,6 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useSessionStore } from '@/stores/sessionStore';
 import { ApiError } from '@/services/api';
 import type { SprintProposalDraft } from '@/services/api/tasks';
 import { renderBoard } from './boardTestUtils';
@@ -22,6 +23,7 @@ describe('Request rework', () => {
       const { get, post, rows } = renderBoard();
       const originalPost = post.getMockImplementation()!;
       const parent = rows.find(({ id }) => id === 4)!;
+      parent.user_id = 7;
       post.mockImplementation((url, ...args) => {
         if (new URL(url).pathname !== createPath) return originalPost(url, ...args);
         const body = args[0] as {

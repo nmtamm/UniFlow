@@ -23,6 +23,10 @@ class MemoryRepository:
     def __init__(self):
         self.project = ProjectSummary(1, "server-1", "Discord", NOW - timedelta(hours=1), "Old summary")
         self.saves = []
+        self.history = [
+            {"id": 1, "project_id": 1, "checkpoint": NOW - timedelta(hours=2), "summary": "Old summary 1"},
+            {"id": 2, "project_id": 1, "checkpoint": NOW - timedelta(hours=1), "summary": "Old summary"},
+        ]
         self.busy = False
         self.closed = False
 
@@ -52,6 +56,20 @@ class MemoryRepository:
         self.saves.append((project_id, text, checkpoint))
         self.project.summary = text
         self.project.checkpoint = checkpoint
+        new_id = len(self.history) + 1
+        self.history.append({"id": new_id, "project_id": project_id, "checkpoint": checkpoint, "summary": text})
+
+    def get_checkpoints(self, conn, project_id):
+        if project_id != 1:
+            raise SummaryError(404, "Project not found.")
+        rows = sorted(
+            [h for h in self.history if h["project_id"] == project_id],
+            key=lambda h: (h["checkpoint"], h["id"])
+        )
+        return [
+            {**r, "is_latest": idx == len(rows) - 1}
+            for idx, r in enumerate(rows)
+        ]
 
 
 class SummaryApiTests(unittest.TestCase):
@@ -103,6 +121,23 @@ class SummaryApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 200)
         self.assertIsNone(response.json()["summary"])
         self.assertIsNone(response.json()["latest_summarization_time"])
+
+    def test_get_checkpoints_returns_chronological_list(self):
+        response = self.client.get("/api/projects/1/summary/checkpoints")
+        self.assertEqual(response.status_code, 200)
+        checkpoints = response.json()
+        self.assertIsInstance(checkpoints, list)
+        self.assertEqual(len(checkpoints), 2)
+        self.assertEqual(checkpoints[0]["id"], 1)
+        self.assertEqual(checkpoints[0]["summary"], "Old summary 1")
+        self.assertFalse(checkpoints[0]["is_latest"])
+        self.assertEqual(checkpoints[1]["id"], 2)
+        self.assertEqual(checkpoints[1]["summary"], "Old summary")
+        self.assertTrue(checkpoints[1]["is_latest"])
+
+    def test_get_checkpoints_for_nonexistent_project_returns_404(self):
+        response = self.client.get("/api/projects/999/summary/checkpoints")
+        self.assertEqual(response.status_code, 404)
 
     def test_generate_and_persist_with_no_request_body(self):
         response = self.post()

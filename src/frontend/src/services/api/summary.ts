@@ -1,9 +1,21 @@
 import axios from 'axios';
-import type { ProjectSummary, SummaryDepth, SummaryFailure, SummaryFailureKind } from '@/types';
+import type {
+  ProjectSummary,
+  SummaryCheckpointItem,
+  SummaryDepth,
+  SummaryFailure,
+  SummaryFailureKind,
+} from '@/types';
 
 import { apiRoot as API_URL, sessionConfig } from './client';
-import { toProjectSummary, type SummarizeInput, type SummaryResponse } from './dto/summary.dto';
-import { mockGetSummary, mockSummarize } from './summary.mock';
+import {
+  toProjectSummary,
+  toSummaryCheckpointItem,
+  type SummarizeInput,
+  type SummaryCheckpointResponse,
+  type SummaryResponse,
+} from './dto/summary.dto';
+import { mockGetCheckpoints, mockGetSummary, mockSummarize } from './summary.mock';
 
 export type * from './dto/summary.dto';
 
@@ -23,6 +35,41 @@ export async function getProjectSummary(projectId: number): Promise<ProjectSumma
     sessionConfig(),
   );
   return toProjectSummary(data);
+}
+
+/**
+ * Reads all checkpoints in chronological order (Oldest -> Newest).
+ * When live API is enabled, calls `GET /api/projects/{projectId}/summary/checkpoints`.
+ * If the endpoint returns 404, gracefully falls back to the single stored summary.
+ */
+export async function getProjectCheckpoints(
+  projectId: number,
+): Promise<SummaryCheckpointItem[]> {
+  if (!summaryApiEnabled()) return mockGetCheckpoints(projectId);
+  try {
+    const { data } = await axios.get<SummaryCheckpointResponse[]>(
+      `${API_URL}/projects/${projectId}/summary/checkpoints`,
+      sessionConfig(),
+    );
+    if (Array.isArray(data) && data.length > 0) {
+      return data.map(toSummaryCheckpointItem);
+    }
+  } catch (err) {
+    if (!axios.isAxiosError(err) || err.response?.status !== 404) {
+      throw err;
+    }
+  }
+  const latest = await getProjectSummary(projectId);
+  if (!latest.markdown) return [];
+  return [
+    {
+      id: 1,
+      projectId,
+      checkpoint: latest.latestSummarizationTime ?? new Date().toISOString(),
+      summary: latest.markdown,
+      isLatest: true,
+    },
+  ];
 }
 
 /**

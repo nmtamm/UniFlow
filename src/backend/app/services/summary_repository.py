@@ -111,3 +111,33 @@ class SummaryRepository:
             project_id,
         )
 
+    def get_checkpoints(self, conn, project_id: int) -> list[dict]:
+        cursor = conn.cursor()
+        proj = cursor.execute(
+            """SELECT [id] FROM [Project] WHERE [id] = ?""",
+            project_id,
+        ).fetchone()
+        if proj is None:
+            raise SummaryError(404, "Project not found.")
+
+        rows = cursor.execute(
+            """SELECT [id], [project_id], [checkpoint], [summary]
+            FROM [Summary]
+            WHERE [project_id] = ?
+            ORDER BY [checkpoint] ASC, [id] ASC""",
+            project_id,
+        ).fetchall()
+
+        result = []
+        n = len(rows)
+        for idx, row in enumerate(rows):
+            result.append({
+                "id": row[0],
+                "project_id": row[1],
+                "checkpoint": utc(row[2]),
+                "summary": row[3],
+                "is_latest": idx == n - 1,
+            })
+        return result
+
+
