@@ -41,9 +41,9 @@ export async function listPendingCheckIns(
   userId: number,
   options: CheckInScope = {},
 ): Promise<PendingCheckIn[]> {
-  if (!proactiveApiEnabled()) {
-    return (await mockListReminders(userId, options)).map(toPendingCheckIn);
-  }
+  // if (!proactiveApiEnabled()) {
+  //   return (await mockListReminders(userId, options)).map(toPendingCheckIn);
+  // }
   const { data } = await axios.get<ReminderResponse[]>(`${API_URL}/${userId}/reminders`, {
     ...sessionConfig(),
     params: {
@@ -59,7 +59,7 @@ export async function markRemindersRead(
   userId: number,
   projectId?: number,
 ): Promise<void> {
-  if (!proactiveApiEnabled()) return;
+  // if (!proactiveApiEnabled()) return;
   await axios.post(
     `${API_URL}/${userId}/reminders/read`,
     undefined,
@@ -75,9 +75,9 @@ export async function getReminderSettings(
   userId: number,
   projectId: number,
 ): Promise<ReminderSettings> {
-  if (!proactiveApiEnabled()) {
-    return toReminderSettings(await mockReminderSettings(projectId));
-  }
+  // if (!proactiveApiEnabled()) {
+  //   return toReminderSettings(await mockReminderSettings(projectId));
+  // }
   const { data } = await axios.get<ReminderSettingsResponse>(
     `${API_URL}/${userId}/projects/${projectId}/reminder-settings`,
     sessionConfig(),
@@ -92,9 +92,9 @@ export async function updateReminderSettings(
   intervalMinutes: number,
 ): Promise<ReminderSettings> {
   const body = { interval_minutes: intervalMinutes };
-  if (!proactiveApiEnabled()) {
-    return toReminderSettings(await mockUpdateReminderSettings(projectId, intervalMinutes));
-  }
+  // if (!proactiveApiEnabled()) {
+  //   return toReminderSettings(await mockUpdateReminderSettings(projectId, intervalMinutes));
+  // }
   const { data } = await axios.patch<ReminderSettingsResponse>(
     `${API_URL}/${userId}/projects/${projectId}/reminder-settings`,
     body,
