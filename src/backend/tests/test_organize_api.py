@@ -7,6 +7,7 @@ from fastapi.testclient import TestClient
 from app.routers import organize_router
 from app.schemas.purpose import Purpose, PurposeProposal
 from app.schemas.sprint import Sprint, SprintProposal
+from app.utils.auth_token import create_access_token
 
 
 def make_client() -> TestClient:
@@ -18,6 +19,43 @@ def make_client() -> TestClient:
 class OrganizeApiTests(unittest.TestCase):
     def setUp(self):
         self.client = make_client()
+        self.headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+        # Patch role check to Manager by default
+        self.role_patcher = patch(
+            "app.routers.organize_router.database_services.get_role",
+            return_value="Manager",
+        )
+        self.role_patcher.start()
+
+    def tearDown(self):
+        self.role_patcher.stop()
+
+    def test_unauthenticated_request_returns_401(self):
+        res = self.client.post(
+            "/api/projects/1/sprints",
+            json={
+                "name": "Sprint 4",
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-10",
+            },
+        )
+        self.assertEqual(res.status_code, 401)
+
+    def test_non_manager_request_returns_403(self):
+        with patch(
+            "app.routers.organize_router.database_services.get_role",
+            return_value="Member",
+        ):
+            res = self.client.post(
+                "/api/projects/1/sprints",
+                json={
+                    "name": "Sprint 4",
+                    "start_date": "2026-12-01",
+                    "end_date": "2026-12-10",
+                },
+                headers=self.headers,
+            )
+            self.assertEqual(res.status_code, 403)
 
     def test_create_sprint_returns_201_and_validates_dates(self):
         bad = self.client.post(
@@ -28,6 +66,7 @@ class OrganizeApiTests(unittest.TestCase):
                 "start_date": "2026-12-10",
                 "end_date": "2026-12-01",
             },
+            headers=self.headers,
         )
         self.assertEqual(bad.status_code, 400)
 
@@ -48,6 +87,7 @@ class OrganizeApiTests(unittest.TestCase):
                     "start_date": "2026-12-01",
                     "end_date": "2026-12-10",
                 },
+                headers=self.headers,
             )
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.json()["id"], 15)
@@ -65,13 +105,18 @@ class OrganizeApiTests(unittest.TestCase):
                     "start_date": "2026-12-01",
                     "end_date": "2026-12-10",
                 },
+                headers=self.headers,
             )
         self.assertEqual(res.status_code, 503)
 
     def test_create_purpose_returns_201(self):
         created = Purpose(id=25, description="Backend", project_id=1)
         with patch("app.routers.organize_router.database_services.create_purpose", return_value=created):
-            res = self.client.post("/api/projects/1/purposes", json={"description": "Backend"})
+            res = self.client.post(
+                "/api/projects/1/purposes",
+                json={"description": "Backend"},
+                headers=self.headers,
+            )
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.json()["id"], 25)
 
@@ -80,6 +125,7 @@ class OrganizeApiTests(unittest.TestCase):
             res = self.client.post(
                 "/api/projects/1/sprint-assignments",
                 json={"sprint_id": 11, "task_ids": [1, 2]},
+                headers=self.headers,
             )
         self.assertEqual(res.status_code, 204)
         mock_sprint.assert_called_once_with(project_id=1, sprint_id=11, task_ids=[1, 2])
@@ -88,6 +134,7 @@ class OrganizeApiTests(unittest.TestCase):
             res = self.client.post(
                 "/api/projects/1/purpose-assignments",
                 json={"purpose_id": 21, "task_ids": [3]},
+                headers=self.headers,
             )
         self.assertEqual(res.status_code, 204)
         mock_purpose.assert_called_once_with(project_id=1, purpose_id=21, task_ids=[3])
@@ -118,7 +165,10 @@ class OrganizeApiTests(unittest.TestCase):
                 return_value=sprint_proposal,
             ),
         ):
-            res = self.client.post("/api/projects/1/sprint-proposals")
+            res = self.client.post(
+                "/api/projects/1/sprint-proposals",
+                headers=self.headers,
+            )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["proposal_id"], "sp-1")
 
@@ -126,6 +176,7 @@ class OrganizeApiTests(unittest.TestCase):
             apply_res = self.client.post(
                 "/api/projects/1/sprint-proposals/sp-1/apply",
                 json=sprint_proposal.model_dump(exclude={"proposal_id"}),
+                headers=self.headers,
             )
         self.assertEqual(apply_res.status_code, 204)
 
@@ -145,7 +196,10 @@ class OrganizeApiTests(unittest.TestCase):
                 return_value=purpose_proposal,
             ),
         ):
-            res = self.client.post("/api/projects/1/purpose-proposals")
+            res = self.client.post(
+                "/api/projects/1/purpose-proposals",
+                headers=self.headers,
+            )
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["proposal_id"], "pp-1")
 
@@ -153,5 +207,6 @@ class OrganizeApiTests(unittest.TestCase):
             apply_res = self.client.post(
                 "/api/projects/1/purpose-proposals/pp-1/apply",
                 json=purpose_proposal.model_dump(exclude={"proposal_id"}),
+                headers=self.headers,
             )
         self.assertEqual(apply_res.status_code, 204)
