@@ -159,6 +159,67 @@ flowchart LR
     TETRES3["`🔗 extracted_task_id`"]
     end
 
+    subgraph PCY ["`**Performance_Cycle**`"]
+    PCY1["`**🔑 id**`"] ~~~
+    PCY2["`*🔗 project_id*`"] ~~~
+    PCY3["name"] ~~~
+    PCY4["preset"] ~~~
+    PCY5["start_date"] ~~~
+    PCY6["end_date"] ~~~
+    PCY7["deadline"] ~~~
+    PCY8["status"] ~~~
+    PCY9["metrics_json"] ~~~
+    PCY10["`🔗 created_by`"] ~~~
+    PCY11["created_at"]
+    end
+
+    subgraph PRV ["`**Performance_Reviewee**`"]
+    PRV1["`**🔑 id**`"] ~~~
+    PRV2["`*🔗 cycle_id*`"] ~~~
+    PRV3["`*🔗 user_id*`"] ~~~
+    PRV4["excluded"] ~~~
+    PRV5["self_submitted"] ~~~
+    PRV6["self_submitted_at"] ~~~
+    PRV7["self_markdown"] ~~~
+    PRV8["self_skipped"] ~~~
+    PRV9["manager_markdown"] ~~~
+    PRV10["final_rating"] ~~~
+    PRV11["is_calibrated"] ~~~
+    PRV12["published_at"]
+    end
+
+    subgraph PPA ["`**Performance_Peer_Assignment**`"]
+    PPA1["`**🔑 id**`"] ~~~
+    PPA2["`*🔗 cycle_id*`"] ~~~
+    PPA3["`*🔗 reviewee_id*`"] ~~~
+    PPA4["`*🔗 reviewer_id*`"] ~~~
+    PPA5["submitted"] ~~~
+    PPA6["submitted_at"] ~~~
+    PPA7["markdown"] ~~~
+    PPA8["skipped"]
+    end
+
+    subgraph PTW ["`**Performance_Task_Weight**`"]
+    PTW1["`**🔑 id**`"] ~~~
+    PTW2["`*🔗 cycle_id*`"] ~~~
+    PTW3["`*🔗 reviewee_id*`"] ~~~
+    PTW4["`*🔗 task_id*`"] ~~~
+    PTW5["self_weight"] ~~~
+    PTW6["manager_weight"]
+    end
+
+    subgraph PCR ["`**Performance_Cycle_Reminder**`"]
+    PCR1["`**🔑 id**`"] ~~~
+    PCR2["`*🔗 cycle_id*`"] ~~~
+    PCR3["project_id"] ~~~
+    PCR4["reviewee_id"] ~~~
+    PCR5["reviewer_id"] ~~~
+    PCR6["review_type"] ~~~
+    PCR7["scope"] ~~~
+    PCR8["sent_by"] ~~~
+    PCR9["sent_at"]
+    end
+
     %% Relationships / Foreign Keys
     SUM2 --> PRJ1
     PMB1 --> PRJ1
@@ -184,3 +245,14 @@ flowchart LR
     TETSK4 --> SPR1
     TETSK5 --> PUR1
     TETRES3 --> TETSK1
+    PCY2 --> PRJ1
+    PCY10 --> USR1
+    PRV2 --> PCY1
+    PRV3 --> USR1
+    PPA2 --> PCY1
+    PPA3 --> USR1
+    PPA4 --> USR1
+    PTW2 --> PCY1
+    PTW3 --> USR1
+    PTW4 --> TSK1
+    PCR2 --> PCY1
