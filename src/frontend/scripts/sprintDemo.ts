@@ -362,16 +362,36 @@ export function sprintDemo(): Plugin {
       const match = resourcePath ?? metadataPath;
       const item = tasks.find(({ id }) => id === Number(match![1]));
       if (!item) return problem(res, 404, 'Task not found.');
-      // A personal task stays private to its owner; being a manager grants nothing here.
-      if (item.personal)
-        return problem(res, 409, 'Edit a personal task through /api/personal-tasks/{task_id}.');
+      if (item.personal && item.user_id !== actor.id)
+        return problem(res, 403, 'You do not own this personal task.');
       const manager = canManage(actor.id, item.project_id);
       const locked = EDIT_LOCKED.includes(item.status);
 
       if (metadataPath) {
+        const patch = await readBody(req);
+        if (item.personal) {
+          if ('title' in patch && (typeof patch.title !== 'string' || !patch.title.trim()))
+            return problem(res, 422, 'A personal task title must not be blank.');
+          if (
+            'description' in patch &&
+            patch.description !== null &&
+            (typeof patch.description !== 'string' || !patch.description.trim())
+          )
+            return problem(res, 422, 'A task description must not be blank.');
+          if (
+            'due_date' in patch &&
+            (typeof patch.due_date !== 'string' || Number.isNaN(Date.parse(patch.due_date)))
+          )
+            return problem(res, 422, 'A personal task due date must be valid.');
+          const updates: Record<string, unknown> = {};
+          for (const field of ['title', 'description', 'due_date']) {
+            if (field in patch) updates[field] = patch[field];
+          }
+          Object.assign(item, updates);
+          return reply(res, 200, taskResponse(item));
+        }
         if (!manager) return problem(res, 403, 'Only managers can modify core task details');
         if (locked) return problem(res, 409, 'A task in review or done can no longer be edited.');
-        const patch = await readBody(req);
         const pick = (field: 'sprint_id' | 'purpose_id', pool: { id: number }[]) => {
           if (!(field in patch)) return undefined;
           const value = patch[field];
@@ -397,7 +417,7 @@ export function sprintDemo(): Plugin {
         return reply(res, 200, taskResponse(item));
       }
 
-      if (!manager && item.user_id !== actor.id)
+      if (!item.personal && !manager && item.user_id !== actor.id)
         return problem(res, 403, 'Only the assignee or a project manager can change resources.');
       const rows = resourcesOf(item);
       if (req.method === 'GET') return reply(res, 200, rows);
@@ -420,25 +440,30 @@ export function sprintDemo(): Plugin {
       return problem(res, 405, 'That method is outside the sprint demo.');
     }
 
-    // ── Deleting a task that is still waiting for acceptance ──
+    // ── Deleting an owned personal task or a pending official task ──
     const pendingDelete =
       req.method === 'DELETE'
         ? /^\/api\/(\d+)\/projects\/(\d+)\/tasks\/(\d+)$/.exec(path)
         : null;
     if (pendingDelete) {
       if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+      if (Number(pendingDelete[1]) !== actor.id)
+        return problem(res, 403, 'user_id must match the authenticated user.');
       const projectId = Number(pendingDelete[2]);
       const at = tasks.findIndex(
         ({ id, project_id }) => id === Number(pendingDelete[3]) && project_id === projectId,
       );
       if (at < 0) return problem(res, 404, 'Task not found.');
       const item = tasks[at];
-      if (!canManage(actor.id, projectId))
-        return problem(res, 403, 'Only a project manager can delete a task.');
-      if (item.personal)
-        return problem(res, 409, 'Delete a personal task through /api/personal-tasks/{task_id}.');
-      if (item.status !== 'pending-accept')
-        return problem(res, 409, 'This task is no longer waiting for acceptance.');
+      if (item.personal) {
+        if (item.user_id !== actor.id)
+          return problem(res, 403, 'You do not own this personal task.');
+      } else {
+        if (!canManage(actor.id, projectId))
+          return problem(res, 403, 'Only a project manager can delete a task.');
+        if (item.status !== 'pending-accept')
+          return problem(res, 409, 'This task is no longer waiting for acceptance.');
+      }
       if (tasks.some(({ parent_task_id }) => parent_task_id === item.id))
         return problem(res, 409, 'Resolve the rework tasks under this task first.');
       tasks.splice(at, 1);

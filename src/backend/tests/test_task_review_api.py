@@ -95,6 +95,22 @@ class TaskReviewServiceTests(unittest.TestCase):
 
 
 class TaskReviewRouterTests(unittest.TestCase):
+    def test_task_reads_reject_a_user_id_that_differs_from_bearer_identity(self):
+        app = FastAPI()
+        app.include_router(task_router, prefix="/api")
+        app.dependency_overrides[get_current_user_id] = lambda: 1
+
+        with patch("app.routers.task_router.get_project_tasks") as get_project_tasks:
+            with TestClient(app) as client:
+                for path in (
+                    "/api/2/projects/1/tasks",
+                    "/api/2/projects/1/tasks/10",
+                ):
+                    with self.subTest(path=path):
+                        response = client.get(path)
+                        self.assertEqual(response.status_code, 403)
+            get_project_tasks.assert_not_called()
+
     def test_status_route_rejects_a_user_id_that_differs_from_bearer_identity(self):
         app = FastAPI()
         app.include_router(task_router, prefix="/api")

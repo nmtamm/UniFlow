@@ -81,6 +81,14 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             if not cursor.fetchone():
                 raise ManualTaskError(400, f"User with ID {request.user_id} not found.")
 
+            cursor.execute(
+                "SELECT 1 FROM [Project_Member] WHERE [project_id] = ? AND [user_id] = ?",
+                project_id,
+                request.user_id,
+            )
+            if not cursor.fetchone():
+                raise ManualTaskError(400, "Assignee must belong to the project.")
+
             # 3. Verify parent task if provided
             if request.parent_task_id is not None:
                 cursor.execute(
@@ -292,13 +300,14 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
     def update(
         self, task_id: int, request: ManualTaskUpdate
     ) -> Union[ManualTaskResponse, dict]:
-        with self.connection() as conn:
+        with self.connection(transactional=True) as conn:
             cursor = conn.cursor()
 
             cursor.execute(
-                """SELECT [id], [project_id], [description], [assigned_time], [due_date],
-                          [user_id], [status], [personal], [parent_task_id], [sprint_id], [purpose_id]
-                FROM [Task] WHERE [id] = ?""",
+                """SELECT [id], [project_id], [title], [description], [assigned_time],
+                          [due_date], [user_id], [status], [personal], [parent_task_id],
+                          [sprint_id], [purpose_id], [review]
+                   FROM [Task] WITH (UPDLOCK, HOLDLOCK) WHERE [id] = ?""",
                 task_id,
             )
             row = cursor.fetchone()
@@ -323,6 +332,8 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                     )
 
             if "parent_task_id" in updates and updates["parent_task_id"] is not None:
+                if updates["parent_task_id"] == task_id:
+                    raise ManualTaskError(400, "A task cannot be its own parent.")
                 cursor.execute(
                     "SELECT [id], [project_id] FROM [Task] WHERE [id] = ?",
                     updates["parent_task_id"],
@@ -355,35 +366,46 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                         400, "Purpose not found or belongs to another project."
                     )
 
+            columns = {
+                "title": "[title]",
+                "description": "[description]",
+                "due_date": "[due_date]",
+                "user_id": "[user_id]",
+                "parent_task_id": "[parent_task_id]",
+                "sprint_id": "[sprint_id]",
+                "purpose_id": "[purpose_id]",
+            }
             set_clauses = []
             params = []
-            for field, val in updates.items():
-                if field == "due_date" and val is not None:
-                    set_clauses.append("[due_date] = ?")
-                    val_utc = (
-                        val.astimezone(timezone.utc).replace(tzinfo=None)
-                        if hasattr(val, "astimezone")
-                        else val
-                    )
-                    params.append(val_utc)
-                else:
-                    set_clauses.append(f"[{field}] = ?")
-                    params.append(val)
+            for field, value in updates.items():
+                column = columns.get(field)
+                if column is None:
+                    continue
+                if field == "due_date":
+                    value = value.astimezone(timezone.utc).replace(tzinfo=None)
+                set_clauses.append(f"{column} = ?")
+                params.append(value)
 
             params.append(task_id)
-            query = f"UPDATE [Task] SET {', '.join(set_clauses)} WHERE [id] = ?"
+            query = (
+                f"UPDATE [Task] SET {', '.join(set_clauses)} "
+                "WHERE [id] = ?"
+            )
             cursor.execute(query, *params)
 
             # Re-read updated row
             cursor.execute(
-                """SELECT [id], [project_id], [description], [assigned_time], [due_date],
-                          [user_id], [status], [personal], [parent_task_id], [sprint_id], [purpose_id]
-                FROM [Task] WHERE [id] = ?""",
+                """SELECT [id], [project_id], [title], [description], [assigned_time],
+                          [due_date], [user_id], [status], [personal], [parent_task_id],
+                          [sprint_id], [purpose_id], [review]
+                   FROM [Task] WHERE [id] = ?""",
                 task_id,
             )
             updated = cursor.fetchone()
-            assigned_time = to_utc_datetime(updated[3])
-            due_date = to_utc_datetime(updated[4])
+            if not updated:
+                raise ManualTaskError(409, "Task changed while being updated.")
+            assigned_time = to_utc_datetime(updated[4])
+            due_date = to_utc_datetime(updated[5])
 
             cursor.execute(
                 """SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?""",
@@ -397,16 +419,18 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             return {
                 "id": updated[0],
                 "project_id": updated[1],
-                "description": updated[2],
+                "title": updated[2],
+                "description": updated[3],
                 "assigned_time": assigned_time.isoformat() if assigned_time else None,
                 "due_date": due_date.isoformat() if due_date else None,
-                "user_id": updated[5],
-                "status": updated[6],
-                "personal": bool(updated[7]),
-                "parent_task_id": updated[8],
-                "sprint_id": updated[9],
-                "purpose_id": updated[10],
+                "user_id": updated[6],
+                "status": updated[7],
+                "personal": bool(updated[8]),
+                "parent_task_id": updated[9],
+                "sprint_id": updated[10],
+                "purpose_id": updated[11],
                 "resources": task_resources,
+                "review": updated[12],
             }
 
     def add_resource(
@@ -501,47 +525,83 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
         return get_role(user_id, project_id)
 
     def delete_task(self, task_id: int, project_id: int) -> None:
-        """Remove the task and everything pointing at it, in one transaction.
+        """Delete a project Manager's unaccepted official task."""
+        self._delete_task(task_id, project_id, personal_owner_id=None)
 
-        No foreign key in the schema declares ON DELETE CASCADE, so every dependent row
-        has to go first and in this order, or SQL Server aborts the statement. A
-        pending-accept task always has at least one notification: a trigger writes it the
-        moment the task is inserted.
-        """
-        with self.connection() as conn:
-            previous_autocommit = getattr(conn, "autocommit", None)
-            conn.autocommit = False
+    def delete_personal_task(
+        self, task_id: int, project_id: int, owner_user_id: int
+    ) -> None:
+        """Delete an owner's personal task regardless of its status."""
+        self._delete_task(task_id, project_id, personal_owner_id=owner_user_id)
+
+    def _delete_task(
+        self, task_id: int, project_id: int, personal_owner_id: Optional[int]
+    ) -> None:
+        with self.connection(transactional=True) as conn:
             cursor = conn.cursor()
-            try:
-                cursor.execute(
-                    """DELETE nu FROM [Notification_User] AS nu
-                       INNER JOIN [Notification] AS n ON n.[id] = nu.[notification_id]
-                       WHERE n.[task_id] = ?""",
-                    task_id,
-                )
-                cursor.execute("DELETE FROM [Notification] WHERE [task_id] = ?", task_id)
-                cursor.execute("DELETE FROM [Feedback] WHERE [task_id] = ?", task_id)
-                cursor.execute("DELETE FROM [Resource] WHERE [task_id] = ?", task_id)
-                # The guards are repeated here so a status change racing this delete loses.
-                cursor.execute(
-                    """DELETE FROM [Task]
-                       WHERE [id] = ? AND [project_id] = ?
-                         AND [personal] = 0 AND [status] = 'pending-accept'""",
-                    task_id,
-                    project_id,
-                )
-                if cursor.rowcount == 0:
-                    conn.rollback()
+            cursor.execute(
+                """SELECT [status], [personal], [user_id]
+                   FROM [Task] WITH (UPDLOCK, HOLDLOCK)
+                   WHERE [id] = ? AND [project_id] = ?""",
+                task_id,
+                project_id,
+            )
+            row = cursor.fetchone()
+            if not row:
+                raise ManualTaskError(404, f"Task with ID {task_id} not found.")
+
+            if personal_owner_id is None:
+                if bool(row[1]):
+                    raise ManualTaskError(409, "Personal tasks must be deleted by their owner.")
+                if row[0] != "pending-accept":
                     raise ManualTaskError(
                         409, "This task is no longer waiting for acceptance."
                     )
-                conn.commit()
-            except ManualTaskError:
-                raise
-            except Exception as exc:
-                conn.rollback()
-                logger.exception("Failed to delete task %s", task_id)
-                raise ManualTaskError(502, "Unable to delete the task.") from exc
-            finally:
-                if previous_autocommit is not None:
-                    conn.autocommit = previous_autocommit
+            else:
+                if not bool(row[1]) or int(row[2]) != personal_owner_id:
+                    raise ManualTaskError(403, "You do not own this personal task.")
+
+            cursor.execute(
+                "SELECT 1 FROM [Task] WHERE [parent_task_id] = ?", task_id
+            )
+            if cursor.fetchone():
+                raise ManualTaskError(409, "A task with child tasks cannot be deleted.")
+
+            cursor.execute(
+                """DELETE nu FROM [Notification_User] AS nu
+                   INNER JOIN [Notification] AS n ON n.[id] = nu.[notification_id]
+                   WHERE n.[task_id] = ?""",
+                task_id,
+            )
+            cursor.execute("DELETE FROM [Notification] WHERE [task_id] = ?", task_id)
+            cursor.execute("DELETE FROM [Feedback] WHERE [task_id] = ?", task_id)
+            cursor.execute("DELETE FROM [Resource] WHERE [task_id] = ?", task_id)
+
+            if personal_owner_id is None:
+                delete_sql = """
+                    DELETE FROM [Task]
+                    OUTPUT DELETED.[id] INTO @deleted ([id])
+                    WHERE [id] = ? AND [project_id] = ?
+                      AND [personal] = 0 AND [status] = 'pending-accept';
+                """
+                delete_params = (task_id, project_id)
+            else:
+                delete_sql = """
+                    DELETE FROM [Task]
+                    OUTPUT DELETED.[id] INTO @deleted ([id])
+                    WHERE [id] = ? AND [project_id] = ?
+                      AND [personal] = 1 AND [user_id] = ?;
+                """
+                delete_params = (task_id, project_id, personal_owner_id)
+
+            cursor.execute(
+                f"""
+                SET NOCOUNT ON;
+                DECLARE @deleted TABLE ([id] INT);
+                {delete_sql}
+                SELECT [id] FROM @deleted;
+                """,
+                *delete_params,
+            )
+            if not cursor.fetchone():
+                raise ManualTaskError(409, "Task changed while being deleted.")

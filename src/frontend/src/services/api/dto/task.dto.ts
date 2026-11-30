@@ -14,7 +14,8 @@ export interface TaskResponse {
   sprint_id: number | null;
   purpose_id: number | null;
   parent_task_id?: number | null;
-  attachments: string[];
+  attachments?: string[];
+  resources?: TaskResource[];
   review?: string | null;
 }
 

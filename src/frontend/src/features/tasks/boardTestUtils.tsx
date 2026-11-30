@@ -346,22 +346,18 @@ export function renderBoard(
   });
   const del = vi.spyOn(axios, 'delete').mockImplementation((url) => {
     const path = new URL(url).pathname;
-    const personalMatch = path.match(/^\/api\/personal-tasks\/(\d+)$/);
-    if (personalMatch) {
-      const id = Number(personalMatch[1]);
-      const index = rows.findIndex((row) => row.id === id && row.personal);
-      if (index === -1) return Promise.reject(new Error(`Personal task ${id} not found`));
-      rows.splice(index, 1);
-      return Promise.resolve({ status: 204, data: undefined });
-    }
-    const officialMatch = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks\/(\d+)$/);
-    if (officialMatch) {
-      const projectId = Number(officialMatch[1]);
-      const id = Number(officialMatch[2]);
+    const taskMatch = path.match(/^\/api\/(\d+)\/projects\/(\d+)\/tasks\/(\d+)$/);
+    if (taskMatch) {
+      const userId = Number(taskMatch[1]);
+      const projectId = Number(taskMatch[2]);
+      const id = Number(taskMatch[3]);
       const index = rows.findIndex(
-        (row) => row.id === id && row.project_id === projectId && !row.personal,
+        (row) =>
+          row.id === id &&
+          row.project_id === projectId &&
+          (!row.personal || row.user_id === userId),
       );
-      if (index === -1) return Promise.reject(new Error(`Official task ${id} not found`));
+      if (index === -1) return Promise.reject(new Error(`Task ${id} not found or inaccessible`));
       rows.splice(index, 1);
       return Promise.resolve({ status: 204, data: undefined });
     }

@@ -32,7 +32,7 @@ function toTask(task: TaskResponse): Task {
     isPersonal: task.personal === true,
     parentId: task.parent_task_id ?? null,
     childId: null,
-    resources: task.attachments ?? [],
+    resources: task.attachments ?? task.resources?.map(({ link }) => link) ?? [],
     review: task.review ?? null,
     sprint_id: task.sprint_id,
     purpose_id: task.purpose_id,
@@ -533,13 +533,6 @@ export async function deleteBoardTask(
   task: Pick<Task, 'id' | 'projectId' | 'isPersonal'>,
   userId: number,
 ): Promise<void> {
-  if (task.isPersonal) {
-    await axios.delete(`${API_URL}/personal-tasks/${task.id}`, {
-      ...sessionConfig(),
-      params: { user_id: userId },
-    });
-    return;
-  }
   await axios.delete(
     `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}`,
     sessionConfig(),

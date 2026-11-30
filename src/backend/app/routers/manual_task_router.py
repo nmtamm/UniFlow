@@ -90,7 +90,7 @@ async def create_manual_task(
         rework_val = False if raw_rework is None else str(raw_rework).lower() in ("true", "1", "yes")
         title_val = form.get("title")
         desc_val = form.get("description")
-        if not rework_val and not desc_val:
+        if not personal_val and not rework_val and not desc_val:
             desc_val = title_val
         payload = {
             "title": title_val,
@@ -125,33 +125,55 @@ async def create_manual_task(
 
 @router.patch("/tasks/{task_id}", response_model=ManualTaskResponse, responses=ERRORS)
 def update_task_metadata(
-    task_id: PathId, user_id: QueryId, request: ManualTaskUpdate, service: Service
+    task_id: PathId,
+    user_id: QueryId,
+    request: ManualTaskUpdate,
+    service: Service,
+    actor_user_id: CurrentUserId,
 ):
-    """Update core metadata. Managers only, and not once the task is in review or done."""
+    """Update an owner's personal task or a Manager's editable project task."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
     return execute(lambda: service.update(task_id, request, user_id))
 
 
 @router.get("/tasks/{task_id}/resources", response_model=list[TaskResource], responses=ERRORS)
-def list_task_resources(task_id: PathId, user_id: QueryId, service: Service):
+def list_task_resources(
+    task_id: PathId, user_id: QueryId, service: Service, actor_user_id: CurrentUserId
+):
     """List a task's resource links, each with the id required to remove it."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
     return execute(lambda: service.list_resources(task_id, user_id))
 
 
 @router.post("/tasks/{task_id}/resources", response_model=TaskResource,
              status_code=status.HTTP_201_CREATED, responses=ERRORS)
 def add_task_resource(
-    task_id: PathId, user_id: QueryId, request: ResourceCreate, service: Service
+    task_id: PathId,
+    user_id: QueryId,
+    request: ResourceCreate,
+    service: Service,
+    actor_user_id: CurrentUserId,
 ):
     """Attach a shared resource link; file upload/storage is a separate integration."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
     return execute(lambda: service.add_resource(task_id, request, user_id))
 
 
 @router.delete("/tasks/{task_id}/resources/{resource_id}",
                status_code=status.HTTP_204_NO_CONTENT, response_class=Response, responses=ERRORS)
 def remove_task_resource(
-    task_id: PathId, resource_id: PathId, user_id: QueryId, service: Service
+    task_id: PathId,
+    resource_id: PathId,
+    user_id: QueryId,
+    service: Service,
+    actor_user_id: CurrentUserId,
 ):
     """Remove a task's resource association without deleting an underlying file."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
     execute(lambda: service.remove_resource(task_id, resource_id, user_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
@@ -159,8 +181,14 @@ def remove_task_resource(
 @router.delete("/{user_id}/projects/{project_id}/tasks/{task_id}",
                status_code=status.HTTP_204_NO_CONTENT, response_class=Response, responses=ERRORS)
 def delete_pending_task(
-    user_id: PathId, project_id: PathId, task_id: PathId, service: Service
+    user_id: PathId,
+    project_id: PathId,
+    task_id: PathId,
+    service: Service,
+    actor_user_id: CurrentUserId,
 ):
-    """Delete an official task created by mistake, while it still waits for acceptance."""
+    """Delete an owner's personal task or a Manager's pending project task."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
     execute(lambda: service.delete_task(user_id, project_id, task_id))
     return Response(status_code=status.HTTP_204_NO_CONTENT)

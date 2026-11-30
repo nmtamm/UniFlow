@@ -113,6 +113,7 @@ describe('Task board details', () => {
           purpose_id: 21,
           parent_task_id: null,
           attachments: [attachmentUrl, webUrl],
+          review: null,
         },
       ],
     });
@@ -341,6 +342,7 @@ describe('Consolidated task feedback', () => {
           purpose_id: null,
           parent_task_id: null,
           attachments: [],
+          review: null,
         },
       ],
     });
@@ -352,8 +354,8 @@ describe('Consolidated task feedback', () => {
 
     expect(await screen.findByText('Deleted personal task "Personal checklist".')).toBeVisible();
     expect(del).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/personal-tasks\/98$/),
-      expect.objectContaining({ params: { user_id: 7 } }),
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/98$/),
+      expect.anything(),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
@@ -377,6 +379,7 @@ describe('Consolidated task feedback', () => {
           purpose_id: null,
           parent_task_id: null,
           attachments: [],
+          review: null,
         },
       ],
     });
@@ -426,6 +429,7 @@ describe('Consolidated task feedback', () => {
           purpose_id: null,
           parent_task_id: null,
           attachments: [],
+          review: null,
         },
       ],
     });

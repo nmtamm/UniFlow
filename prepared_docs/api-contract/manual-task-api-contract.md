@@ -2,12 +2,13 @@
 
 ## Basis and scope
 
-This API follows UC 2.7 in the
+This unified API covers official task assignment (UC 2.7) and personal task
+management, following the
 [Use Case Specifications](../requirements/Use_Case_Specifications.pdf) and
 [`schema.sql`](../../src/database/schema.sql).
 
-The backend registers four routes and connects a database adapter in normal execution.
-Task Board calls the create route. The frontend has link add/remove clients. Task Detail still needs editing controls, a metadata client, and an API to list links with their IDs. [Task Board integration status](task-board-api-contract.md#tình-trạng-tích-hợp-task-board)
+Both task types use the same routes. Personal tasks remain private to their owner;
+project task listing filters personal tasks to that owner.
 
 ## Endpoints
 
@@ -17,18 +18,16 @@ All paths below include the `/api` prefix.
 | --- | --- | --- |
 | POST | `/projects/{project_id}/tasks` | `201` with the created official or personal task under the proposed create contract. |
 | PATCH | `/tasks/{task_id}?user_id={user_id}` | `200` with updated core metadata. |
-| DELETE | `/api/{user_id}/projects/{project_id}/tasks/{task_id}` | `204`, empty body (Manager only, `pending-accept` official tasks). |
+| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}` | `204` for an owner-owned personal task or a Manager's pending official task. |
 | GET | `/tasks/{task_id}/resources?user_id={user_id}` | `200` with `[{id, task_id, link}]`, or `[]`. |
 | POST | `/tasks/{task_id}/resources?user_id={user_id}` | `201` with the added resource association. |
 | DELETE | `/tasks/{task_id}/resources/{resource_id}?user_id={user_id}` | `204`, empty body. |
 | POST | `/projects/{project_id}/purposes` | `201` with the created project purpose (Manager only). |
 | POST | `/projects/{project_id}/sprints` | `201` with the created project sprint (Manager only). |
 
-`user_id` identifies the caller on every write, and on reading a task's resources. It is
-**client-asserted**: the backend has no authentication layer yet, so `LoginResponse` carries no
-token and nothing verifies that the caller is who they claim. The role and status rules below are
-therefore a usability guard, not a security boundary; they stop the wrong button, not a crafted
-request. Replace this with a verified identity when authentication lands.
+The authenticated user comes from the Bearer token. Any `user_id` path or query parameter
+must match that identity; a mismatch is rejected. Personal tasks can be created only for
+the authenticated owner, and project-task creation requires a project Manager.
 
 Path IDs and body IDs are positive SQL Server `INT` primary keys, maximum
 2147483647. JSON body IDs must be integers, not strings, floats, or booleans.
@@ -38,7 +37,9 @@ Task Board uses numeric IDs obtained from project and task APIs.
 
 `POST /api/projects/{project_id}/tasks`
 
-The current frontend sends **`application/json`** without binary files and **`multipart/form-data`** when files are attached. The payloads below are the target contract. The registered backend route currently accepts a narrower JSON schema and does not parse multipart. See [Integration gaps](#integration-gaps) for the exact mismatch.
+The frontend sends **`application/json`** without binary files and
+**`multipart/form-data`** when files are attached. Both formats support official
+and personal tasks.
 
 ### 1. JSON Request (No binary files attached)
 `Content-Type: application/json`
@@ -57,13 +58,17 @@ The current frontend sends **`application/json`** without binary files and **`mu
 }
 ```
 
-JSON requires `title`, `due_date`, and `user_id`. `description` is optional. The current client sends the title as the first paragraph of `description`. Normalize that legacy representation by removing the exact title prefix when followed by a blank line, or storing an empty description when the value equals the title. Use the separate `title` field as the canonical title. Omitted relationship IDs and explicit `null` both mean no relationship. `resources` defaults to an empty array. Each URL must be HTTP(S) and contain no whitespace.
+JSON requires `title`, `due_date`, and `user_id`. For personal tasks, `description`
+is optional; official tasks require a non-empty description. The separate `title`
+field is canonical. Omitted relationship IDs and explicit `null` both mean no
+relationship. `resources` defaults to an empty array. Each URL must be HTTP(S) and
+contain no whitespace.
 
 ### 2. Multipart Form-Data Request (With binary files attached)
 `Content-Type: multipart/form-data`
 
 * **`title`** (text, required): Task title (mapped to `Task.title NVARCHAR(100) NOT NULL`).
-* **`description`** (text, optional): Task description without a title prefix.
+* **`description`** (text, optional for personal tasks; required for official tasks): Task description without a title prefix.
 * **`due_date`** (text, required): Datetime with explicit UTC offset (`due_date >= assigned_time`).
 * **`user_id`** (integer, required): Assignee ID. For personal tasks (`personal=true`), must be the authenticated user.
 * **`personal`** (boolean, optional, default `false`): Differentiates between official project tasks (`false`) and personal tasks (`true`).
@@ -118,15 +123,17 @@ Example response (`201`):
 {"description": "Updated assignment", "purpose_id": null}
 ```
 
-Only the creation metadata fields except `resources` may be patched. At least
-one field is required. Omitted fields remain unchanged. Explicit null may clear
-`parent_task_id`, `sprint_id`, or `purpose_id`; `description`, `due_date`, and
-`user_id` cannot be cleared. Status changes, personal tasks, batch dispatch, and
-member acceptance/rejection use separate workflows.
+Only task metadata may be patched; resources use their dedicated endpoints. At
+least one field is required. Omitted fields remain unchanged. Explicit null may
+clear `description`, `parent_task_id`, `sprint_id`, or `purpose_id`; `title`,
+`due_date`, and `user_id` cannot be cleared. The authenticated owner may edit a
+personal task. Project-task metadata remains Manager-only and is locked once the
+task reaches `in-review` or `done`. Status changes, batch dispatch, and member
+acceptance/rejection use their existing task workflows.
 
 The backend must apply `request.model_dump(exclude_unset=True)` to preserve this
-distinction and require the target project's manager role. A non-manager core
-edit must return `403`, with the Scenario 7 message:
+distinction. For official tasks, require the target project's Manager role. A
+non-manager official-task edit must return `403`, with the Scenario 7 message:
 
 ```json
 {"detail": "Only managers can modify core task details"}
@@ -142,8 +149,9 @@ task still open (`409`). A member editing a finished task therefore gets `403`, 
 {"detail": "A task in review or done can no longer be edited."}
 ```
 
-`rework_requested` stays editable, since it precedes a fresh review. To change a finished
-task, request rework first. Reading resources stays open at every status.
+`rework-requested` stays editable, since it precedes a fresh review. To change a finished
+official task, request rework first. The personal-task owner may edit their own task
+metadata through this same endpoint. Reading resources stays open at every status.
 
 A successful PATCH returns the task response above, preserving its current state.
 The response supports the actual database statuses: `pending-accept`, `to-do`,
@@ -175,9 +183,9 @@ reading the task: any member of the task's project, and the assignee, may list t
 else gets `403`.
 
 A personal task is private to its owner, so these routes refuse everyone else, a project
-manager included: reads return `403` and writes return `403`, while `PATCH /api/tasks/{task_id}`
-returns `409` pointing at `/api/personal-tasks/{task_id}`. Project membership grants nothing
-over someone's personal task.
+manager included: reads and writes return `403`. Project membership grants nothing
+over someone's personal task. The authenticated identity must match the supplied
+`user_id`.
 
 For resource changes the integration must authorize the assigned member or the
 project manager. It must enforce task access rather than allow arbitrary project
@@ -241,16 +249,19 @@ Project Managers may create a new purpose or sprint inline from the task creatio
 }
 ```
 
-## Delete pending official task
+## Delete a task
 
 ### `DELETE /api/{user_id}/projects/{project_id}/tasks/{task_id}`
 
-Allows a project Manager to delete an official task that was created by mistake while it is still waiting for assignee acceptance (`pending-accept`). Personal tasks already use `DELETE /api/personal-tasks/{task_id}?user_id={user_id}`.
+This is the single delete route for official and personal tasks:
 
-- **Authorization**: Requires an authenticated user matching `{user_id}` who holds the `Manager` role in `project_id` (`401` if unauthenticated, `403` for non-managers, assignees, or members outside the project).
+- **Personal task**: The authenticated owner may delete their personal task in any status.
+- **Official task**: A project Manager may delete an official task created by mistake while it is still waiting for assignee acceptance (`pending-accept`).
+- **Authorization**: Requires an authenticated user matching `{user_id}`. Project membership alone grants no access to another member's personal task.
 - **Preconditions**:
   - Task `{task_id}` must exist in `project_id` (`404` otherwise).
-  - Task must be an official task (`personal = 0`) currently in `pending-accept` status; return `409` (or `400`) if `personal = 1` or if the task has already been accepted (`to-do`, `on-going`, `in-review`, `done`), or if any child task references `parent_task_id = {task_id}`.
+  - Official task must be in `pending-accept`; return `409` if it has already been accepted or has children.
+  - Personal task must belong to the authenticated user; return `409` if it has child tasks.
 - **Persistence / FK deletion order**: Because `[Task]` foreign keys (`FK_Resource_Task`, `FK_Notification_Task`, `FK_Feedback_Task`, and `[Notification_User]`) do not define `ON DELETE CASCADE`, execute inside one database transaction:
   1. Delete `[Notification_User]` rows joined to `[Notification]` where `task_id = {task_id}`.
   2. Delete `[Notification]` rows where `task_id = {task_id}`.
@@ -258,20 +269,23 @@ Allows a project Manager to delete an official task that was created by mistake 
      `[Feedback]`; there is no `[Assignment_Feedback]` table.)
   4. Delete `[Resource]` rows where `task_id = {task_id}`.
   5. Delete `[Task]` where `id = {task_id}` AND `project_id = {project_id}` AND `personal = 0` AND `status = 'pending-accept'`.
+- For a personal task, apply the same dependent-row cleanup, then delete only where
+  `id = {task_id}`, `project_id = {project_id}`, `personal = 1`, and `user_id = {user_id}`.
 - **Response**: `204 No Content` with an empty body.
+
+The former `/api/projects/{project_id}/personal-tasks` and
+`/api/personal-tasks/{task_id}` routes have been removed. Create personal tasks through
+`POST /api/projects/{project_id}/tasks` with `personal: true`; list them through the
+project-task endpoint, which returns only personal tasks owned by the requested user.
 
 ## Integration gaps
 
-`get_manual_task_service` in `manual_task_router.py` binds
-`DatabaseManualTaskBackend` in normal execution. The adapter still needs a verified
-actor from the authentication dependency. The current login API issues no session
-token. Return `503` when the persistence service is unavailable.
-
-- The mounted `POST /api/projects/{project_id}/tasks` only accepts a JSON `ManualTaskCreate`. Its schema requires `description`, `due_date`, and `user_id` and allows optional relationship IDs and URL resources. It rejects the frontend’s `title` and `personal` fields with `422`. The adapter still tries to read `request.title`.
-- The current create response schema enforces `personal: false`, omits `title` and `attachments`, and represents links as objects in `resources`. The service forces an initial `to-do`. The target above returns the saved title and `attachments` as URLs consumed by Task Board, with `pending-accept` for an official task and `to-do` for a personal task. The frontend accepts both initial status values during migration.
-- The adapter writes `Resource.link`, but the repository schema stores the URL in `Resource.url`. Fix the mapping for create and resource operations. Bind a verified actor and check project membership, relationship ownership and permissions before writes.
-- Multipart parsing, upload handling and rollback cleanup for `Create task` have no registered backend implementation. The existing Discord and Telegram attachment handling is a separate ingestion path.
-- Restrict all task reads by project access and require ownership to read a personal task before enabling personal creation against the backend.
+The same backend now handles personal and official task creation, metadata edits,
+resource links, and deletion. The API validates the authenticated caller, enforces
+personal-task ownership, validates project relationships, and filters personal tasks
+from project reads for everyone except their owner. Task status changes continue
+through the existing status workflow. The former personal-task routes and their
+separate repository/service/schema have been removed.
 
 The HTTP service validates integration results, including creation project and
 assignee IDs, the initial task state, valid timestamps, resource/task associations,

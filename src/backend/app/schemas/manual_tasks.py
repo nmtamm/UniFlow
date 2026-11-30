@@ -9,7 +9,6 @@ from pydantic import (
 
 
 DatabaseId = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
-Description = Annotated[StrictStr, Field(min_length=1)]
 HTTP_LINK = TypeAdapter(AnyHttpUrl)
 
 
@@ -23,7 +22,7 @@ def validate_link(value):
 class ManualTaskCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     title: Optional[StrictStr] = None
-    description: Description
+    description: Optional[StrictStr] = None
     due_date: AwareDatetime
     user_id: DatabaseId
     personal: bool = False
@@ -35,6 +34,14 @@ class ManualTaskCreate(BaseModel):
 
     @model_validator(mode="after")
     def valid_rework(self):
+        if self.personal:
+            if self.title is None:
+                raise ValueError("A personal task must have a title")
+            if self.description is not None and not self.description.strip():
+                raise ValueError("description must not be blank")
+        elif self.description is None or not self.description.strip():
+            raise ValueError("description must not be blank")
+
         if self.is_rework:
             if self.parent_task_id is None:
                 raise ValueError("A rework task must specify parent_task_id")
@@ -54,13 +61,6 @@ class ManualTaskCreate(BaseModel):
                 raise ValueError("title must be at most 100 characters")
         return value
 
-    @field_validator("description")
-    @classmethod
-    def nonblank_description(cls, value):
-        if not value.strip():
-            raise ValueError("description must not be blank")
-        return value
-
     @field_validator("resources")
     @classmethod
     def valid_resources(cls, values):
@@ -71,18 +71,28 @@ class ManualTaskUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     title: Optional[StrictStr] = None
-    description: Optional[Description] = None
+    description: Optional[StrictStr] = None
     due_date: Optional[AwareDatetime] = None
     user_id: Optional[DatabaseId] = None
     parent_task_id: Optional[DatabaseId] = None
     sprint_id: Optional[DatabaseId] = None
     purpose_id: Optional[DatabaseId] = None
 
+    @field_validator("title")
+    @classmethod
+    def valid_title(cls, value):
+        if value is not None:
+            if not value.strip():
+                raise ValueError("title must not be blank")
+            if len(value) > 100:
+                raise ValueError("title must be at most 100 characters")
+        return value
+
     @model_validator(mode="after")
     def valid_patch(self):
         if not self.model_fields_set:
             raise ValueError("At least one metadata field is required")
-        for field in ("description", "due_date", "user_id"):
+        for field in ("title", "due_date", "user_id"):
             if field in self.model_fields_set and getattr(self, field) is None:
                 raise ValueError(f"{field} cannot be null")
         if self.description is not None and not self.description.strip():
@@ -114,11 +124,13 @@ class ManualTaskResponse(BaseModel):
     id: DatabaseId
     project_id: DatabaseId
     title: Optional[StrictStr] = None
-    description: Description
+    description: Optional[StrictStr] = None
     assigned_time: AwareDatetime
     due_date: AwareDatetime
     user_id: DatabaseId
-    status: Literal["pending-accept", "to-do", "on-going", "in-review", "done"]
+    status: Literal[
+        "pending-accept", "to-do", "on-going", "in-review", "rework-requested", "done"
+    ]
     personal: bool
     parent_task_id: Optional[DatabaseId]
     sprint_id: Optional[DatabaseId]
@@ -128,7 +140,7 @@ class ManualTaskResponse(BaseModel):
 
     @model_validator(mode="after")
     def valid_task(self):
-        if not self.description.strip():
+        if self.description is not None and not self.description.strip():
             raise ValueError("description must not be blank")
         if self.due_date < self.assigned_time:
             raise ValueError("due_date cannot precede assigned_time")
