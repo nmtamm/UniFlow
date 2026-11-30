@@ -234,7 +234,12 @@ describe('task board API', () => {
       .spyOn(axios, 'post')
       .mockResolvedValueOnce({
         status: 201,
-        data: { ...source, personal: true },
+        data: {
+          ...source,
+          attachments: undefined,
+          resources: [{ id: 20, task_id: source.id, link: 'https://example.com/personal' }],
+          personal: true,
+        },
       })
       .mockResolvedValueOnce({
         status: 201,
@@ -242,6 +247,7 @@ describe('task board API', () => {
       });
     const result = await createTask(input);
     expect(result.id).toBe(source.id);
+    expect(result.resources).toEqual(['https://example.com/personal']);
     expect(post).toHaveBeenCalledWith(
       expect.stringContaining('/projects/3/tasks'),
       {
@@ -331,7 +337,7 @@ describe('task board API', () => {
     );
   });
 
-  it('deletes a pending official task through the project route and a personal one by id', async () => {
+  it('deletes official and personal tasks through the unified task route', async () => {
     const del = vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204, data: null });
     await deleteBoardTask({ id: 7, projectId: 3, isPersonal: false }, 4);
     expect(del).toHaveBeenLastCalledWith(
@@ -340,8 +346,8 @@ describe('task board API', () => {
     );
     await deleteBoardTask({ id: 7, projectId: 3, isPersonal: true }, 4);
     expect(del).toHaveBeenLastCalledWith(
-      expect.stringMatching(/\/api\/personal-tasks\/7$/),
-      expect.objectContaining({ params: { user_id: 4 } }),
+      expect.stringMatching(/\/api\/4\/projects\/3\/tasks\/7$/),
+      expect.anything(),
     );
   });
 });

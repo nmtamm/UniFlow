@@ -395,6 +395,7 @@ describe('Interactive Task Board', () => {
           purpose_id: null,
           parent_task_id: null,
           attachments: [],
+          review: null,
         },
       ],
     });
@@ -409,8 +410,8 @@ describe('Interactive Task Board', () => {
 
     expect(await screen.findByText('Deleted personal task "Personal retro notes".')).toBeVisible();
     expect(del).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/personal-tasks\/98$/),
-      expect.objectContaining({ params: { user_id: 7 } }),
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/98$/),
+      expect.anything(),
     );
     await waitFor(() => expect(screen.queryByText('Personal retro notes')).not.toBeInTheDocument());
   });
@@ -433,6 +434,7 @@ describe('Interactive Task Board', () => {
           purpose_id: null,
           parent_task_id: null,
           attachments: [],
+          review: null,
         },
       ],
     });

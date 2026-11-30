@@ -189,8 +189,17 @@ def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
     status_code=status.HTTP_200_OK,
     summary="Get tasks of a project",
 )
-def get_project_tasks_router(user_id: int, project_id: int):
+def get_project_tasks_router(
+    user_id: int,
+    project_id: int,
+    current_user_id: int = Depends(get_current_user_id),
+):
     try:
+        if user_id != current_user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The user in the task URL must match the authenticated user.",
+            )
         tasks = get_project_tasks(project_id) or []
         # Return empty list 200 OK if no tasks exist
         if not tasks:
@@ -213,8 +222,18 @@ def get_project_tasks_router(user_id: int, project_id: int):
     status_code=status.HTTP_200_OK,
     summary="Get a specific task of a project",
 )
-def get_task_router(user_id: int, project_id: int, task_id: int):
+def get_task_router(
+    user_id: int,
+    project_id: int,
+    task_id: int,
+    current_user_id: int = Depends(get_current_user_id),
+):
     try:
+        if user_id != current_user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The user in the task URL must match the authenticated user.",
+            )
         tasks = get_project_tasks(project_id) or []
         for task in tasks:
             if task.id == task_id:

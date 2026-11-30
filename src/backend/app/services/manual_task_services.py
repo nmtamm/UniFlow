@@ -69,7 +69,11 @@ class ManualTaskBackend(Protocol):
         ...
 
     def delete_task(self, task_id: int, project_id: int) -> None:
-        """Delete a pending-accept official task and its dependent rows in one transaction."""
+        """Delete an owner-owned personal task or a pending-accept official task."""
+        ...
+
+    def delete_personal_task(self, task_id: int, project_id: int, owner_user_id: int) -> None:
+        """Delete a personal task and its dependent rows after verifying ownership."""
         ...
 
 
@@ -91,6 +95,13 @@ class ManualTaskService:
 
     def create(self, project_id, request, files=None, actor_user_id=None):
         backend = self.connected_backend()
+        if request.personal and actor_user_id != request.user_id:
+            raise ManualTaskError(403, "You can only create a personal task for yourself.")
+        if not request.personal and (
+            actor_user_id is None
+            or not self.is_manager(actor_user_id, project_id)
+        ):
+            raise ManualTaskError(403, "Only project managers can assign tasks.")
         kwargs = {}
         if files:
             kwargs["files"] = files
@@ -133,23 +144,25 @@ class ManualTaskService:
 
     def update(self, task_id, request, user_id):
         context = self.context(task_id)
-        self.require_project_task(context, "Update")
-        self.require_manager(user_id, context["project_id"])
-        self.require_open(context)
+        if context.get("personal"):
+            if context.get("user_id") != user_id:
+                raise ManualTaskError(403, "You do not own this personal task.")
+            if "user_id" in request.model_fields_set:
+                raise ManualTaskError(400, "A personal task cannot be reassigned.")
+        else:
+            self.require_manager(user_id, context["project_id"])
+            self.require_open(context)
+            if "description" in request.model_fields_set and request.description is None:
+                raise ManualTaskError(400, "An official task description cannot be cleared.")
         result = self.connected_backend().update(task_id, request)
         task = self.validate(ManualTaskResponse, result)
-        if task.id != task_id:
+        if (
+            task.id != task_id
+            or task.personal is not bool(context.get("personal"))
+            or (task.personal and task.user_id != user_id)
+        ):
             raise ManualTaskError(502, "Manual task assignment service returned an invalid result.")
         return task
-
-    @staticmethod
-    def require_project_task(context, action):
-        """A personal task is private to its owner and has its own routes."""
-        if context.get("personal"):
-            raise ManualTaskError(
-                409,
-                f"{action} a personal task through /api/personal-tasks/{{task_id}}.",
-            )
 
     def may_reach(self, context, user_id):
         """The owner of a personal task, or the assignee or a manager of a project task."""
@@ -196,12 +209,18 @@ class ManualTaskService:
         self.connected_backend().remove_resource(task_id, resource_id)
 
     def delete_task(self, user_id, project_id, task_id):
-        """Drop a task created by mistake, while the assignee has not accepted it yet."""
+        """Delete a personal task as its owner, or a pending task as its manager."""
         context = self.context(task_id)
         if context["project_id"] != project_id:
             raise ManualTaskError(404, f"Task with ID {task_id} not found.")
+        if context.get("personal"):
+            if context.get("user_id") != user_id:
+                raise ManualTaskError(403, "You do not own this personal task.")
+            if context.get("has_children"):
+                raise ManualTaskError(409, "A task with child tasks cannot be deleted.")
+            self.connected_backend().delete_personal_task(task_id, project_id, user_id)
+            return
         self.require_manager(user_id, project_id)
-        self.require_project_task(context, "Delete")
         if context.get("status") != "pending-accept":
             raise ManualTaskError(
                 409, "Only a task still waiting for acceptance can be deleted."

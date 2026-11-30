@@ -658,15 +658,16 @@ export function createDemoBackend() {
       return reply(200, taskResponse(item));
     }
 
-    const personalTask = /^\/api\/personal-tasks\/(\d+)$/.exec(path);
-    if (req.method === 'DELETE' && (personalTask || (scopedTask && !scopedTask[4]))) {
-      const index = tasks.findIndex(({ id, project_id, personal }) =>
-        personalTask
-          ? personal && id === Number(personalTask[1])
-          : !personal && id === Number(scopedTask?.[3]) && project_id === Number(scopedTask?.[2]),
+    if (req.method === 'DELETE' && scopedTask && !scopedTask[4]) {
+      if (!actor) return problem(401, 'Sign in with a sprint demo account.');
+      if (Number(scopedTask[1]) !== actor.id)
+        return problem(403, 'user_id must match the authenticated user.');
+      const index = tasks.findIndex(
+        ({ id, project_id }) =>
+          id === Number(scopedTask[3]) && project_id === Number(scopedTask[2]),
       );
       const item = tasks[index];
-      if (!item || !actor) return problem(404, 'Task not found.');
+      if (!item) return problem(404, 'Task not found.');
       const allowed = item.personal
         ? actor.id === item.user_id
         : item.status === 'pending-accept' && canManage(actor.id, item.project_id);
