@@ -1,7 +1,7 @@
 from ..database.database_connection import get_db_connection
 import pandas as pd
 import logging
-from datetime import datetime, timedelta
+from datetime import date, datetime, timedelta
 from typing import Optional, List, Dict, Any, Union
 from fastapi import HTTPException
 from ..schemas.project import ProjectMember
@@ -38,7 +38,6 @@ def query_username(query: str):
             print(f"Error executing query: {e}")
         finally:
             conn.close()
-
 
 def add_project(name: str, server_id: str, platform: str, members: list[ProjectMember]):
     conn = get_db_connection()
@@ -123,28 +122,20 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
                 if manager_id is None:
                     raise ValueError("No manager found in the project members.")
 
-                cursor.execute(
-                    "DELETE FROM Temp_Discord_Server where user_id = ?", manager_id
-                )
-                if cursor.rowcount == 0:
+                success = delete_temp_discord_servers(manager_id)
+                if not success:
                     logger.warning(
                         f"No temporary Discord servers found for manager_id {manager_id}. No changes made."
                     )
                     return False
-                conn.commit()
-                logger.info("Temporary Discord servers deleted successfully.")
 
             elif platform == "Telegram":
-                cursor.execute(
-                    "DELETE FROM Temp_Telegram_Group where chat_id = ?", server_id
-                )
-                if cursor.rowcount == 0:
+                success = delete_temp_telegram_groups(server_id)
+                if not success:
                     logger.warning(
                         f"No temporary Telegram groups found for chat_id {server_id}. No changes made."
                     )
                     return False
-                conn.commit()
-                logger.info("Temporary Telegram groups deleted successfully.")
 
             return True
         except Exception as e:
@@ -205,7 +196,6 @@ def get_telegram_chat(payload_token: str):
                 {"id": user_id, "name": user_name, "roles": [role]}
                 for user_id, user_name, role in members
             ]
-            logger.info(f"Retrieved members for chat_id: {chat_id}: {members}")
 
             return {"chat_id": chat_id, "chat_name": rows[0][0], "members": members}
 
@@ -339,7 +329,8 @@ def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
                 t.[id], t.[title], t.[description], t.[due_date],
                 t.[personal], t.[user_id], t.[project_id],
                 t.[sprint_id], t.[purpose_id], t.[status],
-                t.[assigned_time], r.[url], t.[parent_task_id]
+                t.[assigned_time], r.[url], t.[parent_task_id],
+                t.[review]
             FROM [Task] t
             LEFT JOIN [Resource] r ON r.[task_id] = t.[id]
             WHERE t.[id] = ?
@@ -372,6 +363,7 @@ def get_task_by_id(task_id: int) -> Optional[TaskResponse]:
             attachments=attachments,
             status=first[9],
             parent_task_id=first[12],
+            review=first[13] if len(first) > 13 else None,
         )
     except Exception as e:
         logger.error(f"Error retrieving task {task_id}: {e}")
@@ -487,9 +479,6 @@ def get_telegram_message(chat_id: int):
                 }
                 for row in cursor.fetchall()
             ]
-            logger.info(
-                f"Telegram messages retrieved successfully for chat_id {chat_id}: {messages}"
-            )
             return messages
         except Exception as e:
             logger.error(
@@ -1308,7 +1297,8 @@ def get_project_tasks(project_id: int):
                     t.sprint_id, t.purpose_id, t.status,
                     t.assigned_time,
                     r.url,
-                    t.parent_task_id
+                    t.parent_task_id,
+                    t.review
                 FROM Task t
                 LEFT JOIN Resource r ON r.task_id = t.id
                 WHERE t.project_id = ?
@@ -1336,6 +1326,7 @@ def get_project_tasks(project_id: int):
                         "status": row[9],
                         "assigned_time": row[10].isoformat() if row[10] else None,
                         "parent_task_id": row[12] if len(row) > 12 else None,
+                        "review": row[13] if len(row) > 13 else None,
                         "attachments": [],
                     }
 
@@ -1430,18 +1421,20 @@ def get_notifications(user_id: int):
                     n.date,
                     n.project_id,
                     n.task_id,
+                    n.event,
                     nu.status,
                     t.title,
                     t.due_date,
                     t.status,
-                    af.id AS feedback_id
+                    af.id AS feedback_id,
+                    af.reason AS feedback_reason
                 FROM Notification_User nu
                 JOIN Notification n
                     ON nu.notification_id = n.id
-                JOIN [Task] t
+                LEFT JOIN [Task] t
                     ON n.task_id = t.id
                 OUTER APPLY (
-                    SELECT TOP 1 af.id
+                    SELECT TOP 1 af.id, af.reason
                     FROM Feedback af
                     WHERE af.task_id = n.task_id
                     ORDER BY af.id DESC
@@ -1454,12 +1447,16 @@ def get_notifications(user_id: int):
             notifications = []
 
             for row in cursor.fetchall():
-                unread = row[5] == "unread"
-                task_status = row[8] if row[8] else "unknown"
+                unread = row[6] == "unread"
+                task_status = row[9] if row[9] else "unknown"
 
-                feedback_id = row[9] if task_status == "pending-accept" else None
+                feedback_id = (
+                    row[10]
+                    if row[5] == "feedback" or task_status == "pending-accept"
+                    else None
+                )
 
-                kind = "feedback" if feedback_id else "task"
+                kind = "feedback" if row[5] == "feedback" else "task"
 
                 manager_id = get_manager_id(user_id, row[3])
 
@@ -1470,19 +1467,17 @@ def get_notifications(user_id: int):
                     task_id=row[4],
                     created_at=row[2].isoformat() if row[2] else None,
                     unread=unread,
-                    task_title=row[6],
-                    due_date=row[7].isoformat() if row[7] else None,
+                    task_title=row[7],
+                    due_date=row[8].isoformat() if row[8] else None,
                     kind=kind,
-                    event="assigned",
+                    event=row[5],
                     actor_id=manager_id,
                     note=row[1],
                     feedback_id=feedback_id,
+                    feedback_reason=row[11],
                 )
 
                 notifications.append(notification)
-            logger.info(
-                f"Notifications retrieved successfully for user_id {user_id}: {notifications}"
-            )
             return notifications
 
         except Exception as e:
@@ -1516,9 +1511,6 @@ def get_manager_id(user_id: int, project_id: int):
                 logger.info(f"No manager found for project_id: {project_id}")
                 return None
             manager_id = row[0]
-            logger.info(
-                f"Manager id retrieved successfully for project_id {project_id}: {manager_id}"
-            )
             return manager_id
         except Exception as e:
             logger.error(
@@ -1632,7 +1624,7 @@ def update_task(task: TaskResponse):
             cursor.execute(
                 """
                 UPDATE Task
-                SET title = ?, description = ?, assigned_time = ?, due_date = ?, personal = ?, user_id = ?, project_id = ?, sprint_id = ?, purpose_id = ?, status = ?
+                SET title = ?, description = ?, assigned_time = ?, due_date = ?, personal = ?, user_id = ?, project_id = ?, sprint_id = ?, purpose_id = ?, status = ?, review = ?
                 WHERE id = ?
                 """,
                 (
@@ -1646,6 +1638,7 @@ def update_task(task: TaskResponse):
                     task.sprint_id,
                     task.purpose_id,
                     task.status,
+                    task.review,
                     task.id,
                 ),
             )
@@ -1818,7 +1811,7 @@ def reply_to_assignment_feedback(
             conn.close()
 
 
-def get_tasks(user_id: int):
+def get_tasks(user_id: int, project_id: int):
     conn = get_db_connection()
 
     if conn:
@@ -1829,9 +1822,9 @@ def get_tasks(user_id: int):
                 """
                 SELECT id, title, description, due_date, status
                 FROM Task
-                WHERE user_id = ?
+                WHERE user_id = ? AND project_id = ?
                 """,
-                (user_id,),
+                (user_id, project_id),
             )
             tasks = []
             # return in dd-mm-yyyy format
@@ -1888,3 +1881,403 @@ def get_user_id(social_account_id: str, server_id: str):
             )
         finally:
             conn.close()
+
+def check_project_existence(server_id: str):
+    conn = get_db_connection()
+
+    if conn:
+        try:
+            logger.info(f"Checking existence of project with server_id: {server_id}")
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT COUNT(*) FROM Project WHERE server_id = ?",
+                (server_id,),
+            )
+            count = cursor.fetchone()[0]
+            exists = count > 0
+            logger.info(
+                f"Project existence check for server_id {server_id}: {'exists' if exists else 'does not exist'}"
+            )
+            return exists
+        except Exception as e:
+            logger.error(f"Error checking project existence for server_id {server_id}: {e}")
+        finally:
+            conn.close()
+
+
+# =============================================================================
+# Sprint & Purpose creation, assignment, and AI proposal persistence
+# =============================================================================
+
+
+def _open_organize_connection():
+    conn = get_db_connection()
+    if conn is None:
+        raise HTTPException(status_code=503, detail="Database connection is unavailable.")
+    return conn
+
+
+def _require_project_exists(cursor, project_id: int) -> None:
+    cursor.execute("SELECT 1 FROM [Project] WHERE [id] = ?", (project_id,))
+    if cursor.fetchone() is None:
+        raise HTTPException(status_code=404, detail=f"Project {project_id} not found.")
+
+
+def _validate_sprint_date_order(start_date: str, end_date: str) -> None:
+    try:
+        start = date.fromisoformat(str(start_date)[:10])
+        end = date.fromisoformat(str(end_date)[:10])
+    except ValueError as exc:
+        raise HTTPException(
+            status_code=422, detail="Sprint dates must be valid YYYY-MM-DD values."
+        ) from exc
+    if end < start:
+        raise HTTPException(
+            status_code=400, detail="End date must be on or after start date."
+        )
+
+
+def _require_valid_project_tasks(cursor, project_id: int, task_ids: list[int]) -> list[int]:
+    unique_ids = list(dict.fromkeys(int(tid) for tid in task_ids))
+    if not unique_ids:
+        return []
+    placeholders = ",".join("?" for _ in unique_ids)
+    cursor.execute(
+        f"SELECT [id] FROM [Task] WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
+        (project_id, *unique_ids),
+    )
+    found_ids = {int(row[0]) for row in cursor.fetchall()}
+    missing = [tid for tid in unique_ids if tid not in found_ids]
+    if missing:
+        raise HTTPException(
+            status_code=404,
+            detail=f"Official task(s) {missing} not found in project {project_id}.",
+        )
+    return unique_ids
+
+
+def create_sprint(
+    project_id: int,
+    name: str,
+    description: Optional[str],
+    start_date: str,
+    end_date: str,
+) -> Sprint:
+    """Insert a new row into [Sprint] for `project_id` and return the created `Sprint`."""
+    _validate_sprint_date_order(start_date, end_date)
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SET NOCOUNT ON;
+            INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
+            VALUES (?, ?, ?, ?, ?);
+            SELECT CAST(SCOPE_IDENTITY() AS INT);
+            """,
+            (name, description, start_date, end_date, project_id),
+        )
+        sprint_id = int(cursor.fetchone()[0])
+        conn.commit()
+        return Sprint(
+            id=sprint_id,
+            name=name,
+            description=description,
+            start_date=start_date,
+            end_date=end_date,
+            project_id=project_id,
+        )
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def create_purpose(project_id: int, description: str) -> Purpose:
+    """Insert a new row into [Purpose] for `project_id` and return the created `Purpose`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SET NOCOUNT ON;
+            INSERT INTO [Purpose] ([description], [project_id])
+            VALUES (?, ?);
+            SELECT CAST(SCOPE_IDENTITY() AS INT);
+            """,
+            (description, project_id),
+        )
+        purpose_id = int(cursor.fetchone()[0])
+        conn.commit()
+        return Purpose(id=purpose_id, description=description, project_id=project_id)
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def assign_tasks_to_sprint(project_id: int, sprint_id: int, task_ids: list[int]) -> None:
+    """Assign official tasks in `project_id` to `sprint_id`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            "SELECT 1 FROM [Sprint] WHERE [id] = ? AND [project_id] = ?",
+            (sprint_id, project_id),
+        )
+        if cursor.fetchone() is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Sprint {sprint_id} not found in project {project_id}.",
+            )
+        unique_ids = _require_valid_project_tasks(cursor, project_id, task_ids)
+        if unique_ids:
+            placeholders = ",".join("?" for _ in unique_ids)
+            cursor.execute(
+                f"UPDATE [Task] SET [sprint_id] = ? WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
+                (sprint_id, project_id, *unique_ids),
+            )
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def assign_tasks_to_purpose(project_id: int, purpose_id: int, task_ids: list[int]) -> None:
+    """Assign official tasks in `project_id` to `purpose_id`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            "SELECT 1 FROM [Purpose] WHERE [id] = ? AND [project_id] = ?",
+            (purpose_id, project_id),
+        )
+        if cursor.fetchone() is None:
+            raise HTTPException(
+                status_code=404,
+                detail=f"Purpose {purpose_id} not found in project {project_id}.",
+            )
+        unique_ids = _require_valid_project_tasks(cursor, project_id, task_ids)
+        if unique_ids:
+            placeholders = ",".join("?" for _ in unique_ids)
+            cursor.execute(
+                f"UPDATE [Task] SET [purpose_id] = ? WHERE [project_id] = ? AND [personal] = 0 AND [id] IN ({placeholders})",
+                (purpose_id, project_id, *unique_ids),
+            )
+        conn.commit()
+    except HTTPException:
+        conn.rollback()
+        raise
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def get_unsprinted_tasks(project_id: int) -> list[dict[str, Any]]:
+    """Fetch all official tasks (`personal = 0`) in `project_id` where `sprint_id IS NULL`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SELECT [id], [title], [description], [due_date], [status], [purpose_id]
+            FROM [Task]
+            WHERE [project_id] = ? AND [personal] = 0 AND [sprint_id] IS NULL
+            ORDER BY [due_date] ASC, [id] ASC
+            """,
+            (project_id,),
+        )
+        return [
+            {
+                "id": int(row[0]),
+                "title": row[1],
+                "description": row[2],
+                "due_date": row[3].isoformat() if hasattr(row[3], "isoformat") else row[3],
+                "status": row[4],
+                "purpose_id": row[5],
+            }
+            for row in cursor.fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def get_unpurposed_tasks(project_id: int) -> list[dict[str, Any]]:
+    """Fetch all official tasks (`personal = 0`) in `project_id` where `purpose_id IS NULL`."""
+    conn = _open_organize_connection()
+    try:
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        cursor.execute(
+            """
+            SELECT [id], [title], [description], [due_date], [status], [sprint_id]
+            FROM [Task]
+            WHERE [project_id] = ? AND [personal] = 0 AND [purpose_id] IS NULL
+            ORDER BY [id] ASC
+            """,
+            (project_id,),
+        )
+        return [
+            {
+                "id": int(row[0]),
+                "title": row[1],
+                "description": row[2],
+                "due_date": row[3].isoformat() if hasattr(row[3], "isoformat") else row[3],
+                "status": row[4],
+                "sprint_id": row[5],
+            }
+            for row in cursor.fetchall()
+        ]
+    finally:
+        conn.close()
+
+
+def apply_sprint_proposal_to_db(
+    project_id: int,
+    sprints: list[dict[str, Any]],
+    assignments: list[dict[str, Any]],
+) -> None:
+    """Atomically apply an approved AI sprint proposal in a single transaction."""
+    conn = _open_organize_connection()
+    try:
+        conn.autocommit = False
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        key_to_id: dict[str, int] = {}
+        for sprint in sprints:
+            if sprint.get("sprint_id") is not None:
+                sid = int(sprint["sprint_id"])
+                cursor.execute(
+                    "SELECT 1 FROM [Sprint] WHERE [id] = ? AND [project_id] = ?",
+                    (sid, project_id),
+                )
+                if cursor.fetchone() is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Sprint {sid} not found in project {project_id}.",
+                    )
+                key_to_id[sprint["sprint_key"]] = sid
+            else:
+                _validate_sprint_date_order(sprint["start_date"], sprint["end_date"])
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
+                    VALUES (?, ?, ?, ?, ?);
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);
+                    """,
+                    (
+                        sprint["name"],
+                        sprint.get("description"),
+                        sprint["start_date"],
+                        sprint["end_date"],
+                        project_id,
+                    ),
+                )
+                key_to_id[sprint["sprint_key"]] = int(cursor.fetchone()[0])
+
+        for item in assignments:
+            sprint_key = item.get("sprint_key")
+            if not sprint_key:
+                continue
+            if sprint_key not in key_to_id:
+                raise HTTPException(
+                    status_code=400, detail=f"Unknown sprint_key '{sprint_key}'."
+                )
+            cursor.execute(
+                "UPDATE [Task] SET [sprint_id] = ? WHERE [id] = ? AND [project_id] = ? AND [personal] = 0 AND [sprint_id] IS NULL",
+                (key_to_id[sprint_key], int(item["task_id"]), project_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Task {item['task_id']} was already assigned to a sprint or does not exist.",
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
+
+
+def apply_purpose_proposal_to_db(
+    project_id: int,
+    purposes: list[dict[str, Any]],
+    assignments: list[dict[str, Any]],
+) -> None:
+    """Atomically apply an approved AI purpose proposal in a single transaction."""
+    conn = _open_organize_connection()
+    try:
+        conn.autocommit = False
+        cursor = conn.cursor()
+        _require_project_exists(cursor, project_id)
+        key_to_id: dict[str, int] = {}
+        for purpose in purposes:
+            if purpose.get("purpose_id") is not None:
+                pid = int(purpose["purpose_id"])
+                cursor.execute(
+                    "SELECT 1 FROM [Purpose] WHERE [id] = ? AND [project_id] = ?",
+                    (pid, project_id),
+                )
+                if cursor.fetchone() is None:
+                    raise HTTPException(
+                        status_code=404,
+                        detail=f"Purpose {pid} not found in project {project_id}.",
+                    )
+                key_to_id[purpose["purpose_key"]] = pid
+            else:
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    INSERT INTO [Purpose] ([description], [project_id])
+                    VALUES (?, ?);
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);
+                    """,
+                    (purpose["description"], project_id),
+                )
+                key_to_id[purpose["purpose_key"]] = int(cursor.fetchone()[0])
+
+        for item in assignments:
+            purpose_key = item.get("purpose_key")
+            if not purpose_key:
+                continue
+            if purpose_key not in key_to_id:
+                raise HTTPException(
+                    status_code=400, detail=f"Unknown purpose_key '{purpose_key}'."
+                )
+            cursor.execute(
+                "UPDATE [Task] SET [purpose_id] = ? WHERE [id] = ? AND [project_id] = ? AND [personal] = 0 AND [purpose_id] IS NULL",
+                (key_to_id[purpose_key], int(item["task_id"]), project_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(
+                    status_code=409,
+                    detail=f"Task {item['task_id']} was already assigned to a purpose or does not exist.",
+                )
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()

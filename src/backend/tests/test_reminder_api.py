@@ -3,6 +3,9 @@
 The payloads mirror what the web client already asserts in
 src/frontend/src/services/api/reminders.test.ts, so a change that breaks the frontend
 breaks a test here first.
+
+A reminder is derived from a task row, not read from a [Reminder] table: the rows below
+are plain [Task] columns, and the tests prove the service composes the rest.
 """
 
 import unittest
@@ -13,65 +16,60 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.routers.reminder_router import get_reminder_service, router
+from app.schemas.reminder import DEFAULT_INTERVAL_MINUTES
 from app.services.reminder_services import (
-    RESEND_AFTER,
+    MANAGER_WINDOW,
+    MEMBER_WINDOW,
     ReminderError,
     ReminderService,
-    SnoozeRegistry,
+    ReminderSettingsRegistry,
+    drop_reworked_parents,
+    ReminderTaskRow,
 )
 
 
 NOW = datetime(2026, 11, 23, 9, 0, tzinfo=timezone.utc)
 
 
-def task_payload(**updates):
+def moment(value: str) -> datetime:
+    """Read a timestamp back out of a response, whichever offset spelling it used."""
+    return datetime.fromisoformat(value.replace("Z", "+00:00"))
+
+
+def task_row(**updates):
+    """A task row as the repository is expected to hand it over.
+
+    Deliberately omits `attempt`, `delivered_to` and `last_reminded_at`, which have no
+    storage until the scheduler exists, so the tests prove the service derives them.
+    """
     result = {
         "id": 104,
         "title": "Review prototype",
         "description": "Check the interactive HTML draft and leave comments.",
         "status": "to-do",
+        "project_id": 1,
+        "user_id": 7,
         "assigned_time": "2026-11-23T07:00:00Z",
         "due_date": "2026-11-25T17:00:00+07:00",
+        "parent_task_id": None,
     }
     result.update(updates)
-    return result
-
-
-def reminder_payload(**updates):
-    """A row as the repository is expected to hand it over.
-
-    Deliberately omits the columns [Reminder] does not have yet, so the tests prove the
-    service derives them.
-    """
-    result = {
-        "id": 12,
-        "user_id": 7,
-        "project_id": 1,
-        "task_id": 104,
-        "content": 'No activity detected on "Review prototype" since it was assigned.',
-        "reason": "Inactivity check-in",
-        "response": None,
-        "date": "2026-11-23T09:00:00Z",
-        "task": task_payload(),
-    }
-    task = updates.pop("task", None)
-    result.update(updates)
-    if task is not None:
-        result["task"] = task
     return result
 
 
 class ReminderApiTests(unittest.TestCase):
     def setUp(self):
         self.backend = Mock()
-        self.backend.list_pending.return_value = [reminder_payload()]
-        self.backend.get.return_value = reminder_payload()
-        self.backend.record_response.return_value = reminder_payload(response="Yes")
+        self.backend.tasks_awaiting.return_value = [task_row()]
+        self.backend.get_task.return_value = task_row()
         self.backend.promote_task.return_value = "on-going"
-        self.backend.managed_member_ids.return_value = [7, 8]
+        self.backend.managed_project_ids.return_value = [1, 2]
+        self.backend.project_reminder_settings.return_value = None
+        self.backend.save_project_reminder_settings.return_value = None
+        self.backend.record_block.return_value = None
 
         self.service = ReminderService(
-            self.backend, clock=lambda: NOW, registry=SnoozeRegistry()
+            self.backend, clock=lambda: NOW, registry=ReminderSettingsRegistry()
         )
         self.app = FastAPI()
         self.app.include_router(router, prefix="/api")
@@ -79,303 +77,261 @@ class ReminderApiTests(unittest.TestCase):
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)
 
-    # ---------- GET /{user_id}/reminders ----------
+    # ---------- listing ----------
 
-    def test_lists_pending_reminders_with_derived_fields(self):
+    def test_lists_the_members_own_reminders(self):
         response = self.client.get("/api/7/reminders")
-
         self.assertEqual(response.status_code, 200)
-        body = response.json()
-        self.assertEqual(len(body), 1)
-        reminder = body[0]
-        self.assertEqual(reminder["id"], 12)
+        [reminder] = response.json()
+        self.assertEqual(reminder["task_id"], 104)
+        self.assertEqual(reminder["audience"], "member")
         self.assertEqual(reminder["user_id"], 7)
-        self.assertEqual(reminder["project_id"], 1)
-        self.assertIsNone(reminder["response"])
-        # Derived because [Reminder] has no column for them.
-        self.assertEqual(reminder["attempt"], 1)
-        self.assertIsNone(reminder["next_reminder_at"])
-        self.assertIsNone(reminder["snoozed_until"])
-        self.assertEqual(reminder["delivered_to"], ["app"])
-        # The client dereferences the nested task unconditionally.
-        self.assertEqual(reminder["task"]["id"], 104)
         self.assertEqual(reminder["task"]["status"], "to-do")
+        self.assertIn("Review prototype", reminder["content"])
+        # Derived, since nothing stores them yet.
+        self.assertEqual(reminder["attempt"], 1)
+        self.assertEqual(reminder["delivered_to"], ["app"])
+        self.assertNotIn("id", reminder)
+        self.assertNotIn("response", reminder)
 
-    def test_stored_values_win_over_derived_ones(self):
-        self.backend.list_pending.return_value = [
-            reminder_payload(
-                attempt=3,
-                next_reminder_at="2026-11-23T11:00:00Z",
-                delivered_to=["app", "discord"],
-            )
+    def test_the_member_window_is_the_three_statuses_before_in_review(self):
+        self.assertEqual(MEMBER_WINDOW, ("to-do", "on-going", "rework-requested"))
+        self.assertEqual(MANAGER_WINDOW, ("in-review",))
+
+    def test_a_task_outside_the_window_is_not_reminded_about(self):
+        self.backend.tasks_awaiting.return_value = [
+            task_row(status="in-review"),
+            task_row(id=105, status="on-going"),
         ]
+        reminders = self.client.get("/api/7/reminders").json()
+        self.assertEqual([item["task_id"] for item in reminders], [105])
 
-        reminder = self.client.get("/api/7/reminders").json()[0]
+    def test_a_rework-requested_task_reminds_the_member(self):
+        self.backend.tasks_awaiting.return_value = [task_row(status="rework-requested")]
+        [reminder] = self.client.get("/api/7/reminders").json()
+        self.assertEqual(reminder["audience"], "member")
+        self.assertIn("sent back for rework", reminder["content"])
 
-        self.assertEqual(reminder["attempt"], 3)
-        self.assertEqual(reminder["delivered_to"], ["app", "discord"])
-        self.assertTrue(reminder["next_reminder_at"].startswith("2026-11-23T11:00:00"))
-
-    def test_passes_project_scope_to_the_backend(self):
-        self.client.get("/api/7/reminders", params={"project_id": 1, "scope": "self"})
-
-        self.backend.list_pending.assert_called_once_with(7, 1, None)
-
-    def test_answered_reminders_are_history(self):
-        self.backend.list_pending.return_value = [
-            reminder_payload(),
-            reminder_payload(id=13, response="Yes"),
+    def test_the_deadline_does_not_decide_anything(self):
+        """Overdue and not-yet-due tasks produce the same reminder."""
+        self.backend.tasks_awaiting.return_value = [
+            task_row(due_date="2020-01-01T00:00:00Z"),
+            task_row(id=105, due_date="2099-01-01T00:00:00Z"),
         ]
+        reminders = self.client.get("/api/7/reminders").json()
+        self.assertEqual(sorted(item["task_id"] for item in reminders), [104, 105])
 
-        body = self.client.get("/api/7/reminders").json()
-
-        self.assertEqual([item["id"] for item in body], [12])
-
-    def test_returns_newest_first(self):
-        self.backend.list_pending.return_value = [
-            reminder_payload(id=12, date="2026-11-21T09:00:00Z"),
-            reminder_payload(id=14, date="2026-11-23T09:00:00Z"),
-            reminder_payload(id=13, date="2026-11-22T09:00:00Z"),
+    def test_a_reworked_parent_stays_quiet_while_its_rework_task_is_open(self):
+        self.backend.tasks_awaiting.return_value = [
+            task_row(id=104, status="rework-requested"),
+            task_row(id=105, status="to-do", parent_task_id=104),
         ]
+        reminders = self.client.get("/api/7/reminders").json()
+        self.assertEqual([item["task_id"] for item in reminders], [105])
 
-        body = self.client.get("/api/7/reminders").json()
-
-        self.assertEqual([item["id"] for item in body], [14, 13, 12])
-
-    def test_team_scope_reads_the_managed_members(self):
-        self.client.get("/api/7/reminders", params={"scope": "team"})
-
-        self.backend.managed_member_ids.assert_called_once_with(7, None)
-        self.backend.list_pending.assert_called_once_with(7, None, [7, 8])
+    def test_the_manager_window_lists_tasks_awaiting_review(self):
+        self.backend.tasks_awaiting.return_value = [task_row(status="in-review")]
+        [reminder] = self.client.get("/api/7/reminders?scope=team").json()
+        self.assertEqual(reminder["audience"], "manager")
+        self.assertIn("waiting for your review", reminder["content"])
+        self.assertEqual(reminder["reason"], "Review pending")
+        self.backend.tasks_awaiting.assert_called_once_with("manager", 7, None, [1, 2])
 
     def test_team_scope_without_a_managed_project_is_forbidden(self):
-        self.backend.managed_member_ids.return_value = None
-
-        response = self.client.get("/api/7/reminders", params={"scope": "team"})
-
+        self.backend.managed_project_ids.return_value = []
+        response = self.client.get("/api/7/reminders?scope=team")
         self.assertEqual(response.status_code, 403)
-        self.backend.list_pending.assert_not_called()
 
-    def test_rejects_a_reminder_from_another_project(self):
-        self.backend.list_pending.return_value = [reminder_payload(project_id=2)]
+    def test_next_reminder_at_follows_the_projects_cadence(self):
+        [reminder] = self.client.get("/api/7/reminders").json()
+        expected = NOW + timedelta(minutes=DEFAULT_INTERVAL_MINUTES)
+        self.assertEqual(moment(reminder["next_reminder_at"]), expected)
 
-        response = self.client.get("/api/7/reminders", params={"project_id": 1})
+    def test_a_stored_cadence_wins_over_the_default(self):
+        self.backend.project_reminder_settings.return_value = {
+            "interval_minutes": 90,
+            "latest_reminder_time": "2026-11-23T08:00:00Z",
+        }
+        [reminder] = self.client.get("/api/7/reminders").json()
+        self.assertEqual(
+            moment(reminder["next_reminder_at"]),
+            datetime(2026, 11, 23, 9, 30, tzinfo=timezone.utc),
+        )
 
+    def test_a_row_from_the_wrong_project_is_an_integration_failure(self):
+        self.backend.tasks_awaiting.return_value = [task_row(project_id=2)]
+        response = self.client.get("/api/7/reminders?project_id=1")
         self.assertEqual(response.status_code, 502)
-        self.assertEqual(response.json(), {"detail": "Reminder service returned an invalid result."})
 
-    def test_rejects_a_reminder_without_its_task(self):
-        payload = reminder_payload()
-        payload.pop("task")
-        self.backend.list_pending.return_value = [payload]
-
+    def test_a_malformed_row_is_an_integration_failure(self):
+        self.backend.tasks_awaiting.return_value = [{"id": 104}]
         self.assertEqual(self.client.get("/api/7/reminders").status_code, 502)
 
-    def test_rejects_an_unknown_scope(self):
-        response = self.client.get("/api/7/reminders", params={"scope": "everyone"})
+    def test_an_unavailable_database_surfaces_as_503(self):
+        self.backend.tasks_awaiting.side_effect = ReminderError(503, "Database is down.")
+        self.assertEqual(self.client.get("/api/7/reminders").status_code, 503)
 
-        self.assertEqual(response.status_code, 422)
+    def test_without_a_backend_every_route_answers_503(self):
+        self.app.dependency_overrides[get_reminder_service] = lambda: ReminderService()
+        self.assertEqual(self.client.get("/api/7/reminders").status_code, 503)
 
-    # ---------- POST /reminders/{id}/respond ----------
+    # ---------- answering ----------
 
     def test_yes_promotes_the_task(self):
         response = self.client.post(
-            "/api/reminders/12/respond", json={"response": "Yes", "note": None}
+            "/api/7/reminders/104/respond", json={"response": "Yes", "note": None}
         )
-
         self.assertEqual(response.status_code, 200)
         body = response.json()
         self.assertEqual(body["task_status"], "on-going")
-        self.assertEqual(body["reminder"]["response"], "Yes")
-        # The client reads the status off the nested task as well.
         self.assertEqual(body["reminder"]["task"]["status"], "on-going")
-        self.assertIsNone(body["reminder"]["next_reminder_at"])
-        self.backend.record_response.assert_called_once_with(12, "Yes", None)
         self.backend.promote_task.assert_called_once_with(104)
 
-    def test_keeps_the_members_note(self):
-        self.backend.record_response.return_value = reminder_payload(response="No")
+    def test_yes_on_a_task_that_is_already_moving_promotes_nothing(self):
+        self.backend.get_task.return_value = task_row(status="on-going")
+        body = self.client.post(
+            "/api/7/reminders/104/respond", json={"response": "Yes", "note": None}
+        ).json()
+        self.assertEqual(body["task_status"], "on-going")
+        self.backend.promote_task.assert_not_called()
 
+    def test_a_rejected_promotion_still_records_the_answer(self):
+        self.backend.promote_task.return_value = "in-review"
+        body = self.client.post(
+            "/api/7/reminders/104/respond", json={"response": "Yes", "note": None}
+        ).json()
+        self.assertEqual(body["task_status"], "in-review")
+
+    def test_no_records_a_block_and_leaves_the_task_alone(self):
         response = self.client.post(
-            "/api/reminders/12/respond",
-            json={"response": "No", "note": "waiting on design"},
+            "/api/7/reminders/104/respond",
+            json={"response": "No", "note": "Waiting on the design system"},
         )
-
         self.assertEqual(response.status_code, 200)
-        self.backend.record_response.assert_called_once_with(12, "No", "waiting on design")
-
-    def test_no_leaves_the_task_alone_and_expects_another_prompt(self):
-        self.backend.record_response.return_value = reminder_payload(response="No")
-
-        body = self.client.post("/api/reminders/12/respond", json={"response": "No"}).json()
-
-        self.assertEqual(body["task_status"], "to-do")
-        self.assertEqual(body["reminder"]["attempt"], 2)
-        self.assertEqual(
-            body["reminder"]["next_reminder_at"],
-            (NOW + RESEND_AFTER).isoformat().replace("+00:00", "Z"),
+        self.assertEqual(response.json()["task_status"], "to-do")
+        self.backend.record_block.assert_called_once_with(
+            104, 7, "Waiting on the design system"
         )
         self.backend.promote_task.assert_not_called()
 
-    def test_a_failed_promotion_still_records_the_answer(self):
-        self.backend.promote_task.side_effect = RuntimeError("trigger rejected the move")
+    def test_only_the_assignee_may_answer(self):
+        response = self.client.post(
+            "/api/8/reminders/104/respond", json={"response": "Yes", "note": None}
+        )
+        self.assertEqual(response.status_code, 403)
 
-        response = self.client.post("/api/reminders/12/respond", json={"response": "Yes"})
+    def test_a_review_reminder_is_not_answered_here(self):
+        self.backend.get_task.return_value = task_row(status="in-review")
+        response = self.client.post(
+            "/api/7/reminders/104/respond", json={"response": "Yes", "note": None}
+        )
+        self.assertEqual(response.status_code, 403)
+        self.assertIn("reviewing the task", response.json()["detail"])
 
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["task_status"], "to-do")
-
-    def test_a_task_that_moved_on_reports_its_real_status(self):
-        self.backend.promote_task.return_value = "in-review"
-
-        body = self.client.post("/api/reminders/12/respond", json={"response": "Yes"}).json()
-
-        self.assertEqual(body["task_status"], "in-review")
-
-    def test_an_unknown_promotion_status_is_not_trusted(self):
-        self.backend.promote_task.return_value = "whatever"
-
-        body = self.client.post("/api/reminders/12/respond", json={"response": "Yes"}).json()
-
-        self.assertEqual(body["task_status"], "to-do")
-
-    def test_answering_twice_is_a_conflict(self):
-        self.backend.get.return_value = reminder_payload(response="Yes")
-
-        response = self.client.post("/api/reminders/12/respond", json={"response": "Yes"})
-
+    def test_a_task_that_already_moved_on_conflicts(self):
+        self.backend.get_task.return_value = task_row(status="done")
+        response = self.client.post(
+            "/api/7/reminders/104/respond", json={"response": "Yes", "note": None}
+        )
         self.assertEqual(response.status_code, 409)
-        self.backend.record_response.assert_not_called()
 
-    def test_an_unknown_reminder_is_not_found(self):
-        self.backend.get.return_value = None
-
-        response = self.client.post("/api/reminders/12/respond", json={"response": "Yes"})
-
+    def test_an_unknown_task_is_404(self):
+        self.backend.get_task.return_value = None
+        response = self.client.post(
+            "/api/7/reminders/104/respond", json={"response": "Yes", "note": None}
+        )
         self.assertEqual(response.status_code, 404)
-        self.assertEqual(response.json(), {"detail": "Reminder not found."})
 
-    def test_rejects_invalid_answers(self):
-        cases = [
-            {"response": "Maybe"},
-            {"response": "yes"},
-            {"response": "Yes", "snoozed": True},
-            {"note": "no answer"},
-            {},
-        ]
-        for body in cases:
-            with self.subTest(body=body):
-                response = self.client.post("/api/reminders/12/respond", json=body)
-                self.assertEqual(response.status_code, 422)
-        self.backend.record_response.assert_not_called()
+    def test_an_unknown_answer_is_rejected(self):
+        response = self.client.post(
+            "/api/7/reminders/104/respond", json={"response": "Maybe", "note": None}
+        )
+        self.assertEqual(response.status_code, 422)
 
-    def test_rejects_a_mismatched_recorded_answer(self):
-        self.backend.record_response.return_value = reminder_payload(id=99, response="Yes")
+    def test_unknown_fields_are_rejected(self):
+        response = self.client.post(
+            "/api/7/reminders/104/respond",
+            json={"response": "Yes", "note": None, "snooze": 30},
+        )
+        self.assertEqual(response.status_code, 422)
 
-        response = self.client.post("/api/reminders/12/respond", json={"response": "Yes"})
+    def test_the_snooze_route_is_gone(self):
+        response = self.client.post("/api/reminders/104/snooze", json={"minutes": 30})
+        self.assertEqual(response.status_code, 404)
 
-        self.assertEqual(response.status_code, 502)
+    # ---------- cadence ----------
 
-    # ---------- POST /reminders/{id}/snooze ----------
-
-    def test_snooze_returns_the_reminder_itself(self):
-        response = self.client.post("/api/reminders/12/snooze", json={"minutes": 30})
-
+    def test_the_default_cadence_is_one_day(self):
+        response = self.client.get("/api/7/projects/1/reminder-settings")
         self.assertEqual(response.status_code, 200)
-        body = response.json()
-        # A bare reminder, not wrapped: the client reads it directly.
-        self.assertEqual(body["id"], 12)
-        self.assertIsNone(body["response"])
-        until = (NOW + timedelta(minutes=30)).isoformat().replace("+00:00", "Z")
-        self.assertEqual(body["snoozed_until"], until)
-        self.assertEqual(body["next_reminder_at"], until)
-        self.backend.record_response.assert_not_called()
+        self.assertEqual(response.json()["interval_minutes"], 1440)
+        self.assertIsNone(response.json()["latest_reminder_time"])
 
-    def test_snooze_defaults_to_thirty_minutes(self):
-        body = self.client.post("/api/reminders/12/snooze", json={}).json()
-
+    def test_a_manager_sets_a_minute_accurate_cadence(self):
+        response = self.client.patch(
+            "/api/7/projects/1/reminder-settings", json={"interval_minutes": 91}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json()["interval_minutes"], 91)
+        self.backend.save_project_reminder_settings.assert_called_once_with(1, 91)
         self.assertEqual(
-            body["snoozed_until"],
-            (NOW + timedelta(minutes=30)).isoformat().replace("+00:00", "Z"),
+            self.client.get("/api/7/projects/1/reminder-settings").json()[
+                "interval_minutes"
+            ],
+            91,
         )
 
-    def test_a_snoozed_reminder_drops_out_of_the_list(self):
-        self.client.post("/api/reminders/12/snooze", json={"minutes": 30})
-
-        self.assertEqual(self.client.get("/api/7/reminders").json(), [])
-
-    def test_a_snooze_that_has_passed_is_pending_again(self):
-        self.client.post("/api/reminders/12/snooze", json={"minutes": 30})
-        self.service.clock = lambda: NOW + timedelta(minutes=31)
-
-        body = self.client.get("/api/7/reminders").json()
-
-        self.assertEqual([item["id"] for item in body], [12])
-
-    def test_rejects_a_snooze_outside_the_allowed_range(self):
-        for minutes in (0, 4, 1441, 5000):
-            with self.subTest(minutes=minutes):
-                response = self.client.post(
-                    "/api/reminders/12/snooze", json={"minutes": minutes}
-                )
-                self.assertEqual(response.status_code, 422)
-
-    def test_snoozing_an_answered_reminder_is_a_conflict(self):
-        self.backend.get.return_value = reminder_payload(response="No")
-
-        response = self.client.post("/api/reminders/12/snooze", json={"minutes": 30})
-
-        self.assertEqual(response.status_code, 409)
-
-    # ---------- wiring ----------
-
-    def test_without_a_repository_every_route_is_unavailable(self):
-        self.app.dependency_overrides[get_reminder_service] = lambda: ReminderService()
-
-        for method, path, body in (
-            ("get", "/api/7/reminders", None),
-            ("post", "/api/reminders/12/respond", {"response": "Yes"}),
-            ("post", "/api/reminders/12/snooze", {"minutes": 30}),
-        ):
-            with self.subTest(path=path):
-                call = getattr(self.client, method)
-                response = call(path) if body is None else call(path, json=body)
-                self.assertEqual(response.status_code, 503)
-                self.assertEqual(
-                    response.json(), {"detail": "Reminder service is not connected."}
-                )
-
-    def test_a_backend_failure_does_not_leak_internals(self):
-        self.backend.list_pending.side_effect = RuntimeError(
-            "login failed for private connection string"
-        )
-
-        with self.assertLogs("app.routers.reminder_router", level="ERROR"):
-            response = self.client.get("/api/7/reminders")
-
-        self.assertEqual(response.status_code, 500)
-        self.assertNotIn("private connection string", response.text)
-
-    def test_a_known_backend_error_keeps_its_status(self):
-        self.backend.list_pending.side_effect = ReminderError(503, "Database is unavailable.")
-
-        response = self.client.get("/api/7/reminders")
-
-        self.assertEqual(response.status_code, 503)
-        self.assertEqual(response.json(), {"detail": "Database is unavailable."})
-
-    def test_rejects_non_positive_ids(self):
-        self.assertEqual(self.client.get("/api/0/reminders").status_code, 422)
+    def test_the_cadence_floor_is_thirty_minutes(self):
         self.assertEqual(
-            self.client.post("/api/reminders/0/snooze", json={"minutes": 30}).status_code, 422
+            self.client.patch(
+                "/api/7/projects/1/reminder-settings", json={"interval_minutes": 29}
+            ).status_code,
+            422,
+        )
+        self.assertEqual(
+            self.client.patch(
+                "/api/7/projects/1/reminder-settings", json={"interval_minutes": 30}
+            ).status_code,
+            200,
         )
 
-    def test_publishes_the_contract_paths(self):
-        paths = self.client.get("/openapi.json").json()["paths"]
+    def test_the_cadence_has_a_ceiling(self):
+        self.assertEqual(
+            self.client.patch(
+                "/api/7/projects/1/reminder-settings", json={"interval_minutes": 43201}
+            ).status_code,
+            422,
+        )
 
-        self.assertIn("get", paths["/api/{user_id}/reminders"])
-        self.assertIn("post", paths["/api/reminders/{reminder_id}/respond"])
-        self.assertIn("post", paths["/api/reminders/{reminder_id}/snooze"])
+    def test_only_a_manager_changes_the_cadence(self):
+        self.backend.managed_project_ids.return_value = [2]
+        self.assertEqual(
+            self.client.patch(
+                "/api/7/projects/1/reminder-settings", json={"interval_minutes": 60}
+            ).status_code,
+            403,
+        )
+        self.assertEqual(
+            self.client.get("/api/7/projects/1/reminder-settings").status_code, 403
+        )
+
+
+class ReminderLogicTests(unittest.TestCase):
+    """The pure helpers, without a backend."""
+
+    def rows(self, *specs):
+        return [
+            ReminderTaskRow.model_validate(task_row(id=task_id, status=status, parent_task_id=parent))
+            for task_id, status, parent in specs
+        ]
+
+    def test_drop_reworked_parents_keeps_a_lone_parent(self):
+        rows = self.rows((104, "rework-requested", None))
+        self.assertEqual([row.id for row in drop_reworked_parents(rows)], [104])
+
+    def test_drop_reworked_parents_drops_the_parent_of_an_open_rework_task(self):
+        rows = self.rows((104, "rework-requested", None), (105, "to-do", 104))
+        self.assertEqual([row.id for row in drop_reworked_parents(rows)], [105])
 
 
 if __name__ == "__main__":

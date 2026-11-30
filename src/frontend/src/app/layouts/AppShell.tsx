@@ -3,11 +3,7 @@ import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useExtractionBadge } from '@/features/extraction';
-import {
-  GestureMonitorCard,
-  useCheckInPrompt,
-  useInboxUnreadCount,
-} from '@/features/notifications';
+import { useCheckInPrompt, useInboxUnreadCount } from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
@@ -57,35 +53,32 @@ function ShellLayout() {
         onClose={closeMenu}
         header={<ProjectSwitcher onSwitched={closeMenu} />}
         footer={
-          <>
-            <GestureMonitorCard />
-            <div className="sidebar-footer">
-              <Link
-                to="/account"
-                className="user-row user-row-link"
-                onClick={closeMenu}
-                title="Account settings"
-              >
-                <Avatar member={member} size="md" />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="user-name">{member.name}</div>
-                  <div className="user-meta">
-                    {isManager ? 'Manager' : 'Member'} · {label}
-                  </div>
+          <div className="sidebar-footer">
+            <Link
+              to="/account"
+              className="user-row user-row-link"
+              onClick={closeMenu}
+              title="Account settings"
+            >
+              <Avatar member={member} size="md" />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="user-name">{member.name}</div>
+                <div className="user-meta">
+                  {isManager ? 'Manager' : 'Member'} · {label}
                 </div>
-                <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
-              </Link>
-              <Button
-                variant="red"
-                icon="logout"
-                block
-                onClick={logOut}
-                title="Log out of current session"
-              >
-                Log out
-              </Button>
-            </div>
-          </>
+              </div>
+              <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
+            </Link>
+            <Button
+              variant="red"
+              icon="logout"
+              block
+              onClick={logOut}
+              title="Log out of current session"
+            >
+              Log out
+            </Button>
+          </div>
         }
       >
         <NavGroupLabel>Workspace</NavGroupLabel>
@@ -100,7 +93,7 @@ function ShellLayout() {
         <NavLinkItem to="/account" icon="user" label="Account" onNavigate={closeMenu} />
         <NavGroupLabel>Project execution</NavGroupLabel>
         <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
-        <NavLinkItem to="/reports" icon="chart" label="Reports" onNavigate={closeMenu} />
+        <NavLinkItem to="/performance-review" icon="star" label="Performance review" onNavigate={closeMenu} />
         <NavGroupLabel>Data Retrieval</NavGroupLabel>
         <NavLinkItem
           to="/summary"

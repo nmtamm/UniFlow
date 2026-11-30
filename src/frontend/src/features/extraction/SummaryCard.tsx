@@ -1,12 +1,20 @@
-import { Fragment, useState } from 'react';
-import { Button, Icon, Panel, Tag } from '@/components/ui';
+import { useEffect, useState } from 'react';
+import { Button, Icon, Panel, Segmented } from '@/components/ui';
 import type { IconName } from '@/components/ui';
 import type { SummaryFailure } from '@/types';
 import { cn } from '@/utils/cn';
+import { CheckpointCarousel } from './CheckpointCarousel';
 import { formatRetryDelay } from './logic';
-import { parseInline, type SummarySection } from './summaryMarkdown';
+import { MarkdownDocument } from './MarkdownDocument';
 import { DEMO_SCRIPTS } from './summaryScenarios';
 import type { SummaryScreen } from './useSummaryScreen';
+
+type SummaryViewMode = 'rendered' | 'raw';
+
+const VIEW_MODE_OPTIONS: Array<{ value: SummaryViewMode; label: string }> = [
+  { value: 'rendered', label: 'Rendered' },
+  { value: 'raw', label: 'Raw' },
+];
 
 /** Lives in the page's top bar; summarizes the messages that arrived since the last summary. */
 export function SummarizeButton({ screen }: { screen: SummaryScreen }) {
@@ -28,21 +36,6 @@ export function SummarizeButton({ screen }: { screen: SummaryScreen }) {
           ? `Summarize ${newMessagesCount} new messages`
           : 'Check for new messages'}
     </Button>
-  );
-}
-
-/** Renders `**bold**` runs without ever handing model output to dangerouslySetInnerHTML. */
-function InlineText({ text }: { text: string }) {
-  return (
-    <>
-      {parseInline(text).map((token, index) =>
-        token.bold ? (
-          <strong key={index}>{token.text}</strong>
-        ) : (
-          <Fragment key={index}>{token.text}</Fragment>
-        ),
-      )}
-    </>
   );
 }
 
@@ -68,7 +61,13 @@ function Callout({ icon, children }: { icon: IconName; children: React.ReactNode
   );
 }
 
-function FailureCallout({ failure, retrySeconds }: { failure: SummaryFailure; retrySeconds: number }) {
+function FailureCallout({
+  failure,
+  retrySeconds,
+}: {
+  failure: SummaryFailure;
+  retrySeconds: number;
+}) {
   return (
     <Callout icon={FAILURE_ICON[failure.kind]}>
       <strong>{failure.message}</strong>
@@ -85,109 +84,22 @@ function FailureCallout({ failure, retrySeconds }: { failure: SummaryFailure; re
   );
 }
 
-/** Decisions and key points, as progressively disclosed cards. */
-function AgreedSection({ section }: { section: SummarySection }) {
-  const [isExpanded, setIsExpanded] = useState(false);
-  const visible = isExpanded ? section.items : section.items.slice(0, 3);
-  const hiddenCount = Math.max(0, section.items.length - 3);
-
-  return (
-    <section aria-labelledby="summary-points-title">
-      <div className="summary-section-head">
-        <h3 id="summary-points-title">
-          <Icon name="sparkles" size={13} className="text-primary" />
-          {section.heading || 'What the team agreed'}
-        </h3>
-        <Tag tone="ghost">
-          {section.items.length} {section.items.length === 1 ? 'point' : 'points'}
-        </Tag>
-      </div>
-      {section.paragraphs.map((text, index) => (
-        <p key={index} className="summary-paragraph">
-          <InlineText text={text} />
-        </p>
-      ))}
-      {section.items.length === 0 ? (
-        <p className="summary-empty">No decisions recorded yet.</p>
-      ) : (
-        <ul className="summary-points">
-          {visible.map((item, index) => (
-            <li key={`${item.title ?? item.detail}-${index}`} className="summary-point-card">
-              <div className="summary-point-icon">
-                <Icon name="check" size={12} className="text-primary" />
-              </div>
-              <div className="summary-point-content">
-                {item.title && <strong className="summary-point-title">{item.title}</strong>}
-                <span className="summary-point-detail">
-                  <InlineText text={item.detail} />
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-      {hiddenCount > 0 && (
-        <Button
-          variant="ghost"
-          size="sm"
-          className="summary-expand-btn"
-          icon={isExpanded ? 'chevronUp' : 'chevronDown'}
-          onClick={() => setIsExpanded((prev) => !prev)}
-        >
-          {isExpanded ? 'Show less' : `Show ${hiddenCount} more`}
-        </Button>
-      )}
-    </section>
-  );
+function slugifyFilename(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+  return `${slug || 'project'}-summary.md`;
 }
 
-/** Anything the model wrote under its own heading that is neither a decision nor an open item. */
-function GenericSection({ section }: { section: SummarySection }) {
-  return (
-    <section>
-      {section.heading && (
-        <div className="summary-section-head">
-          <h3>
-            <Icon name="fileText" size={13} className="text-primary" />
-            {section.heading}
-          </h3>
-        </div>
-      )}
-      {section.paragraphs.map((text, index) => (
-        <p key={index} className="summary-paragraph">
-          <InlineText text={text} />
-        </p>
-      ))}
-      {section.items.length > 0 && (
-        <ul className="summary-points">
-          {section.items.map((item, index) => (
-            <li key={index} className="summary-point-card">
-              <div className="summary-point-icon">
-                <Icon name="check" size={12} className="text-primary" />
-              </div>
-              <div className="summary-point-content">
-                {item.title && <strong className="summary-point-title">{item.title}</strong>}
-                <span className="summary-point-detail">
-                  <InlineText text={item.detail} />
-                </span>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/** The AI summary screen: what the chat decided and what is still open. */
+/** The AI summary screen: renders the backend's Markdown summary as a clean document. */
 export function SummaryCard({ screen }: { screen: SummaryScreen }) {
   const {
     project,
     isAll,
     isLive,
     activeScript,
-    sections,
-    headline,
+    markdown,
     latestTime,
     newMessagesCount,
     hasNew,
@@ -197,7 +109,22 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
     reason,
     failure,
     retrySeconds,
+    checkpoints = [],
+    selectedCheckpointId = null,
+    selectCheckpoint = () => {},
+    searchQuery = '',
+    setSearchQuery = () => {},
+    isCheckpointsLoading = false,
   } = screen;
+
+  const [viewMode, setViewMode] = useState<SummaryViewMode>('rendered');
+  const [copied, setCopied] = useState(false);
+
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   if (!project) {
     return (
@@ -216,8 +143,30 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
     );
   }
 
-  const openSections = sections.filter(({ kind }) => kind === 'open');
-  const bodySections = sections.filter(({ kind }) => kind !== 'open');
+  const handleCopy = async () => {
+    if (!markdown) return;
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleDownload = () => {
+    if (!markdown) return;
+    const blob = new Blob([markdown], { type: 'text/markdown;charset=utf-8' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = slugifyFilename(project.name);
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  };
+
+  const showDocument = !isLoading && hasSummary && Boolean(markdown);
 
   return (
     <>
@@ -225,8 +174,8 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
         <div className="summary-meta-strip">
           <div className="summary-meta-chips">
             <span className="summary-meta-chip">
-              <Icon name="sparkles" size={12} className="text-primary" />
-              <span>AI Summary</span>
+              <Icon name="fileText" size={12} className="text-primary" />
+              <span>summary.md</span>
             </span>
             <span className="summary-meta-sep" aria-hidden="true">
               ·
@@ -266,63 +215,72 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
           </div>
         </div>
 
-        {headline && <h2 className="summary-headline">{headline}</h2>}
+        {/* Checkpoint Carousel: visual timeline of past summaries */}
+        {(checkpoints.length > 0 || isCheckpointsLoading) && (
+          <CheckpointCarousel
+            checkpoints={checkpoints}
+            selectedId={selectedCheckpointId}
+            onSelectCheckpoint={selectCheckpoint}
+            searchQuery={searchQuery}
+            onSearchChange={setSearchQuery}
+            isLoading={isCheckpointsLoading}
+          />
+        )}
+
+        {showDocument && (
+          <div className="summary-doc-toolbar" role="toolbar" aria-label="Markdown document actions">
+            <Segmented
+              options={VIEW_MODE_OPTIONS}
+              value={viewMode}
+              onChange={setViewMode}
+              label="Summary view mode"
+            />
+            <div className="summary-doc-actions">
+              <Button
+                variant="ghost"
+                size="xs"
+                icon={copied ? 'check' : 'copy'}
+                onClick={() => void handleCopy()}
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+              <Button variant="ghost" size="xs" icon="download" onClick={handleDownload}>
+                Download .md
+              </Button>
+            </div>
+          </div>
+        )}
 
         {failure && <FailureCallout failure={failure} retrySeconds={retrySeconds} />}
 
         {!failure && reason === 'insufficient_messages' && (
           <Callout icon="clock">
-            <strong>Not enough new messages yet.</strong> The server counted {newMessagesCount} since
-            the last checkpoint and kept the previous summary. They stay eligible for the next run.
+            <strong>Not enough new messages yet.</strong> The server counted {newMessagesCount}{' '}
+            since the last checkpoint and kept the previous summary. They stay eligible for the next
+            run.
           </Callout>
         )}
 
         {isLoading ? (
-          <p className="summary-empty" role="status">
-            Loading the saved summary…
-          </p>
-        ) : !hasSummary ? (
+          <div className="summary-skeleton" role="status">
+            <span className="summary-empty">Loading the saved summary…</span>
+            <div className="summary-skeleton-line w-2/5 h-5" aria-hidden="true" />
+            <div className="summary-skeleton-line w-full h-3.5" aria-hidden="true" />
+            <div className="summary-skeleton-line w-11/12 h-3.5" aria-hidden="true" />
+            <div className="summary-skeleton-line w-3/4 h-3.5" aria-hidden="true" />
+          </div>
+        ) : !showDocument ? (
           <p className="summary-empty">
             No summary has been generated for this project yet. Run <strong>Summarize</strong> once
             the chat has new messages.
           </p>
+        ) : viewMode === 'raw' ? (
+          <pre className="summary-raw" aria-label="Raw markdown">
+            <code>{markdown}</code>
+          </pre>
         ) : (
-          <div className="summary-board">
-            {bodySections.map((section, index) =>
-              section.kind === 'agreed' ? (
-                <AgreedSection key={index} section={section} />
-              ) : (
-                <GenericSection key={index} section={section} />
-              ),
-            )}
-          </div>
+          <MarkdownDocument markdown={markdown!} />
         )}
-
-        {openSections.map((section, index) => (
-          <section key={index} className="summary-open" aria-labelledby={`summary-open-${index}`}>
-            <div className="summary-section-head">
-              <h3 id={`summary-open-${index}`}>
-                <Icon name="alertTriangle" size={13} className="text-amber-ink" />
-                {section.heading || 'Still open'}
-              </h3>
-            </div>
-            <ul>
-              {section.items.map((item, itemIndex) => (
-                <li key={itemIndex}>
-                  <Icon
-                    name="alertTriangle"
-                    size={12}
-                    className="shrink-0 text-amber-ink mt-0.5"
-                  />
-                  <span>
-                    {item.title && <strong>{item.title} </strong>}
-                    <InlineText text={item.detail} />
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        ))}
       </Panel>
 
       {/* Scenario 5 demo controls, kept out of the way of the summary itself */}

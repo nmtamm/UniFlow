@@ -3,16 +3,32 @@ import { useNavigate } from 'react-router-dom';
 import { Button, Icon, Panel, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
-import type { Task } from '@/types';
+import type { TaskStatus } from '@/types';
 import { cn } from '@/utils/cn';
-import { formatShort, monthGrid, monthName, parseDate, today } from '@/utils/date';
+import { dayKey, formatShort, monthGrid, monthName, parseDate, today } from '@/utils/date';
+import { TASK_STATUS_LABEL, TASK_STATUS_TONE, TASK_STATUSES } from '@/utils/task';
 import { CalendarDayModal } from './CalendarDayModal';
+import { nearestDueDate, tasksByDay } from './logic';
 import { useCalendarTasks } from './useCalendarTasks';
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const MAX_CHIPS = 2;
 
-/** Month calendar of on-going and to-do tasks by due date. */
+/** The chip class each status wears, matching the board's column colours. */
+const STATUS_CHIP: Record<TaskStatus, string> = {
+  'pending-accept': 'pending',
+  'to-do': 'todo',
+  'on-going': 'ongoing',
+  'in-review': 'in-review',
+  done: 'done',
+};
+
+/** 'YYYY-MM' for the month on screen, to pick out the tasks due inside it. */
+function monthPrefix({ year, month }: { year: number; month: number }): string {
+  return `${year}-${String(month + 1).padStart(2, '0')}`;
+}
+
+/** Month calendar of task deadlines. */
 export function DashboardCalendar() {
   const { isManager, member } = useRole();
   const user_id = member.id;
@@ -21,7 +37,7 @@ export function DashboardCalendar() {
   }
   const { isAll, projects } = useProjectScope(user_id);
   const navigate = useNavigate();
-  const tasks = useCalendarTasks();
+  const { tasks, isLoading } = useCalendarTasks();
   const now = today();
   const [month, setMonth] = useState(() => {
     const d = parseDate(now);
@@ -29,19 +45,28 @@ export function DashboardCalendar() {
   });
   const [selected, setSelected] = useState<string | null>(null);
 
-  const byDate = useMemo(() => {
-    const map = new Map<string, Task[]>();
-    for (const task of tasks) map.set(task.dueDate, [...(map.get(task.dueDate) ?? []), task]);
-    return map;
-  }, [tasks]);
+  const byDate = useMemo(() => tasksByDay(tasks), [tasks]);
   const cells = monthGrid(month.year, month.month);
-  const ongoing = tasks.filter((t) => t.status === 'on-going').length;
+  const monthTasks = useMemo(
+    () => tasks.filter((task) => dayKey(task.dueDate).startsWith(monthPrefix(month))),
+    [tasks, month],
+  );
+  const counts = TASK_STATUSES.map((status) => ({
+    status,
+    count: monthTasks.filter((task) => task.status === status).length,
+  })).filter(({ count }) => count > 0);
+  const nextDue = monthTasks.length === 0 ? nearestDueDate(tasks, now) : undefined;
 
   const shiftMonth = (delta: number) =>
     setMonth(({ year, month: m }) => {
       const d = new Date(year, m + delta, 1);
       return { year: d.getFullYear(), month: d.getMonth() };
     });
+
+  const goToMonth = (date: string) => {
+    const d = parseDate(date);
+    setMonth({ year: d.getFullYear(), month: d.getMonth() });
+  };
 
   const openDay = (date: string) => {
     const d = parseDate(date);
@@ -92,12 +117,11 @@ export function DashboardCalendar() {
             </div>
           </div>
           <div className="row">
-            <Tag tone="klein" dot style={{ fontSize: 11 }}>
-              On-going ({ongoing})
-            </Tag>
-            <Tag tone="amber" dot style={{ fontSize: 11 }}>
-              To-do ({tasks.length - ongoing})
-            </Tag>
+            {counts.map(({ status, count }) => (
+              <Tag key={status} tone={TASK_STATUS_TONE[status]} dot style={{ fontSize: 11 }}>
+                {TASK_STATUS_LABEL[status]} ({count})
+              </Tag>
+            ))}
             {isAll && (
               <Tag tone="purple" style={{ fontSize: 11 }}>
                 Unified: {projects.map((p) => p.name).join(' + ')}
@@ -165,12 +189,10 @@ export function DashboardCalendar() {
                     key={task.id}
                     className={cn(
                       'cal-ev',
-                      isAll && isAltProject(task.projectId)
-                        ? 'alt-project'
-                        : task.status === 'on-going'
-                          ? 'ongoing'
-                          : 'todo',
+                      STATUS_CHIP[task.status],
+                      isAll && isAltProject(task.projectId) && 'alt-project',
                     )}
+                    title={`${TASK_STATUS_LABEL[task.status]} · due ${formatShort(dayKey(task.dueDate))}`}
                   >
                     <span className="cal-ev-dot" />
                     <span>
@@ -187,6 +209,19 @@ export function DashboardCalendar() {
           );
         })}
       </div>
+
+      {!isLoading && monthTasks.length === 0 && (
+        <div className="cal-empty" role="status">
+          <span>
+            Nothing due in {monthName(month.month)} {month.year}.
+          </span>
+          {nextDue && (
+            <Button onClick={() => goToMonth(nextDue)}>
+              Go to {monthName(parseDate(nextDue).getMonth())} ({formatShort(nextDue)})
+            </Button>
+          )}
+        </div>
+      )}
 
       {selected && (
         <CalendarDayModal

@@ -3,9 +3,14 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useSessionStore } from '@/stores/sessionStore';
 import {
   acceptBoardTask,
+  addTaskResource,
   createTask,
+  deleteBoardTask,
   getBoardTask,
+  listTaskResources,
   listTasks,
+  removeTaskResource,
+  updateTaskMetadata,
   updateTaskStatus,
 } from './tasks';
 
@@ -283,6 +288,60 @@ describe('task board API', () => {
           'Content-Type': 'multipart/form-data',
         }),
       }),
+    );
+  });
+
+  it('patches only the metadata fields and names the caller', async () => {
+    const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: { ...source, sprint_id: 9 } });
+    const result = await updateTaskMetadata(7, { sprint_id: 9, purpose_id: null }, 4);
+    expect(result.sprint_id).toBe(9);
+    expect(patch).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/tasks\/7$/),
+      { sprint_id: 9, purpose_id: null },
+      expect.objectContaining({ params: { user_id: 4 } }),
+    );
+  });
+
+  it('reads links with the id each one needs to be removed', async () => {
+    const rows = [{ id: 20, task_id: 7, link: 'https://example.com/spec' }];
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: rows });
+    expect(await listTaskResources(7, 4)).toEqual(rows);
+    expect(get).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/tasks\/7\/resources$/),
+      expect.objectContaining({ params: { user_id: 4 } }),
+    );
+  });
+
+  it('adds and removes one link at a time', async () => {
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({
+      data: { id: 20, task_id: 7, link: 'https://example.com/spec' },
+    });
+    await addTaskResource(7, 'https://example.com/spec', 4);
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/tasks\/7\/resources$/),
+      { link: 'https://example.com/spec' },
+      expect.objectContaining({ params: { user_id: 4 } }),
+    );
+
+    const del = vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204, data: null });
+    await removeTaskResource(7, 20, 4);
+    expect(del).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/tasks\/7\/resources\/20$/),
+      expect.objectContaining({ params: { user_id: 4 } }),
+    );
+  });
+
+  it('deletes a pending official task through the project route and a personal one by id', async () => {
+    const del = vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204, data: null });
+    await deleteBoardTask({ id: 7, projectId: 3, isPersonal: false }, 4);
+    expect(del).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/api\/4\/projects\/3\/tasks\/7$/),
+      expect.anything(),
+    );
+    await deleteBoardTask({ id: 7, projectId: 3, isPersonal: true }, 4);
+    expect(del).toHaveBeenLastCalledWith(
+      expect.stringMatching(/\/api\/personal-tasks\/7$/),
+      expect.objectContaining({ params: { user_id: 4 } }),
     );
   });
 });

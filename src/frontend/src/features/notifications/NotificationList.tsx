@@ -23,13 +23,13 @@ export function NotificationList() {
     { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
     ...(managesAny
       ? [
-          {
-            value: 'feedback' as const,
-            label: 'Feedback',
-            icon: 'chat' as IconName,
-            count: count('feedback'),
-          },
-        ]
+        {
+          value: 'feedback' as const,
+          label: 'Feedback',
+          icon: 'chat' as IconName,
+          count: count('feedback'),
+        },
+      ]
       : []),
   ];
 
@@ -85,15 +85,19 @@ const TASK_EVENT: Record<
   assigned: { icon: 'fileText', tone: 'is-task', text: 'assigned you a task' },
   resent: { icon: 'refresh', tone: 'is-resent', text: 'updated your task after your feedback' },
   feedback_rejected: { icon: 'close', tone: 'is-rejected', text: 'kept your task as it was' },
-  feedback_replied: { icon: 'chat', tone: 'is-feedback', text: 'replied to your feedback' },
-  submitted_for_review: { icon: 'fileText', tone: 'is-task', text: 'submitted a task for review' },
-  task_updated: { icon: 'refresh', tone: 'is-task', text: 'updated the task' },
+  feedback: { icon: 'chat', tone: 'is-feedback', text: 'replied to your feedback' },
+  submitted_for_review: { icon: 'review', tone: 'is-task', text: 'submitted a task for review' },
+  task_updated: { icon: 'update', tone: 'is-task', text: 'updated the task' },
+  'rework-requested': { icon: 'refresh', tone: 'is-task', text: 'requested rework on the task' },
   completed: { icon: 'check', tone: 'is-task', text: 'completed the task' },
   reminder: { icon: 'alert', tone: 'is-reminder', text: 'is waiting for your check-in' },
   reminder_resent: {
     icon: 'alertTriangle',
     tone: 'is-reminder-resent',
     text: 'sent the check-in reminder again',
+  },
+  reply: {
+    icon: 'reply', tone: 'is-feedback', text: 'replied to your feedback'
   },
 };
 
@@ -134,10 +138,7 @@ function InboxCard({ item }: { item: InboxEntry }) {
   const open = () => {
     if (item.unread) markRead.mutate();
     if (isReminder(item)) {
-      openModal({
-        id: 'checkIn',
-        ...(item.kind === 'task' && item.reminderId ? { reminderId: item.reminderId } : {}),
-      });
+      openModal({ id: 'checkIn', taskId: item.taskId });
       return;
     }
     navigate(
@@ -153,15 +154,6 @@ function InboxCard({ item }: { item: InboxEntry }) {
         </span>
         <span className="inbox-main">
           <span className="inbox-headline">
-            <Avatar member={person} />
-            <span>
-              <strong>
-                {isReminder(item) ? 'UniFlow' : isSelf ? 'You' : (person?.name ?? 'Someone')}
-              </strong>{' '}
-              {isSelf && item.kind === 'task' && item.event === 'assigned'
-                ? 'assigned yourself a task'
-                : look.text}
-            </span>
             {isFeedback && item.reason && <Tag tone="amber">{REASON_LABEL[item.reason]}</Tag>}
           </span>
           <span className="inbox-task">{item.taskTitle}</span>

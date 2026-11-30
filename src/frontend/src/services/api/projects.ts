@@ -1,4 +1,5 @@
 import { db } from '@/services/mock';
+import { avatarColorFor, initialsFor } from '@/utils/account';
 import type {
   CrawlRequest,
   CrawlResult,
@@ -44,14 +45,12 @@ export async function listMembers(user_id: number, project_id: number): Promise<
     user_id: number; username: string; fullname: string | null;
   }) => {
     const name = member.fullname || member.username;
-    const initials = name.trim().split(/\s+/).slice(0, 2).map((word) => word[0]).join('').toUpperCase();
-    const colors = ['#183153', '#4361ee', '#7c3aed', '#077c71', '#9b4a0b'];
     return {
       id: member.user_id,
       name: member.username,
       fullName: name,
-      initials: initials || '?',
-      avatarColor: colors[member.user_id % colors.length],
+      initials: initialsFor(name),
+      avatarColor: avatarColorFor(member.username),
     };
   });
   return refined_members;
@@ -210,6 +209,17 @@ export async function clearTempTelegramGroups(chat_id: string): Promise<any> {
     return response.data;
   } catch (error) {
     console.error('clearTempTelegramGroups error:', error);
+    return undefined;
+  }
+}
+
+export async function checkProjectExistence(user_id: number, server_id: string): Promise<any> {
+  try {
+    const response = await axios.get(`${API_URL}/${user_id}/projects/check-existence`, { params: { server_id: server_id } });
+    console.log('checkProjectExistence response:', response.data);
+    return response.data.exists;
+  } catch (error) {
+    console.error('checkProjectExistence error:', error);
     return undefined;
   }
 }

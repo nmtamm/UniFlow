@@ -1,23 +1,32 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Icon, Segmented, Tag } from '@/components/ui';
+import { Button, Icon, Segmented, Select, Tag } from '@/components/ui';
 import { Topbar } from '@/components/layout';
+import { sprintManagementEnabled } from '@/services/api/tasks';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
 import type { Task, TaskStatus } from '@/types';
-import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
+import { TASK_STATUS_LABEL, TASK_STATUSES, type TaskSpotlightSource } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
 import {
+  canDeleteTask,
+  canMoveTask,
   canRequestRework,
   DEFAULT_FILTERS,
   filterBoardTasks,
   groupTasks,
   type GroupBy,
 } from './logic';
+import { NewSprintModal } from './SprintSetupModals';
 import { TaskManageModal } from './TaskManageModal';
-import { useBoard, useBoardMoves } from './useBoard';
+import { useBoard, useBoardMoves, useDeleteBoardTask, type MoveTask } from './useBoard';
 import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
+import { NewTaskModal } from './NewTaskModal';
 import { TaskDetailModal } from './TaskDetailModal';
-import { ReworkModal } from './ReworkModal';
+import { StatusConfirmModal, type ConfirmableStatus } from './StatusConfirmModal';
+import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
+import { useTaskSpotlight } from './useTaskSpotlight';
+import './taskSpotlight.css';
+import './taskFocus.css';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
@@ -25,22 +34,93 @@ const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'purpose', label: 'Purpose' },
 ];
 
+/** Why these cards are marked, said from where the person just came. */
+const SPOTLIGHT_SOURCE_NOTE: Record<TaskSpotlightSource, string> = {
+  reminders: 'from your reminders',
+  calendar: 'you opened from the calendar',
+};
+
 type AssigneeSelection = number | 'PROJECT';
 
 export function TaskBoardView() {
   const { member, scope, isAll, boardProjects, tasks, viewer, isLoading, hasError, retry } =
     useBoard();
   const { move, optimistic } = useBoardMoves(viewer, tasks);
+  const deleteTaskMutation = useDeleteBoardTask(member.id);
   const [reworkTarget, setReworkTarget] = useState<Task>();
+  const [showNewSprint, setShowNewSprint] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<Task>();
+  const [pendingMove, setPendingMove] = useState<{
+    task: Task;
+    target: ConfirmableStatus;
+  }>();
   const reworkTask =
     reworkTarget &&
     (tasks.find(
       ({ id, projectId }) => id === reworkTarget.id && projectId === reworkTarget.projectId,
     ) ??
       reworkTarget);
+  const deleteTask =
+    deleteTarget &&
+    (tasks.find(
+      ({ id, projectId }) => id === deleteTarget.id && projectId === deleteTarget.projectId,
+    ) ??
+      deleteTarget);
+  const deleteTaskProject =
+    deleteTask && boardProjects.find(({ project }) => project.id === deleteTask.projectId);
+  const pendingMoveTask =
+    pendingMove &&
+    (tasks.find(
+      ({ id, projectId }) =>
+        id === pendingMove.task.id && projectId === pendingMove.task.projectId,
+    ) ??
+      pendingMove.task);
+  const pendingMoveProject =
+    pendingMoveTask &&
+    boardProjects.find(({ project }) => project.id === pendingMoveTask.projectId);
+  const requestMove: MoveTask = async (task, status, options) => {
+    if (
+      (status === 'to-do' || status === 'on-going' || status === 'in-review') &&
+      !optimistic[task.id] &&
+      canMoveTask(task, status, viewer, tasks)
+    ) {
+      setPendingMove({ task, target: status });
+      return;
+    }
+    await move(task, status, options);
+  };
+  const confirmPendingMove = async () => {
+    if (!pendingMove || !pendingMoveTask) return;
+    const { target } = pendingMove;
+    setPendingMove(undefined);
+    await move(pendingMoveTask, target);
+  };
   const openRework = (task: Task) => {
     if (!reworkTarget && !optimistic[task.id] && canRequestRework(task, viewer, tasks)) {
       setReworkTarget(task);
+    }
+  };
+  const requestDelete = (task: Task) => {
+    if (
+      !deleteTarget &&
+      !deleteTaskMutation.isPending &&
+      !optimistic[task.id] &&
+      canDeleteTask(task, viewer)
+    ) {
+      setDeleteTarget(task);
+    }
+  };
+  const confirmDelete = async () => {
+    if (!deleteTask) return;
+    const target = deleteTask;
+    try {
+      await deleteTaskMutation.mutateAsync(target);
+      setDeleteTarget(undefined);
+      if (taskId === target.id && (!projectId || projectId === target.projectId)) {
+        updateTaskParams();
+      }
+    } catch {
+      // Error toast handled by useDeleteBoardTask
     }
   };
   const managedProjects = boardProjects.filter(({ role }) => role === 'manager');
@@ -89,7 +169,10 @@ export function TaskBoardView() {
       ? savedFilters.sprint
       : 'ALL';
   const filters = { ...savedFilters, assigneeId: assigneeFilter, sprint: sprintFilter };
+  // Choosing one status opens it on its own instead of leaving four empty columns beside it.
+  const focus = filters.status === 'ALL' ? undefined : filters.status;
 
+  const spotlight = useTaskSpotlight(!isLoading);
   const [searchParams, setSearchParams] = useSearchParams();
   const taskId = Number(searchParams.get('taskId'));
   const projectId = Number(searchParams.get('projectId'));
@@ -121,6 +204,21 @@ export function TaskBoardView() {
     ({ project }) => project.id === selectedTask?.projectId,
   );
   const visible = filterBoardTasks(displayTasks, viewer, filters);
+  const visibleIds = new Set(visible.map((task) => task.id));
+  const spotlightFound = spotlight ? accessible.filter((task) => spotlight.ids.has(task.id)) : [];
+  const spotlightHidden = spotlightFound.filter((task) => !visibleIds.has(task.id)).length;
+  const spotlightNote = !spotlight
+    ? null
+    : spotlightFound.length === 0
+      ? 'Those tasks are not in this project view.'
+      : `Marked ${
+          spotlightFound.length === 1 ? 'the task' : `the ${spotlightFound.length} tasks`
+        } ${SPOTLIGHT_SOURCE_NOTE[spotlight.source]}.`;
+  // The mark is useless on a card a filter is hiding, so offer the one move that shows them all.
+  const showSpotlitTasks = () => {
+    setFilters((f) => ({ ...f, status: 'ALL', sprint: 'ALL' }));
+    setAssigneeSelection({ context: selectionContext, value: 'PROJECT' });
+  };
   const purposes = [
     ...new Set(
       boardProjects.flatMap(({ purposes }) => purposes.map((purpose) => purpose.description)),
@@ -131,10 +229,13 @@ export function TaskBoardView() {
     allTasks: tasks,
     viewer,
     projects: boardProjects,
-    move,
+    move: requestMove,
     onOpen: updateTaskParams,
     onRework: openRework,
+    onDelete: requestDelete,
     optimistic,
+    spotlight: spotlight?.ids,
+    focus,
   };
   const sprintText = sprintOptions.length
     ? `${sprintOptions.length} ${sprintOptions.length === 1 ? 'sprint' : 'sprints'} scheduled`
@@ -143,7 +244,7 @@ export function TaskBoardView() {
       : 'Managed by PM';
 
   return (
-    <div className="page" inert={Boolean(reworkTask)}>
+    <div className="page" inert={Boolean(reworkTask || pendingMoveTask || deleteTask)}>
       <div className="sticky top-0 z-20 shrink-0">
         <Topbar
           title="Task board"
@@ -178,59 +279,67 @@ export function TaskBoardView() {
         >
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
-            <select
-              aria-label="Filter by member"
-              value={assigneeFilter}
+            <Select
+              size="sm"
+              ariaLabel="Filter by member"
+              value={String(assigneeFilter)}
               disabled={isLoading}
-              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink focus:border-primary disabled:text-muted disabled:bg-clay-surface shadow-card-sm"
-              onChange={(e) =>
+              onValueChange={(value) =>
                 setAssigneeSelection({
                   context: selectionContext,
-                  value: e.target.value === 'PROJECT' ? 'PROJECT' : Number(e.target.value),
+                  value: value === 'PROJECT' ? 'PROJECT' : Number(value),
                 })
               }
-            >
-              <option value="PROJECT">All project members</option>
-              {[...members.values()].map((person) => (
-                <option key={person.id} value={person.id}>
-                  {person.id === member.id
-                    ? `${member.name} (you)`
-                    : person.fullName || person.name}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter by status"
+              options={[
+                { value: 'PROJECT', label: 'All project members' },
+                ...[...members.values()].map((person) => ({
+                  value: String(person.id),
+                  label:
+                    person.id === member.id
+                      ? `${member.name} (you)`
+                      : person.fullName || person.name,
+                })),
+              ]}
+            />
+            <Select
+              size="sm"
+              ariaLabel="Filter by status"
               value={filters.status}
-              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
-              onChange={(e) =>
-                setFilters((f) => ({ ...f, status: e.target.value as TaskStatus | 'ALL' }))
+              onValueChange={(value) =>
+                setFilters((f) => ({ ...f, status: value as TaskStatus | 'ALL' }))
               }
-            >
-              <option value="ALL">All statuses</option>
-              {TASK_STATUSES.map((s) => (
-                <option key={s} value={s}>
-                  {TASK_STATUS_LABEL[s]}
-                </option>
-              ))}
-            </select>
-            <select
-              aria-label="Filter by sprint"
+              options={[
+                { value: 'ALL', label: 'All statuses' },
+                ...TASK_STATUSES.map((s) => ({
+                  value: s,
+                  label: TASK_STATUS_LABEL[s],
+                })),
+              ]}
+            />
+            <Select
+              size="sm"
+              ariaLabel="Filter by sprint"
               value={filters.sprint}
-              className="px-2.5 py-1 text-xs bg-clay-card border border-border rounded-md text-ink outline-none focus:border-primary shadow-card-sm"
-              onChange={(e) => setFilters((f) => ({ ...f, sprint: e.target.value }))}
-            >
-              <option value="ALL">All sprints</option>
-              {sprintOptions.map(([id, name]) => (
-                <option key={id} value={id}>
-                  {name}
-                  {sprintOptions.some(([otherId, label]) => otherId !== id && label === name)
-                    ? ` · ${sprintProjects.get(id) ?? id}`
-                    : ''}
-                </option>
-              ))}
-              <option value="NONE">Unsprinted</option>
-            </select>
+              onValueChange={(value) => setFilters((f) => ({ ...f, sprint: value }))}
+              options={[
+                { value: 'ALL', label: 'All sprints' },
+                ...sprintOptions.map(([id, name]) => ({
+                  value: String(id),
+                  label: sprintOptions.some(([otherId, label]) => otherId !== id && label === name)
+                    ? `${name} · ${sprintProjects.get(id) ?? id}`
+                    : name,
+                })),
+                { value: 'NONE', label: 'Unsprinted' },
+              ]}
+              footerAction={
+                isManager
+                  ? {
+                    label: 'New sprint',
+                    onSelect: () => setShowNewSprint(true),
+                  }
+                  : undefined
+              }
+            />
 
             {/* Integrated sprint status indicator */}
             <div
@@ -249,8 +358,8 @@ export function TaskBoardView() {
               tabIndex={0}
               title={
                 isManager
-                  ? 'Drag cards one column forward. Approve a task to move it from In review to Done, or request rework.'
-                  : 'Accept pending tasks to move them to To do. Drag your tasks one column forward up to In review.'
+                  ? 'Drag cards one column forward. Approve a task to move it from In Review to Done, or request rework.'
+                  : 'Accept pending tasks to move them to To Do. Drag your tasks one column forward up to In Review.'
               }
             >
               <Icon name="info" size={13} className="text-muted" />
@@ -289,6 +398,34 @@ export function TaskBoardView() {
             {accessible.length ? 'No tasks match these filters.' : 'No tasks in this view yet.'}
           </p>
         )}
+        {spotlight && (
+          <div
+            role="status"
+            className="mb-3 inline-flex flex-wrap items-center gap-2 rounded-md border border-[color:var(--spotlight-border)] bg-[color:var(--spotlight-wash)] px-2.5 py-1 text-[11px] font-semibold text-[color:var(--spotlight-ink)]"
+          >
+            <Icon name="eye" size={12} className="text-[color:var(--spotlight-ink)]" />
+            <span>{spotlightNote}</span>
+            {spotlightHidden > 0 && (
+              <>
+                <span className="font-medium text-ink-secondary">
+                  {spotlightHidden === 1
+                    ? '1 is hidden by your filters.'
+                    : `${spotlightHidden} are hidden by your filters.`}
+                </span>
+                <Button size="xs" onClick={showSpotlitTasks}>
+                  Show these tasks
+                </Button>
+              </>
+            )}
+          </div>
+        )}
+        {focus && !isLoading && (
+          <div className="mb-2 flex justify-end">
+            <Button size="xs" onClick={() => setFilters((f) => ({ ...f, status: 'ALL' }))}>
+              Show all columns
+            </Button>
+          </div>
+        )}
         {!isLoading &&
           (groupBy === 'none' ? (
             <KanbanColumns tasks={visible} {...boardProps} />
@@ -318,14 +455,16 @@ export function TaskBoardView() {
       </div>
 
       {taskId > 0 &&
-      (selectedTask?.status === 'pending-accept' ||
-        feedbackId ||
-        (!selectedTask && projectId > 0 && !isLoading)) ? (
+        (selectedTask?.status === 'pending-accept' ||
+          feedbackId ||
+          (!selectedTask && projectId > 0 && !isLoading)) ? (
         <TaskManageModal
           taskId={taskId}
           projectId={selectedTask?.projectId ?? projectId}
           boardTask={selectedTask}
           focusFeedbackId={feedbackId}
+          open={!deleteTask}
+          onDelete={requestDelete}
           onClose={() => updateTaskParams()}
         />
       ) : (
@@ -336,20 +475,62 @@ export function TaskBoardView() {
             allTasks={tasks}
             project={selectedProject}
             viewer={viewer}
-            move={move}
+            move={requestMove}
             busy={Boolean(optimistic[selectedDisplayTask.id])}
-            open={!reworkTask}
+            open={!reworkTask && !pendingMoveTask && !deleteTask}
             onRework={openRework}
+            onDelete={requestDelete}
             onClose={() => updateTaskParams()}
           />
         )
       )}
+      {deleteTask && (
+        <DeleteTaskConfirmModal
+          task={deleteTask}
+          projectName={deleteTaskProject?.project.name}
+          busy={deleteTaskMutation.isPending}
+          onConfirm={confirmDelete}
+          onClose={() => {
+            if (!deleteTaskMutation.isPending) setDeleteTarget(undefined);
+          }}
+        />
+      )}
+      {pendingMove && pendingMoveTask && (
+        <StatusConfirmModal
+          task={pendingMoveTask}
+          targetStatus={pendingMove.target}
+          projectName={pendingMoveProject?.project.name}
+          busy={Boolean(optimistic[pendingMoveTask.id])}
+          onConfirm={confirmPendingMove}
+          onClose={() => setPendingMove(undefined)}
+        />
+      )}
       {reworkTask && (
-        <ReworkModal
-          task={reworkTask}
+        <NewTaskModal
+          projects={boardProjects}
+          isAll={isAll}
+          isManager={isManager}
+          personalEnabled={false}
+          member={member}
           tasks={tasks}
-          viewer={viewer}
-          onClose={() => setReworkTarget(undefined)}
+          reworkFrom={reworkTask}
+          onClose={() => {
+            setReworkTarget(undefined);
+            updateTaskParams();
+          }}
+        />
+      )}
+      {showNewSprint && isManager && managedProjects.length > 0 && (
+        <NewSprintModal
+          project={managedProjects[0].project}
+          projects={managedProjects.map(({ project }) => project)}
+          memberId={member.id}
+          enabled={sprintManagementEnabled()}
+          onClose={() => setShowNewSprint(false)}
+          onCreated={(id) => {
+            setFilters((f) => ({ ...f, sprint: String(id) }));
+            setShowNewSprint(false);
+          }}
         />
       )}
       {!isLoading && taskId > 0 && !projectId && !selectedTask && (

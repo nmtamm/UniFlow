@@ -15,6 +15,7 @@ export interface TaskResponse {
   purpose_id: number | null;
   parent_task_id?: number | null;
   attachments: string[];
+  review?: string | null;
 }
 
 export type CreatedTaskReceipt = Pick<
@@ -30,6 +31,7 @@ export interface CreateTaskInput {
   assigneeId: number;
   dueDate: string;
   personal?: boolean;
+  isRework?: boolean;
   parentId?: number | null;
   sprintId?: number | null;
   purposeId?: number | null;
@@ -64,6 +66,15 @@ export interface PurposeProposal extends PurposeProposalDraft {
 export interface ProjectTaskScope {
   userId: number;
   projectId: number;
+}
+
+/**
+ * The fields PATCH /api/tasks/{id} accepts for an existing task. The backend schema sets
+ * extra="forbid", so resources and status must go through their own routes.
+ */
+export interface UpdateTaskMetadataInput {
+  sprint_id?: number | null;
+  purpose_id?: number | null;
 }
 
 export interface TaskResource {

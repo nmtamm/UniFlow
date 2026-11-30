@@ -27,6 +27,7 @@ class ManualTaskCreate(BaseModel):
     due_date: AwareDatetime
     user_id: DatabaseId
     personal: bool = False
+    is_rework: bool = False
     parent_task_id: Optional[DatabaseId] = None
     sprint_id: Optional[DatabaseId] = None
     purpose_id: Optional[DatabaseId] = None

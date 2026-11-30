@@ -80,3 +80,31 @@ export interface SummaryFailure {
     /** Seconds from the `Retry-After` header; only ever set for `throttled`. */
     retryAfterSeconds?: number;
 }
+
+/** Checkpoint entry in the project's historical timeline. */
+export interface SummaryCheckpointItem {
+    id: number;
+    projectId: number;
+    checkpoint: string;
+    summary: string;
+    isLatest?: boolean;
+}
+
+export type JobStatus = 'idle' | 'processing' | 'completed' | 'failed';
+
+export interface SummaryStatus {
+    projectId: number;
+    status: JobStatus;
+    reason: string | null;
+    latestCheckpointId: number | null;
+    message: string | null;
+    updatedAt: string | null;
+}
+
+export interface SummaryProjectSettings {
+    projectId: number;
+    autoSummaryEnabled: boolean;
+    minTimeMinutes: number;
+    minMessages: number;
+}
+

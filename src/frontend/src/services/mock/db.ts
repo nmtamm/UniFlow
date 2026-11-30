@@ -9,9 +9,7 @@ import type {
   Member,
   Project,
   ProjectId,
-  ReportSnapshot,
   Role,
-  SalaryProfile,
   SummarySettings,
   Task,
   TaskFeedback,
@@ -43,8 +41,6 @@ export interface MockDb {
   pendingCheckIns: CheckInRecord[];
   checkInLog: Array<{ taskId: string; memberId: string; response: string }>;
   crawlParticipants: Array<{ memberId: string; note: string }>;
-  reportSnapshots: ReportSnapshot[];
-  salaryProfiles: SalaryProfile[];
   sprint: { initialized: boolean; nextNumber: number };
   sequence: number;
   /**
@@ -73,8 +69,6 @@ function createDb(): MockDb {
     pendingCheckIns: seed.pendingCheckIns,
     checkInLog: [],
     crawlParticipants: seed.crawlParticipants,
-    reportSnapshots: seed.reportSnapshots,
-    salaryProfiles: seed.salaryProfiles,
     sprint: { initialized: false, nextNumber: 3 },
     sequence: 300,
     passwords: Object.fromEntries(seed.members.map((m) => [m.id, seed.DEMO_PASSWORD])),

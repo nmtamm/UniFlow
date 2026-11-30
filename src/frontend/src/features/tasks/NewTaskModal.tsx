@@ -1,12 +1,15 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
+import axios from 'axios';
 import { Modal } from '@/components/modals';
-import { Button, Icon } from '@/components/ui';
+import { Button, Icon, Select, Tag } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
-import { api } from '@/services/api';
+import { useModalsStore } from '@/stores/modalsStore';
 import { deadlineWithOffset } from '@/services/api/inbox';
-import { isTaskConflict } from '@/services/api/tasks';
+import { isTaskConflict, sprintManagementEnabled } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
-import { today } from '@/utils/date';
+import { formatLong, today } from '@/utils/date';
+import { formatResourceLabel, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { NewPurposeModal, NewSprintModal } from './SprintSetupModals';
 import { useBoardRefresh, useCreateTask, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
 import './taskCreation.css';
@@ -32,9 +35,10 @@ export function NewTaskModal({
   projects,
   isAll,
   isManager,
-  personalEnabled,
+  personalEnabled: _personalEnabled,
   member,
   tasks,
+  reworkFrom,
   onClose,
 }: {
   projects: BoardProject[];
@@ -43,33 +47,52 @@ export function NewTaskModal({
   personalEnabled: boolean;
   member: Member;
   tasks: Task[];
+  reworkFrom?: Task;
   onClose: () => void;
 }) {
   const formId = useId();
+  const isReworkMode = Boolean(reworkFrom);
   // Manager defaults to unchecked (Official), Non-manager always checked (Personal) and cannot uncheck
-  const [personal, setPersonal] = useState(!isManager);
+  const [personal, setPersonal] = useState(isReworkMode ? false : !isManager);
 
   // Managed projects preferred if manager, otherwise all member projects
   const managed = projects.filter(({ role }) => role === 'manager');
   const availableProjects = isManager && managed.length > 0 ? managed : projects;
-  const [projectId, setProjectId] = useState(availableProjects[0]?.project.id ?? projects[0]?.project.id ?? 0);
+  const initialProjectId =
+    reworkFrom?.projectId ?? availableProjects[0]?.project.id ?? projects[0]?.project.id ?? 0;
+  const [projectId, setProjectId] = useState(initialProjectId);
   const target = projects.find(({ project }) => project.id === projectId) ?? projects[0];
 
-  const [assigneeId, setAssigneeId] = useState(defaultAssignee(target?.members ?? [], member.id));
-  const [purposeId, setPurposeId] = useState(target?.purposes[0]?.id ?? 0);
-  const [sprintId, setSprintId] = useState(0);
-  const [parentId, setParentId] = useState(0);
-  const [dueDate, setDueDate] = useState(today);
+  const [assigneeId, setAssigneeId] = useState(
+    reworkFrom?.assigneeId ?? defaultAssignee(target?.members ?? [], member.id),
+  );
+  const [purposeId, setPurposeId] = useState(
+    reworkFrom?.purpose_id ?? target?.purposes[0]?.id ?? 0,
+  );
+  const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? 0);
+  const [parentId, setParentId] = useState(reworkFrom?.id ?? 0);
+  const [dueDate, setDueDate] = useState(() => {
+    if (reworkFrom?.dueDate) {
+      const parentDate = reworkFrom.dueDate.slice(0, 10);
+      return parentDate >= today() ? parentDate : today();
+    }
+    return today();
+  });
   const [resources, setResources] = useState<string[]>([]);
   const [link, setLink] = useState('');
   const [invalidLink, setInvalidLink] = useState('');
   const [resourceType, setResourceType] = useState<'link' | 'file'>('link');
   const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
+  const [setupModal, setSetupModal] = useState<'purpose' | 'sprint' | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
+  const isTargetManager = target?.role === 'manager';
+  const canCreateSetup = sprintManagementEnabled();
 
-  // Shared title and description across Personal / Official modes
-  const [title, setTitle] = useState('');
+  // Shared title and description across Personal / Official / Rework modes
+  const [title, setTitle] = useState(
+    reworkFrom ? `Rework task from task ${reworkFrom.title}` : '',
+  );
   const [description, setDescription] = useState('');
 
   const createTaskMutation = useCreateTask();
@@ -84,16 +107,21 @@ export function NewTaskModal({
     if (error) errorRef.current?.scrollIntoView?.({ block: 'nearest' });
   }, [error]);
 
+  const isDateInvalid = Boolean(dueDate && dueDate < today());
+
   const canSubmit = Boolean(
     title.trim() &&
+    (!isReworkMode || description.trim()) &&
     target &&
     dueDate &&
+    !isDateInvalid &&
     (personal
       ? true
       : target.members.some(({ id }) => id === assigneeId)),
   );
 
   const changeProject = (id: number) => {
+    if (isReworkMode) return;
     const next = projects.find(({ project }) => project.id === id);
     if (!next) return;
     setProjectId(id);
@@ -157,6 +185,7 @@ export function NewTaskModal({
           assigneeId: personal ? member.id : assigneeId,
           dueDate: taskDueDate,
           personal,
+          isRework: isReworkMode,
           purposeId: purposeId || null,
           sprintId: sprintId || null,
           parentId: parentId || null,
@@ -173,27 +202,48 @@ export function NewTaskModal({
           'success',
         );
 
+        if (isReworkMode && reworkFrom) {
+          useModalsStore.getState().clearReworkReview(reworkFrom.id);
+        }
         await refresh(projectId);
         onClose();
       } catch (err) {
         if (isTaskConflict(err)) await refresh(projectId);
+        const detail = axios.isAxiosError(err) ? String(err.response?.data?.detail ?? '') : '';
+        const msg = err instanceof Error ? err.message : '';
+        if (
+          detail.includes('CK_Task_DueDate') ||
+          detail.includes('due_date') ||
+          msg.includes('CK_Task_DueDate')
+        ) {
+          throw new Error('Due date has to be larger than assigned date.');
+        }
         throw err;
       }
     });
   };
 
   return (
-    <Modal
-      open
-      onClose={onClose}
-      closeDisabled={busy}
-      className="task-creation"
+    <>
+      <Modal
+        open
+        onClose={onClose}
+        closeDisabled={busy || setupModal !== null}
+        className="task-creation"
       icon="plus"
       maxWidth={680}
-      title="Create task"
+      title={isReworkMode ? 'Create a rework task' : 'Create task'}
       badge={
-        <span className={personal ? 'task-creation-badge personal' : 'task-creation-badge'}>
-          {personal ? 'Personal' : 'Official'}
+        <span
+          className={
+            isReworkMode
+              ? 'task-creation-badge rework'
+              : personal
+                ? 'task-creation-badge personal'
+                : 'task-creation-badge'
+          }
+        >
+          {isReworkMode ? 'Rework' : personal ? 'Personal' : 'Official'}
         </span>
       }
       footer={
@@ -203,13 +253,15 @@ export function NewTaskModal({
           </Button>
           <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
             <div className="task-personal-checkbox-wrapper">
-              <label className={`task-personal-checkbox-label ${!isManager ? 'disabled' : ''}`}>
+              <label
+                className={`task-personal-checkbox-label ${!isManager || isReworkMode ? 'disabled' : ''}`}
+              >
                 <input
                   type="checkbox"
-                  checked={personal}
-                  disabled={!isManager || busy}
+                  checked={isReworkMode ? false : personal}
+                  disabled={!isManager || isReworkMode || busy}
                   onChange={(e) => {
-                    if (isManager) {
+                    if (isManager && !isReworkMode) {
                       setPersonal(e.target.checked);
                     }
                   }}
@@ -254,10 +306,135 @@ export function NewTaskModal({
       }
     >
       <form id={formId} onSubmit={submit} aria-busy={busy}>
+        {reworkFrom && (() => {
+          const parentProject = projects.find(({ project }) => project.id === reworkFrom.projectId);
+          const parentAssignee = parentProject?.members.find((m) => m.id === reworkFrom.assigneeId);
+          return (
+            <section
+              aria-label="Parent task details"
+              style={{
+                marginBottom: 14,
+                padding: '12px 14px',
+                borderRadius: 12,
+                border: '1px solid var(--border)',
+                background: 'var(--clay-surface)',
+              }}
+            >
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  justifyContent: 'space-between',
+                  gap: 8,
+                  marginBottom: 6,
+                  flexWrap: 'wrap',
+                }}
+              >
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <span className="font-mono text-[11px] font-bold text-muted">
+                    Parent #{reworkFrom.id}
+                  </span>
+                  <Tag tone={TASK_STATUS_TONE[reworkFrom.status]}>
+                    {TASK_STATUS_LABEL[reworkFrom.status]}
+                  </Tag>
+                  {reworkFrom.sprint && <Tag tone="ghost">{reworkFrom.sprint}</Tag>}
+                </div>
+                {reworkFrom.dueDate && (
+                  <span className="text-[11.5px] font-mono text-muted">
+                    Due: {formatLong(reworkFrom.dueDate)}
+                  </span>
+                )}
+              </div>
+              <div className="text-[13.5px] font-bold text-ink" style={{ marginBottom: 4 }}>
+                {reworkFrom.title}
+              </div>
+              {reworkFrom.description && (
+                <p
+                  className="m-0 text-[12px] text-ink-secondary"
+                  style={{ lineHeight: 1.45, marginBottom: 8 }}
+                >
+                  {reworkFrom.description}
+                </p>
+              )}
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 14,
+                  flexWrap: 'wrap',
+                  fontSize: 12,
+                  color: 'var(--muted)',
+                }}
+              >
+                <span>
+                  Project:{' '}
+                  <strong className="text-ink">
+                    {parentProject?.project.name ?? reworkFrom.projectId}
+                  </strong>
+                </span>
+                <span>
+                  Assignee:{' '}
+                  <strong className="text-ink">{parentAssignee?.name ?? 'Unassigned'}</strong>
+                </span>
+                <span>
+                  Purpose: <strong className="text-ink">{reworkFrom.purpose ?? 'No purpose'}</strong>
+                </span>
+              </div>
+              {reworkFrom.resources && reworkFrom.resources.length > 0 && (
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 6,
+                    flexWrap: 'wrap',
+                    marginTop: 8,
+                    paddingTop: 8,
+                    borderTop: '1px solid var(--border)',
+                  }}
+                >
+                  <span className="text-[11px] font-semibold text-muted">Attachments:</span>
+                  {reworkFrom.resources.map((res, idx) => {
+                    const parsed = formatResourceLabel(res);
+                    let label = parsed.label;
+                    if (!parsed.isFile) {
+                      try {
+                        const u = new URL(res);
+                        label =
+                          u.hostname +
+                          (u.pathname !== '/' && u.pathname.length < 24 ? u.pathname : '');
+                      } catch {
+                        label = res.length > 28 ? `${res.slice(0, 25)}...` : res;
+                      }
+                    }
+                    return (
+                      <a
+                        key={idx}
+                        href={res}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        title={res}
+                        className="inline-flex items-center gap-1 font-mono text-[10.5px] text-primary hover:underline bg-clay-card px-2 py-0.5 rounded border border-border"
+                      >
+                        <Icon
+                          name={parsed.isFile ? 'paperclip' : 'externalLink'}
+                          size={10}
+                          className="shrink-0"
+                        />
+                        <span>{label}</span>
+                      </a>
+                    );
+                  })}
+                </div>
+              )}
+            </section>
+          );
+        })()}
         <fieldset disabled={busy} className="task-creation-fields">
           <div className="task-creation-section">
             <label>
-              <span className="field-label">Task title</span>
+              <span className="field-label">
+                Task title<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="text"
                 value={title}
@@ -270,11 +447,16 @@ export function NewTaskModal({
               />
             </label>
             <label>
-              <span className="field-label">Description</span>
+              <span className="field-label">
+                Description{isReworkMode && <span aria-hidden="true">*</span>}
+              </span>
               <textarea
                 value={description}
+                required={isReworkMode}
                 placeholder={
-                  'e.g. Determine the architecture patterns, draw logical view, C1, C2 diagrams, ...'
+                  isReworkMode
+                    ? 'Explain why this task needs to be reworked...'
+                    : 'e.g. Determine the architecture patterns, draw logical view, C1, C2 diagrams, ...'
                 }
                 rows={3}
                 onChange={(event) => setDescription(event.target.value)}
@@ -283,96 +465,153 @@ export function NewTaskModal({
           </div>
 
           <div className="task-creation-section task-creation-grid">
-            <label>
-              <span className="field-label">Target Project</span>
-              <select
-                value={target?.project.id ?? ''}
-                disabled={!isAll || projects.length === 0}
-                onChange={(event) => changeProject(Number(event.target.value))}
-              >
-                {projects.map(({ project }) => (
-                  <option key={project.id} value={project.id}>
-                    {project.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="field-label">Assignee</span>
+            <div>
+              <span id={`${formId}-project-label`} className="field-label">
+                Target Project<span aria-hidden="true">*</span>
+              </span>
+              <Select
+                id={`${formId}-project`}
+                ariaLabelledBy={`${formId}-project-label`}
+                value={target ? String(target.project.id) : ''}
+                disabled={isReworkMode || !isAll || projects.length === 0}
+                onValueChange={(value) => changeProject(Number(value))}
+                options={projects.map(({ project }) => ({
+                  value: String(project.id),
+                  label: project.name,
+                }))}
+              />
+            </div>
+            <div>
               {personal ? (
-                <input type="text" readOnly value={`${member.fullName || member.name} (You)`} />
+                <label>
+                  <span className="field-label">Assignee</span>
+                  <input
+                    id={`${formId}-assignee`}
+                    type="text"
+                    readOnly
+                    value={`${member.fullName || member.name} (You)`}
+                  />
+                </label>
               ) : (
-                <select
-                  value={assigneeId || ''}
-                  required
-                  onChange={(event) => setAssigneeId(Number(event.target.value))}
-                >
-                  <option value="">Choose a project member</option>
-                  {target?.members.map((person) => (
-                    <option key={person.id} value={person.id}>
-                      {person.fullName || person.name}
-                    </option>
-                  ))}
-                </select>
+                <>
+                  <span id={`${formId}-assignee-label`} className="field-label">
+                    Assignee<span aria-hidden="true">*</span>
+                  </span>
+                  <Select
+                    id={`${formId}-assignee`}
+                    ariaLabelledBy={`${formId}-assignee-label`}
+                    value={assigneeId ? String(assigneeId) : ''}
+                    placeholder="Choose a project member"
+                    required
+                    disabled={isReworkMode}
+                    onValueChange={(value) => {
+                      if (!isReworkMode) setAssigneeId(Number(value));
+                    }}
+                    options={(target?.members ?? []).map((person) => ({
+                      value: String(person.id),
+                      label: person.fullName || person.name,
+                    }))}
+                  />
+                </>
               )}
-            </label>
+            </div>
+            <div>
+              <span id={`${formId}-purpose-label`} className="field-label">
+                Purpose
+              </span>
+              <Select
+                id={`${formId}-purpose`}
+                ariaLabelledBy={`${formId}-purpose-label`}
+                value={String(purposeId)}
+                onValueChange={(value) => setPurposeId(Number(value))}
+                options={[
+                  { value: '0', label: 'No purpose' },
+                  ...(target?.purposes ?? []).map((purpose) => ({
+                    value: String(purpose.id),
+                    label: purpose.description,
+                  })),
+                ]}
+                footerAction={
+                  isTargetManager
+                    ? {
+                        label: 'New purpose',
+                        onSelect: () => setSetupModal('purpose'),
+                      }
+                    : undefined
+                }
+              />
+            </div>
             <label>
-              <span className="field-label">Purpose</span>
-              <select
-                value={purposeId}
-                onChange={(event) => setPurposeId(Number(event.target.value))}
-              >
-                <option value={0}>No purpose</option>
-                {target?.purposes.map((purpose) => (
-                  <option key={purpose.id} value={purpose.id}>
-                    {purpose.description}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="field-label">Deadline</span>
+              <span className="field-label">
+                Deadline<span aria-hidden="true">*</span>
+              </span>
               <input
                 type="date"
                 required={!personal}
                 min={today()}
                 value={dueDate}
                 onChange={(event) => setDueDate(event.target.value)}
+                aria-invalid={isDateInvalid ? true : undefined}
+                aria-describedby={isDateInvalid ? `${formId}-date-error` : undefined}
               />
+              {isDateInvalid && (
+                <p id={`${formId}-date-error`} className="form-error" role="alert" style={{ marginTop: 4, fontSize: '11.5px' }}>
+                  Due date has to be larger than assigned date.
+                </p>
+              )}
             </label>
           </div>
 
           <div className="task-creation-section task-creation-grid">
-            <label>
-              <span className="field-label">Sprint</span>
-              <select
-                value={sprintId}
-                onChange={(event) => setSprintId(Number(event.target.value))}
-              >
-                <option value={0}>Unsprinted</option>
-                {target?.sprints.map((sprint) => (
-                  <option key={sprint.id} value={sprint.id}>
-                    {sprint.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label>
-              <span className="field-label">Parent Task (if any)</span>
-              <select
-                value={parentId}
-                onChange={(event) => setParentId(Number(event.target.value))}
-              >
-                <option value={0}>None</option>
-                {tasks
-                  .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
-                  .map((task) => (
-                    <option key={task.id} value={task.id}>
-                      {task.title}
-                    </option>
-                  ))}
-              </select>
-            </label>
+            <div>
+              <span id={`${formId}-sprint-label`} className="field-label">
+                Sprint
+              </span>
+              <Select
+                id={`${formId}-sprint`}
+                ariaLabelledBy={`${formId}-sprint-label`}
+                value={String(sprintId)}
+                onValueChange={(value) => setSprintId(Number(value))}
+                options={[
+                  { value: '0', label: 'Unsprinted' },
+                  ...(target?.sprints ?? []).map((sprint) => ({
+                    value: String(sprint.id),
+                    label: sprint.name,
+                  })),
+                ]}
+                footerAction={
+                  isTargetManager
+                    ? {
+                        label: 'New sprint',
+                        onSelect: () => setSetupModal('sprint'),
+                      }
+                    : undefined
+                }
+              />
+            </div>
+            <div>
+              <span id={`${formId}-parent-label`} className="field-label">
+                Parent Task (if any)
+              </span>
+              <Select
+                id={`${formId}-parent`}
+                ariaLabelledBy={`${formId}-parent-label`}
+                value={String(parentId)}
+                disabled={isReworkMode}
+                onValueChange={(value) => {
+                  if (!isReworkMode) setParentId(Number(value));
+                }}
+                options={[
+                  { value: '0', label: 'None' },
+                  ...tasks
+                    .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
+                    .map((task) => ({
+                      value: String(task.id),
+                      label: task.title,
+                    })),
+                ]}
+              />
+            </div>
           </div>
 
           <div className="task-creation-section">
@@ -549,5 +788,32 @@ export function NewTaskModal({
         )}
       </form>
     </Modal>
+
+      {setupModal === 'purpose' && target && isTargetManager && (
+        <NewPurposeModal
+          project={target.project}
+          memberId={member.id}
+          enabled={canCreateSetup}
+          onClose={() => setSetupModal(null)}
+          onCreated={(id) => {
+            setPurposeId(id);
+            setSetupModal(null);
+          }}
+        />
+      )}
+
+      {setupModal === 'sprint' && target && isTargetManager && (
+        <NewSprintModal
+          project={target.project}
+          memberId={member.id}
+          enabled={canCreateSetup}
+          onClose={() => setSetupModal(null)}
+          onCreated={(id) => {
+            setSprintId(id);
+            setSetupModal(null);
+          }}
+        />
+      )}
+    </>
   );
 }

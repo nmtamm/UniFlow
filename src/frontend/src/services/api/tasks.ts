@@ -6,6 +6,7 @@ import { ApiError, apiRoot as API_URL, sessionConfig } from './client';
 import type {
   CreatedTaskReceipt,
   CreateTaskInput,
+  UpdateTaskMetadataInput,
   ProjectTaskScope,
   PurposeProposal,
   PurposeProposalDraft,
@@ -32,6 +33,7 @@ function toTask(task: TaskResponse): Task {
     parentId: task.parent_task_id ?? null,
     childId: null,
     resources: task.attachments ?? [],
+    review: task.review ?? null,
     sprint_id: task.sprint_id,
     purpose_id: task.purpose_id,
   };
@@ -42,15 +44,18 @@ export function taskBoardContractEnabled(): boolean {
   return import.meta.env.VITE_TASK_BOARD_API === 'contract';
 }
 
-export const taskReworkEnabled = () => import.meta.env.VITE_TASK_REWORK_API === 'true';
-export const personalTaskEnabled = () => import.meta.env.VITE_TASK_PERSONAL_API === 'true';
-export const sprintProposalEnabled = () => import.meta.env.VITE_TASK_SPRINT_API === 'true';
-export const sprintManagementEnabled = () =>
-  import.meta.env.VITE_TASK_SPRINT_MANAGEMENT_API === 'true';
-export const purposeAssignmentEnabled = () =>
-  import.meta.env.VITE_TASK_PURPOSE_ASSIGNMENT_API === 'true';
-export const purposeProposalEnabled = () =>
-  import.meta.env.VITE_TASK_PURPOSE_PROPOSAL_API === 'true';
+export const taskReworkEnabled = () => true;
+export const personalTaskEnabled = () => true;
+export const sprintProposalEnabled = () => true;
+export const sprintManagementEnabled = () => true;
+export const purposeAssignmentEnabled = () => true;
+export const purposeProposalEnabled = () => true;
+/** Editing an existing task's sprint, purpose and links (manual-task-api-contract.md). */
+export const taskEditEnabled = () => true;
+
+function requireTaskEdit() {
+  if (!taskEditEnabled()) throw new ApiError('Editing a saved task is unavailable.');
+}
 
 function requireSprintManagement() {
   if (!sprintManagementEnabled()) throw new ApiError('Manual sprint management is unavailable.');
@@ -168,6 +173,7 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
     formData.append('user_id', String(input.assigneeId));
     formData.append('personal', String(Boolean(input.personal)));
     if (input.parentId) formData.append('parent_task_id', String(input.parentId));
+    if (input.isRework) formData.append('is_rework', 'true');
     if (input.sprintId) formData.append('sprint_id', String(input.sprintId));
     if (input.purposeId) formData.append('purpose_id', String(input.purposeId));
 
@@ -189,6 +195,7 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
       sprint_id: input.sprintId || null,
       purpose_id: input.purposeId || null,
       resources: input.resources ?? [],
+      ...(input.isRework ? { is_rework: true } : {}),
     };
   }
 
@@ -340,12 +347,18 @@ export async function updateTaskStatus(
   task: Task,
   status: TaskStatus,
   userId: number,
+  review?: string,
 ): Promise<Task> {
   const config = sessionConfig();
+  const trimmedReview = review?.trim();
   if (taskBoardContractEnabled()) {
     const { data } = await axios.patch<TaskResponse>(
       `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}/status`,
-      { expected_status: task.status, status },
+      {
+        expected_status: task.status,
+        status,
+        ...(trimmedReview ? { review: trimmedReview } : {}),
+      },
       config,
     );
     return toTask(data);
@@ -372,7 +385,13 @@ export async function updateTaskStatus(
   // Send the raw server record so fields omitted or normalized by the board stay intact.
   const { data } = await axios.post<{ success: boolean; message?: string }>(
     url,
-    { task: { ...current, status } },
+    {
+      task: {
+        ...current,
+        status,
+        ...(trimmedReview ? { review: trimmedReview } : {}),
+      },
+    },
     config,
   );
   if (data?.success !== true) {
@@ -439,14 +458,55 @@ export function isTaskConflict(error: unknown): boolean {
 }
 
 /**
+ * Change a saved task's sprint or purpose. Managers only, and the backend refuses once the
+ * task is in review or done (manual-task-api-contract.md).
+ * Corresponds to backend PATCH /api/tasks/{task_id}
+ */
+export async function updateTaskMetadata(
+  taskId: number,
+  patch: UpdateTaskMetadataInput,
+  userId: number,
+): Promise<Task> {
+  requireTaskEdit();
+  const { data } = await axios.patch<TaskResponse>(
+    `${API_URL}/tasks/${taskId}`,
+    patch,
+    { ...sessionConfig(), params: { user_id: userId } },
+  );
+  return toTask(data);
+}
+
+/**
+ * A task's resource links, each with the id that removing one requires. The board's task
+ * endpoints only return the URLs, so an edit view has to read this.
+ * Corresponds to backend GET /api/tasks/{task_id}/resources
+ */
+export async function listTaskResources(
+  taskId: number,
+  userId: number,
+): Promise<TaskResource[]> {
+  requireTaskEdit();
+  const { data } = await axios.get<TaskResource[]>(`${API_URL}/tasks/${taskId}/resources`, {
+    ...sessionConfig(),
+    params: { user_id: userId },
+  });
+  return data ?? [];
+}
+
+/**
  * Attach a resource link to an existing task.
  * Corresponds to backend POST /api/tasks/{task_id}/resources
  */
-export async function addTaskResource(taskId: number, link: string): Promise<TaskResource> {
+export async function addTaskResource(
+  taskId: number,
+  link: string,
+  userId: number,
+): Promise<TaskResource> {
+  requireTaskEdit();
   const { data } = await axios.post<TaskResource>(
     `${API_URL}/tasks/${taskId}/resources`,
     { link },
-    sessionConfig(),
+    { ...sessionConfig(), params: { user_id: userId } },
   );
   return data;
 }
@@ -455,6 +515,35 @@ export async function addTaskResource(taskId: number, link: string): Promise<Tas
  * Remove an attached resource from a task.
  * Corresponds to backend DELETE /api/tasks/{task_id}/resources/{resource_id}
  */
-export async function removeTaskResource(taskId: number, resourceId: number): Promise<void> {
-  await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, sessionConfig());
+export async function removeTaskResource(
+  taskId: number,
+  resourceId: number,
+  userId: number,
+): Promise<void> {
+  requireTaskEdit();
+  await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, {
+    ...sessionConfig(),
+    params: { user_id: userId },
+  });
+}
+
+/**
+ * Delete a personal task (any status, owner only) or an unaccepted official task
+ * (pending-accept, Manager only).
+ */
+export async function deleteBoardTask(
+  task: Pick<Task, 'id' | 'projectId' | 'isPersonal'>,
+  userId: number,
+): Promise<void> {
+  if (task.isPersonal) {
+    await axios.delete(`${API_URL}/personal-tasks/${task.id}`, {
+      ...sessionConfig(),
+      params: { user_id: userId },
+    });
+    return;
+  }
+  await axios.delete(
+    `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}`,
+    sessionConfig(),
+  );
 }

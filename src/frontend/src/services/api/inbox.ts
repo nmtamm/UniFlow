@@ -35,7 +35,12 @@ interface FeedbackResponse {
 export async function listInbox(userId: number): Promise<InboxEntry[]> {
   const notifications = await readNotifications(userId);
   return notifications.flatMap((item): InboxEntry[] => {
-    if (item.task_id === null || item.event === 'project_summary') return [];
+    if (
+      item.task_id === null ||
+      item.event === 'project_summary' ||
+      item.event === 'summary_created'
+    )
+      return [];
     const base = {
       id: item.id,
       recipientId: item.user_id,
@@ -48,7 +53,11 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
       actorId: item.actor_id,
       note: item.note,
     };
-    if (item.kind === 'feedback' || item.event === 'feedback_received') {
+    if (
+      item.kind === 'feedback' ||
+      item.event === 'feedback' ||
+      item.event === 'feedback_received'
+    ) {
       // The card stands even without an id: the task's feedback panel still opens.
       return [
         {
@@ -65,7 +74,6 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
         kind: 'task',
         event: item.event,
         feedbackId: item.feedback_id,
-        reminderId: item.reminder_id ?? null,
       },
     ];
   });
@@ -193,10 +201,11 @@ interface ResendChanges {
   dueDate: string | null;
 }
 
-const FEEDBACK_STATUS_OF: Record<'reply' | 'resend' | 'reject', TaskFeedback['status']> = {
+const FEEDBACK_STATUS_OF: Record<'reply' | 'resend' | 'reject' | 'closed', TaskFeedback['status']> = {
   reply: 'open',
   resend: 'resent',
-  reject: 'rejected',
+  reject: 'feedback_rejected',
+  closed: 'closed',
 };
 
 /**
@@ -209,7 +218,7 @@ const FEEDBACK_STATUS_OF: Record<'reply' | 'resend' | 'reject', TaskFeedback['st
 export async function answerFeedback(input: {
   taskId: number;
   feedbackId: number;
-  action: 'reply' | 'resend' | 'reject';
+  action: 'reply' | 'resend' | 'reject' | 'closed';
   note: string;
   changes?: ResendChanges;
 }): Promise<void> {
@@ -221,15 +230,15 @@ export async function answerFeedback(input: {
   const status = FEEDBACK_STATUS_OF[input.action];
   const note = input.note.trim() || null;
 
-  if (input.action === 'reply') {
-    const { data } = await axios.post<{ success?: boolean; message?: string }>(
-      `${apiRoot}/${userId}/projects/${projectId}/feedbacks/${input.feedbackId}/reply`,
-      { manager_feedback: note ?? '', status },
-      sessionConfig(),
-    );
-    confirm(data, 'The server did not record your answer.');
-    return;
-  }
+  // if (input.action === 'reply') {
+  //   const { data } = await axios.post<{ success?: boolean; message?: string }>(
+  //     `${apiRoot}/${userId}/projects/${projectId}/feedbacks/${input.feedbackId}/reply`,
+  //     { manager_feedback: note ?? '', status },
+  //     sessionConfig(),
+  //   );
+  //   confirm(data, 'The server did not record your answer.');
+  //   return;
+  // }
 
   const task = await getBoardTask(input.taskId, { userId, projectId });
   // Rejecting settles the question, so the task stops waiting and goes to the member's board.

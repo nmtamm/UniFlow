@@ -1,5 +1,5 @@
 import type { ProjectId, Role, Task, TaskStatus } from '@/types';
-import { TIME_GROUPS, timeGroupOf } from '@/utils/date';
+import { parseDate, TIME_GROUPS, timeGroupOf, today } from '@/utils/date';
 import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskBoardStore';
 
 export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
@@ -17,7 +17,6 @@ export function filterBoardTasks(
   return tasks.filter((task) => {
     if (!viewer.roles.has(task.projectId)) return false;
     if (task.isPersonal && task.assigneeId !== viewer.memberId) return false;
-    if (filters.assigneeId === 'PROJECT' && task.isPersonal) return false;
     if (typeof filters.assigneeId === 'number' && task.assigneeId !== filters.assigneeId)
       return false;
     if (filters.status !== 'ALL' && task.status !== filters.status) return false;
@@ -45,24 +44,76 @@ export function canRequestRework(task: Task, viewer: BoardViewer, tasks: Task[])
 }
 
 const nextStatus: Partial<Record<TaskStatus, TaskStatus>> = {
+  'pending-accept': 'to-do',
   'to-do': 'on-going',
   'on-going': 'in-review',
   'in-review': 'done',
 };
 
+export function canDeleteTask(task: Task, viewer: BoardViewer): boolean {
+  const role = viewer.roles.get(task.projectId);
+  if (!role) return false;
+  if (task.isPersonal) {
+    return task.assigneeId === viewer.memberId;
+  }
+  return role === 'manager' && task.status === 'pending-accept';
+}
+
+/**
+ * A task the manager is reviewing, or has already signed off, keeps the shape the
+ * decision was made on. Mirrors EDIT_LOCKED_STATUSES in the backend service.
+ */
+const EDIT_LOCKED: TaskStatus[] = ['in-review', 'done'];
+
+/** Sprint and purpose are the manager's call, until the task reaches review. */
+export function canEditTaskMetadata(task: Task, viewer: BoardViewer): boolean {
+  if (task.isPersonal || EDIT_LOCKED.includes(task.status)) return false;
+  return viewer.roles.get(task.projectId) === 'manager';
+}
+
+/** Resources belong to the work, so the assignee may change them as well. */
+export function canEditTaskResources(task: Task, viewer: BoardViewer): boolean {
+  const role = viewer.roles.get(task.projectId);
+  if (!role || EDIT_LOCKED.includes(task.status)) return false;
+  if (task.isPersonal) return task.assigneeId === viewer.memberId;
+  return role === 'manager' || task.assigneeId === viewer.memberId;
+}
+
 export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {
   const role = viewer.roles.get(task.projectId);
   const isOwner = task.assigneeId === viewer.memberId;
   if (!role || nextStatus[task.status] !== target) return false;
-  if (task.isPersonal ? !isOwner : !isOwner && role !== 'manager') return false;
-  return (
-    target !== 'done' || ((task.isPersonal || role === 'manager') && !openChildOf(task, tasks))
-  );
+
+  // Personal tasks can only be transitioned by their owner
+  if (task.isPersonal) {
+    return isOwner;
+  }
+
+  // Pending tasks can only be accepted by their assigned member
+  if (task.status === 'pending-accept' && target === 'to-do') {
+    return isOwner;
+  }
+
+  // Only the assigned member can start the task (to-do -> on-going) or send it to review (on-going -> in-review).
+  // Project managers cannot move tasks assigned to others during these stages.
+  if (target === 'on-going' || target === 'in-review') {
+    return isOwner;
+  }
+
+  // Only managers can approve a completed project task to 'done' (provided no open rework child)
+  if (target === 'done') {
+    return role === 'manager' && !openChildOf(task, tasks);
+  }
+
+  return false;
 }
 
 export function getTaskDropTarget(task: Task, viewer: BoardViewer, tasks: Task[]) {
   const target = nextStatus[task.status];
-  if (!target || (target === 'done' && viewer.roles.get(task.projectId) !== 'manager')) {
+  if (
+    !target ||
+    (target === 'done' && !task.isPersonal && viewer.roles.get(task.projectId) !== 'manager')
+  ) {
     return undefined;
   }
   return canMoveTask(task, target, viewer, tasks) ? target : undefined;
@@ -91,4 +142,31 @@ export function groupTasks(
     name,
     tasks: tasks.filter((task) => (task.purpose || 'No purpose') === name),
   }));
+}
+
+/** The short date the board's cards use, so every task screen reads alike. */
+const shortDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
+
+/** "Dec 2" for a date or datetime; empty when there is no usable date. */
+export function day(value: string | number | null | undefined): string {
+  if (!value) return '';
+  const parsed = parseDate(String(value).slice(0, 10));
+  return Number.isNaN(parsed.getTime()) ? '' : shortDate.format(parsed);
+}
+
+/** "3 tasks" / "1 task" / "Empty" for a destination's current load. */
+export function benchLoad(count: number): string {
+  return count ? `${count} ${count === 1 ? 'task' : 'tasks'}` : 'Empty';
+}
+
+/** True when `now` falls inside the window, so the board can mark the live sprint. */
+export function isCurrentWindow(
+  start: string | number | null | undefined,
+  end: string | number | null | undefined,
+  now: string = today(),
+): boolean {
+  if (!start || !end) return false;
+  const from = String(start).slice(0, 10);
+  const to = String(end).slice(0, 10);
+  return from <= now && now <= to;
 }

@@ -9,17 +9,17 @@ class Notification(BaseModel):
     project_id: int = Field(
         ..., description="ID of the project associated with the notification"
     )
-    task_id: int = Field(
+    task_id: int | None = Field(
         ..., description="ID of the task associated with the notification"
     )
     created_at: str = Field(
         ..., description="Timestamp when the notification was created"
     )
     unread: bool = Field(..., description="Indicates if the notification is unread")
-    task_title: str = Field(
+    task_title: str | None = Field(
         ..., description="Title of the task associated with the notification"
     )
-    due_date: str = Field(
+    due_date: str | None = Field(
         ..., description="Due date of the task associated with the notification"
     )
     kind: str = Field(
@@ -28,7 +28,7 @@ class Notification(BaseModel):
     )
     event: str = Field(
         ...,
-        description="Event that triggered the notification (e.g., 'assigned' | 'resent' | 'feedback_rejected')",
+        description="Event that triggered the notification",
     )
     actor_id: int | None = Field(
         ..., description="ID of the user who triggered the notification event"
@@ -39,6 +39,9 @@ class Notification(BaseModel):
     feedback_id: int | None = Field(
         ...,
         description="ID of the feedback associated with the notification (if applicable)",
+    )
+    feedback_reason: str | None = Field(
+        None, description="Reason for the feedback, when applicable"
     )
 
 
@@ -53,5 +56,5 @@ class NotificationResponse(BaseModel):
     )
     event: str = Field(
         ...,
-        description="Event that triggered the notification (e.g., 'assigned' | 'resent' | 'feedback_rejected')",
+        description="Event that triggered the notification",
     )

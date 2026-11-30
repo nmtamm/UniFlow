@@ -1,6 +1,7 @@
--- BR: Status của task chỉ được tiến lên không được lùi lại. Cụ thể: đối với member chỉ đi từ pending -> to-do -> in-review.
-use UniFlowDB
-go
+-- BR: Status của task chỉ được tiến lên không được lùi lại (không có vòng lặp trạng thái).
+-- Thứ tự tiến triển: pending-accept (1) -> to-do (2) -> on-going (3) -> in-review (4) -> rework-requested (5) -> done (6).
+USE UniFlowDB;
+GO
 
 CREATE TRIGGER trg_Task_EnforceStatusProgression
 ON [Task]
@@ -8,35 +9,50 @@ AFTER UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
-    
-    -- Chỉ kiểm tra khi cột status được cập nhật
+
     IF UPDATE(status)
     BEGIN
-        -- Quy đổi trạng thái thành cấp độ số để so sánh
-        -- pending-accept = 1, to-do = 2, on-going = 3, in-review = 4, done = 5
+        -- Cho phép cập nhật tự động lên 'done' từ trg_Task_ChainCascadeDone khi mọi task con đã 'done'
         IF EXISTS (
-            SELECT 1 
+            SELECT 1
             FROM inserted i
             JOIN deleted d ON i.id = d.id
-            WHERE 
-                (CASE d.status 
-                    WHEN 'pending-accept' THEN 1 
-                    WHEN 'to-do' THEN 2 
-                    WHEN 'on-going' THEN 3 
-                    WHEN 'in-review' THEN 4 
-                    WHEN 'done' THEN 5 
-                    ELSE 0 END) 
-                > 
-                (CASE i.status 
-                    WHEN 'pending-accept' THEN 1 
-                    WHEN 'to-do' THEN 2 
-                    WHEN 'on-going' THEN 3 
-                    WHEN 'in-review' THEN 4 
-                    WHEN 'done' THEN 5 
+            WHERE i.status = 'done'
+              AND d.status <> 'done'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM [Task] child
+                  WHERE child.parent_task_id = i.id
+                    AND child.status <> 'done'
+              )
+        )
+            RETURN;
+
+        IF EXISTS (
+            SELECT 1
+            FROM inserted i
+            JOIN deleted d ON i.id = d.id
+            WHERE
+                (CASE d.status
+                    WHEN 'pending-accept' THEN 1
+                    WHEN 'to-do' THEN 2
+                    WHEN 'on-going' THEN 3
+                    WHEN 'in-review' THEN 4
+                    WHEN 'rework-requested' THEN 5
+                    WHEN 'done' THEN 6
+                    ELSE 0 END)
+                >
+                (CASE i.status
+                    WHEN 'pending-accept' THEN 1
+                    WHEN 'to-do' THEN 2
+                    WHEN 'on-going' THEN 3
+                    WHEN 'in-review' THEN 4
+                    WHEN 'rework-requested' THEN 5
+                    WHEN 'done' THEN 6
                     ELSE 0 END)
         )
         BEGIN
-            RAISERROR ('Business Rule Violation: Task status cannot regress. You can only progress the status forward.', 16, 1);
+            RAISERROR ('Business Rule Violation: Task status cannot regress or loop. You can only progress the status forward.', 16, 1);
             ROLLBACK TRANSACTION;
         END
     END
@@ -44,7 +60,8 @@ END;
 GO
 
 
--- BR: Maneger chỉ có thể cập nhật trực tiếp status của children task sâu nhất từ in-review -> done. Sau đó các parent task cao hơn sẽ tự động cập nhật status từ in-review -> done.
+-- BR: Manager chỉ có thể cập nhật trực tiếp status của children task sâu nhất từ in-review -> done.
+-- Sau đó các parent task cao hơn (bao gồm cả task đang ở trạng thái rework-requested) sẽ tự động cập nhật thành 'done'.
 CREATE TRIGGER trg_Task_ChainCascadeDone
 ON [Task]
 AFTER UPDATE
@@ -52,16 +69,10 @@ AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- Chỉ xử lý khi có cập nhật cột status
     IF UPDATE(status)
     BEGIN
-        ------------------------------------------------------------------
-        -- 1. KIỂM TRA RÀNG BUỘC: Không cho phép Manager đánh dấu 'done' 
-        --    cho task cấp trên nếu task con (child) chưa hoàn thành ('done').
-        --    Điều này ép buộc chỉ được cập nhật từ deepest child lên.
-        ------------------------------------------------------------------
         IF EXISTS (
-            SELECT 1 
+            SELECT 1
             FROM inserted i
             JOIN [Task] child ON child.parent_task_id = i.id
             WHERE i.status = 'done' AND child.status <> 'done'
@@ -72,24 +83,23 @@ BEGIN
             RETURN;
         END;
 
-        ------------------------------------------------------------------
-        -- 2. TỰ ĐỘNG CẬP NHẬT (CASCADING UPWARD): Khi một task chuyển thành 'done'
-        --    (đặc biệt là deepest child), tự động đẩy trạng thái 'done' lên 
-        --    tất cả các parent task cấp trên trong chuỗi phân cấp.
-        ------------------------------------------------------------------
         ;WITH AncestorChain AS (
-            -- Anchor member: Các task vừa được cập nhật thành 'done'
             SELECT id, parent_task_id
             FROM inserted
             WHERE status = 'done'
-            
+
             UNION ALL
-            
-            -- Recursive member: Lấy ngược lên các task cha (parent) phía trên
+
             SELECT p.id, p.parent_task_id
             FROM [Task] p
             INNER JOIN AncestorChain ac ON ac.parent_task_id = p.id
             WHERE p.status <> 'done'
+              AND NOT EXISTS (
+                  SELECT 1
+                  FROM [Task] sib
+                  WHERE sib.parent_task_id = p.id
+                    AND sib.status <> 'done'
+              )
         )
         UPDATE t
         SET t.status = 'done',
@@ -101,119 +111,124 @@ END;
 GO
 
 
--- BR: Xử lý các sự kiện thay đổi trên Project & Task (Summarize, Sprint, Purpose, Status, Assignment)
+-- BR: Xử lý các sự kiện thay đổi trên Task (Sprint, Purpose, Status, Assignment)
 -- Bỏ qua personal task (personal = 1)
-CREATE TRIGGER trg_UniFlow_Notifications_And_Workflows
+ALTER TRIGGER trg_UniFlow_Notifications_And_Workflows
 ON [Task]
 AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- Nếu toàn bộ bản ghi bị tác động đều là personal task thì thoát sớm
     IF NOT EXISTS (SELECT 1 FROM inserted WHERE [personal] = 0)
        AND NOT EXISTS (SELECT 1 FROM deleted WHERE [personal] = 0)
         RETURN;
 
-    ------------------------------------------------------------------
-    -- 1. Task được chia vào Sprint hoặc gắn vào Purpose -> Thông báo Assignee
-    ------------------------------------------------------------------
-    IF UPDATE(sprint_id) OR UPDATE(purpose_id)
-    BEGIN
-        INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
-        SELECT 
-            N'Task #' + CAST(i.id AS NVARCHAR) + N' has been assigned to a new Sprint or Purpose.',
-            GETDATE(),
-            i.project_id,
-            i.id
-        FROM inserted i
-        JOIN deleted d ON i.id = d.id
-        WHERE i.[personal] = 0
-          AND d.[personal] = 0
-          AND (
-              (ISNULL(i.sprint_id, 0) <> ISNULL(d.sprint_id, 0)) 
-              OR (ISNULL(i.purpose_id, 0) <> ISNULL(d.purpose_id, 0))
-          );
+    DECLARE @TaskEvents TABLE (
+        [task_id] INT NOT NULL,
+        [event] NVARCHAR(50) NOT NULL,
+        [content] NVARCHAR(250) NOT NULL,
+        PRIMARY KEY ([task_id], [event])
+    );
 
-        -- Gửi tới Assignee (user_id của task)
-        INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
-        SELECT n.id, i.user_id, 'unread'
-        FROM [Notification] n
-        JOIN inserted i ON n.task_id = i.id
-        WHERE i.[personal] = 0
-          AND n.id > (SELECT ISNULL(MAX(notification_id), 0) FROM [Notification_User])
-          AND NOT EXISTS (
-              SELECT 1 
-              FROM [Notification_User] nu 
-              WHERE nu.notification_id = n.id AND nu.user_id = i.user_id
-          );
-    END;
+    INSERT INTO @TaskEvents ([task_id], [event], [content])
+    SELECT
+        i.[id],
+        N'task_updated',
+        N'Task #' + CAST(i.[id] AS NVARCHAR(20)) + N' details have been updated.'
+    FROM inserted i
+    INNER JOIN deleted d ON d.[id] = i.[id]
+    WHERE i.[personal] = 0
+      AND d.[personal] = 0
+      AND i.[status] = d.[status]
+      AND (
+          ISNULL(i.[sprint_id], 0) <> ISNULL(d.[sprint_id], 0)
+          OR ISNULL(i.[purpose_id], 0) <> ISNULL(d.[purpose_id], 0)
+      )
 
-    ------------------------------------------------------------------
-    -- 2. Task chuyển thành 'in-review' -> Thông báo cho Manager
-    ------------------------------------------------------------------
-    IF UPDATE(status)
-    BEGIN
-        INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
-        SELECT 
-            N'Task #' + CAST(i.id AS NVARCHAR) + N' has been submitted for review.',
-            GETDATE(),
-            i.project_id,
-            i.id
-        FROM inserted i
-        JOIN deleted d ON i.id = d.id
-        WHERE i.[personal] = 0
-          AND d.[personal] = 0
-          AND d.status <> 'in-review' 
-          AND i.status = 'in-review';
+    UNION ALL
 
-        -- Gửi tới tất cả Manager trong project đó (Role có name = 'manager')
-        INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
-        SELECT n.id, pm.user_id, 'unread'
-        FROM [Notification] n
-        JOIN inserted i ON n.task_id = i.id
-        JOIN [Project_Member] pm ON i.project_id = pm.project_id
-        JOIN [Role] r ON pm.role_id = r.id
-        WHERE i.[personal] = 0
-          AND r.name = 'manager'
-          AND n.id > (SELECT ISNULL(MAX(notification_id), 0) FROM [Notification_User])
-          AND NOT EXISTS (
-              SELECT 1 
-              FROM [Notification_User] nu 
-              WHERE nu.notification_id = n.id AND nu.user_id = pm.user_id
-          );
-    END;
+    SELECT
+        i.[id],
+        N'submitted_for_review',
+        N'Task #' + CAST(i.[id] AS NVARCHAR(20)) + N' has been submitted for review.'
+    FROM inserted i
+    INNER JOIN deleted d ON d.[id] = i.[id]
+    WHERE i.[personal] = 0
+      AND d.[personal] = 0
+      AND d.[status] <> N'in-review'
+      AND i.[status] = N'in-review'
 
-    ------------------------------------------------------------------
-    -- 3. Task chuyển thành 'done' -> Thông báo cho Assignee
-    ------------------------------------------------------------------
-    IF UPDATE(status)
-    BEGIN
-        INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
-        SELECT 
-            N'Task #' + CAST(i.id AS NVARCHAR) + N' has been marked as done.',
-            GETDATE(),
-            i.project_id,
-            i.id
-        FROM inserted i
-        JOIN deleted d ON i.id = d.id
-        WHERE i.[personal] = 0
-          AND d.[personal] = 0
-          AND d.status <> 'done' 
-          AND i.status = 'done';
+    UNION ALL
 
-        INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
-        SELECT n.id, i.user_id, 'unread'
-        FROM [Notification] n
-        JOIN inserted i ON n.task_id = i.id
-        WHERE i.[personal] = 0
-          AND n.id > (SELECT ISNULL(MAX(notification_id), 0) FROM [Notification_User])
-          AND NOT EXISTS (
-              SELECT 1 
-              FROM [Notification_User] nu 
-              WHERE nu.notification_id = n.id AND nu.user_id = i.user_id
-          );
-    END;
+    SELECT
+        i.[id],
+        N'rework-requested',
+        N'Rework was requested for task #' + CAST(i.[id] AS NVARCHAR(20)) + N'.'
+    FROM inserted i
+    INNER JOIN deleted d ON d.[id] = i.[id]
+    WHERE i.[personal] = 0
+      AND d.[personal] = 0
+      AND d.[status] <> N'rework-requested'
+      AND i.[status] = N'rework-requested'
+
+    UNION ALL
+
+    SELECT
+        i.[id],
+        N'completed',
+        N'Task #' + CAST(i.[id] AS NVARCHAR(20)) + N' has been marked as done.'
+    FROM inserted i
+    INNER JOIN deleted d ON d.[id] = i.[id]
+    WHERE i.[personal] = 0
+      AND d.[personal] = 0
+      AND d.[status] <> N'done'
+      AND i.[status] = N'done'
+
+    UNION ALL
+
+    SELECT
+        i.[id],
+        N'assigned',
+        N'You have new task to confirm: #' + CAST(i.[id] AS NVARCHAR(20))
+    FROM inserted i
+    LEFT JOIN deleted d ON d.[id] = i.[id]
+    WHERE d.[id] IS NULL
+      AND i.[personal] = 0
+      AND i.[status] = N'pending-accept';
+
+    DECLARE @CreatedTaskNotifications TABLE (
+        [notification_id] INT NOT NULL,
+        [task_id] INT NOT NULL,
+        [event] NVARCHAR(50) NOT NULL
+    );
+
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT
+        inserted.[id],
+        inserted.[task_id],
+        inserted.[event]
+    INTO @CreatedTaskNotifications ([notification_id], [task_id], [event])
+    SELECT e.[content], GETDATE(), t.[project_id], t.[id], e.[event]
+    FROM @TaskEvents e
+    INNER JOIN [Task] t ON t.[id] = e.[task_id];
+
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT DISTINCT cn.[notification_id], t.[user_id], N'unread'
+    FROM @CreatedTaskNotifications cn
+    INNER JOIN [Task] t ON t.[id] = cn.[task_id]
+    WHERE cn.[event] <> N'submitted_for_review'
+      AND t.[user_id] IS NOT NULL
+
+    UNION ALL
+
+    SELECT DISTINCT cn.[notification_id], pm.[user_id], N'unread'
+    FROM @CreatedTaskNotifications cn
+    INNER JOIN [Task] t ON t.[id] = cn.[task_id]
+    INNER JOIN [Project_Member] pm ON pm.[project_id] = t.[project_id]
+    INNER JOIN [Role] r ON r.[id] = pm.[role_id]
+    WHERE cn.[event] = N'submitted_for_review'
+      AND r.[name] = N'manager';
 
     ------------------------------------------------------------------
     -- 4. Task chuyển thành 'done' -> Xoá tất cả feedback record của task
@@ -229,140 +244,177 @@ BEGIN
           AND i.[status] = 'done'
           AND d.[status] <> 'done';
     END;
-
-    ------------------------------------------------------------------
-    -- 5. Manager tạo task mới (Trạng thái mặc định pending-accept) -> Gửi Assignee
-    ------------------------------------------------------------------
-    INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
-    SELECT 
-        N'You have new task to confirm: #' + CAST(i.id AS NVARCHAR),
-        GETDATE(),
-        i.project_id,
-        i.id
-    FROM inserted i
-    LEFT JOIN deleted d ON i.id = d.id
-    WHERE d.id IS NULL 
-      AND i.[personal] = 0
-      AND i.status = 'pending-accept';
-
-    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
-    SELECT n.id, i.user_id, 'unread'
-    FROM [Notification] n
-    JOIN inserted i ON n.task_id = i.id
-    WHERE i.[personal] = 0
-      AND i.status = 'pending-accept'
-      AND n.id > (SELECT ISNULL(MAX(notification_id), 0) FROM [Notification_User])
-      AND NOT EXISTS (
-          SELECT 1 
-          FROM [Notification_User] nu 
-          WHERE nu.notification_id = n.id AND nu.user_id = i.user_id
-      );
-
-    ------------------------------------------------------------------
-    -- 6. Manager đổi Assignee hoặc Assignee Accept Task -> Xóa Feedback cũ
-    ------------------------------------------------------------------
-    IF UPDATE(user_id) OR UPDATE(status)
-    BEGIN
-        DELETE FROM [Feedback]
-        WHERE task_id IN (
-            SELECT i.id 
-            FROM inserted i
-            JOIN deleted d ON i.id = d.id
-            WHERE i.[personal] = 0
-              AND d.[personal] = 0
-              AND (
-                  (i.user_id <> d.user_id) -- Đổi assignee
-                  OR (d.status = 'pending-accept' AND i.status = 'to-do') -- Accept task
-              )
-        );
-    END;
 END;
 GO
 
-
--- BR: Khi Project được summarize (cập nhật latest_summary) -> Thông báo tới tất cả member
-CREATE TRIGGER trg_Project_Summarize_Notification
-ON [Project]
-AFTER UPDATE
+-- BR: Khi có bản ghi Summary mới được tạo cho Project -> Thông báo tới tất cả member
+ALTER TRIGGER trg_Project_Summarize_Notification
+ON [Summary]
+AFTER INSERT
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    IF UPDATE(latest_summary) OR UPDATE(latest_summarization_time)
-    BEGIN
-        -- Tạo thông báo cho project
-        INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
-        SELECT 
-            N'Project ''' + i.name + N''' has been summarized. Check the latest summary for details.',
-            GETDATE(),
-            i.id,
-            NULL
-        FROM inserted i;
+    DECLARE @CreatedSummaryNotifications TABLE (
+        [notification_id] INT NOT NULL,
+        [project_id] INT NOT NULL
+    );
 
-        -- Gửi thông báo tới TẤT CẢ thành viên trong project
-        INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
-        SELECT n.id, pm.user_id, 'unread'
-        FROM [Notification] n
-        JOIN [Project_Member] pm ON n.project_id = pm.project_id
-        WHERE n.id > (SELECT ISNULL(MAX(notification_id), 0) FROM [Notification_User])
-          AND n.task_id IS NULL
-          AND NOT EXISTS (SELECT 1 FROM [Notification_User] nu WHERE nu.notification_id = n.id AND nu.user_id = pm.user_id);
-    END;
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT inserted.[id], inserted.[project_id]
+    INTO @CreatedSummaryNotifications ([notification_id], [project_id])
+    SELECT
+        N'Project ''' + p.name + N''' has a new summary (checkpoint: ' + CONVERT(NVARCHAR(30), i.[checkpoint], 120) + N').',
+        GETDATE(),
+        i.project_id,
+        NULL,
+        N'summary_created'
+    FROM inserted i
+    JOIN [Project] p ON i.project_id = p.id;
+
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT DISTINCT created.[notification_id], pm.[user_id], N'unread'
+    FROM @CreatedSummaryNotifications created
+    INNER JOIN [Project_Member] pm ON pm.[project_id] = created.[project_id];
 END;
 GO
 
+-- Attachment changes are stored in Resource rather than Task.
+CREATE TRIGGER trg_Resource_Task_Updated_Notification
+ON [Resource]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ChangedTasks TABLE ([task_id] INT NOT NULL PRIMARY KEY);
+
+    INSERT INTO @ChangedTasks ([task_id])
+    SELECT changed.[task_id]
+    FROM (
+        SELECT i.[task_id]
+        FROM inserted i
+        LEFT JOIN deleted d ON d.[id] = i.[id]
+        WHERE d.[id] IS NULL
+           OR i.[task_id] <> d.[task_id]
+           OR ISNULL(i.[url], N'') <> ISNULL(d.[url], N'')
+
+        UNION
+
+        SELECT d.[task_id]
+        FROM deleted d
+        LEFT JOIN inserted i ON i.[id] = d.[id]
+        WHERE i.[id] IS NULL
+           OR i.[task_id] <> d.[task_id]
+           OR ISNULL(i.[url], N'') <> ISNULL(d.[url], N'')
+    ) changed;
+
+    DECLARE @CreatedResourceNotifications TABLE (
+        [notification_id] INT NOT NULL,
+        [task_id] INT NOT NULL
+    );
+
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT inserted.[id], inserted.[task_id]
+    INTO @CreatedResourceNotifications ([notification_id], [task_id])
+    SELECT
+        N'Task #' + CAST(t.[id] AS NVARCHAR(20)) + N' attachments have been updated.',
+        GETDATE(),
+        t.[project_id],
+        t.[id],
+        N'task_updated'
+    FROM @ChangedTasks changed
+    INNER JOIN [Task] t ON t.[id] = changed.[task_id]
+    WHERE t.[personal] = 0
+      AND t.[user_id] IS NOT NULL;
+
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT created.[notification_id], t.[user_id], N'unread'
+    FROM @CreatedResourceNotifications created
+    INNER JOIN [Task] t ON t.[id] = created.[task_id];
+END;
+GO
 
 -- BR: Khi Feedback được thêm hoặc cập nhật phản hồi -> Gửi thông báo tương ứng
-CREATE TRIGGER trg_Feedback_Notification
+ALTER TRIGGER trg_Feedback_Notification
 ON [Feedback]
 AFTER INSERT, UPDATE
 AS
 BEGIN
     SET NOCOUNT ON;
 
-    -- Nếu có phản hồi từ Manager (manager_response) -> Gửi thông báo tới Assignee của task
-    IF UPDATE(manager_response)
-    BEGIN
-        INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
-        SELECT 
-            N'Manager has recently responded to your feedback #' + CAST(t.id AS NVARCHAR),
-            GETDATE(),
-            t.project_id,
-            t.id
-        FROM inserted i
-        JOIN [Task] t ON i.task_id = t.id
-        WHERE i.manager_response IS NOT NULL;
+    DECLARE @FeedbackEvents TABLE (
+        [task_id] INT NOT NULL,
+        [event] NVARCHAR(50) NOT NULL,
+        PRIMARY KEY ([task_id], [event])
+    );
 
-        INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
-        SELECT n.id, t.user_id, 'unread'
-        FROM [Notification] n
-        JOIN [Task] t ON n.task_id = t.id
-        WHERE n.id > (SELECT ISNULL(MAX(notification_id), 0) FROM [Notification_User])
-          AND NOT EXISTS (SELECT 1 FROM [Notification_User] nu WHERE nu.notification_id = n.id AND nu.user_id = t.user_id);
-    END;
+    -- 1. New feedback created (status = 'open') -> Notify manager
+    INSERT INTO @FeedbackEvents ([task_id], [event])
+    SELECT DISTINCT i.[task_id], N'feedback'
+    FROM inserted i
+    LEFT JOIN deleted d ON d.[id] = i.[id]
+    WHERE d.[id] IS NULL
+      AND i.[status] = N'open';
 
-    -- Nếu có feedback từ Member (member_feedback) -> Gửi thông báo tới Manager của project
-    IF UPDATE(member_feedback)
-    BEGIN
-        INSERT INTO [Notification] ([content], [date], [project_id], [task_id])
-        SELECT 
-            N'New feedback from member for #' + CAST(t.id AS NVARCHAR),
-            GETDATE(),
-            t.project_id,
-            t.id
-        FROM inserted i
-        JOIN [Task] t ON i.task_id = t.id
-        WHERE i.member_feedback IS NOT NULL;
+    -- 2. Feedback status changed to 'resent' or 'feedback_rejected' -> Notify member
+    INSERT INTO @FeedbackEvents ([task_id], [event])
+    SELECT DISTINCT
+        i.[task_id],
+        i.[status]
+    FROM inserted i
+    INNER JOIN deleted d ON d.[id] = i.[id]
+    WHERE i.[status] <> d.[status]
+      AND i.[status] IN (N'resent', N'feedback_rejected');
 
-        INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
-        SELECT n.id, pm.user_id, 'unread'
-        FROM [Notification] n
-        JOIN [Task] t ON n.task_id = t.id
-        JOIN [Project_Member] pm ON t.project_id = pm.project_id
-        JOIN [Role] r ON pm.role_id = r.id
-        WHERE r.name = 'manager'
-          AND n.id > (SELECT ISNULL(MAX(notification_id), 0) FROM [Notification_User])
-          AND NOT EXISTS (SELECT 1 FROM [Notification_User] nu WHERE nu.notification_id = n.id AND nu.user_id = pm.user_id);
-    END;
+    -- 3. Manager replied to feedback while its status remains open
+    INSERT INTO @FeedbackEvents ([task_id], [event])
+    SELECT DISTINCT i.[task_id], N'reply'
+    FROM inserted i
+    INNER JOIN deleted d ON d.[id] = i.[id]
+    WHERE i.[status] = N'closed'
+
+    DECLARE @CreatedNotifications TABLE (
+        [notification_id] INT NOT NULL,
+        [task_id] INT NOT NULL,
+        [event] NVARCHAR(50) NOT NULL
+    );
+
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT
+        inserted.[id],
+        inserted.[task_id],
+        inserted.[event]
+    INTO @CreatedNotifications ([notification_id], [task_id], [event])
+    SELECT
+        CASE e.[event]
+            WHEN N'feedback' THEN N'New feedback from member for task #' + CAST(t.[id] AS NVARCHAR(20))
+            WHEN N'resent' THEN N'Manager has responded to feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
+            WHEN N'feedback_rejected' THEN N'Manager rejected feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
+            WHEN N'reply' THEN N'Manager replied to feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
+            ELSE N'Feedback update for task #' + CAST(t.[id] AS NVARCHAR(20))
+        END,
+        GETDATE(),
+        t.[project_id],
+        t.[id],
+        e.[event]
+    FROM @FeedbackEvents e
+    INNER JOIN [Task] t ON t.[id] = e.[task_id];
+
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT DISTINCT cn.[notification_id], pm.[user_id], N'unread'
+    FROM @CreatedNotifications cn
+    INNER JOIN [Task] t ON t.[id] = cn.[task_id]
+    INNER JOIN [Project_Member] pm ON pm.[project_id] = t.[project_id]
+    INNER JOIN [Role] r ON r.[id] = pm.[role_id]
+    WHERE cn.[event] = N'feedback'
+      AND r.[name] = N'manager'
+
+    UNION ALL
+
+    SELECT cn.[notification_id], t.[user_id], N'unread'
+    FROM @CreatedNotifications cn
+    INNER JOIN [Task] t ON t.[id] = cn.[task_id]
+    WHERE cn.[event] IN (N'resent', N'feedback_rejected', N'reply');
 END;
 GO

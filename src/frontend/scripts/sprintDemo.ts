@@ -20,8 +20,15 @@ type Task = {
 };
 
 const accounts = [
-  { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
-  { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
+  { id: 7, name: 'manager_dev', fullName: 'Minh Tâm', initials: 'MT', avatarColor: '#4361ee' },
+  { id: 8, name: 'member_dev', fullName: 'Thu Linh', initials: 'TL', avatarColor: '#087e72' },
+];
+/** Everyone on the demo boards. Only the `accounts` above can sign in. */
+const teammates = [
+  ...accounts,
+  { id: 9, name: 'khang', fullName: 'Minh Khang' },
+  { id: 10, name: 'ngoc', fullName: 'Ngọc Linh' },
+  { id: 11, name: 'phat', fullName: 'Hoàng Phát' },
 ];
 const projects = [
   { id: 1, name: 'UniFlow Release', platform: 'Discord' },
@@ -31,6 +38,8 @@ const projects = [
 const token = (userId: number) => `sprint-demo-user-${userId}`;
 const canManage = (userId: number | undefined, projectId: number) =>
   userId === 7 && (projectId === 1 || projectId === 2);
+/** Mirrors EDIT_LOCKED_STATUSES in the backend service. */
+const EDIT_LOCKED = ['in-review', 'done'];
 const nextTaskStatus: Partial<Record<string, string>> = {
   'to-do': 'on-going',
   'on-going': 'in-review',
@@ -100,27 +109,127 @@ export function sprintDemo(): Plugin {
     personal: false,
   });
   const tasks: Task[] = [
-    { ...task(101, 1, 'Review Task Board API contract'), purpose_id: 21 },
-    { ...task(102, 1, 'Verify the mobile layout'), purpose_id: 23 },
-    { ...task(103, 1, 'Test sprint date validation'), purpose_id: 23 },
-    { ...task(104, 1, 'Write the release checklist'), purpose_id: 21 },
+    // ── Project 1, already organized: gives each sprint a visible load ──
     {
-      ...task(105, 1, 'Review manager permissions'),
-      status: 'on-going',
-      user_id: 7,
-      description: 'Run QA checks for project manager permissions.',
-    },
-    {
-      ...task(106, 1, 'Ship the project landing page'),
+      ...task(101, 1, 'Ship the project landing page'),
       sprint_id: 11,
+      purpose_id: 21,
       status: 'done',
+      due_date: addDays(today, -6),
       description: 'Confirm release readiness with the launch checklist.',
     },
-    { ...task(107, 1, 'Private release checklist'), personal: true, user_id: 7 },
-    task(201, 2, 'Map the onboarding flow'),
-    task(202, 2, 'Build the mobile prototype'),
-    task(203, 2, 'Validate the keyboard flow'),
-    task(301, 3, 'Review the design handoff'),
+    {
+      ...task(102, 1, 'Set up the CI pipeline'),
+      sprint_id: 11,
+      purpose_id: 25,
+      status: 'done',
+      user_id: 9,
+      due_date: addDays(today, -4),
+    },
+    {
+      ...task(103, 1, 'Review Task Board API contract'),
+      sprint_id: 12,
+      purpose_id: 21,
+      status: 'on-going',
+      user_id: 7,
+      due_date: addDays(today, 1),
+    },
+    {
+      ...task(104, 1, 'Verify the mobile layout'),
+      sprint_id: 12,
+      purpose_id: 24,
+      status: 'in-review',
+      user_id: 10,
+      due_date: addDays(today, 2),
+      attachments: ['https://www.figma.com/file/uniflow-mobile-layout'],
+    },
+    {
+      ...task(105, 1, 'Test sprint date validation'),
+      sprint_id: 12,
+      purpose_id: 23,
+      due_date: addDays(today, 4),
+      attachments: [
+        'https://github.com/uniflow/g03/pull/42',
+        'https://docs.google.com/document/d/sprint-date-cases.pdf',
+      ],
+    },
+
+    // ── Project 1, the unsorted pile: no sprint, mixed everything else ──
+    {
+      ...task(110, 1, 'Fix the login API timeout'),
+      purpose_id: 21,
+      status: 'on-going',
+      user_id: 9,
+      due_date: addDays(today, -3),
+      description: 'Times out after 30s against the staging database.',
+    },
+    {
+      ...task(111, 1, 'Write the release checklist'),
+      purpose_id: 25,
+      due_date: today,
+      user_id: 7,
+    },
+    {
+      ...task(
+        112,
+        1,
+        'Draft the retrospective notes for the mid-term report, including the architecture section',
+      ),
+      due_date: addDays(today, 2),
+      user_id: 10,
+    },
+    {
+      ...task(113, 1, 'Add dark mode to the task board'),
+      status: 'pending-accept',
+      due_date: addDays(today, 5),
+      user_id: 11,
+    },
+    {
+      ...task(114, 1, 'Deploy staging to Render'),
+      purpose_id: 25,
+      status: 'in-review',
+      user_id: 9,
+      due_date: addDays(today, 3),
+    },
+    { ...task(115, 1, 'Write tests for the summarize API'), due_date: addDays(today, 7) },
+    {
+      ...task(116, 1, 'Reconnect the Telegram bot webhook'),
+      purpose_id: 21,
+      status: 'on-going',
+      user_id: 11,
+      due_date: addDays(today, 9),
+    },
+    { ...task(117, 1, 'Localize the board into Vietnamese'), due_date: addDays(today, 12) },
+    {
+      ...task(118, 1, 'Measure extraction accuracy on last week’s chat'),
+      purpose_id: 23,
+      user_id: 10,
+      due_date: addDays(today, 14),
+    },
+    { ...task(119, 1, 'Clean up unused sprint columns'), user_id: 9 },
+    {
+      ...task(120, 1, 'Document the reminder endpoints'),
+      purpose_id: 25,
+      status: 'pending-accept',
+      due_date: addDays(today, 16),
+      user_id: 7,
+    },
+    { ...task(121, 1, 'Review manager permissions'), status: 'on-going', user_id: 7 },
+    {
+      ...task(122, 1, 'Refresh the ER diagram after the Reminder change'),
+      purpose_id: 24,
+      user_id: 11,
+      due_date: addDays(today, 20),
+    },
+    { ...task(123, 1, 'Private release checklist'), personal: true, user_id: 7 },
+
+    // ── Project 2: manageable, but has no sprint yet ──
+    { ...task(201, 2, 'Map the onboarding flow'), purpose_id: 22, due_date: addDays(today, 3) },
+    { ...task(202, 2, 'Build the mobile prototype'), user_id: 10, due_date: addDays(today, 6) },
+    { ...task(203, 2, 'Validate the keyboard flow'), status: 'in-review', user_id: 9 },
+
+    // ── Project 3: the demo manager is only a member here ──
+    { ...task(301, 3, 'Review the design handoff'), due_date: addDays(today, 4) },
   ];
   const sprints: Sprint[] = [
     {
@@ -128,14 +237,42 @@ export function sprintDemo(): Plugin {
       project_id: 1,
       name: 'Sprint 1',
       description: 'Release foundations',
+      start_date: addDays(today, -7),
+      end_date: addDays(today, -1),
+    },
+    {
+      id: 12,
+      project_id: 1,
+      name: 'Sprint 2',
+      description: 'Everything that must ship',
       start_date: today,
       end_date: addDays(today, 6),
     },
+    {
+      id: 13,
+      project_id: 1,
+      name: 'Sprint 3',
+      description: 'Buffer sprint, still empty',
+      start_date: addDays(today, 7),
+      end_date: addDays(today, 13),
+    },
   ];
+  for (let week = 0; week < 8; week += 1) {
+    sprints.push({
+      id: 40 + week,
+      project_id: 2,
+      name: `Iteration ${week + 1}`,
+      description: '',
+      start_date: addDays(today, week * 7 - 14),
+      end_date: addDays(today, week * 7 - 8),
+    });
+  }
   const purposes = [
-    { id: 21, project_id: 1, description: 'Release readiness' },
+    { id: 21, project_id: 1, description: 'Backend' },
     { id: 22, project_id: 2, description: 'Mobile usability' },
     { id: 23, project_id: 1, description: 'QA' },
+    { id: 24, project_id: 1, description: 'UI/UX' },
+    { id: 25, project_id: 1, description: 'Documentation & handover' },
   ];
   const revisions = new Map<number, number>();
   const proposals = new Map<string, { projectId: number; revision: number; taskIds: number[] }>();
@@ -149,29 +286,40 @@ export function sprintDemo(): Plugin {
       targets: Map<string, number | null>;
     }
   >();
-  let nextSprintId = 12;
-  let nextPurposeId = 24;
+  let nextSprintId = 48;
+  let nextPurposeId = 26;
   let nextProposalId = 1;
-  let nextTaskId = 302;
+  let nextTaskId = 400;
   const revision = (id: number) => revisions.get(id) ?? 0;
   const markChanged = (id: number) => revisions.set(id, revision(id) + 1);
   const unsprinted = (id: number) =>
     tasks.filter((task) => task.project_id === id && !task.personal && task.sprint_id === null);
+  let nextResourceId = 600;
+  /** Resource rows carry the ids the edit panel needs; `attachments` is only their urls. */
+  const resourceRows = new Map<number, { id: number; link: string }[]>();
+  const resourcesOf = (item: Task) => {
+    let rows = resourceRows.get(item.id);
+    if (!rows) {
+      rows = (item.attachments ?? []).map((link) => ({ id: nextResourceId++, link }));
+      resourceRows.set(item.id, rows);
+    }
+    return rows;
+  };
   const taskResponse = (item: Task) => ({
     ...item,
     description: item.description ?? 'Sprint planning demo task.',
     assigned_time: null,
     due_date: item.due_date ?? null,
     parent_task_id: item.parent_task_id ?? null,
-    attachments: item.attachments ?? [],
+    attachments: resourcesOf(item).map(({ link }) => link),
   });
 
   async function handle(req: IncomingMessage, res: ServerResponse, path: string) {
     if (path === '/api/auth/login' && req.method === 'POST') {
       const input = await readBody(req);
       const user = accounts.find(({ name }) => input.username === name);
-      if (!user || input.password !== 'demo-password') {
-        return problem(res, 401, 'Use manager or member with the demo password.');
+      if (!user || input.password !== '123456') {
+        return problem(res, 401, 'Use manager_dev or member_dev with password 123456.');
       }
       return reply(res, 200, { user, token: token(user.id) });
     }
@@ -206,6 +354,99 @@ export function sprintDemo(): Plugin {
       return reply(res, 200, taskResponse(item));
     }
 
+    // ── Editing a saved task: sprint and purpose for the manager, links for the assignee too ──
+    const resourcePath = /^\/api\/tasks\/(\d+)\/resources(?:\/(\d+))?$/.exec(path);
+    const metadataPath = req.method === 'PATCH' ? /^\/api\/tasks\/(\d+)$/.exec(path) : null;
+    if (resourcePath ?? metadataPath) {
+      if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+      const match = resourcePath ?? metadataPath;
+      const item = tasks.find(({ id }) => id === Number(match![1]));
+      if (!item) return problem(res, 404, 'Task not found.');
+      // A personal task stays private to its owner; being a manager grants nothing here.
+      if (item.personal)
+        return problem(res, 409, 'Edit a personal task through /api/personal-tasks/{task_id}.');
+      const manager = canManage(actor.id, item.project_id);
+      const locked = EDIT_LOCKED.includes(item.status);
+
+      if (metadataPath) {
+        if (!manager) return problem(res, 403, 'Only managers can modify core task details');
+        if (locked) return problem(res, 409, 'A task in review or done can no longer be edited.');
+        const patch = await readBody(req);
+        const pick = (field: 'sprint_id' | 'purpose_id', pool: { id: number }[]) => {
+          if (!(field in patch)) return undefined;
+          const value = patch[field];
+          if (value === null) return null;
+          if (typeof value !== 'number' || !pool.some(({ id }) => id === value)) return false;
+          return value;
+        };
+        const sprint = pick(
+          'sprint_id',
+          sprints.filter(({ project_id }) => project_id === item.project_id),
+        );
+        const purpose = pick(
+          'purpose_id',
+          purposes.filter(({ project_id }) => project_id === item.project_id),
+        );
+        if (sprint === false || purpose === false)
+          return problem(res, 422, 'Choose a sprint and purpose from this project.');
+        if (sprint !== undefined) {
+          item.sprint_id = sprint;
+          markChanged(item.project_id);
+        }
+        if (purpose !== undefined) item.purpose_id = purpose;
+        return reply(res, 200, taskResponse(item));
+      }
+
+      if (!manager && item.user_id !== actor.id)
+        return problem(res, 403, 'Only the assignee or a project manager can change resources.');
+      const rows = resourcesOf(item);
+      if (req.method === 'GET') return reply(res, 200, rows);
+      if (locked)
+        return problem(res, 409, 'A task in review or done can no longer be edited.');
+      if (req.method === 'POST') {
+        const { link } = await readBody(req);
+        if (typeof link !== 'string' || !/^https?:\/\/[^\s]+$/i.test(link))
+          return problem(res, 422, 'Send a link starting with http:// or https://.');
+        const row = { id: nextResourceId++, link };
+        rows.push(row);
+        return reply(res, 201, row);
+      }
+      if (req.method === 'DELETE' && resourcePath![2]) {
+        const at = rows.findIndex(({ id }) => id === Number(resourcePath![2]));
+        if (at < 0) return problem(res, 404, 'Resource not found.');
+        rows.splice(at, 1);
+        return reply(res, 204);
+      }
+      return problem(res, 405, 'That method is outside the sprint demo.');
+    }
+
+    // ── Deleting a task that is still waiting for acceptance ──
+    const pendingDelete =
+      req.method === 'DELETE'
+        ? /^\/api\/(\d+)\/projects\/(\d+)\/tasks\/(\d+)$/.exec(path)
+        : null;
+    if (pendingDelete) {
+      if (!actor) return problem(res, 401, 'Sign in with a sprint demo account.');
+      const projectId = Number(pendingDelete[2]);
+      const at = tasks.findIndex(
+        ({ id, project_id }) => id === Number(pendingDelete[3]) && project_id === projectId,
+      );
+      if (at < 0) return problem(res, 404, 'Task not found.');
+      const item = tasks[at];
+      if (!canManage(actor.id, projectId))
+        return problem(res, 403, 'Only a project manager can delete a task.');
+      if (item.personal)
+        return problem(res, 409, 'Delete a personal task through /api/personal-tasks/{task_id}.');
+      if (item.status !== 'pending-accept')
+        return problem(res, 409, 'This task is no longer waiting for acceptance.');
+      if (tasks.some(({ parent_task_id }) => parent_task_id === item.id))
+        return problem(res, 409, 'Resolve the rework tasks under this task first.');
+      tasks.splice(at, 1);
+      resourceRows.delete(item.id);
+      if (item.sprint_id === null) markChanged(projectId);
+      return reply(res, 204);
+    }
+
     if (req.method === 'GET') {
       if (/^\/api\/(7|8)\/projects$/.test(path)) return reply(res, 200, projects);
       if (/^\/api\/(7|8)\/notifications$/.test(path)) return reply(res, 200, []);
@@ -219,12 +460,12 @@ export function sprintDemo(): Plugin {
           return problem(res, 404, 'Project not found.');
         const data = {
           role: canManage(Number(metadata[1]), projectId) ? 'manager' : 'member',
-          members: accounts.map(({ id, name, fullName }) => ({
+          members: teammates.map(({ id, name, fullName }) => ({
             user_id: id,
             username: name,
             fullname: fullName,
           })),
-          'member-ids': accounts.map(({ id }) => id),
+          'member-ids': teammates.map(({ id }) => id),
           sprints: sprints.filter(({ project_id }) => project_id === projectId),
           purposes: purposes.filter(({ project_id }) => project_id === projectId),
           'extracted-tasks': [],

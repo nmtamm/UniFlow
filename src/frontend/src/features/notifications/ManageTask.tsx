@@ -1,5 +1,6 @@
 import { taskApiError, taskBoardContractEnabled } from '@/services/api/tasks';
 import type { Task } from '@/types';
+import { formatResourceLabel } from '@/utils/task';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import {
   Avatar,
@@ -44,12 +45,14 @@ export function ManageTask({
   projectId,
   boardTask,
   focusFeedbackId,
+  onDelete,
   onClose,
 }: {
   taskId: number;
   projectId?: number;
   boardTask?: Task;
   focusFeedbackId: number | null;
+  onDelete?: (task: Task) => void;
   onClose?: () => void;
 }) {
   const session = useSession();
@@ -92,7 +95,7 @@ export function ManageTask({
   return (
     <div className="manage-layout">
       <Panel className="manage-task">
-        <div className="manage-tags">
+        <div className="manage-tags flex flex-wrap items-center gap-2">
           {task.status && task.status !== 'pending-accept' ? (
             <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
           ) : (
@@ -101,6 +104,37 @@ export function ManageTask({
             </Tag>
           )}
           <Tag tone="ghost">{project?.name ?? task.projectId}</Tag>
+          {isManager && !task.isPersonal && task.status === 'pending-accept' && onDelete && (
+            <Button
+              variant="red"
+              size="xs"
+              icon="trash"
+              className="ml-auto"
+              onClick={() =>
+                onDelete(
+                  boardTask ?? {
+                    id: task.id,
+                    title: task.title,
+                    projectId: task.projectId,
+                    description: task.description,
+                    assigneeId: task.assigneeId,
+                    status: task.status ?? 'pending-accept',
+                    dueDate: task.dueDate ?? '',
+                    purpose: task.purpose,
+                    sprint: task.sprint,
+                    isPersonal: task.isPersonal ?? false,
+                    parentId: task.parentId ?? null,
+                    childId: null,
+                    resources: task.resources,
+                    sprint_id: task.sprint_id ?? null,
+                    purpose_id: task.purpose_id ?? null,
+                  },
+                )
+              }
+            >
+              Delete task
+            </Button>
+          )}
         </div>
         <h2 className="manage-title">{task.title}</h2>
         {task.description && (
@@ -151,30 +185,35 @@ export function ManageTask({
           <div className="manage-links">
             <h3>Links</h3>
             <ul>
-              {task.resources.map((url) => (
-                <li key={url}>
-                  <a href={url} target="_blank" rel="noreferrer">
-                    <Icon name="link" size={13} />
-                    {url}
-                  </a>
-                </li>
-              ))}
+              {task.resources.map((url) => {
+                const { label, isFile } = formatResourceLabel(url);
+                return (
+                  <li key={url}>
+                    <a href={url} target="_blank" rel="noreferrer" title={url}>
+                      <Icon name={isFile ? 'paperclip' : 'link'} size={13} />
+                      {label}
+                    </a>
+                  </li>
+                );
+              })}
             </ul>
           </div>
         )}
       </Panel>
 
-      <div className="manage-aside">
-        <TaskFeedbackSection
-          task={task}
-          feedback={feedback}
-          isManager={isManager}
-          user_id={user_id}
-          unavailable={data.feedbackUnavailable}
-          focusFeedbackId={focusFeedbackId}
-          onClose={onClose}
-        />
-      </div>
+      {task.status !== 'done' && (
+        <div className="manage-aside">
+          <TaskFeedbackSection
+            task={task}
+            feedback={feedback}
+            isManager={isManager}
+            user_id={user_id}
+            unavailable={data.feedbackUnavailable}
+            focusFeedbackId={focusFeedbackId}
+            onClose={onClose}
+          />
+        </div>
+      )}
     </div>
   );
 }
@@ -211,13 +250,14 @@ export function TaskFeedbackSection({
   const hasOpen = myFeedback.some((item) => item.status === 'open');
   const canAccept = isAssignee && task.status === 'pending-accept';
   const canSendFeedback = isAssignee && !task.isPersonal && !unavailable && !hasOpen;
-
+  const latestFeedback = orderedFeedback[0];
   const renderFeedback = (item: TaskFeedback) => (
     <FeedbackCard
       key={item.id}
       feedback={item}
       task={task}
       canAnswer={isManager}
+      canRespond={isManager && item.id === latestFeedback?.id}
       focused={item.id === focusFeedbackId}
     />
   );
@@ -330,6 +370,7 @@ function FeedbackComposer({
           setOpen(false);
           setMessage('');
           setProposed(null);
+          onClose?.();
         },
       },
     );
@@ -441,11 +482,13 @@ function FeedbackCard({
   feedback,
   task,
   canAnswer,
+  canRespond,
   focused,
 }: {
   feedback: TaskFeedback;
   task: ManagedTask;
   canAnswer: boolean;
+  canRespond: boolean;
   focused: boolean;
 }) {
   const memberOf = useMemberLookup(task.projectId);
@@ -454,6 +497,9 @@ function FeedbackCard({
   const [mode, setMode] = useState<'idle' | 'resend' | 'reject' | 'reply'>('idle');
   const ref = useRef<HTMLLIElement>(null);
   const isOpen = feedback.status === 'open';
+  const isResent = feedback.status === 'resent';
+  const canReply = task.status !== 'pending-accept';
+  const canUpdateTask = task.status === 'pending-accept';
 
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: 'nearest' });
@@ -495,29 +541,55 @@ function FeedbackCard({
         </div>
       )}
 
-      {canAnswer && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
+      {/* Manager actions: latest feedback only */}
+      {canRespond && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
         <div className="feedback-actions">
-          <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
-            {feedback.reply ? 'Edit reply' : 'Reply'}
-          </Button>
-          {isOpen && (
-            <>
-              <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
-                Reject
-              </Button>
-              <Button variant="primary" size="xs" icon="refresh" onClick={() => setMode('resend')}>
-                Resend
-              </Button>
-            </>
+          {task.status !== 'pending-accept' ? (
+            <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
+              {feedback.reply ? 'Edit reply' : 'Reply'}
+            </Button>
+          ) : (
+            isOpen && (
+              <>
+                <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
+                  Reject
+                </Button>
+
+                <Button
+                  variant="primary"
+                  size="xs"
+                  icon="refresh"
+                  onClick={() => setMode('resend')}
+                >
+                  Resend Update
+                </Button>
+              </>
+            )
           )}
         </div>
       )}
-      {canAnswer && mode === 'reply' && (
-        <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
+
+      {/* Reply form */}
+      {canRespond && task.status !== 'pending-accept' && mode === 'reply' && (
+        <FeedbackReplyForm
+          feedback={feedback}
+          onClose={() => setMode('idle')}
+        />
       )}
-      {canAnswer && isOpen && (mode === 'reject' || mode === 'resend') && (
-        <AnswerForm feedback={feedback} task={task} mode={mode} onCancel={() => setMode('idle')} />
-      )}
+
+      {/* Reject / Resend form */}
+      {canRespond &&
+        task.status === 'pending-accept' &&
+        isOpen &&
+        (mode === 'reject' || mode === 'resend') && (
+          <AnswerForm
+            feedback={feedback}
+            task={task}
+            mode={mode}
+            onCancel={() => setMode('idle')}
+          />
+        )}
+
     </li>
   );
 }
@@ -665,7 +737,7 @@ function AnswerForm({
           onSuccess: () => {
             showToast(
               task.status === 'pending-accept'
-                ? 'Feedback rejected. The task moved to To do.'
+                ? 'Feedback rejected. The task moved to To Do.'
                 : 'Feedback rejected.',
               'info',
             );

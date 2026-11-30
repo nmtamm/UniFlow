@@ -40,7 +40,7 @@ From `src/frontend`, run `npm run dev:sprint-demo` and open `http://127.0.0.1:51
 - **Mobile Prototype** starts without a sprint. In **Assign tasks → Sprint**, create a sprint manually or generate a proposal from the unassigned tasks.
 - In **All Projects**, the manager can plan sprints for UniFlow Release and Mobile Prototype. Design Review is available as a member project.
 
-- On UniFlow Release, sign in as `member` to drag one of your To do cards into In progress and then In review. Reload to see the saved status. Sign in as `manager` to move it from In review to Done.
+- On UniFlow Release, sign in as `member` to drag one of your To Do cards into On Going and then In Review. Reload to see the saved status. Sign in as `manager` to move it from In Review to Done.
 
 The demo uses a local mock API and keeps changes in memory across page reloads. Restart the demo server to restore the fixtures. The normal `npm run dev` command uses the configured backend.
 
@@ -60,7 +60,7 @@ frontend/
     │   ├── Auth/               Login / register, logged-out screen
     │   ├── Dashboard/          Overview + calendar
     │   ├── Extraction/         Fetch chat -> AI summary -> extracted tasks -> AI task division
-    │   ├── Tasks/              Board: To do, In progress, In review, Done
+    │   ├── Tasks/              Board: To Do, On Going, In Review, Done
     │   └── Reports/            Tabs: velocity, rework, workload, risk, digest, salary
     ├── features/               Each exports its public parts from index.ts
     │   ├── auth/               Login, register, demo sign-in
@@ -92,7 +92,7 @@ frontend/
 - **Data.** Pages and features read and change data through TanStack Query hooks that call `api.*` from `@/services/api`. Query keys are in `services/api/queryKeys.ts`, so a change in one feature refreshes the others (for example, moving a task updates the calendar). To connect the backend, replace the function bodies in `services/api/*.ts` with HTTP calls and keep their signatures.
 - **Role and scope.** `useRole()` says whether the signed-in person is a manager or a member. `useProjectScope()` gives the active project or the "All projects" view. Both are set up in `app/providers`.
 - **Dialogs opened from several places** (AI summary, check-in, task division, add project, notifications drawer) are opened with `useModals().openModal(...)` and rendered by `app/providers/ModalsProvider.tsx`. Dialogs used in one place stay inside their feature.
-- **Inactivity check-ins (UC 2.13).** `features/notifications/useNotifications.ts` polls the pending reminders every minute; `useCheckInPrompt()`, mounted once in `AppShell`, raises the prompt by itself the first time one arrives. The client lives in `services/api/reminders.ts` and follows `docs/api-contract/proactive-notification-api-contract.md`; while `VITE_PROACTIVE_API` is off it runs `reminders.mock.ts`, which answers the same shapes.
+- **Reminders (UC 2.13).** `features/notifications/useNotifications.ts` polls the pending reminders every minute; `useCheckInPrompt()`, mounted once in `AppShell`, raises the prompt when reminders are found. Member reminders cover assigned `pending-accept`, `to-do` and `on-going` tasks; managers also see project tasks in `in-review`. Selecting **View tasks** marks all of the current user's project reminders as read before navigating to the task board. Project managers set the cadence (minute-accurate, at least 30 minutes, 1 day by default) in `ReminderSettings.tsx`. The client lives in `services/api/reminders.ts` and follows `prepared_docs/api-contract/proactive-notification-api-contract.md`; while `VITE_PROACTIVE_API` is off it runs `reminders.mock.ts`, which answers the same shapes.
 - **Pure logic** (board filtering, grouping, visibility rules, report figures and exports) is in each feature's `logic.ts`, next to its tests.
 
 ## Rules

@@ -36,7 +36,7 @@ describe.runIf(live)('inbox against the live backend', () => {
     expect(Array.isArray(rows)).toBe(true);
     for (const row of rows) {
       expect(row.taskId).toBe(TASK_ID);
-      expect(['open', 'resent', 'rejected']).toContain(row.status);
+      expect(['open', 'resent', 'feedback_rejected']).toContain(row.status);
     }
   });
 
@@ -79,7 +79,7 @@ describe.runIf(live)('inbox against the live backend', () => {
       note: `${STAMP} keeping the original scope.`,
     });
     const rejected = (await listTaskFeedback(TASK_ID)).find((item) => item.id === mine!.id);
-    expect(rejected!.status).toBe('rejected');
+    expect(rejected!.status).toBe('feedback_rejected');
     expect(rejected!.reply).toContain('keeping the original scope');
   });
 

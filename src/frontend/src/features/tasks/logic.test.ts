@@ -2,11 +2,17 @@ import { describe, expect, it } from 'vitest';
 import type { Task } from '@/types';
 import {
   DEFAULT_FILTERS,
+  canDeleteTask,
+  canEditTaskMetadata,
+  canEditTaskResources,
   canMoveTask,
   filterBoardTasks,
   groupTasks,
   type BoardViewer,
 } from './logic';
+
+const ALL_STATUSES = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'] as const;
+const OPEN_STATUSES = ['pending-accept', 'to-do', 'on-going'] as const;
 
 function task(overrides: Partial<Task>): Task {
   return {
@@ -63,7 +69,7 @@ describe('task board rules', () => {
     ).toEqual([2, 6]);
     const owner = { ...member, memberId: 2 };
     expect(ids(filterBoardTasks(list, owner, { ...DEFAULT_FILTERS, assigneeId: 2 }))).toContain(5);
-    expect(ids(filterBoardTasks(list, owner, projectTasks))).not.toContain(5);
+    expect(ids(filterBoardTasks(list, owner, projectTasks))).toContain(5);
   });
 
   it('filters by status, assignee and sprint ID', () => {
@@ -112,11 +118,18 @@ describe('task board rules', () => {
 
   it('requires the next stage, the right actor and completion of every child', () => {
     const pending = task({ status: 'pending-accept' });
+    const pendingOther = task({ status: 'pending-accept', assigneeId: 2 });
     const review = task({ status: 'in-review' });
-    expect(canMoveTask(pending, 'to-do', member, [])).toBe(false);
+    expect(canMoveTask(pending, 'to-do', member, [])).toBe(true);
+    expect(canMoveTask(pendingOther, 'to-do', manager, [])).toBe(false);
+    expect(canMoveTask(pending, 'on-going', member, [])).toBe(false);
     expect(canMoveTask(task({}), 'in-review', manager, [])).toBe(false);
     expect(canMoveTask(task({}), 'on-going', member, [])).toBe(true);
     expect(canMoveTask(task({ assigneeId: 2 }), 'on-going', member, [])).toBe(false);
+    expect(canMoveTask(task({ assigneeId: 2, status: 'to-do' }), 'on-going', manager, [])).toBe(false);
+    expect(canMoveTask(task({ assigneeId: 2, status: 'on-going' }), 'in-review', manager, [])).toBe(false);
+    expect(canMoveTask(task({ assigneeId: 1, status: 'to-do' }), 'on-going', manager, [])).toBe(true);
+    expect(canMoveTask(task({ assigneeId: 1, status: 'on-going' }), 'in-review', manager, [])).toBe(true);
     expect(canMoveTask(task({ status: 'on-going' }), 'to-do', manager, [])).toBe(false);
     expect(canMoveTask(review, 'done', member, [])).toBe(false);
     expect(canMoveTask({ ...review, isPersonal: true }, 'done', member, [])).toBe(true);
@@ -128,5 +141,65 @@ describe('task board rules', () => {
       ]),
     ).toBe(false);
     expect(canMoveTask(review, 'done', manager, [])).toBe(true);
+  });
+
+  it('restricts deletion to managers on pending official tasks and owners on personal tasks', () => {
+    const pendingOfficial = task({ id: 10, projectId: 1, status: 'pending-accept', assigneeId: 2 });
+    const pendingAssignedToMember = task({
+      id: 11,
+      projectId: 1,
+      status: 'pending-accept',
+      assigneeId: 1,
+    });
+    expect(canDeleteTask(pendingOfficial, manager)).toBe(true);
+    expect(canDeleteTask(task({ id: 12, projectId: 1, status: 'to-do' }), manager)).toBe(false);
+    expect(canDeleteTask({ ...pendingOfficial, projectId: 2 }, manager)).toBe(false);
+    expect(canDeleteTask(pendingAssignedToMember, member)).toBe(false);
+
+    for (const status of ['to-do', 'on-going', 'in-review', 'done'] as const) {
+      expect(canDeleteTask(task({ isPersonal: true, assigneeId: 1, status }), member)).toBe(true);
+    }
+    expect(canDeleteTask(task({ isPersonal: true, assigneeId: 2, status: 'to-do' }), manager)).toBe(
+      false,
+    );
+  });
+
+  it('lets only a managing manager change sprint and purpose, and only before review', () => {
+    for (const status of OPEN_STATUSES) {
+      expect(canEditTaskMetadata(task({ status }), manager)).toBe(true);
+      expect(canEditTaskMetadata(task({ status }), member)).toBe(false);
+    }
+    // A task under review keeps the shape the reviewer is looking at.
+    for (const status of ['in-review', 'done'] as const) {
+      expect(canEditTaskMetadata(task({ status }), manager)).toBe(false);
+    }
+    // Managing project 1 says nothing about project 2.
+    expect(canEditTaskMetadata(task({ projectId: 2 }), manager)).toBe(false);
+    // Sprint and purpose are project planning; a personal task has neither.
+    expect(canEditTaskMetadata(task({ isPersonal: true, assigneeId: 1 }), manager)).toBe(false);
+  });
+
+  it('lets the assignee change resources too, until the task reaches review', () => {
+    for (const status of OPEN_STATUSES) {
+      expect(canEditTaskResources(task({ status, assigneeId: 2 }), manager)).toBe(true);
+      expect(canEditTaskResources(task({ status, assigneeId: 1 }), member)).toBe(true);
+      expect(canEditTaskResources(task({ status, assigneeId: 2 }), member)).toBe(false);
+    }
+    for (const status of ['in-review', 'done'] as const) {
+      expect(canEditTaskResources(task({ status, assigneeId: 1 }), member)).toBe(false);
+      expect(canEditTaskResources(task({ status, assigneeId: 2 }), manager)).toBe(false);
+    }
+    expect(canEditTaskResources(task({ projectId: 2, assigneeId: 1 }), manager)).toBe(true);
+    expect(canEditTaskResources(task({ projectId: 3, assigneeId: 1 }), manager)).toBe(false);
+  });
+
+  it('keeps a personal task resource edit with its owner alone', () => {
+    for (const status of ALL_STATUSES) {
+      const personal = task({ isPersonal: true, status, assigneeId: 1 });
+      expect(canEditTaskResources(personal, member)).toBe(
+        !(['in-review', 'done'] as readonly string[]).includes(status),
+      );
+      expect(canEditTaskResources({ ...personal, assigneeId: 2 }, manager)).toBe(false);
+    }
   });
 });

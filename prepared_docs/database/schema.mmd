@@ -18,15 +18,28 @@ flowchart LR
     PRJ3["`🌟 server_id`"] ~~~
     PRJ4["platform"] ~~~
     PRJ5["latest_summarization_time"] ~~~
-    PRJ6["latest_summary"]~~~
-    PRJ7["latest_extraction_time"]
+    PRJ6["latest_extraction_time"] ~~~
+    PRJ7["auto_summary_interval_minutes"] ~~~
+    PRJ8["auto_extract_interval_minutes"] ~~~
+    PRJ9["llm_cooldown_minutes"] ~~~
+    PRJ10["max_messages_per_llm_run"] ~~~
+    PRJ11["latest_reminder_time"] ~~~
+    PRJ12["reminder_interval_minutes"]
+    end
+
+    subgraph SUM ["`**Summary**`"]
+    SUM1["`**🔑 id**`"] ~~~
+    SUM2["`*🔗 project_id*`"] ~~~
+    SUM3["checkpoint"] ~~~
+    SUM4["summary"]
     end
 
     subgraph PMB ["`**Project_Member**`"]
     PMB1["`**🔑 🔗 project_id**`"] ~~~
     PMB2["`**🔑 🔗 user_id**`"] ~~~
     PMB3["messaging_account_id"] ~~~
-    PMB4["`*🔗 role_id*`"]
+    PMB4["`*🔗 role_id*`"] ~~~
+    PMB5["`is_read_remind`"]
     end
 
     subgraph SPR ["`**Sprint**`"]
@@ -42,6 +55,21 @@ flowchart LR
     PUR1["`**🔑 id**`"] ~~~
     PUR2["`*🔗 project_id*`"] ~~~
     PUR3["description"]
+    end
+
+    subgraph TSPR ["`**Temp_Sprint**`"]
+    TSPR1["`**🔑 id**`"] ~~~
+    TSPR2["`*🔗 project_id*`"] ~~~
+    TSPR3["name"] ~~~
+    TSPR4["description"] ~~~
+    TSPR5["start_date"] ~~~
+    TSPR6["end_date"]
+    end
+
+    subgraph TPUR ["`**Temp_Purpose**`"]
+    TPUR1["`**🔑 id**`"] ~~~
+    TPUR2["`*🔗 project_id*`"] ~~~
+    TPUR3["description"]
     end
 
     subgraph TSK ["`**Task**`"]
@@ -74,16 +102,6 @@ flowchart LR
     NOT4["content"] ~~~ 
     NOT5["date"] ~~~
     NOT6["event"]
-    end
-
-    subgraph REM ["`**Reminder**`"]
-    REM1["`**🔑 id**`"] ~~~
-    REM2["`*🔗 user_id*`"] ~~~
-    REM3["`*🔗 task_id*`"] ~~~
-    REM4["content"] ~~~
-    REM5["date"] ~~~
-    REM6["reason"] ~~~
-    REM7["response"]
     end
 
     subgraph R ["`**Role**`"]
@@ -156,12 +174,76 @@ flowchart LR
     TETRES3["`🔗 extracted_task_id`"]
     end
 
+    subgraph PCY ["`**Performance_Cycle**`"]
+    PCY1["`**🔑 id**`"] ~~~
+    PCY2["`*🔗 project_id*`"] ~~~
+    PCY3["name"] ~~~
+    PCY4["preset"] ~~~
+    PCY5["start_date"] ~~~
+    PCY6["end_date"] ~~~
+    PCY7["deadline"] ~~~
+    PCY8["status"] ~~~
+    PCY9["metrics_json"] ~~~
+    PCY10["`🔗 created_by`"] ~~~
+    PCY11["created_at"]
+    end
+
+    subgraph PRV ["`**Performance_Reviewee**`"]
+    PRV1["`**🔑 id**`"] ~~~
+    PRV2["`*🔗 cycle_id*`"] ~~~
+    PRV3["`*🔗 user_id*`"] ~~~
+    PRV4["excluded"] ~~~
+    PRV5["self_submitted"] ~~~
+    PRV6["self_submitted_at"] ~~~
+    PRV7["self_markdown"] ~~~
+    PRV8["self_skipped"] ~~~
+    PRV9["manager_markdown"] ~~~
+    PRV10["final_rating"] ~~~
+    PRV11["is_calibrated"] ~~~
+    PRV12["published_at"]
+    end
+
+    subgraph PPA ["`**Performance_Peer_Assignment**`"]
+    PPA1["`**🔑 id**`"] ~~~
+    PPA2["`*🔗 cycle_id*`"] ~~~
+    PPA3["`*🔗 reviewee_id*`"] ~~~
+    PPA4["`*🔗 reviewer_id*`"] ~~~
+    PPA5["submitted"] ~~~
+    PPA6["submitted_at"] ~~~
+    PPA7["markdown"] ~~~
+    PPA8["skipped"]
+    end
+
+    subgraph PTW ["`**Performance_Task_Weight**`"]
+    PTW1["`**🔑 id**`"] ~~~
+    PTW2["`*🔗 cycle_id*`"] ~~~
+    PTW3["`*🔗 reviewee_id*`"] ~~~
+    PTW4["`*🔗 task_id*`"] ~~~
+    PTW5["self_weight"] ~~~
+    PTW6["manager_weight"]
+    end
+
+    subgraph PCR ["`**Performance_Cycle_Reminder**`"]
+    PCR1["`**🔑 id**`"] ~~~
+    PCR2["`*🔗 cycle_id*`"] ~~~
+    PCR3["project_id"] ~~~
+    PCR4["reviewee_id"] ~~~
+    PCR5["reviewer_id"] ~~~
+    PCR6["review_type"] ~~~
+    PCR7["scope"] ~~~
+    PCR8["sent_by"] ~~~
+    PCR9["sent_at"]
+    end
+
     %% Relationships / Foreign Keys
+    SUM2 --> PRJ1
     PMB1 --> PRJ1
     PMB2 --> USR1
     PMB4 --> R1
     SPR2 --> PRJ1
     PUR2 --> PRJ1
+    TSPR2 --> PRJ1
+    TPUR2 --> PRJ1
     TSK2 --> PRJ1
     TSK3 --> USR1
     TSK4 --> SPR1
@@ -169,8 +251,6 @@ flowchart LR
     TSK6 --> TSK1
     NOT2 --> PRJ1
     NOT3 --> TSK1
-    REM2 --> USR1
-    REM3 --> TSK1
     NUS1 --> NOT1
     NUS2 --> USR1
     RES3 --> TSK1
@@ -182,3 +262,14 @@ flowchart LR
     TETSK4 --> SPR1
     TETSK5 --> PUR1
     TETRES3 --> TETSK1
+    PCY2 --> PRJ1
+    PCY10 --> USR1
+    PRV2 --> PCY1
+    PRV3 --> USR1
+    PPA2 --> PCY1
+    PPA3 --> USR1
+    PPA4 --> USR1
+    PTW2 --> PCY1
+    PTW3 --> USR1
+    PTW4 --> TSK1
+    PCR2 --> PCY1

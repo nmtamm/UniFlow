@@ -1,12 +1,21 @@
+import { useState } from 'react';
 import { TaskFeedbackSection, useTaskDetail } from '@/features/notifications';
 import { Modal } from '@/components/modals';
-import { Avatar, Button, Icon, Tag } from '@/components/ui';
+import { Avatar, Button, Icon, Segmented, Tag } from '@/components/ui';
+import { useModalsStore } from '@/stores/modalsStore';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatLong, today } from '@/utils/date';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 import { TaskStatusActions } from './TaskStatusActions';
-import { openChildOf, type BoardViewer } from './logic';
+import { TaskEditPanel } from './TaskEditPanel';
+import {
+  canDeleteTask,
+  canMoveTask,
+  canRequestRework,
+  openChildOf,
+  type BoardViewer,
+} from './logic';
 import type { BoardProject, MoveTask } from './useBoard';
 function relativeDue(task: Task): string {
   if (task.status === 'done') return 'Completed';
@@ -28,6 +37,7 @@ export function TaskDetailModal({
   busy,
   open,
   onRework,
+  onDelete,
   onClose,
 }: {
   task: Task;
@@ -38,6 +48,7 @@ export function TaskDetailModal({
   busy: boolean;
   open: boolean;
   onRework: (task: Task) => void;
+  onDelete?: (task: Task) => void;
   onClose: () => void;
 }) {
   const { data, isError } = useTaskDetail(boardTask.id, boardTask.projectId);
@@ -50,6 +61,11 @@ export function TaskDetailModal({
         dueDate: data.task.dueDate ?? '',
         parentId: data.task.parentId ?? null,
         resources: data.task.resources,
+        review: data.task.review ?? boardTask.review ?? null,
+        // Carry the ids, not just the labels: the edit selects bind to them, and reading the
+        // id from the board row while the label came from here would show the wrong option.
+        purpose_id: data.task.purpose_id,
+        sprint_id: data.task.sprint_id,
         purpose:
           project.purposes.find(({ id }) => id === data.task.purpose_id)?.description ?? null,
         sprint: project.sprints.find(({ id }) => id === data.task.sprint_id)?.name ?? null,
@@ -69,6 +85,58 @@ export function TaskDetailModal({
     );
   const days = diffDays(today(), task.dueDate);
   const urgent = Boolean(task.dueDate) && task.status !== 'done' && days <= 1;
+  const isInReview = task.status === 'in-review';
+  const isManager = project.role === 'manager';
+  const canApproveInReview = isInReview && canMoveTask(task, 'done', viewer, allTasks);
+  const canReworkInReview = isInReview && canRequestRework(task, viewer, allTasks);
+  const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
+  const showEvaluationCard = isInReview || (task.status === 'done' && Boolean(task.review));
+  const canEvaluateOfficial = isInReview && isManager && !task.isPersonal;
+  const canEvaluatePersonal = isInReview && task.isPersonal && canApproveInReview;
+  const moveActionsInEvalCard = canEvaluateOfficial || canEvaluatePersonal;
+
+  const savedReworkReview = useModalsStore((s) => s.reworkReviews[task.id]);
+  const setReworkReview = useModalsStore((s) => s.setReworkReview);
+
+  const [evalExpanded, setEvalExpanded] = useState(true);
+  const [decision, setDecision] = useState<'accept' | 'rework'>(
+    savedReworkReview ? 'rework' : 'accept',
+  );
+  const [reviewText, setReviewText] = useState(savedReworkReview ?? '');
+  const [submittingEval, setSubmittingEval] = useState(false);
+
+  const canSubmitEval =
+    !busy &&
+    !submittingEval &&
+    (canEvaluatePersonal
+      ? canApproveInReview
+      : reviewText.trim().length > 0 &&
+        (decision === 'accept' ? canApproveInReview : canReworkInReview));
+
+  const handleEvaluationSubmit = async () => {
+    if (!canSubmitEval) return;
+    if (canEvaluatePersonal) {
+      setSubmittingEval(true);
+      try {
+        const trimmed = reviewText.trim();
+        await move(task, 'done', trimmed ? { review: trimmed } : undefined);
+      } finally {
+        setSubmittingEval(false);
+      }
+      return;
+    }
+    if (decision === 'rework') {
+      setReworkReview(task.id, reviewText.trim());
+      onRework(task);
+      return;
+    }
+    setSubmittingEval(true);
+    try {
+      await move(task, 'done', { review: reviewText.trim() });
+    } finally {
+      setSubmittingEval(false);
+    }
+  };
 
   return (
     <Modal
@@ -83,14 +151,27 @@ export function TaskDetailModal({
           <Button variant="ghost" onClick={onClose}>
             Close
           </Button>
-          <TaskStatusActions
-            task={task}
-            allTasks={allTasks}
-            viewer={viewer}
-            move={move}
-            busy={busy}
-            onRework={onRework}
-          />
+          {canDelete && (
+            <Button
+              variant="red"
+              size="sm"
+              icon="trash"
+              disabled={busy}
+              onClick={() => onDelete?.(task)}
+            >
+              Delete task
+            </Button>
+          )}
+          {!moveActionsInEvalCard && (
+            <TaskStatusActions
+              task={task}
+              allTasks={allTasks}
+              viewer={viewer}
+              move={move}
+              busy={busy}
+              onRework={onRework}
+            />
+          )}
         </>
       }
     >
@@ -134,14 +215,6 @@ export function TaskDetailModal({
               {assignee?.name ?? 'Unassigned'}
             </dd>
           </div>
-          {!task.isPersonal && (
-            <div>
-              <dt className="text-[12px] font-semibold text-muted">Purpose</dt>
-              <dd className="m-0 mt-1 text-[13.5px] font-semibold text-ink">
-                {task.purpose ?? 'No purpose'}
-              </dd>
-            </div>
-          )}
           {task.parentId !== null && (
             <div>
               <dt className="text-[12px] font-semibold text-muted">Parent task</dt>
@@ -160,33 +233,170 @@ export function TaskDetailModal({
           )}
         </dl>
 
-        {task.resources && task.resources.length > 0 && (
-          <div>
-            <h3 className="m-0 mb-2 text-[13px] font-bold text-ink">Links</h3>
-            <ul className="m-0 flex list-none flex-col gap-1.5 p-0">
-              {task.resources.map((url) => (
-                <li key={url}>
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center gap-1.5 break-all text-[13px] text-primary hover:underline"
-                  >
-                    <Icon name="externalLink" size={12} className="shrink-0" />
-                    {url}
-                  </a>
-                </li>
-              ))}
-            </ul>
-          </div>
+        <TaskEditPanel task={task} project={project} viewer={viewer} userId={viewer.memberId} />
+        {showEvaluationCard && (
+          <section className="manage-feedback" aria-label="Evaluation">
+            <button
+              type="button"
+              onClick={() => setEvalExpanded((v) => !v)}
+              aria-expanded={evalExpanded}
+              style={{
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                width: '100%',
+                background: 'transparent',
+                border: 0,
+                padding: 0,
+                cursor: 'pointer',
+                textAlign: 'left',
+                color: 'var(--ink)',
+              }}
+            >
+              <h3 style={{ margin: 0 }}>Evaluation</h3>
+              <Icon name={evalExpanded ? 'chevronUp' : 'chevronDown'} size={16} />
+            </button>
+
+            {evalExpanded && (
+              <div style={{ marginTop: 12, display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {task.status === 'done' && task.review ? (
+                  <div>
+                    <div className="text-[12px] font-semibold text-muted" style={{ marginBottom: 4 }}>
+                      {task.isPersonal ? 'Self-review' : 'Manager review'}
+                    </div>
+                    <p className="m-0 text-[13.5px] leading-relaxed text-ink whitespace-pre-line break-words">
+                      {task.review}
+                    </p>
+                  </div>
+                ) : canEvaluateOfficial ? (
+                  openChild ? (
+                    <p className="m-0 text-center text-[12px] font-mono text-amber">
+                      Resolving rework ({openChild.id})
+                    </p>
+                  ) : (
+                    <>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 12,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span className="text-[13px] font-semibold text-ink">Your decision:</span>
+                        <Segmented
+                          label="Your decision"
+                          value={decision}
+                          onChange={setDecision}
+                          options={[
+                            { value: 'accept', label: 'Accept' },
+                            { value: 'rework', label: 'Rework' },
+                          ]}
+                        />
+                      </div>
+
+                      <label className="flex flex-col gap-1.5">
+                        <span className="text-[13px] font-semibold text-ink">Your review:</span>
+                        <textarea
+                          rows={3}
+                          required
+                          value={reviewText}
+                          onChange={(e) => setReviewText(e.target.value)}
+                          placeholder={
+                            decision === 'accept'
+                              ? 'Write your review before approving...'
+                              : 'Write your review before requesting rework...'
+                          }
+                          aria-label="Your review"
+                          style={{
+                            width: '100%',
+                            boxSizing: 'border-box',
+                            padding: '10px 12px',
+                            borderRadius: 'var(--radius-md)',
+                            border: '1px solid var(--border)',
+                            background: 'var(--clay-card)',
+                            color: 'var(--ink)',
+                            fontFamily: 'inherit',
+                            fontSize: 13.5,
+                            lineHeight: 1.5,
+                            resize: 'vertical',
+                          }}
+                        />
+                      </label>
+
+                      <div className="mt-1 flex justify-center">
+                        <Button
+                          size="md"
+                          block
+                          variant={decision === 'accept' ? 'green' : 'red'}
+                          icon={decision === 'accept' ? 'check' : 'rotateCcw'}
+                          disabled={!canSubmitEval}
+                          onClick={() => void handleEvaluationSubmit()}
+                        >
+                          {decision === 'accept' ? 'Submit review' : 'Submit request'}
+                        </Button>
+                      </div>
+                    </>
+                  )
+                ) : canEvaluatePersonal ? (
+                  <>
+                    <label className="flex flex-col gap-1.5">
+                      <span className="text-[13px] font-semibold text-ink">
+                        Your review (optional):
+                      </span>
+                      <textarea
+                        rows={3}
+                        value={reviewText}
+                        onChange={(e) => setReviewText(e.target.value)}
+                        placeholder="Write a self-review before completing (optional)..."
+                        aria-label="Your review"
+                        style={{
+                          width: '100%',
+                          boxSizing: 'border-box',
+                          padding: '10px 12px',
+                          borderRadius: 'var(--radius-md)',
+                          border: '1px solid var(--border)',
+                          background: 'var(--clay-card)',
+                          color: 'var(--ink)',
+                          fontFamily: 'inherit',
+                          fontSize: 13.5,
+                          lineHeight: 1.5,
+                          resize: 'vertical',
+                        }}
+                      />
+                    </label>
+                    <div className="mt-1 flex justify-center">
+                      <Button
+                        size="md"
+                        block
+                        variant="green"
+                        icon="check"
+                        disabled={!canSubmitEval}
+                        onClick={() => void handleEvaluationSubmit()}
+                      >
+                        {reviewText.trim().length > 0 ? 'Submit review' : 'Complete task'}
+                      </Button>
+                    </div>
+                  </>
+                ) : (
+                  <p className="m-0 text-[13px] text-muted">
+                    This task is currently in manager review.
+                  </p>
+                )}
+              </div>
+            )}
+          </section>
         )}
-        {data && (
+        {data && task.status !== 'done' && (
           <TaskFeedbackSection
+            key={`${task.id}-${task.status}`}
             task={data.task}
             feedback={data.feedback}
             unavailable={data.feedbackUnavailable}
             isManager={project.role === 'manager'}
             user_id={viewer.memberId}
+            defaultCollapsed={isInReview}
           />
         )}
         {isError && <p role="status">Could not load the latest task details and feedback.</p>}
