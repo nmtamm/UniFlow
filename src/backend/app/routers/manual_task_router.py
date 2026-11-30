@@ -11,13 +11,14 @@ from ..schemas.manual_tasks import (
 )
 from ..services.manual_task_services import ManualTaskError, ManualTaskService
 from ..services.manual_task_repository import DatabaseManualTaskBackend
+from ..utils.auth_token import get_current_user_id
 
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Manual Task Assignment"])
 PathId = Annotated[int, Path(gt=0, le=2147483647)]
-# Identity is client-asserted until the backend gains real authentication.
 QueryId = Annotated[int, Query(gt=0, le=2147483647)]
+CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 
 
 def get_manual_task_service():
@@ -55,7 +56,12 @@ ERRORS = {
 
 @router.post("/projects/{project_id}/tasks", response_model=ManualTaskResponse,
              status_code=status.HTTP_201_CREATED, responses=ERRORS)
-async def create_manual_task(project_id: PathId, http_request: Request, service: Service):
+async def create_manual_task(
+    project_id: PathId,
+    http_request: Request,
+    service: Service,
+    user_id: CurrentUserId,
+):
     """Create and assign a project or personal task with optional web links & binary files."""
     content_type = http_request.headers.get("content-type", "")
     files = []
@@ -83,7 +89,9 @@ async def create_manual_task(project_id: PathId, http_request: Request, service:
         raw_rework = form.get("is_rework")
         rework_val = False if raw_rework is None else str(raw_rework).lower() in ("true", "1", "yes")
         title_val = form.get("title")
-        desc_val = form.get("description") or title_val
+        desc_val = form.get("description")
+        if not rework_val and not desc_val:
+            desc_val = title_val
         payload = {
             "title": title_val,
             "description": desc_val,
@@ -107,7 +115,12 @@ async def create_manual_task(project_id: PathId, http_request: Request, service:
     except ValidationError as exc:
         raise RequestValidationError(exc.errors()) from exc
 
-    return execute(lambda: service.create(project_id, parsed, files=files))
+    return execute(lambda: service.create(
+        project_id,
+        parsed,
+        files=files,
+        actor_user_id=user_id,
+    ))
 
 
 @router.patch("/tasks/{task_id}", response_model=ManualTaskResponse, responses=ERRORS)

@@ -402,7 +402,10 @@ def update_task_status_to_todo(task_id: int) -> bool:
 
 
 def update_task_status_atomic(
-    task_id: int, expected_status: str, new_status: str
+    task_id: int,
+    expected_status: str,
+    new_status: str,
+    review: Optional[str] = None,
 ) -> bool:
     """Atomically update task status checking expected_status for optimistic locking."""
     conn = get_db_connection()
@@ -411,14 +414,47 @@ def update_task_status_atomic(
     conn.autocommit = False
     try:
         cursor = conn.cursor()
+        if new_status == "done":
+            cursor.execute(
+                """
+                SELECT 1
+                FROM [Task] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [id] = ? AND [status] = ?
+                """,
+                task_id,
+                expected_status,
+            )
+            if not cursor.fetchone():
+                conn.rollback()
+                return False
+            cursor.execute(
+                """
+                SELECT 1
+                FROM [Task] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [parent_task_id] = ? AND [status] <> 'done'
+                """,
+                task_id,
+            )
+            if cursor.fetchone():
+                conn.rollback()
+                return False
         cursor.execute(
             """
             UPDATE [Task]
             SET [status] = ?,
-                [complete_time] = CASE WHEN ? = 'done' THEN GETDATE() ELSE [complete_time] END
+                [complete_time] = CASE WHEN ? = 'done' THEN GETDATE() ELSE [complete_time] END,
+                [review] = CASE
+                    WHEN ? = 'done' AND ? IS NOT NULL THEN ?
+                    WHEN ? = 'done' THEN NULL
+                    ELSE [review]
+                END
             WHERE [id] = ? AND [status] = ?
             """,
             new_status,
+            new_status,
+            new_status,
+            review,
+            review,
             new_status,
             task_id,
             expected_status,

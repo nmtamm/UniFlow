@@ -93,6 +93,7 @@ Bổ sung field `review` vào `TaskResponse` ([`schemas/task.py`](../../src/back
 #### Quy tắc xử lý ở Backend
 Hiện tại [`task_router.py`](../../src/backend/app/routers/task_router.py#L287-L315), [`task_services.py`](../../src/backend/app/services/task_services.py#L145-L168) và [`database_services.py`](../../src/backend/app/services/database_services.py#L408-L438) đã có sẵn `update_task_status_service` và `update_task_status_atomic`. Cần cập nhật thêm:
 
+0. **Xác thực người gọi**: backend lấy user ID từ Bearer token đã xác minh; `user_id` trong URL phải trùng với user ID này. Không dùng riêng giá trị do client gửi trong path hoặc query để quyết định quyền Manager/chủ sở hữu.
 1. **Schema `TaskStatusUpdateRequest`** ([`schemas/task.py`](../../src/backend/app/schemas/task.py#L117-L123)):
    - Thêm `review: str | None = None`.
    - **Task dự án (`personal = false`)**: chỉ Manager mới được duyệt `in-review → done` (trả `403` cho non-manager); bắt buộc có `review` không rỗng sau `trim()` (trừ trường hợp task cha được tự động cascade sang `done` khi toàn bộ task con hoàn tất — cho phép `review` là `NULL`/trống).
@@ -103,6 +104,7 @@ Hiện tại [`task_router.py`](../../src/backend/app/routers/task_router.py#L28
    - Trong cùng câu lệnh `UPDATE [Task]` kiểm tra `WHERE [id] = ? AND [status] = ?`, cập nhật đồng thời `[status]`, `[complete_time]` và `[review]` (khi `status = 'done'`, với cả official task lẫn personal task khi có `review`).
    - Trả về `200 OK` kèm đầy đủ `TaskResponse` (bao gồm `review` vừa lưu).
    - Lưu ý tương thích ngược: nếu còn dùng route fallback `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}`, backend cũng cần lưu `task.review` khi chủ sở hữu gửi lên cho personal task.
+   - Route fallback phải xác minh `user_id` khớp Bearer identity và áp dụng cùng rule quyền, review, trạng thái, và task con mở; không được cho phép bỏ qua endpoint status mới.
 4. **Tự động hoàn tất task cha khi tất cả task con đã `done` (cho phép `review` trống)**:
    - Khi duyệt (`in-review → done`) task con cuối cùng của một task cha (`parent_task_id IS NOT NULL`, không còn task con nào khác có `status <> 'done'`), hệ thống **tự động** chuyển task cha sang `done` (khớp với trigger `trg_Task_ChainCascadeDone` trong [`trigger.sql`](../../src/database/trigger.sql#L65-L110)) mà **không** bắt buộc nhập `review` riêng cho task cha (`[review]` của task cha có thể giữ `NULL`).
    - Phía Frontend cũng có fallback: sau khi duyệt task con cuối cùng và reload, nếu task cha vẫn đang ở `in-review` thì Frontend tự động gọi chuyển task cha sang `done` với `review` rỗng.
@@ -156,13 +158,14 @@ Giữ nguyên các field trong [Manual Task Assignment API Contract](manual-task
      3. Kiểm tra task cha **chưa có rework child đang mở** (`EXISTS (SELECT 1 FROM [Task] WHERE [parent_task_id] = ? AND [status] <> 'done')`) → nếu đã có thì trả **`409 Conflict`**.
      4. Ghi task con mới với `status = 'to-do'`, `personal = 0`, `parent_task_id = request.parent_task_id`, cùng các thông tin thừa kế/chỉnh sửa (`user_id`, `due_date`, `sprint_id`, `purpose_id`, `resources`, `files`).
      5. Đảm bảo toàn bộ kiểm tra & ghi (kèm notification cho assignee nếu có) thực hiện an toàn trong cùng transaction.
+   - Xác định caller từ Bearer token đã xác minh, không nhận `user_id` từ query string làm danh tính.
 
 ---
 
 ## 3. Lưu ý về trạng thái & luồng sau khi tạo Rework task
 
 - **Trạng thái khởi tạo**: Rework task bắt đầu ở **`to-do`** (assignee không cần bấm Accept ở `pending-accept`, có thể bắt tay làm và chuyển `to-do → on-going → in-review → done` hoặc gửi Feedback như bình thường).
-- **Task Board 5 cột chuẩn**: Giao diện Task Board giữ đúng 5 cột (`Pending`, `To Do`, `On Going`, `In Review`, `Done`) — **không** tạo cột `Rework` riêng trên Board. Task cha giữ ở `in-review` (hoặc khóa nút Approve khi còn task con mở) và tự động chuyển sang `done` ngay khi tất cả task con hoàn tất.
+- **Task Board 5 cột chuẩn**: Giao diện Task Board giữ đúng 5 cột (`Pending`, `To Do`, `On Going`, `In Review`, `Done`) — **không** tạo cột `Rework` riêng trên Board. Khi tạo rework child, task cha chuyển sang `rework-requested`; backend tự động chuyển task cha sang `done` khi tất cả task con hoàn tất.
 - **Tương thích với endpoint cũ `POST /api/tasks/{task_id}/rework`**:
   - Theo luồng UI mới, frontend không còn dùng `ReworkModal` tối giản (`feedback`, `due_date`) nữa mà dùng `NewTaskModal` (chế độ `Create a rework task`) gọi `POST /api/projects/{project_id}/tasks`.
   - Nếu backend chưa bỏ hoặc muốn giữ `POST /api/tasks/{task_id}/rework`, cần thống nhất chọn `POST /api/projects/{project_id}/tasks` làm endpoint chính để hỗ trợ đầy đủ việc chọn lại `assignee`, `purpose`, `sprint`, `due_date`, `resources` và `files`.
@@ -174,6 +177,6 @@ Giữ nguyên các field trong [Manual Task Assignment API Contract](manual-task
 - [ ] DB bảng `[Task]` đã có cột `[review] NVARCHAR(MAX) NULL`.
 - [ ] `GET` danh sách & chi tiết task trả về đủ `parent_task_id` và `review`.
 - [ ] `PATCH /{user_id}/projects/{project_id}/tasks/{task_id}/status` lưu được `review` khi Manager chuyển `in-review → done`, chặn `409` nếu task cha còn rework child chưa `done`, và tự động cascade task cha sang `done` (cho phép `review` trống) khi tất cả task con đều `done`.
-- [ ] `POST /api/projects/{project_id}/tasks` chấp nhận `is_rework: true` ở cả JSON và `multipart/form-data`, tạo task mới ở trạng thái **`to-do`**, gán đúng `parent_task_id`, và trả `409` nếu task cha không ở `in-review` hoặc đã có rework child đang mở.
+- [ ] `POST /api/projects/{project_id}/tasks` chấp nhận `is_rework: true` ở cả JSON và `multipart/form-data`, tạo task mới ở trạng thái **`to-do`**, gán đúng `parent_task_id`, chuyển task cha từ `in-review` sang `rework-requested`, và trả `409` nếu task cha không ở `in-review` hoặc đã có rework child đang mở.
 - [ ] Thành viên (non-manager) gọi duyệt `done` cho official task (`personal = false`) hoặc tạo task với `is_rework: true` bị backend từ chối `403 Forbidden`.
 - [ ] Chủ sở hữu personal task (`personal = true`, Member hoặc Manager) có thể chuyển `in-review → done` kèm hoặc không kèm `review`, và giá trị `review` (nếu có) được lưu vào DB và trả về trong các API `GET`/`PATCH`.

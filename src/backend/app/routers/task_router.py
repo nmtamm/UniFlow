@@ -13,6 +13,7 @@ from ..services.database_services import (
     delete_extracted_task,
     edit_extracted_task,
     delete_extracted_task_resource,
+    get_task_by_id,
     get_project_tasks,
     update_task,
     update_assignment_feedback,
@@ -32,9 +33,10 @@ from ..schemas.assignment_feedback import (
 
 from ..utils.config import GEMINI_API_KEYS
 
-from fastapi import APIRouter, Request, HTTPException, Query, status
+from fastapi import APIRouter, Depends, Request, HTTPException, Query, status
 from google import genai
 from dotenv import load_dotenv
+from ..utils.auth_token import get_current_user_id
 
 import logging
 import os
@@ -237,8 +239,41 @@ def edit_task_router(
     project_id: int,
     task_id: int,
     request: EditTaskRequest,
+    current_user_id: int = Depends(get_current_user_id),
 ):
     try:
+        if user_id != current_user_id:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="The user in the task URL must match the authenticated user.",
+            )
+        current_task = get_task_by_id(task_id)
+        if (
+            current_task is None
+            or current_task.project_id != project_id
+            or request.task.id != task_id
+            or request.task.project_id != project_id
+        ):
+            raise HTTPException(status_code=404, detail="Task not found.")
+        if request.task.status is None:
+            raise HTTPException(status_code=400, detail="Task status is required.")
+        if request.task.status != current_task.status:
+            update_task_status_service(
+                task_id=task_id,
+                request=TaskStatusUpdateRequest(
+                    expected_status=current_task.status,
+                    status=request.task.status,
+                    review=request.task.review,
+                ),
+                user_id=user_id,
+                project_id=project_id,
+            )
+        elif request.task.review != current_task.review:
+            raise HTTPException(
+                status_code=409,
+                detail="Review can only be changed when completing a task.",
+            )
+
         logger.info(
             f"Editing task {task_id} for user {user_id} in project {project_id} with data: {request.task}"
         )
@@ -309,7 +344,13 @@ def update_task_status_router(
     project_id: int,
     task_id: int,
     request: TaskStatusUpdateRequest,
+    current_user_id: int = Depends(get_current_user_id),
 ):
+    if user_id != current_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The user in the task URL must match the authenticated user.",
+        )
     try:
         logger.info(
             f"User {user_id} updating status of task {task_id} in project {project_id}: "

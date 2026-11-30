@@ -161,9 +161,25 @@ def update_task_status_service(
                         status_code=status.HTTP_403_FORBIDDEN,
                         detail="Only project managers can approve a project task to done.",
                     )
+                if task.status == "in-review":
+                    review = (request.review or "").strip()
+                    if not review:
+                        raise HTTPException(
+                            status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Your review is required when approving a project task.",
+                        )
+
+    normalized_review = None
+    if request.review is not None:
+        trimmed_review = request.review.strip()
+        if trimmed_review:
+            normalized_review = trimmed_review
 
     success = update_task_status_atomic(
-        task_id, request.expected_status, request.status
+        task_id,
+        request.expected_status,
+        request.status,
+        normalized_review,
     )
     if not success:
         raise HTTPException(
@@ -171,6 +187,8 @@ def update_task_status_service(
             detail="Failed to update task status. Task may have been updated concurrently or blocked by open subtasks.",
         )
     task.status = request.status
+    if request.status == "done":
+        task.review = normalized_review
     return task
 
 

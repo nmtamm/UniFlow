@@ -183,11 +183,9 @@ export async function createTask(input: CreateTaskInput): Promise<Task> {
     body = formData;
     headers = { ...headers, 'Content-Type': 'multipart/form-data' };
   } else {
-    // The title travels in its own field, so repeating it in the description would duplicate it
-    // on every card. The server only falls back to the title when the description is empty.
     body = {
       title: input.title,
-      description: input.description?.trim() || input.title,
+      description: input.description?.trim() || (input.isRework ? '' : input.title),
       due_date: input.dueDate,
       user_id: input.assigneeId,
       personal: Boolean(input.personal),

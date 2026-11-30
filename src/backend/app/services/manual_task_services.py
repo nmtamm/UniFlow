@@ -31,7 +31,13 @@ class ManualTaskBackend(Protocol):
     and handle assignment notifications in the persistence/notification integration.
     """
 
-    def create(self, project_id: int, request: ManualTaskCreate) -> Union[ManualTaskResponse, dict]:
+    def create(
+        self,
+        project_id: int,
+        request: ManualTaskCreate,
+        files=None,
+        actor_user_id: Optional[int] = None,
+    ) -> Union[ManualTaskResponse, dict]:
         """Create a task with server assigned_time, status pending-accept (to-do when personal)."""
         ...
 
@@ -83,12 +89,14 @@ class ManualTaskService:
         except ValidationError as exc:
             raise ManualTaskError(502, "Manual task assignment service returned an invalid result.") from exc
 
-    def create(self, project_id, request, files=None):
+    def create(self, project_id, request, files=None, actor_user_id=None):
         backend = self.connected_backend()
+        kwargs = {}
         if files:
-            result = backend.create(project_id, request, files=files)
-        else:
-            result = backend.create(project_id, request)
+            kwargs["files"] = files
+        if actor_user_id is not None:
+            kwargs["actor_user_id"] = actor_user_id
+        result = backend.create(project_id, request, **kwargs)
         task = self.validate(ManualTaskResponse, result)
         # An assigned task starts at pending-accept so the member can accept it (UC 2.7);
         # a personal task or rework task has no acceptance step and starts at to-do.

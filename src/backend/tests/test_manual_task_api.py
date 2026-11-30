@@ -2,19 +2,74 @@
 
 import copy
 import unittest
+from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.routers.manual_task_router import get_manual_task_service, router
-from app.schemas.manual_tasks import ManualTaskResponse
+from app.schemas.manual_tasks import ManualTaskCreate, ManualTaskResponse
+from app.services.manual_task_repository import DatabaseManualTaskBackend
 from app.services.manual_task_services import ManualTaskError, ManualTaskService
+from app.utils.auth_token import get_current_user_id
 
 
 MANAGER_ID = 1
 ASSIGNEE_ID = 2
 OUTSIDER_ID = 9
+
+
+class ReworkCreationCursor:
+    def __init__(self):
+        self.statements = []
+        self.result = None
+
+    def execute(self, query, *params):
+        statement = " ".join(query.split())
+        self.statements.append(statement)
+        if "FROM [Project] WHERE" in statement:
+            self.result = (1,)
+        elif "FROM [User] WHERE" in statement:
+            self.result = (ASSIGNEE_ID,)
+        elif "FROM [Task] WITH (UPDLOCK, HOLDLOCK) WHERE [id] = ?" in statement:
+            self.result = (3, 1, "in-review", 0)
+        elif "FROM [Project_Member]" in statement:
+            self.result = ("Manager",)
+        elif "WHERE [parent_task_id] = ? AND [status] <> 'done'" in statement:
+            self.result = None
+        elif "INSERT INTO [Task]" in statement:
+            self.result = (
+                10,
+                datetime(2026, 11, 30, tzinfo=timezone.utc),
+            )
+        elif "SET [status] = 'rework-requested'" in statement:
+            self.result = (3,)
+        else:
+            raise AssertionError(f"Unexpected SQL in rework creation: {statement}")
+        return self
+
+    def fetchone(self):
+        result, self.result = self.result, None
+        return result
+
+
+class ReworkCreationConnection:
+    def __init__(self):
+        self.cursor_instance = ReworkCreationCursor()
+        self.committed = False
+
+    def cursor(self):
+        return self.cursor_instance
+
+    def commit(self):
+        self.committed = True
+
+    def rollback(self):
+        pass
+
+    def close(self):
+        pass
 
 
 def task():
@@ -45,6 +100,7 @@ class ManualTaskApiTests(unittest.TestCase):
         self.app = FastAPI()
         self.app.include_router(router, prefix="/api")
         self.app.dependency_overrides[get_manual_task_service] = lambda: self.service
+        self.app.dependency_overrides[get_current_user_id] = lambda: MANAGER_ID
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)
         self.body = {
@@ -102,6 +158,61 @@ class ManualTaskApiTests(unittest.TestCase):
         self.assertEqual(response.json()["status"], "to-do")
         self.assertFalse(response.json()["personal"])
         self.assertTrue(self.backend.create.call_args.args[1].is_rework)
+
+    def test_rework_validation_requires_parent_description_and_project_flag(self):
+        for body in (
+            {**self.body, "is_rework": True},
+            {**self.body, "is_rework": True, "parent_task_id": 3, "description": "   "},
+            {**self.body, "is_rework": True, "parent_task_id": 3, "personal": True},
+        ):
+            with self.subTest(body=body):
+                self.assertEqual(self.create(body).status_code, 422)
+        self.backend.create.assert_not_called()
+
+    def test_rework_multipart_forwards_is_rework_and_parent(self):
+        self.backend.create.return_value = {
+            **task(), "status": "to-do", "personal": False, "parent_task_id": 3,
+        }
+        response = self.client.post(
+            "/api/projects/1/tasks",
+            data={
+                "title": "Rework task",
+                "description": "Fix the failing edge cases",
+                "due_date": "2026-11-16T23:59:00+07:00",
+                "user_id": "2",
+                "personal": "false",
+                "is_rework": "true",
+                "parent_task_id": "3",
+            },
+            files=[("files", ("rework.txt", b"rework", "text/plain"))],
+        )
+        self.assertEqual(response.status_code, 201)
+        request = self.backend.create.call_args.args[1]
+        self.assertTrue(request.is_rework)
+        self.assertEqual(request.parent_task_id, 3)
+        self.assertEqual(
+            self.backend.create.call_args.kwargs["actor_user_id"],
+            1,
+        )
+
+    def test_rework_actor_comes_from_authenticated_identity(self):
+        self.app.dependency_overrides[get_current_user_id] = lambda: OUTSIDER_ID
+        self.backend.create.return_value = {
+            **task(), "status": "to-do", "personal": False, "parent_task_id": 3,
+        }
+        response = self.client.post(
+            "/api/projects/1/tasks?user_id=1",
+            json={
+                **self.body,
+                "is_rework": True,
+                "parent_task_id": 3,
+            },
+        )
+        self.assertEqual(response.status_code, 201)
+        self.assertEqual(
+            self.backend.create.call_args.kwargs["actor_user_id"],
+            OUTSIDER_ID,
+        )
 
     def test_assigned_task_cannot_skip_the_acceptance_step(self):
         self.backend.create.return_value = {**task(), "status": "to-do"}
@@ -438,6 +549,31 @@ class ManualTaskApiTests(unittest.TestCase):
             with self.subTest(path=path):
                 delete = paths[path]["delete"]
                 self.assertNotIn("content", delete["responses"]["204"])
+
+
+class ManualTaskRepositoryReworkTests(unittest.TestCase):
+    def test_creating_rework_marks_parent_rework_requested_in_same_transaction(self):
+        connection = ReworkCreationConnection()
+        backend = DatabaseManualTaskBackend(connection_factory=lambda: connection)
+        request = ManualTaskCreate(
+            description="Address the manager's review.",
+            due_date=datetime.now(timezone.utc) + timedelta(days=2),
+            user_id=ASSIGNEE_ID,
+            is_rework=True,
+            parent_task_id=3,
+        )
+
+        result = backend.create(1, request, actor_user_id=MANAGER_ID)
+
+        sql = connection.cursor_instance.statements
+        child_insert = next(i for i, statement in enumerate(sql) if "INSERT INTO [Task]" in statement)
+        parent_transition = next(
+            i for i, statement in enumerate(sql)
+            if "SET [status] = 'rework-requested'" in statement
+        )
+        self.assertLess(child_insert, parent_transition)
+        self.assertEqual(result["status"], "to-do")
+        self.assertTrue(connection.committed)
 
 
 if __name__ == "__main__":
