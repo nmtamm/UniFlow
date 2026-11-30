@@ -315,8 +315,8 @@ BEGIN
         [start_date] DATETIME NOT NULL,
         [end_date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
-        CONSTRAINT [CK_Sprint_Dates] CHECK ([end_date] >= [start_date]),
-        CONSTRAINT [FK_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [CK_Temp_Sprint_Dates] CHECK ([end_date] >= [start_date]),
+        CONSTRAINT [FK_Temp_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
     );
 END;
 GO
@@ -328,7 +328,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [description] NVARCHAR(MAX) NULL,
         [project_id] INT NOT NULL,
-        CONSTRAINT [FK_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [FK_Temp_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
     );
 END;
 GO
