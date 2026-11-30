@@ -181,7 +181,11 @@ in-memory reminder mock.
 `latest_reminder_time` (initialized to the current UTC time for new projects).
 `[Project_Member]` stores `is_read_remind BIT NOT NULL DEFAULT 1`. A due sweep resets
 the flag for every member of each due project. The live SQL implementation is in
-`src/backend/app/services/reminder_repository.py`.
+[`src/backend/app/services/reminders/repository.py`](../../src/backend/app/services/reminders/repository.py).
+
+The current reminder routes do not declare a verified current-user dependency.
+They use the supplied `user_id` path value, so that value alone does not prove
+the caller's identity.
 
 No separate reminder-send history, `Yes`/`No` response endpoint, snooze endpoint, or
 Discord/Telegram delivery is implemented in this API.
