@@ -35,7 +35,7 @@ describe('Task board details', () => {
     const dialog = await screen.findByRole('dialog');
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Accept task' }));
     expect(
-      await within(screen.getByRole('region', { name: 'To do column' })).findByText(
+      await within(screen.getByRole('region', { name: 'To Do column' })).findByText(
         'Awaiting acceptance',
       ),
     ).toBeVisible();
@@ -86,7 +86,7 @@ describe('Task board details', () => {
     });
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(
-      await within(screen.getByRole('region', { name: 'To do column' })).findByText(
+      await within(screen.getByRole('region', { name: 'To Do column' })).findByText(
         'Awaiting acceptance',
       ),
     ).toBeVisible();
@@ -253,7 +253,7 @@ describe('Consolidated task feedback', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Reject' }));
     await userEvent.type(within(panel).getByRole('textbox'), 'Keep the original scope.');
     await userEvent.click(within(panel).getByRole('button', { name: 'Reject feedback' }));
-    expect(await screen.findByText(/The task moved to To do/)).toBeVisible();
+    expect(await screen.findByText(/The task moved to To Do/)).toBeVisible();
     expect(post).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/11$/),
       {
@@ -358,7 +358,7 @@ describe('Consolidated task feedback', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('lets a member self-review and complete their own personal task in In review', async () => {
+  it('lets a member self-review and complete their own personal task in In Review', async () => {
     const { patch } = renderBoard({
       role: 'member',
       path: '/tasks?taskId=97&projectId=1',

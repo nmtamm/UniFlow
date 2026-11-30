@@ -40,7 +40,7 @@ From `src/frontend`, run `npm run dev:sprint-demo` and open `http://127.0.0.1:51
 - **Mobile Prototype** starts without a sprint. In **Assign tasks → Sprint**, create a sprint manually or generate a proposal from the unassigned tasks.
 - In **All Projects**, the manager can plan sprints for UniFlow Release and Mobile Prototype. Design Review is available as a member project.
 
-- On UniFlow Release, sign in as `member` to drag one of your To do cards into In progress and then In review. Reload to see the saved status. Sign in as `manager` to move it from In review to Done.
+- On UniFlow Release, sign in as `member` to drag one of your To Do cards into On Going and then In Review. Reload to see the saved status. Sign in as `manager` to move it from In Review to Done.
 
 The demo uses a local mock API and keeps changes in memory across page reloads. Restart the demo server to restore the fixtures. The normal `npm run dev` command uses the configured backend.
 
@@ -60,7 +60,7 @@ frontend/
     │   ├── Auth/               Login / register, logged-out screen
     │   ├── Dashboard/          Overview + calendar
     │   ├── Extraction/         Fetch chat -> AI summary -> extracted tasks -> AI task division
-    │   ├── Tasks/              Board: To do, In progress, In review, Done
+    │   ├── Tasks/              Board: To Do, On Going, In Review, Done
     │   └── Reports/            Tabs: velocity, rework, workload, risk, digest, salary
     ├── features/               Each exports its public parts from index.ts
     │   ├── auth/               Login, register, demo sign-in

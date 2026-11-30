@@ -16,7 +16,7 @@ What gets seeded, on first read, for whichever account signs in:
     to-do, first prompt, app + Discord       in-review, teammate's, 3rd prompt
     to-do, 4th prompt, all three channels    in-review, teammate's, first prompt
     on-going, 2nd prompt                     in-review, yours (so it is in both lists)
-    rework_requested parent + its rework
+    rework-requested parent + its rework
       task -> only the rework task is
       reminded about
     in-review, yours -> NOT in this window
@@ -167,7 +167,7 @@ class DemoReminderBackend:
             project_id,
             "Finalize the API contract",
             "Sent back for rework by the manager.",
-            "rework_requested",
+            "rework-requested",
             assigned_hours_ago=96,
             due_in_hours=20,
         )

@@ -462,7 +462,7 @@ class PerformanceReviewRepository:
                 comp_str = f"{_fmt_dt(comp_dt)} ({_fmt_delta(due_dt, comp_dt)})"
             else:
                 on_time = True if is_done else (now_utc <= due_dt)
-                comp_str = "In progress" if not is_done else _fmt_dt(due_dt)
+                comp_str = "On Going" if not is_done else _fmt_dt(due_dt)
 
             if is_done and on_time:
                 on_time_count += 1

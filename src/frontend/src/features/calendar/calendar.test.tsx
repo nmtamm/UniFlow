@@ -36,10 +36,10 @@ describe('Dashboard calendar', () => {
       ],
     });
 
-    expect(await screen.findByText('In progress (1)')).toBeVisible();
-    expect(screen.getByText('In review (1)')).toBeVisible();
+    expect(await screen.findByText('On Going (1)')).toBeVisible();
+    expect(screen.getByText('In Review (1)')).toBeVisible();
     expect(screen.getByText('Done (1)')).toBeVisible();
-    expect(screen.queryByText(/^To do \(/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^To Do \(/)).not.toBeInTheDocument();
   });
 
   it('gathers both projects in the All Projects scope', async () => {

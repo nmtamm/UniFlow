@@ -10,9 +10,9 @@ export const TASK_STATUSES: TaskStatus[] = [
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   "pending-accept": 'Pending',
-  "to-do": 'To do',
-  "on-going": 'In progress',
-  "in-review": 'In review',
+  "to-do": 'To Do',
+  "on-going": 'On Going',
+  "in-review": 'In Review',
   done: 'Done',
 };
 

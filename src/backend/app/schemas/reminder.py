@@ -19,7 +19,7 @@ ReminderChannel = Literal["app", "discord", "telegram"]
 #: Who a reminder is aimed at.
 ReminderAudience = Literal["member", "manager"]
 TaskStatusName = Literal[
-    "pending-accept", "to-do", "on-going", "in-review", "rework_requested", "done"
+    "pending-accept", "to-do", "on-going", "in-review", "rework-requested", "done"
 ]
 
 #: Reminder cadence per project, in whole minutes, so the cadence is minute-accurate.

@@ -12,7 +12,7 @@ describe('Extraction to task board handoff', () => {
     expect(await api.extraction.setExtractedConfirmed(7, 15, 1)).toBeNull();
   });
 
-  it('approves a candidate into Pending and accepts the same saved task into To do', async () => {
+  it('approves a candidate into Pending and accepts the same saved task into To Do', async () => {
     const { post, rows } = renderBoard({ path: '/extraction', showExtraction: true });
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Confirm Prepare release notes' }));
@@ -36,7 +36,7 @@ describe('Extraction to task board handoff', () => {
       await within(dialog).findByRole('link', { name: 'https://example.com/release' }),
     ).toBeVisible();
     await user.click(within(dialog).getByRole('button', { name: 'Accept task' }));
-    const todo = await screen.findByRole('region', { name: 'To do column' });
+    const todo = await screen.findByRole('region', { name: 'To Do column' });
     expect(await within(todo).findByText('Prepare release notes')).toBeVisible();
     expect(post).toHaveBeenLastCalledWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/16\/accept$/),

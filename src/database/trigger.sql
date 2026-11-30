@@ -1,5 +1,5 @@
 -- BR: Status của task chỉ được tiến lên không được lùi lại (không có vòng lặp trạng thái).
--- Thứ tự tiến triển: pending-accept (1) -> to-do (2) -> on-going (3) -> in-review (4) -> rework_requested (5) -> done (6).
+-- Thứ tự tiến triển: pending-accept (1) -> to-do (2) -> on-going (3) -> in-review (4) -> rework-requested (5) -> done (6).
 USE UniFlowDB;
 GO
 
@@ -38,7 +38,7 @@ BEGIN
                     WHEN 'to-do' THEN 2
                     WHEN 'on-going' THEN 3
                     WHEN 'in-review' THEN 4
-                    WHEN 'rework_requested' THEN 5
+                    WHEN 'rework-requested' THEN 5
                     WHEN 'done' THEN 6
                     ELSE 0 END)
                 >
@@ -47,7 +47,7 @@ BEGIN
                     WHEN 'to-do' THEN 2
                     WHEN 'on-going' THEN 3
                     WHEN 'in-review' THEN 4
-                    WHEN 'rework_requested' THEN 5
+                    WHEN 'rework-requested' THEN 5
                     WHEN 'done' THEN 6
                     ELSE 0 END)
         )
@@ -61,7 +61,7 @@ GO
 
 
 -- BR: Manager chỉ có thể cập nhật trực tiếp status của children task sâu nhất từ in-review -> done.
--- Sau đó các parent task cao hơn (bao gồm cả task đang ở trạng thái rework_requested) sẽ tự động cập nhật thành 'done'.
+-- Sau đó các parent task cao hơn (bao gồm cả task đang ở trạng thái rework-requested) sẽ tự động cập nhật thành 'done'.
 CREATE TRIGGER trg_Task_ChainCascadeDone
 ON [Task]
 AFTER UPDATE
@@ -163,14 +163,14 @@ BEGIN
 
     SELECT
         i.[id],
-        N'rework_requested',
+        N'rework-requested',
         N'Rework was requested for task #' + CAST(i.[id] AS NVARCHAR(20)) + N'.'
     FROM inserted i
     INNER JOIN deleted d ON d.[id] = i.[id]
     WHERE i.[personal] = 0
       AND d.[personal] = 0
-      AND d.[status] <> N'rework_requested'
-      AND i.[status] = N'rework_requested'
+      AND d.[status] <> N'rework-requested'
+      AND i.[status] = N'rework-requested'
 
     UNION ALL
 
