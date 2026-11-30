@@ -27,6 +27,7 @@ import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
 import { useTaskSpotlight } from './useTaskSpotlight';
 import './taskSpotlight.css';
 import './taskFocus.css';
+import { useToast } from '@/hooks/useToast';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
@@ -50,6 +51,7 @@ export function TaskBoardView() {
   const [reworkTarget, setReworkTarget] = useState<Task>();
   const [showNewSprint, setShowNewSprint] = useState(false);
   const [deleteTarget, setDeleteTarget] = useState<Task>();
+  const showToast = useToast();
   const [pendingMove, setPendingMove] = useState<{
     task: Task;
     target: ConfirmableStatus;
@@ -119,6 +121,13 @@ export function TaskBoardView() {
       if (taskId === target.id && (!projectId || projectId === target.projectId)) {
         updateTaskParams();
       }
+      showToast(
+        target.isPersonal
+          ? `Deleted personal task "${target.title}".`
+          : `Deleted pending task "${target.title}".`,
+        'success',
+      );
+
     } catch {
       // Error toast handled by useDeleteBoardTask
     }
@@ -211,9 +220,8 @@ export function TaskBoardView() {
     ? null
     : spotlightFound.length === 0
       ? 'Those tasks are not in this project view.'
-      : `Marked ${
-          spotlightFound.length === 1 ? 'the task' : `the ${spotlightFound.length} tasks`
-        } ${SPOTLIGHT_SOURCE_NOTE[spotlight.source]}.`;
+      : `Marked ${spotlightFound.length === 1 ? 'the task' : `the ${spotlightFound.length} tasks`
+      } ${SPOTLIGHT_SOURCE_NOTE[spotlight.source]}.`;
   // The mark is useless on a card a filter is hiding, so offer the one move that shows them all.
   const showSpotlitTasks = () => {
     setFilters((f) => ({ ...f, status: 'ALL', sprint: 'ALL' }));

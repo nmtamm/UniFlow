@@ -261,13 +261,13 @@ export function TaskEditPanel({
           <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
             {(editing
               ? [
-                  ...saved.map((row) => ({ ...row, staged: false })),
-                  ...draft.adds.map((value, index) => ({
-                    id: -1 - index,
-                    link: value,
-                    staged: true,
-                  })),
-                ]
+                ...saved.map((row) => ({ ...row, staged: false })),
+                ...draft.adds.map((value, index) => ({
+                  id: -1 - index,
+                  link: value,
+                  staged: true,
+                })),
+              ]
               : readOnlyLinks.map((url) => ({ id: -1, link: url, staged: false }))
             ).map((row) => {
               const { label, isFile } = formatResourceLabel(row.link);
@@ -318,9 +318,9 @@ export function TaskEditPanel({
                           setDraft((current) =>
                             row.staged
                               ? {
-                                  ...current,
-                                  adds: current.adds.filter((value) => value !== row.link),
-                                }
+                                ...current,
+                                adds: current.adds.filter((value) => value !== row.link),
+                              }
                               : { ...current, removals: [...current.removals, row.id] },
                           )
                         }
@@ -426,7 +426,7 @@ export function TaskEditPanel({
       {!editing && locked && (
         <p className="m-0 mt-3 flex items-start gap-1.5 text-[12.5px] text-muted">
           <Icon name="lock" size={12} className="mt-0.5 shrink-0" />
-          <span>{LOCKED_NOTE} Request rework to change it again.</span>
+          <span>{LOCKED_NOTE}</span>
         </p>
       )}
     </section>

@@ -22,7 +22,7 @@ export function useVisibleExtractedTasks() {
     enabled: isManager && Number(scope) > 0,
     refetchInterval: 5000,
     refetchIntervalInBackground: false,
-    refetchOnWindowFocus: true,
+    // refetchOnWindowFocus: true,
   });
   return { ...query, tasks: isManager ? (query.data ?? []) : [] };
 }
