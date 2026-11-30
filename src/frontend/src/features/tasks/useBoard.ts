@@ -140,9 +140,9 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
       const saved =
         task.status === 'pending-accept' && status === 'to-do'
           ? await api.tasks.acceptBoardTask(task.id, {
-              userId: viewer.memberId,
-              projectId: task.projectId,
-            })
+            userId: viewer.memberId,
+            projectId: task.projectId,
+          })
           : await api.tasks.updateTaskStatus(task, status, viewer.memberId, options?.review);
 
       let autoCompletedParent: Task | undefined;
@@ -232,16 +232,14 @@ export function useDeleteBoardTask(userId: number) {
     mutationFn: (task: Task) => api.tasks.deleteBoardTask(task, userId),
     onSuccess: async (_data, task) => {
       await queryClient.cancelQueries({ queryKey: queryKeys.tasks });
+
+      // Remove tasks from the task board
       queryClient.setQueriesData<Task[]>({ queryKey: queryKeys.tasks }, (previous) =>
         previous?.filter((item) => item.id !== task.id),
       );
-      showToast(
-        task.isPersonal
-          ? `Deleted personal task "${task.title}".`
-          : `Deleted pending task "${task.title}".`,
-        'success',
-      );
-      await Promise.all([
+
+      // Refetch in background
+      void Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.tasks }),
         queryClient.invalidateQueries({ queryKey: queryKeys.taskDetail(task.id) }),
         queryClient.invalidateQueries({ queryKey: queryKeys.inbox }),

@@ -53,14 +53,14 @@ export function usePendingCheckIns() {
       });
       const toReview = isManager
         ? await api.reminders.listPendingCheckIns(member.id, {
-            projectId,
-            scope: 'team',
-          })
+          projectId,
+          scope: 'team',
+        })
         : [];
       return [...mine, ...toReview];
     },
     refetchInterval: CHECK_IN_POLL_MS,
-    refetchOnWindowFocus: true,
+    // refetchOnWindowFocus: true,
   });
 }
 
@@ -107,7 +107,7 @@ export function useUpdateReminderSettings(projectId: number | undefined) {
 }
 
 /** Retained for compatibility with test/setup. Reminders are no longer suppressed by a session key. */
-export function resetCheckInPrompts(): void {}
+export function resetCheckInPrompts(): void { }
 
 /**
  * Triggers a backend check via useEffect when opening the app after the user's last check,
@@ -137,9 +137,9 @@ export function useCheckInPrompt(): void {
         });
         const reviewReminders = isManager
           ? await api.reminders.listPendingCheckIns(member.id, {
-              projectId,
-              scope: 'team',
-            })
+            projectId,
+            scope: 'team',
+          })
           : [];
 
         if (cancelled) return;

@@ -43,7 +43,7 @@ export function summaryApiEnabled(): boolean {
 
 /** Reads the stored summary. Never fetches messages and never calls the model. */
 export async function getProjectSummary(projectId: number): Promise<ProjectSummary> {
-  if (!summaryApiEnabled()) return toProjectSummary(await mockGetSummary(projectId));
+  // if (!summaryApiEnabled()) return toProjectSummary(await mockGetSummary(projectId));
   const { data } = await axios.get<SummaryResponse>(
     `${API_URL}/projects/${projectId}/summary`,
     sessionConfig(),
@@ -59,7 +59,7 @@ export async function getProjectSummary(projectId: number): Promise<ProjectSumma
 export async function getProjectCheckpoints(
   projectId: number,
 ): Promise<SummaryCheckpointItem[]> {
-  if (!summaryApiEnabled()) return mockGetCheckpoints(projectId);
+  // if (!summaryApiEnabled()) return mockGetCheckpoints(projectId);
   try {
     const { data } = await axios.get<SummaryCheckpointResponse[]>(
       `${API_URL}/projects/${projectId}/summary/checkpoints`,
@@ -95,7 +95,7 @@ export async function summarizeProject(
   projectId: number,
   depth?: SummaryDepth,
 ): Promise<ProjectSummary> {
-  if (!summaryApiEnabled()) return toProjectSummary(await mockSummarize(projectId));
+  // if (!summaryApiEnabled()) return toProjectSummary(await mockSummarize(projectId));
   // The endpoint accepts no body at all, so only send one when a depth was chosen.
   const body: SummarizeInput | undefined = depth ? { depth } : undefined;
   const { data } = await axios.post<SummaryResponse>(
@@ -114,10 +114,10 @@ export async function triggerSummarize(
   projectId: number,
   depth?: SummaryDepth,
 ): Promise<{ status: string; projectId: number }> {
-  if (!summaryApiEnabled()) {
-    const res = await mockTriggerSummarize(projectId);
-    return { status: res.status, projectId: res.project_id };
-  }
+  // if (!summaryApiEnabled()) {
+  //   const res = await mockTriggerSummarize(projectId);
+  //   return { status: res.status, projectId: res.project_id };
+  // }
   const body: SummarizeInput | undefined = depth ? { depth } : undefined;
   const { data } = await axios.post<{ status: string; project_id: number }>(
     `${API_URL}/projects/${projectId}/summarize?async_mode=true`,
@@ -131,7 +131,7 @@ export async function triggerSummarize(
  * Checks the status of the background summarization job.
  */
 export async function getSummaryStatus(projectId: number): Promise<SummaryStatus> {
-  if (!summaryApiEnabled()) return toSummaryStatus(await mockGetSummaryStatus(projectId));
+  // if (!summaryApiEnabled()) return toSummaryStatus(await mockGetSummaryStatus(projectId));
   const { data } = await axios.get<SummaryStatusResponse>(
     `${API_URL}/projects/${projectId}/summary/status`,
     sessionConfig(),
@@ -143,7 +143,7 @@ export async function getSummaryStatus(projectId: number): Promise<SummaryStatus
  * Gets project AI summary configuration (Auto-summary switch, min interval, min messages).
  */
 export async function getSummarySettings(projectId: number): Promise<SummaryProjectSettings> {
-  if (!summaryApiEnabled()) return toSummaryProjectSettings(await mockGetSummarySettings(projectId));
+  // if (!summaryApiEnabled()) return toSummaryProjectSettings(await mockGetSummarySettings(projectId));
   const { data } = await axios.get<SummarySettingsResponse>(
     `${API_URL}/projects/${projectId}/summary/settings`,
     sessionConfig(),
@@ -158,9 +158,9 @@ export async function updateSummarySettings(
   projectId: number,
   settings: Partial<SummaryProjectSettings>,
 ): Promise<SummaryProjectSettings> {
-  if (!summaryApiEnabled()) {
-    return toSummaryProjectSettings(await mockUpdateSummarySettings(projectId, settings));
-  }
+  // if (!summaryApiEnabled()) {
+  //   return toSummaryProjectSettings(await mockUpdateSummarySettings(projectId, settings));
+  // }
   const payload = {
     project_id: projectId,
     auto_summary_enabled: Boolean(settings.autoSummaryEnabled),
