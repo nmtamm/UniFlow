@@ -55,7 +55,7 @@ erDiagram
 		datetime assigned_time  "Not null"
 		datetime due_date  "Not null; due_date >= assigned_time"
 		datetime complete_time  "Null; complete_time >= assigned_time when set"
-		nvarchar(50) status  "Values: pending-accept, to-do, on-going, in-review, rework_requested, done; Default: pending-accept"
+		nvarchar(50) status  "Values: pending-accept, to-do, on-going, in-review, rework-requested, done; Default: pending-accept"
 		bit personal  "Not null; Default: 0"
 		int parent_task_id FK "Null"
 		int user_id FK "Not null"
@@ -219,6 +219,21 @@ erDiagram
 		datetime sent_at "Not null; Default: GETUTCDATE()"
 	}
 
+	Temp_Sprint {
+		int id PK ""  
+		nvarchar name  "Not null"  
+		nvarchar description  ""  
+		datetime start_date  "Not null"  
+		datetime end_date  "Not null; end_date >= start_date"  
+		int project_id FK "Not null"  
+	}
+
+	Temp_Purpose {
+		int id PK ""  
+		nvarchar description  ""  
+		int project_id FK "Not null"  
+	}
+
 	User||--o{Project_Member:"joins"
 	User||--o{Task:"performs"
 	User||--o{Temp_Discord_Server:"has"
@@ -226,6 +241,8 @@ erDiagram
 	Project||--o{Summary:"has"
 	Project||--o{Sprint:"has"
 	Project||--o{Purpose:"has"
+	Project||--o{Temp_Sprint:"has"
+	Project||--o{Temp_Purpose:"has"
 	Project||--o{Task:"contains"
 	Project||--o{Notification:"has"
 	Sprint||--|{Task:"includes"

@@ -1,7 +1,7 @@
 -- ==========================================================
 -- UniFlow Database Schema (MS SQL Server)
 -- Updated with Summary table, Project reminder/auto-summary/cooldown fields,
--- Task rework_requested status, and removal of Reminder table & legacy summary/extraction fields
+-- Task rework-requested status, and removal of Reminder table & legacy summary/extraction fields
 -- ==========================================================
 CREATE DATABASE UniFlowDB;
 GO
@@ -133,7 +133,7 @@ BEGIN
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,
         [review] NVARCHAR(MAX) NULL,
-        CONSTRAINT [CK_Task_Status] CHECK ([status] IN ('pending-accept', 'to-do', 'on-going', 'in-review', 'rework_requested', 'done')),
+        CONSTRAINT [CK_Task_Status] CHECK ([status] IN ('pending-accept', 'to-do', 'on-going', 'in-review', 'rework-requested', 'done')),
         CONSTRAINT [CK_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
         CONSTRAINT [CK_Task_CompleteDate] CHECK ([complete_time] IS NULL OR [complete_time] >= [assigned_time]),
         CONSTRAINT [FK_Task_Parent] FOREIGN KEY ([parent_task_id]) REFERENCES [Task]([id]),
@@ -171,7 +171,7 @@ BEGIN
             'assigned',
             'submitted_for_review',
             'task_updated',
-            'rework_requested',
+            'rework-requested',
             'completed',
             'resent',
             'feedback_rejected',
@@ -218,6 +218,7 @@ BEGIN
 END;
 GO
 
+-- 13. Telegram_Message Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Telegram_Message')
 BEGIN
     CREATE TABLE [Telegram_Message] (
@@ -231,6 +232,7 @@ BEGIN
 END;
 GO
 
+-- 14. Temporary Telegram Group Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Group')
 BEGIN
     CREATE TABLE [Temp_Telegram_Group] (
@@ -244,6 +246,7 @@ BEGIN
 END;
 GO
 
+-- 15. Temporary Discord Server Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Discord_Server')
 BEGIN
     CREATE TABLE [Temp_Discord_Server] (
@@ -256,6 +259,7 @@ BEGIN
 END;
 GO
 
+-- 16. Temporary Telegram Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Resource')
 BEGIN
     CREATE TABLE [Temp_Telegram_Resource] (
@@ -267,6 +271,7 @@ BEGIN
 END;
 GO
 
+-- 17. Temporary Extracted Task Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task')
 BEGIN
     CREATE TABLE [Temp_Extracted_Task] (
@@ -288,6 +293,7 @@ BEGIN
 END;
 GO
 
+-- 18. Temporary Extracted Task Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task_Resource')
 BEGIN
     CREATE TABLE [Temp_Extracted_Task_Resource] (
@@ -295,6 +301,34 @@ BEGIN
         [extracted_task_id] INT NOT NULL,
         [url] NVARCHAR(255) NOT NULL,
         FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id])
+    );
+END;
+GO
+
+-- 19. Temporary Sprint Table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Sprint')
+BEGIN
+    CREATE TABLE [Temp_Sprint] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [name] NVARCHAR(100) NOT NULL,
+        [description] NVARCHAR(MAX) NULL,
+        [start_date] DATETIME NOT NULL,
+        [end_date] DATETIME NOT NULL,
+        [project_id] INT NOT NULL,
+        CONSTRAINT [CK_Sprint_Dates] CHECK ([end_date] >= [start_date]),
+        CONSTRAINT [FK_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+    );
+END;
+GO
+
+-- 20. Temporary Purpose Table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Purpose')
+BEGIN
+    CREATE TABLE [Temp_Purpose] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [description] NVARCHAR(MAX) NULL,
+        [project_id] INT NOT NULL,
+        CONSTRAINT [FK_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
     );
 END;
 GO

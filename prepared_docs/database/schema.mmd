@@ -57,6 +57,21 @@ flowchart LR
     PUR3["description"]
     end
 
+    subgraph TSPR ["`**Temp_Sprint**`"]
+    TSPR1["`**🔑 id**`"] ~~~
+    TSPR2["`*🔗 project_id*`"] ~~~
+    TSPR3["name"] ~~~
+    TSPR4["description"] ~~~
+    TSPR5["start_date"] ~~~
+    TSPR6["end_date"]
+    end
+
+    subgraph TPUR ["`**Temp_Purpose**`"]
+    TPUR1["`**🔑 id**`"] ~~~
+    TPUR2["`*🔗 project_id*`"] ~~~
+    TPUR3["description"]
+    end
+
     subgraph TSK ["`**Task**`"]
     TSK1["`**🔑 id**`"] ~~~
     TSK2["`*🔗 project_id*`"] ~~~
@@ -227,6 +242,8 @@ flowchart LR
     PMB4 --> R1
     SPR2 --> PRJ1
     PUR2 --> PRJ1
+    TSPR2 --> PRJ1
+    TPUR2 --> PRJ1
     TSK2 --> PRJ1
     TSK3 --> USR1
     TSK4 --> SPR1

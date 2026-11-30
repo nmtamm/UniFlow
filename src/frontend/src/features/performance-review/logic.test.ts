@@ -82,7 +82,7 @@ describe('performance review pure logic', () => {
         selfWeight: 'heavy',
         managerWeight: 'heavy',
         deadline: '2026-09-05',
-        completionTime: 'In progress',
+        completionTime: 'On Going',
         managerReview: '',
       },
     ];

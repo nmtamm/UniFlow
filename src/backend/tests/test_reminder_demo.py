@@ -40,7 +40,7 @@ class ReminderDemoDataTests(unittest.TestCase):
     def test_the_member_window_covers_the_three_statuses(self):
         statuses = {item["task"]["status"] for item in self.pending()}
         self.assertEqual(statuses, {"to-do", "on-going"})
-        # 'rework_requested' is seeded too, but its parent is hidden behind the open
+        # 'rework-requested' is seeded too, but its parent is hidden behind the open
         # rework task, which is the point of the dedup rule.
         self.assertTrue(
             any("Rework task from task" in item["task"]["title"] for item in self.pending())
@@ -114,7 +114,7 @@ class ReminderDemoDataTests(unittest.TestCase):
 
     def test_every_reminder_carries_its_task(self):
         for item in self.pending():
-            self.assertIn(item["task"]["status"], ("to-do", "on-going", "rework_requested"))
+            self.assertIn(item["task"]["status"], ("to-do", "on-going", "rework-requested"))
             self.assertTrue(item["task"]["title"])
             self.assertTrue(item["task"]["due_date"])
             self.assertEqual(item["task_id"], item["task"]["id"])

@@ -22,7 +22,7 @@ export type TaskInboxEvent =
     | 'feedback'
     | 'submitted_for_review'
     | 'task_updated'
-    | 'rework_requested'
+    | 'rework-requested'
     | 'completed'
     /** First inactivity check-in prompt (UC 2.13). */
     | 'reminder'

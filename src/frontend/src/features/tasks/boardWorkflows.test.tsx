@@ -86,7 +86,7 @@ describe('Request rework', () => {
       const childCard = await card('Rework task from task Review prototype');
       expect(childCard).toHaveTextContent('Rework · Parent 4');
       expect(
-        within(screen.getByRole('region', { name: 'To do column' })).getByText(
+        within(screen.getByRole('region', { name: 'To Do column' })).getByText(
           'Rework task from task Review prototype',
         ),
       ).toBeVisible();
@@ -112,9 +112,9 @@ describe('Request rework', () => {
           }),
         );
       await user.click(await childAction('Start task'));
-      await user.click(modal('Start this task?').getByRole('button', { name: 'Move to In progress' }));
+      await user.click(modal('Start this task?').getByRole('button', { name: 'Move to On Going' }));
       await user.click(await childAction('Send to review'));
-      await user.click(modal('Send task to review?').getByRole('button', { name: 'Move to In review' }));
+      await user.click(modal('Send task to review?').getByRole('button', { name: 'Move to In Review' }));
       await user.click(await childAction('Review task'));
       const childDetail = modal('Rework task from task Review prototype');
       await user.type(childDetail.getByRole('textbox', { name: 'Your review' }), 'Child verified.');

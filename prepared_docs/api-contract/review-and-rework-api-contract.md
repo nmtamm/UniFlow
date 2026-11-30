@@ -4,10 +4,10 @@
 
 Tài liệu này mô tả hợp đồng API và các lưu ý tích hợp dành cho phía **Backend & Database** đối với luồng **Manager Evaluation (Accept / Request Rework)** mới được thiết kế trên UI Prototype:
 
-1. **Cột `pending-accept` (góc nhìn Assignee)**: Assignee thấy nút **`Accept task`** trên thẻ Board và có thể kéo thẻ từ `Pending → To do`; cả hai thao tác đều mở modal xác nhận trước khi gọi `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept`. Manager không phải assignee chỉ thấy `Waiting for acceptance`.
+1. **Cột `pending-accept` (góc nhìn Assignee)**: Assignee thấy nút **`Accept task`** trên thẻ Board và có thể kéo thẻ từ `Pending → To Do`; cả hai thao tác đều mở modal xác nhận trước khi gọi `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept`. Manager không phải assignee chỉ thấy `Waiting for acceptance`.
 2. **Ở cột `in-review`**:
-   - **Task dự án (góc nhìn Manager)**: ngoài thẻ Board chỉ hiển thị nút **`Review task`** để mở `TaskDetailModal`. Khi kéo thẻ từ `In review → Done`, Board luôn mở `TaskDetailModal` (bắt buộc nhập `Your review` hoặc chọn `Rework`).
-   - **Task cá nhân (`personal = true`, góc nhìn chủ sở hữu — Member hoặc Manager)**: chủ sở hữu thấy nút **`Review task`** trên thẻ và khi kéo thẻ từ `In review → Done` cũng mở `TaskDetailModal` để tự đánh giá (`Self-review` tùy chọn) trước khi hoàn thành.
+   - **Task dự án (góc nhìn Manager)**: ngoài thẻ Board chỉ hiển thị nút **`Review task`** để mở `TaskDetailModal`. Khi kéo thẻ từ `In Review → Done`, Board luôn mở `TaskDetailModal` (bắt buộc nhập `Your review` hoặc chọn `Rework`).
+   - **Task cá nhân (`personal = true`, góc nhìn chủ sở hữu — Member hoặc Manager)**: chủ sở hữu thấy nút **`Review task`** trên thẻ và khi kéo thẻ từ `In Review → Done` cũng mở `TaskDetailModal` để tự đánh giá (`Self-review` tùy chọn) trước khi hoàn thành.
 3. **Card `Evaluation` trong `TaskDetailModal`**:
    - **Task dự án (Manager)**:
      - **Quyết định `Accept`**: Manager bắt buộc nhập `Your review` (không được để trống) rồi bấm **`Submit review`** để duyệt task từ `in-review → done` kèm nội dung review.
@@ -42,11 +42,11 @@ Bảng `[Task]` hiện tại ([`schema.sql` dòng 95–115](../../src/database/s
 
 Tất cả endpoint dưới đây đều nằm dưới prefix `/api`.
 
-| Thao tác | Method & Path | Tái sử dụng / Mở rộng | Mã thành công |
-| --- | --- | --- | --- |
-| Đọc danh sách / chi tiết task | `GET /api/{user_id}/projects/{project_id}/tasks` và `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Tái sử dụng, bổ sung field `review` trong `TaskResponse` | `200 OK` |
-| Duyệt task (`Accept` + lưu `review`) | `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | Tái sử dụng & mở rộng `TaskStatusUpdateRequest` thêm `review` | `200 OK` |
-| Tạo rework task (`to-do`) | `POST /api/projects/{project_id}/tasks` | Tái sử dụng endpoint tạo task thủ công, bổ sung xử lý rework (`is_rework: true`) | `201 Created` |
+| Thao tác                             | Method & Path                                                                                                  | Tái sử dụng / Mở rộng                                                            | Mã thành công |
+| ------------------------------------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------- | ------------- |
+| Đọc danh sách / chi tiết task        | `GET /api/{user_id}/projects/{project_id}/tasks` và `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Tái sử dụng, bổ sung field `review` trong `TaskResponse`                         | `200 OK`      |
+| Duyệt task (`Accept` + lưu `review`) | `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status`                                            | Tái sử dụng & mở rộng `TaskStatusUpdateRequest` thêm `review`                    | `200 OK`      |
+| Tạo rework task (`to-do`)            | `POST /api/projects/{project_id}/tasks`                                                                        | Tái sử dụng endpoint tạo task thủ công, bổ sung xử lý rework (`is_rework: true`) | `201 Created` |
 
 ---
 
@@ -162,7 +162,7 @@ Giữ nguyên các field trong [Manual Task Assignment API Contract](manual-task
 ## 3. Lưu ý về trạng thái & luồng sau khi tạo Rework task
 
 - **Trạng thái khởi tạo**: Rework task bắt đầu ở **`to-do`** (assignee không cần bấm Accept ở `pending-accept`, có thể bắt tay làm và chuyển `to-do → on-going → in-review → done` hoặc gửi Feedback như bình thường).
-- **Task Board 5 cột chuẩn**: Giao diện Task Board giữ đúng 5 cột (`Pending`, `To do`, `In progress`, `In review`, `Done`) — **không** tạo cột `Rework` riêng trên Board. Task cha giữ ở `in-review` (hoặc khóa nút Approve khi còn task con mở) và tự động chuyển sang `done` ngay khi tất cả task con hoàn tất.
+- **Task Board 5 cột chuẩn**: Giao diện Task Board giữ đúng 5 cột (`Pending`, `To Do`, `On Going`, `In Review`, `Done`) — **không** tạo cột `Rework` riêng trên Board. Task cha giữ ở `in-review` (hoặc khóa nút Approve khi còn task con mở) và tự động chuyển sang `done` ngay khi tất cả task con hoàn tất.
 - **Tương thích với endpoint cũ `POST /api/tasks/{task_id}/rework`**:
   - Theo luồng UI mới, frontend không còn dùng `ReworkModal` tối giản (`feedback`, `due_date`) nữa mà dùng `NewTaskModal` (chế độ `Create a rework task`) gọi `POST /api/projects/{project_id}/tasks`.
   - Nếu backend chưa bỏ hoặc muốn giữ `POST /api/tasks/{task_id}/rework`, cần thống nhất chọn `POST /api/projects/{project_id}/tasks` làm endpoint chính để hỗ trợ đầy đủ việc chọn lại `assignee`, `purpose`, `sprint`, `due_date`, `resources` và `files`.

@@ -334,9 +334,9 @@ export function TaskBoardView() {
               footerAction={
                 isManager
                   ? {
-                      label: 'New sprint',
-                      onSelect: () => setShowNewSprint(true),
-                    }
+                    label: 'New sprint',
+                    onSelect: () => setShowNewSprint(true),
+                  }
                   : undefined
               }
             />
@@ -358,8 +358,8 @@ export function TaskBoardView() {
               tabIndex={0}
               title={
                 isManager
-                  ? 'Drag cards one column forward. Approve a task to move it from In review to Done, or request rework.'
-                  : 'Accept pending tasks to move them to To do. Drag your tasks one column forward up to In review.'
+                  ? 'Drag cards one column forward. Approve a task to move it from In Review to Done, or request rework.'
+                  : 'Accept pending tasks to move them to To Do. Drag your tasks one column forward up to In Review.'
               }
             >
               <Icon name="info" size={13} className="text-muted" />
@@ -455,9 +455,9 @@ export function TaskBoardView() {
       </div>
 
       {taskId > 0 &&
-      (selectedTask?.status === 'pending-accept' ||
-        feedbackId ||
-        (!selectedTask && projectId > 0 && !isLoading)) ? (
+        (selectedTask?.status === 'pending-accept' ||
+          feedbackId ||
+          (!selectedTask && projectId > 0 && !isLoading)) ? (
         <TaskManageModal
           taskId={taskId}
           projectId={selectedTask?.projectId ?? projectId}

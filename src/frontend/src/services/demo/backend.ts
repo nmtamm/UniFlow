@@ -50,7 +50,7 @@ const nextTaskStatus: Partial<Record<string, string>> = {
   'to-do': 'on-going',
   'on-going': 'in-review',
   'in-review': 'done',
-  rework_requested: 'in-review',
+  'rework-requested': 'in-review',
 };
 
 function addDays(date: string, days: number) {
@@ -1176,15 +1176,15 @@ export function createDemoBackend() {
         const currentKey = current ? `existing-${current.id}` : null;
         const preview = current
           ? [
-              {
-                sprint_key: currentKey,
-                sprint_id: current.id,
-                name: current.name,
-                start_date: current.start_date,
-                end_date: current.end_date,
-              },
-              proposed,
-            ]
+            {
+              sprint_key: currentKey,
+              sprint_id: current.id,
+              name: current.name,
+              start_date: current.start_date,
+              end_date: current.end_date,
+            },
+            proposed,
+          ]
           : [proposed];
         const id = `demo-${nextProposalId++}`;
         proposals.set(id, {

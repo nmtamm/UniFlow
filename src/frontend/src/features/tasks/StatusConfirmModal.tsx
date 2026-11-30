@@ -23,15 +23,15 @@ const TRANSITION_COPY: Record<ConfirmableStatus, TransitionCopy> = {
     iconStyle: 'soft',
     buttonVariant: 'green',
     confirmLabel: 'Accept task',
-    note: 'Accepting moves this task to To do so you can begin working on it.',
+    note: 'Accepting moves this task to To Do so you can begin working on it.',
   },
   'on-going': {
     title: 'Start this task?',
     icon: 'play',
     iconStyle: 'soft',
     buttonVariant: 'primary',
-    confirmLabel: 'Move to In progress',
-    note: 'Status moves forward only — once moved to In progress, this task cannot return to To do.',
+    confirmLabel: 'Move to On Going',
+    note: 'Status moves forward only — once moved to On Going, this task cannot return to To Do.',
   },
   'in-review': {
     title: 'Send task to review?',
@@ -39,8 +39,8 @@ const TRANSITION_COPY: Record<ConfirmableStatus, TransitionCopy> = {
     iconStyle: 'amber',
     accent: 'amber',
     buttonVariant: 'amber',
-    confirmLabel: 'Move to In review',
-    note: 'Status moves forward only — once sent to In review, this task cannot return to In progress.',
+    confirmLabel: 'Move to In Review',
+    note: 'Status moves forward only — once sent to In Review, this task cannot return to On Going.',
   },
 };
 

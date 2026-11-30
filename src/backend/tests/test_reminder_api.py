@@ -95,7 +95,7 @@ class ReminderApiTests(unittest.TestCase):
         self.assertNotIn("response", reminder)
 
     def test_the_member_window_is_the_three_statuses_before_in_review(self):
-        self.assertEqual(MEMBER_WINDOW, ("to-do", "on-going", "rework_requested"))
+        self.assertEqual(MEMBER_WINDOW, ("to-do", "on-going", "rework-requested"))
         self.assertEqual(MANAGER_WINDOW, ("in-review",))
 
     def test_a_task_outside_the_window_is_not_reminded_about(self):
@@ -106,8 +106,8 @@ class ReminderApiTests(unittest.TestCase):
         reminders = self.client.get("/api/7/reminders").json()
         self.assertEqual([item["task_id"] for item in reminders], [105])
 
-    def test_a_rework_requested_task_reminds_the_member(self):
-        self.backend.tasks_awaiting.return_value = [task_row(status="rework_requested")]
+    def test_a_rework-requested_task_reminds_the_member(self):
+        self.backend.tasks_awaiting.return_value = [task_row(status="rework-requested")]
         [reminder] = self.client.get("/api/7/reminders").json()
         self.assertEqual(reminder["audience"], "member")
         self.assertIn("sent back for rework", reminder["content"])
@@ -123,7 +123,7 @@ class ReminderApiTests(unittest.TestCase):
 
     def test_a_reworked_parent_stays_quiet_while_its_rework_task_is_open(self):
         self.backend.tasks_awaiting.return_value = [
-            task_row(id=104, status="rework_requested"),
+            task_row(id=104, status="rework-requested"),
             task_row(id=105, status="to-do", parent_task_id=104),
         ]
         reminders = self.client.get("/api/7/reminders").json()
@@ -326,11 +326,11 @@ class ReminderLogicTests(unittest.TestCase):
         ]
 
     def test_drop_reworked_parents_keeps_a_lone_parent(self):
-        rows = self.rows((104, "rework_requested", None))
+        rows = self.rows((104, "rework-requested", None))
         self.assertEqual([row.id for row in drop_reworked_parents(rows)], [104])
 
     def test_drop_reworked_parents_drops_the_parent_of_an_open_rework_task(self):
-        rows = self.rows((104, "rework_requested", None), (105, "to-do", 104))
+        rows = self.rows((104, "rework-requested", None), (105, "to-do", 104))
         self.assertEqual([row.id for row in drop_reworked_parents(rows)], [105])
 
 
