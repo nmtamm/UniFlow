@@ -6,8 +6,9 @@ If you run with SSMS in Windows, get to the database name (e.g., UniFlowDB), rig
 ## Create new database 
 Run [schema.sql](/src/backend/app/database/schema.sql)
 
-## Create trigger 
+## Create or update triggers
 Run [trigger.sql](/src/backend/app/database/trigger.sql)
+Run this script again after trigger changes so existing database triggers and the notification event constraint are updated. The script normalizes the legacy `rework_requested` event to `rework-requested`.
 
 ## Seed user data 
 Run [mock_data.sql](/src/backend/app/database/mock_data.sql). **DO NOT RUN EVERYTHING IN THIS SCRIPT**

@@ -37,7 +37,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
         self.connection_factory = connection_factory
 
     @contextmanager
-    def connection(self):
+    def connection(self, transactional: bool = False):
         factory = self.connection_factory
         if factory is None:
             from ..database.database_connection import get_db_connection
@@ -49,14 +49,26 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 503, "Database is unavailable for manual task assignment."
             )
         try:
+            if transactional:
+                conn.autocommit = False
             yield conn
+            if transactional:
+                conn.commit()
+        except Exception:
+            if transactional:
+                conn.rollback()
+            raise
         finally:
             conn.close()
 
     def create(
-        self, project_id: int, request: ManualTaskCreate, files: Optional[list] = None
+        self,
+        project_id: int,
+        request: ManualTaskCreate,
+        files: Optional[list] = None,
+        actor_user_id: Optional[int] = None,
     ) -> Union[ManualTaskResponse, dict]:
-        with self.connection() as conn:
+        with self.connection(transactional=True) as conn:
             cursor = conn.cursor()
 
             # 1. Verify project exists
@@ -72,7 +84,11 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
             # 3. Verify parent task if provided
             if request.parent_task_id is not None:
                 cursor.execute(
-                    "SELECT [id], [project_id], [status] FROM [Task] WHERE [id] = ?",
+                    """
+                    SELECT [id], [project_id], [status], [personal]
+                    FROM [Task] WITH (UPDLOCK, HOLDLOCK)
+                    WHERE [id] = ?
+                    """,
                     request.parent_task_id,
                 )
                 parent_row = cursor.fetchone()
@@ -81,12 +97,33 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                         400, "Parent task not found or belongs to another project."
                     )
                 if request.is_rework:
+                    if bool(parent_row[3]):
+                        raise ManualTaskError(409, "A rework task must have a project parent task.")
+                    if actor_user_id is None:
+                        raise ManualTaskError(403, "Only project managers can create rework tasks.")
+                    cursor.execute(
+                        """
+                        SELECT r.[name]
+                        FROM [Project_Member] pm
+                        JOIN [Role] r ON r.[id] = pm.[role_id]
+                        WHERE pm.[project_id] = ? AND pm.[user_id] = ?
+                        """,
+                        project_id,
+                        actor_user_id,
+                    )
+                    role_row = cursor.fetchone()
+                    if not role_row or str(role_row[0]).lower() != "manager":
+                        raise ManualTaskError(403, "Only project managers can create rework tasks.")
                     if parent_row[2] != "in-review":
                         raise ManualTaskError(
                             409, "Parent task must be in review to request rework."
                         )
                     cursor.execute(
-                        "SELECT 1 FROM [Task] WHERE [parent_task_id] = ? AND [status] <> 'done'",
+                        """
+                        SELECT 1
+                        FROM [Task] WITH (UPDLOCK, HOLDLOCK)
+                        WHERE [parent_task_id] = ? AND [status] <> 'done'
+                        """,
                         request.parent_task_id,
                     )
                     if cursor.fetchone():
@@ -156,6 +193,24 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
 
             task_id = int(inserted[0])
             assigned_time = to_utc_datetime(inserted[1])
+
+            if request.is_rework:
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    DECLARE @updated TABLE ([id] INT);
+                    UPDATE [Task]
+                    SET [status] = 'rework-requested'
+                    OUTPUT INSERTED.[id] INTO @updated
+                    WHERE [id] = ? AND [status] = 'in-review';
+                    SELECT [id] FROM @updated;
+                    """,
+                    request.parent_task_id,
+                )
+                if not cursor.fetchone():
+                    raise ManualTaskError(
+                        409, "Parent task is no longer in review."
+                    )
 
             # Insert web links if provided
             task_resources = []
@@ -231,6 +286,7 @@ class DatabaseManualTaskBackend(ManualTaskBackend):
                 "sprint_id": request.sprint_id,
                 "purpose_id": request.purpose_id,
                 "resources": task_resources,
+                "review": None,
             }
 
     def update(

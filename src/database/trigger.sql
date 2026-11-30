@@ -3,7 +3,7 @@
 USE UniFlowDB;
 GO
 
-CREATE TRIGGER trg_Task_EnforceStatusProgression
+CREATE OR ALTER TRIGGER trg_Task_EnforceStatusProgression
 ON [Task]
 AFTER UPDATE
 AS
@@ -62,7 +62,7 @@ GO
 
 -- BR: Manager chỉ có thể cập nhật trực tiếp status của children task sâu nhất từ in-review -> done.
 -- Sau đó các parent task cao hơn (bao gồm cả task đang ở trạng thái rework-requested) sẽ tự động cập nhật thành 'done'.
-CREATE TRIGGER trg_Task_ChainCascadeDone
+CREATE OR ALTER TRIGGER trg_Task_ChainCascadeDone
 ON [Task]
 AFTER UPDATE
 AS
@@ -113,7 +113,7 @@ GO
 
 -- BR: Xử lý các sự kiện thay đổi trên Task (Sprint, Purpose, Status, Assignment)
 -- Bỏ qua personal task (personal = 1)
-ALTER TRIGGER trg_UniFlow_Notifications_And_Workflows
+CREATE OR ALTER TRIGGER trg_UniFlow_Notifications_And_Workflows
 ON [Task]
 AFTER INSERT, UPDATE
 AS
@@ -248,7 +248,7 @@ END;
 GO
 
 -- BR: Khi có bản ghi Summary mới được tạo cho Project -> Thông báo tới tất cả member
-ALTER TRIGGER trg_Project_Summarize_Notification
+CREATE OR ALTER TRIGGER trg_Project_Summarize_Notification
 ON [Summary]
 AFTER INSERT
 AS
@@ -280,7 +280,7 @@ END;
 GO
 
 -- Attachment changes are stored in Resource rather than Task.
-CREATE TRIGGER trg_Resource_Task_Updated_Notification
+CREATE OR ALTER TRIGGER trg_Resource_Task_Updated_Notification
 ON [Resource]
 AFTER INSERT, UPDATE, DELETE
 AS
@@ -336,7 +336,7 @@ END;
 GO
 
 -- BR: Khi Feedback được thêm hoặc cập nhật phản hồi -> Gửi thông báo tương ứng
-ALTER TRIGGER trg_Feedback_Notification
+CREATE OR ALTER TRIGGER trg_Feedback_Notification
 ON [Feedback]
 AFTER INSERT, UPDATE
 AS

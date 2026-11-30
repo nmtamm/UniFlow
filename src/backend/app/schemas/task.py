@@ -124,3 +124,6 @@ class TaskStatusUpdateRequest(BaseModel):
     status: str = Field(
         ..., description="Target status to transition the task into"
     )
+    review: str | None = Field(
+        None, description="Manager review or optional personal-task self-review"
+    )

@@ -33,6 +33,17 @@ class ManualTaskCreate(BaseModel):
     purpose_id: Optional[DatabaseId] = None
     resources: list[StrictStr] = Field(default_factory=list)
 
+    @model_validator(mode="after")
+    def valid_rework(self):
+        if self.is_rework:
+            if self.parent_task_id is None:
+                raise ValueError("A rework task must specify parent_task_id")
+            if self.personal:
+                raise ValueError("A rework task must be a project task")
+            if not self.description.strip():
+                raise ValueError("A rework task requires a non-empty description")
+        return self
+
     @field_validator("title")
     @classmethod
     def valid_title(cls, value):
@@ -113,6 +124,7 @@ class ManualTaskResponse(BaseModel):
     sprint_id: Optional[DatabaseId]
     purpose_id: Optional[DatabaseId]
     resources: list[TaskResource]
+    review: Optional[StrictStr] = None
 
     @model_validator(mode="after")
     def valid_task(self):
