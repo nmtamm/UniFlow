@@ -10,8 +10,8 @@ from fastapi.testclient import TestClient
 
 from app.routers.manual_task_router import get_manual_task_service, router
 from app.schemas.manual_tasks import ManualTaskCreate, ManualTaskResponse
-from app.services.manual_task_repository import DatabaseManualTaskBackend
-from app.services.manual_task_services import ManualTaskError, ManualTaskService
+from app.services.tasks.repository import DatabaseManualTaskBackend, ManualTaskError
+from app.services.tasks.service import ManualTaskService
 from app.utils.auth_token import get_current_user_id
 
 
@@ -23,11 +23,13 @@ OUTSIDER_ID = 9
 class ReworkCreationCursor:
     def __init__(self):
         self.statements = []
+        self.parameters = []
         self.result = None
 
     def execute(self, query, *params):
         statement = " ".join(query.split())
         self.statements.append(statement)
+        self.parameters.append(params)
         if "FROM [Project] WHERE" in statement:
             self.result = (1,)
         elif "FROM [User] WHERE" in statement:
@@ -43,7 +45,7 @@ class ReworkCreationCursor:
                 10,
                 datetime(2026, 11, 30, tzinfo=timezone.utc),
             )
-        elif "SET [status] = 'rework-requested'" in statement:
+        elif "UPDATE [Task] SET [status] = ?" in statement:
             self.result = (3,)
         else:
             raise AssertionError(f"Unexpected SQL in rework creation: {statement}")
@@ -663,9 +665,13 @@ class ManualTaskRepositoryReworkTests(unittest.TestCase):
         child_insert = next(i for i, statement in enumerate(sql) if "INSERT INTO [Task]" in statement)
         parent_transition = next(
             i for i, statement in enumerate(sql)
-            if "SET [status] = 'rework-requested'" in statement
+            if "UPDATE [Task] SET [status] = ?" in statement
         )
         self.assertLess(child_insert, parent_transition)
+        self.assertEqual(
+            connection.cursor_instance.parameters[parent_transition],
+            ("rework-requested", 3, "in-review"),
+        )
         self.assertEqual(result["status"], "to-do")
         self.assertTrue(connection.committed)
 

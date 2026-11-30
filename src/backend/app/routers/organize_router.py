@@ -1,5 +1,4 @@
 import logging
-from datetime import date
 from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
@@ -19,7 +18,8 @@ from ..schemas.sprint import (
     SprintProposal,
     SprintProposalDraft,
 )
-from ..services import database_services, gemini_services
+from ..services.organization import service as organization_service
+from ..services.ai import gemini as gemini_services
 from ..utils.auth_token import get_current_user_id
 from ..utils.config import GEMINI_API_KEYS
 
@@ -34,28 +34,11 @@ _ACTIVE_PURPOSE_PROPOSALS: dict[str, dict[str, Any]] = {}
 
 
 def _require_manager(user_id: int, project_id: int) -> None:
-    role = database_services.get_role(user_id, project_id)
-    if not role or role.lower() != "manager":
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="Only project managers are authorized to organize tasks.",
-        )
+    organization_service.require_manager(user_id, project_id)
 
 
 def _validate_sprint_dates(start_date: str, end_date: str) -> None:
-    try:
-        start = date.fromisoformat(start_date[:10])
-        end = date.fromisoformat(end_date[:10])
-    except ValueError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
-            detail="Sprint dates must be valid YYYY-MM-DD values.",
-        ) from exc
-    if end < start:
-        raise HTTPException(
-            status_code=status.HTTP_400_BAD_REQUEST,
-            detail="End date must be on or after start date.",
-        )
+    organization_service.validate_sprint_dates(start_date, end_date)
 
 
 def _run_db_call(fn):
@@ -93,7 +76,7 @@ def create_sprint_endpoint(
         raise HTTPException(status_code=422, detail="Sprint name is required.")
     _validate_sprint_dates(payload.start_date, payload.end_date)
     return _run_db_call(
-        lambda: database_services.create_sprint(
+        lambda: organization_service.create_sprint(
             project_id=project_id,
             name=name,
             description=payload.description.strip() if payload.description else None,
@@ -119,7 +102,7 @@ def create_purpose_endpoint(
     if not description:
         raise HTTPException(status_code=422, detail="Purpose description is required.")
     return _run_db_call(
-        lambda: database_services.create_purpose(
+        lambda: organization_service.create_purpose(
             project_id=project_id,
             description=description,
         )
@@ -138,7 +121,7 @@ def assign_sprint_endpoint(
 ):
     _require_manager(current_user_id, project_id)
     _run_db_call(
-        lambda: database_services.assign_tasks_to_sprint(
+        lambda: organization_service.assign_tasks_to_sprint(
             project_id=project_id,
             sprint_id=payload.sprint_id,
             task_ids=payload.task_ids,
@@ -159,7 +142,7 @@ def assign_purpose_endpoint(
 ):
     _require_manager(current_user_id, project_id)
     _run_db_call(
-        lambda: database_services.assign_tasks_to_purpose(
+        lambda: organization_service.assign_tasks_to_purpose(
             project_id=project_id,
             purpose_id=payload.purpose_id,
             task_ids=payload.task_ids,
@@ -180,8 +163,8 @@ def create_sprint_proposal_endpoint(
     _require_manager(current_user_id, project_id)
 
     def _generate():
-        existing = database_services.get_project_sprints(project_id) or []
-        unsprinted = database_services.get_unsprinted_tasks(project_id)
+        existing = organization_service.get_project_sprints(project_id) or []
+        unsprinted = organization_service.get_unsprinted_tasks(project_id)
         if not unsprinted:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -228,7 +211,7 @@ def apply_sprint_proposal_endpoint(
     for item in payload.sprints:
         _validate_sprint_dates(item.start_date, item.end_date)
     _run_db_call(
-        lambda: database_services.apply_sprint_proposal_to_db(
+        lambda: organization_service.apply_sprint_proposal_to_db(
             project_id=project_id,
             sprints=[s.model_dump() for s in payload.sprints],
             assignments=[a.model_dump() for a in payload.assignments],
@@ -250,8 +233,8 @@ def create_purpose_proposal_endpoint(
     _require_manager(current_user_id, project_id)
 
     def _generate():
-        existing = database_services.get_project_purposes(project_id) or []
-        unpurposed = database_services.get_unpurposed_tasks(project_id)
+        existing = organization_service.get_project_purposes(project_id) or []
+        unpurposed = organization_service.get_unpurposed_tasks(project_id)
         if not unpurposed:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
@@ -296,7 +279,7 @@ def apply_purpose_proposal_endpoint(
             detail="The purpose proposal is out of date or belongs to another project.",
         )
     _run_db_call(
-        lambda: database_services.apply_purpose_proposal_to_db(
+        lambda: organization_service.apply_purpose_proposal_to_db(
             project_id=project_id,
             purposes=[p.model_dump() for p in payload.purposes],
             assignments=[a.model_dump() for a in payload.assignments],

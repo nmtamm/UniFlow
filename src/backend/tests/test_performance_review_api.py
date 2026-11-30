@@ -23,8 +23,8 @@ from app.schemas.performance_review import (
     UpdateWeightResponse,
     UpsertReviewResponse,
 )
-from app.services.performance_review_repository import PerformanceReviewError
-from app.services.performance_review_services import PerformanceReviewService
+from app.services.performance_review.repository import PerformanceReviewError
+from app.services.performance_review.service import PerformanceReviewService
 from app.utils.auth_token import create_access_token
 
 

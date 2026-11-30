@@ -1,7 +1,7 @@
 import discord
 from discord.ext import commands
 from ...discord_bot.client import client
-from ...services.task_services import get_tasks as get_task_service
+from ...services.tasks.service import get_tasks as get_task_service
 
 
 @client.event

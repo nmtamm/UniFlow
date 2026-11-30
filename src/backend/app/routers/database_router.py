@@ -1,16 +1,23 @@
-from ..services.database_services import (
-    query_username,
+from ..services.auth.repository import query_username
+from ..services.projects.service import (
     add_project,
     get_roles,
     get_projects,
     get_role,
     get_project_members,
-    edit_extracted_task,
+)
+from ..services.extraction.repository import edit_extracted_task
+from ..services.organization.service import (
     get_project_sprints,
     get_project_purposes,
+)
+from ..services.notifications.service import (
     get_notifications,
-    get_assignment_feedback,
     mark_all_notifications_read,
+)
+from ..services.feedback.service import (
+    get_assignment_feedback,
+    get_assignment_feedback_by_id,
     reply_to_assignment_feedback,
 )
 from ..schemas.project import ProjectMember, AddProjectRequest
@@ -119,15 +126,7 @@ def get_feedback_by_id_router(
     user_id: int, project_id: int, task_id: int, assignment_feedback_id: int
 ):
     try:
-        feedbacks = get_assignment_feedback()
-        feedback = next(
-            (
-                f
-                for f in feedbacks
-                if f.id == assignment_feedback_id and f.project_id == project_id
-            ),
-            None,
-        )
+        feedback = get_assignment_feedback_by_id(project_id, assignment_feedback_id)
         if feedback is None:
             raise HTTPException(status_code=404, detail="Feedback not found.")
         return feedback

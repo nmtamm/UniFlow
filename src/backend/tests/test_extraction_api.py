@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient
 
 from app.routers.extraction_router import get_extraction_service, router
 from app.schemas.extraction import ExtractionResponse
-from app.services.extraction_services import ExtractionError, ExtractionService
+from app.services.extraction.service import ExtractionError, ExtractionService
 
 
 def candidate(**updates):

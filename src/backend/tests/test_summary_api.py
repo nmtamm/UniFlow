@@ -11,9 +11,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.routers.summary_router import get_summary_service, router
-from app.services.summary_provider import GeneratedSummary
-from app.services.summary_repository import ProjectSummary, SummaryError, SummaryRepository, utc
-from app.services.summary_services import SummaryService
+from app.services.summaries.repository import (
+    ProjectSummary,
+    SummaryError,
+    SummaryRepository,
+    utc,
+)
+from app.services.summaries.service import GeneratedSummary, SummaryService
 
 
 NOW = datetime(2026, 11, 13, 12, 30, 0, 123456, tzinfo=timezone.utc)

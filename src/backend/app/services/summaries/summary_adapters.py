@@ -8,9 +8,9 @@ import os
 from datetime import datetime, timezone
 from typing import Optional
 
-from ..utils.config import GEMINI_API_KEYS
-from .summary_provider import GeneratedSummary, SummaryMessage
-from .summary_repository import ProjectSummary, SummaryError, utc
+from ...utils.config import GEMINI_API_KEYS
+from .repository import ProjectSummary, SummaryError, SummaryRepository
+from .service import GeneratedSummary, SummaryMessage
 
 logger = logging.getLogger(__name__)
 
@@ -36,36 +36,12 @@ class PlatformSummaryMessageSource:
         until: datetime,
         limit: int,
     ) -> list[SummaryMessage]:
-        try:
-            chat_id = int(str(server_id).strip())
-        except ValueError as exc:
-            raise SummaryError(400, f"Invalid Telegram chat ID: {server_id}") from exc
-
-        where = ["[chat_id] = ?", "[timestamp] <= ?"]
-        params: list = [chat_id, until.astimezone(timezone.utc).replace(tzinfo=None)]
-        if checkpoint is not None:
-            where.append("[timestamp] > ?")
-            params.append(checkpoint.astimezone(timezone.utc).replace(tzinfo=None))
-
-        rows = (
-            conn.cursor()
-            .execute(
-                f"""SELECT [id], [content], [timestamp]
-                FROM [Telegram_Message]
-                WHERE {' AND '.join(where)}
-                ORDER BY [timestamp] ASC, [id] ASC""",
-                *params,
-            )
-            .fetchall()
+        return SummaryRepository.fetch_telegram_messages(
+            conn,
+            server_id,
+            checkpoint,
+            until,
         )
-        return [
-            {
-                "id": str(row[0]),
-                "content": row[1] or "",
-                "timestamp": utc(row[2]).isoformat() if row[2] is not None else until.isoformat(),
-            }
-            for row in rows
-        ]
 
     @staticmethod
     def _fetch_discord(
@@ -74,7 +50,7 @@ class PlatformSummaryMessageSource:
         until: datetime,
         limit: int,
     ) -> list[SummaryMessage]:
-        from ..discord_bot.client import client
+        from ...discord_bot.client import client
 
         if not client.is_ready():
             raise SummaryError(503, "Discord bot client is not ready yet.")

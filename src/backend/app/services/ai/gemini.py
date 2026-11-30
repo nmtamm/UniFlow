@@ -4,14 +4,13 @@ from uuid import uuid4
 from google import genai
 from pydantic import BaseModel
 
-from ..schemas.purpose import PurposeProposal, PurposeProposalDraft
-from ..schemas.sprint import SprintProposal, SprintProposalDraft
-from ..schemas.task import GeminiResponse, ExtractedTask, Message
-from ..utils.config import TASK_EXTRACTION_INS_FILE_PATH, GEMINI_MODELS
+from ...schemas.purpose import PurposeProposal, PurposeProposalDraft
+from ...schemas.sprint import SprintProposal, SprintProposalDraft
+from ...schemas.task import GeminiResponse, Message
+from ...utils.config import TASK_EXTRACTION_INS_FILE_PATH, GEMINI_MODELS
 import json
 import logging
 from dotenv import load_dotenv
-import os
 
 TModel = TypeVar("TModel", bound=BaseModel)
 

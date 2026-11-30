@@ -1,11 +1,11 @@
-from ..services.discord_services import (
+from ..services.messaging.service import (
     discord_login,
     add_bot_to_server,
     return_servers,
     discord_callback,
     addbot_callback,
     get_members,
-    get_messages,
+    get_discord_messages as get_messages,
 )
 from fastapi import APIRouter, Request, HTTPException
 import logging

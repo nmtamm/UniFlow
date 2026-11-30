@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timezone
 from typing import Any, Optional
 from uuid import uuid4
 
-from ..schemas.performance_review import (
+from ...schemas.performance_review import (
     CreateCycleRequest,
     CycleTrackingSnapshotResponse,
     MemberAssignmentResponse,
@@ -90,6 +90,121 @@ def _parse_int_id(raw: str, label: str = "user_id") -> int:
         raise PerformanceReviewError(400, f"Invalid {label}: {raw}") from exc
 
 
+def _update_rows(
+    cursor,
+    table: str,
+    allowed_columns: dict[str, str],
+    updates: dict[str, Any],
+    filters: dict[str, Any],
+    coalesce_fields: set[str] | None = None,
+) -> bool:
+    unknown_updates = updates.keys() - allowed_columns.keys()
+    unknown_filters = filters.keys() - allowed_columns.keys()
+    if unknown_updates or unknown_filters:
+        raise ValueError(
+            "Unsupported performance review update fields: "
+            f"{sorted(unknown_updates | unknown_filters)}"
+        )
+    if not updates or not filters:
+        raise ValueError("Performance review updates require fields and selectors.")
+
+    coalesce_fields = coalesce_fields or set()
+    assignments = []
+    params = []
+    for field, value in updates.items():
+        column = allowed_columns[field]
+        if field in coalesce_fields:
+            assignments.append(f"{column} = COALESCE({column}, ?)")
+        else:
+            assignments.append(f"{column} = ?")
+        params.append(value)
+    where_clause = " AND ".join(
+        f"{allowed_columns[field]} = ?" for field in filters
+    )
+    params.extend(filters.values())
+    cursor.execute(
+        f"UPDATE {table} SET {', '.join(assignments)} WHERE {where_clause}",
+        *params,
+    )
+    return cursor.rowcount != 0
+
+
+_REVIEWEE_COLUMNS = {
+    "cycle_id": "[cycle_id]",
+    "user_id": "[user_id]",
+    "self_skipped": "[self_skipped]",
+    "self_submitted": "[self_submitted]",
+    "self_markdown": "[self_markdown]",
+    "self_submitted_at": "[self_submitted_at]",
+    "final_rating": "[final_rating]",
+    "manager_markdown": "[manager_markdown]",
+    "is_calibrated": "[is_calibrated]",
+    "published_at": "[published_at]",
+}
+_PEER_ASSIGNMENT_COLUMNS = {
+    "cycle_id": "[cycle_id]",
+    "reviewee_id": "[reviewee_id]",
+    "reviewer_id": "[reviewer_id]",
+    "submitted": "[submitted]",
+    "markdown": "[markdown]",
+    "submitted_at": "[submitted_at]",
+    "skipped": "[skipped]",
+}
+_CYCLE_COLUMNS = {
+    "id": "[id]",
+    "project_id": "[project_id]",
+    "deadline": "[deadline]",
+    "status": "[status]",
+}
+_TASK_WEIGHT_COLUMNS = {
+    "id": "[id]",
+    "self_weight": "[self_weight]",
+    "manager_weight": "[manager_weight]",
+}
+
+
+def update_performance_reviewee_record(
+    cursor, updates: dict[str, Any], filters: dict[str, Any], coalesce_fields=None
+) -> bool:
+    return _update_rows(
+        cursor,
+        "[Performance_Reviewee]",
+        _REVIEWEE_COLUMNS,
+        updates,
+        filters,
+        coalesce_fields,
+    )
+
+
+def update_performance_peer_assignment_record(
+    cursor, updates: dict[str, Any], filters: dict[str, Any], coalesce_fields=None
+) -> bool:
+    return _update_rows(
+        cursor,
+        "[Performance_Peer_Assignment]",
+        _PEER_ASSIGNMENT_COLUMNS,
+        updates,
+        filters,
+        coalesce_fields,
+    )
+
+
+def update_performance_cycle_record(
+    cursor, updates: dict[str, Any], filters: dict[str, Any]
+) -> bool:
+    return _update_rows(
+        cursor, "[Performance_Cycle]", _CYCLE_COLUMNS, updates, filters
+    )
+
+
+def update_performance_task_weight_record(
+    cursor, updates: dict[str, Any], filters: dict[str, Any]
+) -> bool:
+    return _update_rows(
+        cursor, "[Performance_Task_Weight]", _TASK_WEIGHT_COLUMNS, updates, filters
+    )
+
+
 class PerformanceReviewRepository:
     def __init__(self, connection_factory=None):
         self.connection_factory = connection_factory
@@ -98,7 +213,7 @@ class PerformanceReviewRepository:
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            from ..database.database_connection import get_db_connection
+            from ...database.database_connection import get_db_connection
 
             factory = get_db_connection
         conn = factory()
@@ -294,29 +409,25 @@ class PerformanceReviewRepository:
         for item_id in reviewer_ids:
             if item_id.startswith("self-"):
                 uid = _parse_int_id(item_id[5:], "reviewerId")
-                cursor.execute(
-                    """
-                    UPDATE [Performance_Reviewee]
-                    SET [self_skipped] = 1
-                    WHERE [cycle_id] = ? AND [user_id] = ? AND [self_submitted] = 0
-                    """,
-                    cycle_id,
-                    uid,
+                update_performance_reviewee_record(
+                    cursor,
+                    {"self_skipped": 1},
+                    {"cycle_id": cycle_id, "user_id": uid, "self_submitted": 0},
                 )
             elif item_id.startswith("peer-"):
                 parts = item_id.split("-")
                 if len(parts) == 3:
                     rev_id = _parse_int_id(parts[1], "revieweeId")
                     peer_id = _parse_int_id(parts[2], "reviewerId")
-                    cursor.execute(
-                        """
-                        UPDATE [Performance_Peer_Assignment]
-                        SET [skipped] = 1
-                        WHERE [cycle_id] = ? AND [reviewee_id] = ? AND [reviewer_id] = ? AND [submitted] = 0
-                        """,
-                        cycle_id,
-                        rev_id,
-                        peer_id,
+                    update_performance_peer_assignment_record(
+                        cursor,
+                        {"skipped": 1},
+                        {
+                            "cycle_id": cycle_id,
+                            "reviewee_id": rev_id,
+                            "reviewer_id": peer_id,
+                            "submitted": 0,
+                        },
                     )
 
     def resolve_deadline(
@@ -331,15 +442,10 @@ class PerformanceReviewRepository:
             self._require_manager(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
-            cursor.execute(
-                """
-                UPDATE [Performance_Cycle]
-                SET [deadline] = ?, [status] = 'deadline_extended'
-                WHERE [id] = ? AND [project_id] = ?
-                """,
-                body.extendedDeadline,
-                cycle_id,
-                project_id,
+            update_performance_cycle_record(
+                cursor,
+                {"deadline": body.extendedDeadline, "status": "deadline_extended"},
+                {"id": cycle_id, "project_id": project_id},
             )
             if body.skippedReviewerIds:
                 self._apply_skips(cursor, cycle_id, body.skippedReviewerIds)
@@ -363,31 +469,21 @@ class PerformanceReviewRepository:
             if body.reviewerIds:
                 self._apply_skips(cursor, cycle_id, body.reviewerIds)
             else:
-                cursor.execute(
-                    """
-                    UPDATE [Performance_Reviewee]
-                    SET [self_skipped] = 1
-                    WHERE [cycle_id] = ? AND [self_submitted] = 0
-                    """,
-                    cycle_id,
+                update_performance_reviewee_record(
+                    cursor,
+                    {"self_skipped": 1},
+                    {"cycle_id": cycle_id, "self_submitted": 0},
                 )
-                cursor.execute(
-                    """
-                    UPDATE [Performance_Peer_Assignment]
-                    SET [skipped] = 1
-                    WHERE [cycle_id] = ? AND [submitted] = 0
-                    """,
-                    cycle_id,
+                update_performance_peer_assignment_record(
+                    cursor,
+                    {"skipped": 1},
+                    {"cycle_id": cycle_id, "submitted": 0},
                 )
 
-            cursor.execute(
-                """
-                UPDATE [Performance_Cycle]
-                SET [status] = 'manager_reviewing'
-                WHERE [id] = ? AND [project_id] = ?
-                """,
-                cycle_id,
-                project_id,
+            update_performance_cycle_record(
+                cursor,
+                {"status": "manager_reviewing"},
+                {"id": cycle_id, "project_id": project_id},
             )
             conn.commit()
             cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
@@ -755,14 +851,10 @@ class PerformanceReviewRepository:
                     mgr_w,
                 )
             else:
-                cursor.execute(
-                    f"""
-                    UPDATE [Performance_Task_Weight]
-                    SET [{col}] = ?
-                    WHERE [id] = ?
-                    """,
-                    body.weight,
-                    int(existing[0]),
+                update_performance_task_weight_record(
+                    cursor,
+                    {col: body.weight},
+                    {"id": int(existing[0])},
                 )
 
             conn.commit()
@@ -802,41 +894,34 @@ class PerformanceReviewRepository:
                     raise PerformanceReviewError(
                         403, "You can only edit your own self-review."
                     )
-                cursor.execute(
-                    """
-                    UPDATE [Performance_Reviewee]
-                    SET [self_markdown] = ?,
-                        [self_submitted] = CASE WHEN ? = 1 THEN 1 ELSE [self_submitted] END,
-                        [self_submitted_at] = CASE WHEN ? = 1 THEN COALESCE([self_submitted_at], ?) ELSE [self_submitted_at] END
-                    WHERE [cycle_id] = ? AND [user_id] = ?
-                    """,
-                    body.markdown,
-                    1 if body.submit else 0,
-                    1 if body.submit else 0,
-                    now_utc,
-                    cycle_id,
-                    target_uid,
+                updates = {"self_markdown": body.markdown}
+                if body.submit:
+                    updates.update(
+                        {"self_submitted": 1, "self_submitted_at": now_utc}
+                    )
+                updated = update_performance_reviewee_record(
+                    cursor,
+                    updates,
+                    {"cycle_id": cycle_id, "user_id": target_uid},
+                    coalesce_fields={"self_submitted_at"} if body.submit else None,
                 )
-                if cursor.rowcount == 0:
+                if not updated:
                     raise PerformanceReviewError(404, "Reviewee not found in cycle.")
             else:
-                cursor.execute(
-                    """
-                    UPDATE [Performance_Peer_Assignment]
-                    SET [markdown] = ?,
-                        [submitted] = CASE WHEN ? = 1 THEN 1 ELSE [submitted] END,
-                        [submitted_at] = CASE WHEN ? = 1 THEN COALESCE([submitted_at], ?) ELSE [submitted_at] END
-                    WHERE [cycle_id] = ? AND [reviewee_id] = ? AND [reviewer_id] = ?
-                    """,
-                    body.markdown,
-                    1 if body.submit else 0,
-                    1 if body.submit else 0,
-                    now_utc,
-                    cycle_id,
-                    target_uid,
-                    caller_id,
+                updates = {"markdown": body.markdown}
+                if body.submit:
+                    updates.update({"submitted": 1, "submitted_at": now_utc})
+                updated = update_performance_peer_assignment_record(
+                    cursor,
+                    updates,
+                    {
+                        "cycle_id": cycle_id,
+                        "reviewee_id": target_uid,
+                        "reviewer_id": caller_id,
+                    },
+                    coalesce_fields={"submitted_at"} if body.submit else None,
                 )
-                if cursor.rowcount == 0:
+                if not updated:
                     raise PerformanceReviewError(
                         403, "You are not assigned as a peer reviewer for this member."
                     )
@@ -865,22 +950,17 @@ class PerformanceReviewRepository:
             self._load_cycle_row(cursor, project_id, cycle_id)
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-            cursor.execute(
-                """
-                UPDATE [Performance_Reviewee]
-                SET [final_rating] = ?,
-                    [manager_markdown] = ?,
-                    [is_calibrated] = 1,
-                    [published_at] = ?
-                WHERE [cycle_id] = ? AND [user_id] = ?
-                """,
-                body.rating,
-                body.markdown,
-                now_utc,
-                cycle_id,
-                target_uid,
+            updated = update_performance_reviewee_record(
+                cursor,
+                {
+                    "final_rating": body.rating,
+                    "manager_markdown": body.markdown,
+                    "is_calibrated": 1,
+                    "published_at": now_utc,
+                },
+                {"cycle_id": cycle_id, "user_id": target_uid},
             )
-            if cursor.rowcount == 0:
+            if not updated:
                 raise PerformanceReviewError(404, "Reviewee not found in cycle.")
 
             cursor.execute(
@@ -893,14 +973,10 @@ class PerformanceReviewRepository:
             )
             remaining = int(cursor.fetchone()[0])
             if remaining == 0:
-                cursor.execute(
-                    """
-                    UPDATE [Performance_Cycle]
-                    SET [status] = 'completed'
-                    WHERE [id] = ? AND [project_id] = ?
-                    """,
-                    cycle_id,
-                    project_id,
+                update_performance_cycle_record(
+                    cursor,
+                    {"status": "completed"},
+                    {"id": cycle_id, "project_id": project_id},
                 )
 
             conn.commit()

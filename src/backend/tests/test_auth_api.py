@@ -15,7 +15,7 @@ from app.schemas.auth import (
     ResetPasswordResponse,
     UpdateProfileRequest,
 )
-from app.services.auth_services import (
+from app.services.auth.service import (
     AuthError,
     AuthService,
     generate_avatar_color,
@@ -148,7 +148,7 @@ class AuthServiceRulesTests(unittest.TestCase):
         return conn, cursor
 
     def test_login_username_is_case_sensitive(self):
-        from app.services.auth_services import AuthError
+        from app.services.auth.service import AuthError
 
         row = MagicMock()
         row.id = 1
@@ -172,7 +172,7 @@ class AuthServiceRulesTests(unittest.TestCase):
 
     def test_change_password_checks_current_password_before_same_password(self):
         from app.schemas.auth import ChangePasswordRequest
-        from app.services.auth_services import AuthError
+        from app.services.auth.service import AuthError
 
         stored_hash = hash_password("OldPass123!")
         conn, _ = self._make_conn((1, stored_hash))
@@ -201,7 +201,7 @@ class AuthServiceRulesTests(unittest.TestCase):
         self.assertEqual(ctx2.exception.status_code, 400)
 
     def test_reset_password_rejects_same_as_old_password(self):
-        from app.services.auth_services import AuthError
+        from app.services.auth.service import AuthError
 
         stored_hash = hash_password("OldPass123!")
         conn, _ = self._make_conn((1, stored_hash, "dtanh"))
@@ -222,7 +222,7 @@ class AuthServiceRulesTests(unittest.TestCase):
         self.assertEqual(ctx.exception.status_code, 400)
 
     def test_check_username_exist_is_case_sensitive(self):
-        from app.services.auth_services import AuthError
+        from app.services.auth.service import AuthError
 
         conn, _ = self._make_conn((1, "dtanh"))
         svc = AuthService(db_factory=lambda: conn)
@@ -235,7 +235,7 @@ class AuthServiceRulesTests(unittest.TestCase):
 
     def test_delete_account_blocks_when_user_has_tasks_and_deep_cleans(self):
         from app.schemas.auth import DeleteAccountRequest
-        from app.services.auth_services import AuthError
+        from app.services.auth.service import AuthError
 
         stored_hash = hash_password("Pass1234!")
         conn = MagicMock()

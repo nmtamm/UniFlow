@@ -1,15 +1,20 @@
-from ..services.database_services import (
-    query_username,
+from ..services.auth.repository import query_username
+from ..services.projects.service import (
     add_project,
     get_roles,
     get_projects,
     get_role,
     get_project_members,
-    edit_extracted_task,
+    check_project_existence,
+    get_project_member_ids as list_project_member_ids,
+)
+from ..services.extraction.repository import edit_extracted_task
+from ..services.organization.service import (
     get_project_sprints,
     get_project_purposes,
+)
+from ..services.feedback.service import (
     create_assignment_feedback,
-    check_project_existence,
 )
 from ..schemas.project import ProjectMember, AddProjectRequest
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
@@ -51,9 +56,7 @@ def get_project_role(user_id: int, project_id: int):
 )
 def get_project_member_ids(project_id: int):
     try:
-        members = get_project_members(project_id)
-        member_ids = [member["user_id"] for member in members]
-        return member_ids
+        return list_project_member_ids(project_id)
     except Exception as e:
         logger.error(f"Error retrieving members for project {project_id}: {e}")
         raise HTTPException(

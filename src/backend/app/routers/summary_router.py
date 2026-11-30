@@ -11,9 +11,12 @@ from ..schemas.summary import (
     SummarySettingsSchema,
     SummaryStatusResponse,
 )
-from ..services.summary_adapters import GeminiSummaryGenerator, PlatformSummaryMessageSource
-from ..services.summary_repository import SummaryError
-from ..services.summary_services import SummaryService
+from ..services.summaries.repository import SummaryError
+from ..services.summaries.service import SummaryService
+from ..services.summaries.summary_adapters import (
+    GeminiSummaryGenerator,
+    PlatformSummaryMessageSource,
+)
 
 
 logger = logging.getLogger(__name__)

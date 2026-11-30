@@ -13,8 +13,8 @@ from ..schemas.reminder import (
     ReminderSettings,
     ReminderSettingsUpdate,
 )
-from ..services.reminder_repository import DatabaseReminderBackend
-from ..services.reminder_services import ReminderError, ReminderService
+from ..services.reminders.repository import DatabaseReminderBackend
+from ..services.reminders.service import ReminderError, ReminderService
 
 
 logger = logging.getLogger(__name__)

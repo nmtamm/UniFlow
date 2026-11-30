@@ -2,12 +2,38 @@
 
 import math
 import os
+from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional
+from typing import Optional, Protocol, TypedDict
 
-from ..schemas.summary import SummaryResponse
-from .summary_provider import SummaryGenerator, SummaryMessageSource
-from .summary_repository import SummaryError, SummaryRepository, utc
+from ...schemas.summary import SummaryResponse
+from .repository import SummaryError, SummaryRepository, utc
+
+
+class SummaryMessage(TypedDict):
+    id: str
+    content: str
+    timestamp: str
+
+
+@dataclass
+class GeneratedSummary:
+    text: str
+    model: str
+    tokens_used: int = 0
+
+
+class SummaryMessageSource(Protocol):
+    def fetch(self, conn, project, until: datetime, limit: int) -> list[SummaryMessage]:
+        """Return messages strictly after the project's checkpoint and up to until."""
+        ...
+
+
+class SummaryGenerator(Protocol):
+    def generate(
+        self, previous: Optional[str], messages: list[SummaryMessage], depth: str
+    ) -> GeneratedSummary:
+        ...
 
 
 # In-memory stores for background jobs and project settings across requests
