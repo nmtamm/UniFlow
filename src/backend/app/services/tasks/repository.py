@@ -383,6 +383,13 @@ def update_task(task: TaskResponse):
 
     if conn:
         try:
+            # If task.review is not None and task.status is not 'done' or not 'rework-requested', raise an error
+            if task.review is not None and task.status not in ['done', 'rework-requested']:
+                logger.warning(
+                    f"Cannot set review for task_id {task.id} with status '{task.status}'. No changes made."
+                )
+                return False
+            
             # If task.assigned_time is None, do not update it
             if task.assigned_time is None:
                 task.assigned_time = get_task_assigned_time(task.id)

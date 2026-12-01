@@ -272,11 +272,6 @@ def edit_task_router(
             raise HTTPException(status_code=404, detail="Task not found.")
         if request.task.status is None:
             raise HTTPException(status_code=400, detail="Task status is required.")
-        elif request.task.review != current_task.review:
-            raise HTTPException(
-                status_code=409,
-                detail="Review can only be changed when completing a task.",
-            )
 
         if request.feedback:
             assignment_feedback_update_success = update_assignment_feedback(
