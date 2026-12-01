@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
+from ..projects.repository import update_project_record
+
 
 class SummaryError(Exception):
     def __init__(self, status_code, detail, retry_after=None):
@@ -43,7 +45,7 @@ class SummaryRepository:
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            from ..database.database_connection import get_db_connection
+            from ...database.database_connection import get_db_connection
 
             factory = get_db_connection
         conn = factory()
@@ -111,6 +113,44 @@ class SummaryRepository:
             last_extraction_time=last_ext,
         )
 
+    @staticmethod
+    def fetch_telegram_messages(
+        conn,
+        server_id: str,
+        checkpoint: Optional[datetime],
+        until: datetime,
+    ) -> list[dict]:
+        try:
+            chat_id = int(str(server_id).strip())
+        except ValueError as exc:
+            raise SummaryError(400, f"Invalid Telegram chat ID: {server_id}") from exc
+
+        where = ["[chat_id] = ?", "[timestamp] <= ?"]
+        params = [chat_id, until.astimezone(timezone.utc).replace(tzinfo=None)]
+        if checkpoint is not None:
+            where.append("[timestamp] > ?")
+            params.append(checkpoint.astimezone(timezone.utc).replace(tzinfo=None))
+
+        rows = (
+            conn.cursor()
+            .execute(
+                f"""SELECT [id], [content], [timestamp]
+                FROM [Telegram_Message]
+                WHERE {' AND '.join(where)}
+                ORDER BY [timestamp] ASC, [id] ASC""",
+                *params,
+            )
+            .fetchall()
+        )
+        return [
+            {
+                "id": str(row[0]),
+                "content": row[1] or "",
+                "timestamp": utc(row[2]).isoformat() if row[2] is not None else until.isoformat(),
+            }
+            for row in rows
+        ]
+
     def save(self, conn, project_id, summary, checkpoint):
         naive_cp = checkpoint.replace(tzinfo=None)
         cursor = conn.cursor()
@@ -121,20 +161,18 @@ class SummaryRepository:
             summary,
             project_id,
         )
-        cursor.execute(
-            """UPDATE [Project] SET [latest_summarization_time] = ?
-            WHERE [id] = ?""",
-            naive_cp,
-            project_id,
+        update_project_record(
+            cursor,
+            {"latest_summarization_time": naive_cp},
+            project_id=project_id,
         )
 
     def save_min_time(self, conn, project_id: int, min_time_minutes: int) -> None:
         cursor = conn.cursor()
-        cursor.execute(
-            """UPDATE [Project] SET [auto_summary_interval_minutes] = ?
-            WHERE [id] = ?""",
-            max(0, int(min_time_minutes)),
-            project_id,
+        update_project_record(
+            cursor,
+            {"auto_summary_interval_minutes": max(0, int(min_time_minutes))},
+            project_id=project_id,
         )
         if hasattr(conn, "commit"):
             conn.commit()

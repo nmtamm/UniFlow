@@ -9,8 +9,8 @@ from pydantic import ValidationError
 from ..schemas.manual_tasks import (
     ManualTaskCreate, ManualTaskResponse, ManualTaskUpdate, ResourceCreate, TaskResource,
 )
-from ..services.manual_task_services import ManualTaskError, ManualTaskService
-from ..services.manual_task_repository import DatabaseManualTaskBackend
+from ..services.tasks.repository import DatabaseManualTaskBackend, ManualTaskError
+from ..services.tasks.service import ManualTaskService
 from ..utils.auth_token import get_current_user_id
 
 
@@ -26,7 +26,7 @@ def get_manual_task_service():
     import sys
     if "unittest" in sys.modules or "pytest" in sys.modules:
         return ManualTaskService()
-    from ..services.manual_task_repository import DatabaseManualTaskBackend
+    from ..services.tasks.repository import DatabaseManualTaskBackend
     return ManualTaskService(backend=DatabaseManualTaskBackend())
 
 

@@ -1,4 +1,4 @@
-from ..services.telegram_services import add_bot, get_messages
+from ..services.messaging.service import add_bot, get_telegram_messages as get_messages
 
 from ..services.database_services import get_telegram_chat, delete_temp_telegram_groups
 

@@ -16,7 +16,7 @@ All paths below include the `/api` prefix.
 
 | Method | Path | Success |
 | --- | --- | --- |
-| POST | `/projects/{project_id}/tasks` | `201` with the created official or personal task under the proposed create contract. |
+| POST | `/projects/{project_id}/tasks` | `201` with the created official, personal, or rework task. |
 | PATCH | `/tasks/{task_id}?user_id={user_id}` | `200` with updated core metadata. |
 | DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}` | `204` for an owner-owned personal task or a Manager's pending official task. |
 | GET | `/tasks/{task_id}/resources?user_id={user_id}` | `200` with `[{id, task_id, link}]`, or `[]`. |
@@ -58,37 +58,48 @@ and personal tasks.
 }
 ```
 
-JSON requires `title`, `due_date`, and `user_id`. For personal tasks, `description`
-is optional; official tasks require a non-empty description. The separate `title`
-field is canonical. Omitted relationship IDs and explicit `null` both mean no
-relationship. `resources` defaults to an empty array. Each URL must be HTTP(S) and
-contain no whitespace.
+JSON requires `due_date` and `user_id`. Personal tasks require `title` and allow
+an omitted `description`; official tasks require a non-empty `description`.
+`title` is optional for official tasks and, if omitted, is derived from the first
+description line. Omitted relationship IDs and explicit `null` both mean no
+relationship. `resources` and `is_rework` default to an empty array and `false`.
+Each resource URL must be HTTP(S) and contain no whitespace. A rework task also
+requires `parent_task_id`, must be a project task, and requires a non-empty
+description.
 
 ### 2. Multipart Form-Data Request (With binary files attached)
 `Content-Type: multipart/form-data`
 
-* **`title`** (text, required): Task title (mapped to `Task.title NVARCHAR(100) NOT NULL`).
+* **`title`** (text): Task title, required for personal tasks; official tasks may derive it from `description`.
 * **`description`** (text, optional for personal tasks; required for official tasks): Task description without a title prefix.
 * **`due_date`** (text, required): Datetime with explicit UTC offset (`due_date >= assigned_time`).
 * **`user_id`** (integer, required): Assignee ID. For personal tasks (`personal=true`), must be the authenticated user.
 * **`personal`** (boolean, optional, default `false`): Differentiates between official project tasks (`false`) and personal tasks (`true`).
+* **`is_rework`** (boolean, optional, default `false`): Creates a rework child when `true`; requires `parent_task_id`.
 * **`parent_task_id`** (integer, optional): Parent task ID in the same project.
 * **`sprint_id`** (integer, optional): Sprint ID in the same project.
 * **`purpose_id`** (integer, optional): Purpose ID in the same project.
 * **`resources`** (repeated text fields): List of external web URLs (`https://...`).
-* **`files`** (repeated file fields): Binary attachment files uploaded by the user.
+* **`files`** (repeated file fields): Binary files uploaded to Backblaze during task creation.
 
-The caller must be a project Manager to create an official task, and the assignee must belong to the project. Manager and Member can create a personal task for themselves. For a personal task, take the owner from the verified session and reject a conflicting `user_id` with `403`. Validate all relationship IDs against the project before writing.
+For multipart requests, when an official task omits `description`, the router
+uses `title` as its description. This fallback is specific to multipart input;
+JSON official-task requests must include a nonblank description.
+
+The caller must be a project Manager to create an official or rework task, and the assignee must belong to the project. A member or manager can create a personal task for themselves. The service compares the personal task's `user_id` with the verified caller and rejects a mismatch with `403`. Validate all relationship IDs against the project before writing.
 
 ### Persistence and response
 1. **Task Insertion**: Inserts into `[Task]` table with `title`, `description`, `assigned_time = GETDATE()`, `due_date`, `user_id`, `project_id`, `personal`, `parent_task_id`, `sprint_id`, `purpose_id`.
-   * For personal tasks (`personal = true`), initial status is `'to-do'`.
+   * For personal tasks and rework tasks, initial status is `'to-do'`.
    * For official project tasks (`personal = false`), initial status is `'pending-accept'` (which fires the database notification trigger to notify the assignee).
 2. **Web Links**: Iterates through `resources` and inserts into `[Resource] ([url], [task_id])`.
 3. **Binary Files**: Iterates through `files`, streams each file to the configured Backblaze B2 bucket, generates the object download URL, and inserts the URL into `[Resource] ([url], [task_id])`.
-4. All database operations and file link associations occur atomically in one unified workflow.
+4. Database writes use a transaction. Backblaze uploads are not part of that
+   transaction and cannot be rolled back, so a later database rollback may
+   leave an unreferenced object in storage.
 
-Example response (`201`):
+Example response (`201`); task creation returns resource objects under `resources`.
+It does not return the Task Board's `attachments` URL array:
 
 ```json
 {
@@ -104,10 +115,6 @@ Example response (`201`):
   "parent_task_id": null,
   "sprint_id": 8,
   "purpose_id": 5,
-  "attachments": [
-    "https://files.example.com/spec.pdf",
-    "https://f000.backblazeb2.com/file/uniflow-bucket/tasks/10/arch_spec.pdf"
-  ],
   "resources": [
     {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"},
     {"id": 21, "task_id": 10, "link": "https://f000.backblazeb2.com/file/uniflow-bucket/tasks/10/arch_spec.pdf"}
@@ -117,7 +124,7 @@ Example response (`201`):
 
 ## Core metadata edits
 
-`PATCH /api/tasks/10`
+`PATCH /api/tasks/10?user_id=2`
 
 ```json
 {"description": "Updated assignment", "purpose_id": null}
@@ -125,13 +132,14 @@ Example response (`201`):
 
 Only task metadata may be patched; resources use their dedicated endpoints. At
 least one field is required. Omitted fields remain unchanged. Explicit null may
-clear `description`, `parent_task_id`, `sprint_id`, or `purpose_id`; `title`,
-`due_date`, and `user_id` cannot be cleared. The authenticated owner may edit a
-personal task. Project-task metadata remains Manager-only and is locked once the
-task reaches `in-review` or `done`. Status changes, batch dispatch, and member
-acceptance/rejection use their existing task workflows.
+clear `description` on a personal task, or clear `parent_task_id`, `sprint_id`,
+or `purpose_id`; `title`, `due_date`, and `user_id` cannot be cleared. The
+authenticated owner may edit a personal task. Project-task metadata remains
+Manager-only and is locked once the task reaches `in-review` or `done`. Status
+changes use the task status workflow.
 
-The backend must apply `request.model_dump(exclude_unset=True)` to preserve this
+The `user_id` query parameter is required and must match the verified caller.
+The backend applies `request.model_dump(exclude_unset=True)` to preserve this
 distinction. For official tasks, require the target project's Manager role. A
 non-manager official-task edit must return `403`, with the Scenario 7 message:
 
@@ -139,28 +147,28 @@ non-manager official-task edit must return `403`, with the Scenario 7 message:
 {"detail": "Only managers can modify core task details"}
 ```
 
-A task that has reached `in-review` or `done` can no longer be edited: the metadata is what
-the reviewer based the decision on. Both the core-metadata PATCH and the two resource writes
-must return `409` for such a task. The checks run in this order, so the most specific reason
-wins: schema validation (`422`), task exists (`404`), caller holds the required role (`403`),
-task still open (`409`). A member editing a finished task therefore gets `403`, not `409`:
+A project task that has reached `in-review` or `done` can no longer have its core
+metadata edited. Resource additions/removals are also locked for tasks in those
+statuses. For core metadata the checks run in this order: schema validation
+(`422`), task exists (`404`), caller role (`403`), then task status (`409`). A
+member editing a project task therefore gets `403` before the status check:
 
 ```json
 {"detail": "A task in review or done can no longer be edited."}
 ```
 
-`rework-requested` stays editable, since it precedes a fresh review. To change a finished
-official task, request rework first. The personal-task owner may edit their own task
-metadata through this same endpoint. Reading resources stays open at every status.
+`rework-requested` stays editable, since it precedes a fresh review. To change a
+finished official task, request rework first. The personal-task owner may edit
+their own task metadata through this same endpoint, including after completion.
+Reading resources stays open at every status.
 
 A successful PATCH returns the task response above, preserving its current state.
-The response supports the actual database statuses: `pending-accept`, `to-do`,
-`on-going`, `in-review`, and `done` — the last two only as a response, never as a target of
-an edit.
+The response supports `pending-accept`, `to-do`, `on-going`, `in-review`,
+`rework-requested`, and `done`. Status is not editable through this metadata route.
 
 ## Resource links
 
-`POST /api/tasks/10/resources`
+`POST /api/tasks/10/resources?user_id=2`
 
 ```json
 {"link": "https://files.example.com/spec.pdf"}
@@ -172,11 +180,11 @@ Response (`201`):
 {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"}
 ```
 
-`DELETE /api/tasks/10/resources/20` returns `204` with no content. The backend
+`DELETE /api/tasks/10/resources/20?user_id=2` returns `204` with no content. The backend
 must check that resource 20 belongs to task 10 before deleting the association.
 The endpoint removes the resource link, not the underlying hosted file.
 
-`GET /api/tasks/10/resources` returns `200` with `[{"id": 20, "task_id": 10, "link": "..."}]`,
+`GET /api/tasks/10/resources?user_id=2` returns `200` with `[{"id": 20, "task_id": 10, "link": "..."}]`,
 or `[]` when the task has none. A client needs it because the board's task endpoints return
 only `attachments` as bare URL strings, and removing a link requires its `id`. Reading follows
 reading the task: any member of the task's project, and the assignee, may list them; anyone
@@ -187,10 +195,11 @@ manager included: reads and writes return `403`. Project membership grants nothi
 over someone's personal task. The authenticated identity must match the supplied
 `user_id`.
 
-For resource changes the integration must authorize the assigned member or the
-project manager. It must enforce task access rather than allow arbitrary project
-members to modify other assignees' resources. Links are never fetched by the
-REST layer; embedded file upload/storage is a separate task.
+For resource changes the service authorizes the assigned member or the project
+manager. Resource reads are allowed to project members and the assignee; a
+personal task's resources are private to its owner. Links are never fetched by
+the REST layer. Binary upload is supported only during task creation; there are
+no dedicated attachment upload, download, or delete routes.
 
 Note the stored column is `[Resource].[url]` while this contract's field is `link`; the
 repository maps between them. A stored URL may be a Backblaze presigned link that expires
@@ -278,6 +287,10 @@ The former `/api/projects/{project_id}/personal-tasks` and
 `POST /api/projects/{project_id}/tasks` with `personal: true`; list them through the
 project-task endpoint, which returns only personal tasks owned by the requested user.
 
+When metadata changes `user_id`, the current persistence code verifies that the
+user exists but does not check project membership. Creation does check that the
+assignee belongs to the project.
+
 ## Integration gaps
 
 The same backend now handles personal and official task creation, metadata edits,
@@ -301,8 +314,6 @@ does not undo an integration's writes, so the backend owns transaction correctne
 | 403 | Insufficient core-edit or resource permissions. |
 | 404 | Project, task, or matching resource association not found. |
 | 409 | Conflicting task update. |
-| 413 | File or request exceeds the configured size limit. |
-| 415 | Unsupported request or file media type. |
 | 422 | Invalid request body or path IDs. |
 | 502 | Assignment integration returned an invalid result. |
 | 503 | Integration/database unavailable or not connected. |

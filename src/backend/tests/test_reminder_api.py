@@ -17,7 +17,7 @@ from fastapi.testclient import TestClient
 
 from app.routers.reminder_router import get_reminder_service, router
 from app.schemas.reminder import DEFAULT_INTERVAL_MINUTES
-from app.services.reminder_services import (
+from app.services.reminders.service import (
     MANAGER_WINDOW,
     MEMBER_WINDOW,
     ReminderError,

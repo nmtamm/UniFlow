@@ -1,156 +1,144 @@
-# Extract Task REST API
+# Extracted Task API Contract
 
-## Sources and scope
+This document describes the extraction routes currently registered in
+`src/backend/app/routers/task_router.py`. The earlier proposed
+`POST /api/extract` candidate-staging contract is not wired to the router.
 
-This contract follows:
+All routes below are mounted under `/api`. The current routes do not declare a
+verified-user dependency. `user_id` is present in the path but is not used to
+authorize the operation.
 
-- [Use Case Specifications](../requirements/Use_Case_Specifications.pdf), version 1.2,
-  UC 2.6, basic steps 1–4 and the extraction-related alternatives.
-- [Architecture Scenario 6](../system-architecture/architecture.md):
-  `POST /api/extract { channel_id }` and ephemeral client-side candidate staging.
-- [Design V4](../analysis%20and%20design/Design-V4.md): the candidate JSON schema,
-  explicit nulls for unresolved fields, maximum 30 tasks, and unchanged extraction
-  cursor until the manager submits review. This document calls extraction UC 2.5;
-  the newer use-case specification numbers it UC 2.6.
+## Request extraction
 
-This change implements the REST boundary only. Message retrieval, project
-resolution, AI inference/retries/fallback, fact validation, manager approval,
-batch dispatch, member acceptance/rejection, and frontend wiring belong to their
-respective integrations. No database schema changes are needed for this boundary.
+### `POST /api/{user_id}/projects/{project_id}/extracted-tasks`
 
-## Request
+No request body is read. The endpoint calls the legacy extraction workflow for
+`project_id`, which loads messages for the project's configured Discord or
+Telegram platform, calls Gemini, stores extracted candidates in the temporary
+extraction tables, and updates the project's extraction timestamp.
 
-`POST /api/extract`
+Success (`200`) returns one of:
 
 ```json
-{"channel_id": "123456789012345678"}
+{"success": true, "message": "Tasks extracted successfully."}
 ```
 
-`channel_id` is a required, nonblank string of at most 100 characters. Surrounding
-whitespace is trimmed. Keep platform IDs as strings, including negative Telegram
-chat IDs. The integration resolves the selected channel to its linked project.
-The API does not treat this value as a project database ID or a URL to fetch.
+```json
+{"success": false, "message": "No tasks extracted."}
+```
 
-No other fields are accepted. In particular, clients cannot supply raw messages,
-project purposes, a fetch checkpoint, or a manager ID/role as proof of access.
-Missing/malformed JSON and invalid request fields return FastAPI HTTP `422`.
-
-## Response: candidates for review
-
-HTTP `200`, including when no tasks are found:
+If extraction throws for every configured API key, the endpoint still returns
+`200`:
 
 ```json
 {
-  "tasks": [
-    {
-      "ref": "t1",
-      "description": "Write tests for the extraction API.",
-      "assignee_id": "u_04",
-      "parent_ref": null,
-      "purpose": "Testing",
-      "due_date": "2026-11-15T23:59:00+07:00",
-      "attachments": []
-    }
-  ],
-  "no_task_reason": null
+  "success": false,
+  "message": "Failed to extract tasks with all available GEMINI_API_KEYS."
 }
 ```
 
-- At most 30 candidates. Every displayed candidate field is required; unknown
-  fields are rejected. Description is nonblank and at most 600 characters.
-- `ref` is a temporary reference, not a persisted task ID.
-- `assignee_id`, `due_date`, and `parent_ref` may be null. Missing/ambiguous
-  assignees and deadlines stay null for the manager to review.
-- A non-null `due_date` is an ISO datetime with an explicit UTC offset. The
-  returned string retains the integration's timezone representation.
-- `purpose` is a nonblank project purpose string. Matching it against the current
-  project's purposes is the extraction validator's responsibility.
-- `attachments` contains URI strings, preserved character for character.
-  Verifying those links against the source messages belongs to the extraction
-  validator; the REST endpoint never fetches the links.
-- `no_task_reason` must be null when candidates exist.
+The current response does not return the candidate array. Fetch candidates using
+the GET endpoint below.
 
-When no tasks are found:
+## List extracted tasks
+
+### `GET /api/{user_id}/projects/{project_id}/extracted-tasks`
+
+Returns an array of staged task objects:
+
+```json
+[
+  {
+    "id": 31,
+    "title": "Review the prototype",
+    "project_id": 7,
+    "description": "Check the interactive draft.",
+    "due_date": "2026-12-10T23:59:00",
+    "user_id": 12,
+    "sprint_id": null,
+    "purpose_id": 5,
+    "attachments": ["https://files.example.com/prototype.pdf"]
+  }
+]
+```
+
+`attachments` is a list of URLs from the temporary task-resource table. If the
+database connection is unavailable or reading fails, the current router returns
+an internal-server error; an empty array means no candidates were found.
+
+## Edit an extracted task
+
+### `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{task_id}`
+
+Request body (`ExtractedTaskResponse`):
 
 ```json
 {
-  "tasks": [],
-  "no_task_reason": "No actionable tasks were found in these messages."
+  "id": 31,
+  "title": "Review the prototype",
+  "description": "Check the interactive draft.",
+  "user_id": 12,
+  "due_date": "2026-12-10T23:59:00",
+  "purpose_id": 5,
+  "sprint_id": null
 }
 ```
 
-An empty result requires a nonblank reason. The REST layer validates the
-integration's response shape. Malformed integration output returns HTTP `502`,
-not a caller-facing `422`, and the raw invalid output is not returned.
+Success (`200`):
 
-## Staging and cursor behavior
-
-Candidates are returned for client-side staging. This endpoint does not insert
-`Task` or `Resource` records, dispatch notifications, or update `last_fetched_at`
-or the AI Summary checkpoint. Refreshing calls the extraction integration again.
-
-The separate pipeline integration must read the complete message window
-`last_fetched_at < timestamp <= request_time`. The extraction cursor may advance
-only when the separate manager-review submission workflow succeeds. Never use
-`latest_summarization_time` as the task extraction cursor.
-
-## Integration and authorization
-
-`app/services/extraction_services.py` defines `ExtractionBackend` and
-`ExtractionService`. Connect the separately implemented pipeline through the
-FastAPI dependency `get_extraction_service` in `extraction_router.py`:
-
-```python
-def get_extraction_service():
-    return ExtractionService(backend=authorized_extraction_backend)
+```json
+{"success": true, "message": "Extracted task edited successfully."}
 ```
 
-The backend implements `extract(channel_id)`, returning an `ExtractionResponse`
-or a dictionary with the same structure. It resolves the linked project, verifies
-access using trusted authentication context, loads members/purposes/messages, and
-invokes the existing extraction/fact-validation pipeline. Missing purposes must
-block extraction. The integration owns unique refs, one-level parent relations,
-member/purpose membership checks, source-link checks, and model retry/fallback.
+The repository updates the task identified by the body `id`. The route currently
+does not check that this ID matches the `{task_id}` path parameter or that the
+candidate belongs to `{project_id}`.
 
-The factory can use FastAPI dependencies to bind a verified principal to the
-backend. The current login implementation does not issue a verified session
-token; this task does not add an authentication system. Before wiring a live
-pipeline, the integration must enforce the logged-in channel administrator /
-manager precondition and must not trust a submitted user ID or role.
+## Promote a candidate
 
-By default the backend is unconnected and the endpoint returns HTTP `503`,
-without connecting to a bot, model provider, or database. No candidate data is
-fabricated and no unprotected live pipeline is enabled.
+### `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{task_id}/promote`
 
-## Errors
+No request body is read. The route loads the staged task by `{task_id}`, creates
+a regular task from it, removes its staged resources, and deletes the staged
+record.
 
-Known integration failures raise `ExtractionError(status_code, detail,
-retry_after=None)`, where `detail` is a safe client-facing message.
+Success (`200`):
 
-| Status | Meaning |
-| --- | --- |
-| 400 | Project has no extraction purposes or an invalid configuration. |
-| 401 | Authentication required. |
-| 403 | Manager/channel administration permission required. |
-| 404 | Channel or linked project not found. |
-| 409 | A conflicting extraction is already running. |
-| 413 | Integration's message window/input limit exceeded. |
-| 422 | Invalid HTTP request. |
-| 429 | Provider quota/rate limit exceeded; optional `Retry-After` in seconds. |
-| 502 | Pipeline failure or malformed integration result. |
-| 503 | Integration not connected or unavailable. |
-| 504 | Pipeline timeout. |
-| 500 | Unexpected error; internal details are hidden. |
-
-Other than FastAPI's `422` validation arrays, errors use `{"detail": "..."}`.
-
-## Tests
-
-From `src/backend`, install `requirements-dev.txt` and run:
-
-```bash
-python -m unittest discover -s tests -v
+```json
+{"success": true, "message": "Extracted task promoted successfully."}
 ```
 
-The tests use integration doubles, exercise the endpoint with the actual Design V4
-worked output, and require no live database, messaging platform, or AI provider.
+The response does not include the new task ID. The current route does not check
+that the candidate belongs to `{project_id}` or verify a manager role.
+
+## Discard a candidate
+
+### `DELETE /api/{user_id}/projects/{project_id}/extracted-tasks/{task_id}`
+
+No request body is read. The route deletes staged resource links and then the
+candidate.
+
+Success (`200`):
+
+```json
+{"success": true, "message": "Extracted task discarded successfully."}
+```
+
+The route currently does not check that the candidate belongs to `{project_id}`
+or verify a manager role.
+
+## Relationship to the newer extraction schema
+
+`src/backend/app/schemas/extraction.py` defines a separate request/response
+contract for `channel_id` and client-side candidate staging. No router currently
+uses `ExtractionService` or those schemas. Do not use the former `POST
+/api/extract` contract as the description of the live routes until that
+integration is wired.
+
+## Error behavior
+
+Path parameters are parsed as integers. Most failures in the legacy edit,
+discard, and list handlers are converted to `500`; promote preserves its explicit
+`404` and `500` errors. The auto-extraction handler retries configured Gemini
+keys and represents failure in its `200` response rather than returning a
+provider-specific HTTP error.

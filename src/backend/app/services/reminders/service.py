@@ -14,7 +14,7 @@ from typing import Optional, Protocol, Union, get_args
 
 from pydantic import BaseModel, ValidationError
 
-from ..schemas.reminder import (
+from ...schemas.reminder import (
     DEFAULT_INTERVAL_MINUTES,
     ReminderAudience,
     ReminderChannel,

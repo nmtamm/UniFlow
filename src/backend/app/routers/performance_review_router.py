@@ -24,8 +24,8 @@ from ..schemas.performance_review import (
     UpsertReviewReportRequest,
     UpsertReviewResponse,
 )
-from ..services.performance_review_repository import PerformanceReviewError
-from ..services.performance_review_services import PerformanceReviewService
+from ..services.performance_review.repository import PerformanceReviewError
+from ..services.performance_review.service import PerformanceReviewService
 from ..utils.auth_token import get_current_user_id
 
 logger = logging.getLogger(__name__)

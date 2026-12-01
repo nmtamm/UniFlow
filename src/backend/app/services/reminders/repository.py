@@ -5,8 +5,12 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from typing import Optional
 
-from ..schemas.reminder import ReminderSettings
-from .reminder_services import ReminderBackend, ReminderError, ReminderTaskRow
+from ...schemas.reminder import ReminderSettings
+from ..projects.repository import (
+    update_project_member_record,
+    update_project_record,
+)
+from .service import ReminderBackend, ReminderError, ReminderTaskRow
 
 logger = logging.getLogger(__name__)
 
@@ -21,7 +25,7 @@ class DatabaseReminderBackend(ReminderBackend):
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            from ..database.database_connection import get_db_connection
+            from ...database.database_connection import get_db_connection
 
             factory = get_db_connection
         conn = factory()
@@ -106,22 +110,15 @@ class DatabaseReminderBackend(ReminderBackend):
                     conn.commit()
                     return []
 
-                placeholders = ", ".join("?" for _ in due_project_ids)
-                cursor.execute(
-                    f"""
-                    UPDATE [Project_Member]
-                    SET [is_read_remind] = 0
-                    WHERE [project_id] IN ({placeholders})
-                    """,
-                    due_project_ids,
+                update_project_member_record(
+                    cursor,
+                    {"is_read_remind": 0},
+                    project_ids=due_project_ids,
                 )
-                cursor.execute(
-                    f"""
-                    UPDATE [Project]
-                    SET [latest_reminder_time] = ?
-                    WHERE [id] IN ({placeholders})
-                    """,
-                    [sql_dt, *due_project_ids],
+                update_project_record(
+                    cursor,
+                    {"latest_reminder_time": sql_dt},
+                    project_ids=due_project_ids,
                 )
                 conn.commit()
                 return due_project_ids
@@ -160,16 +157,15 @@ class DatabaseReminderBackend(ReminderBackend):
         user_id: int,
         project_id: Optional[int] = None,
     ) -> None:
-        sql = """
-            UPDATE [Project_Member]
-            SET [is_read_remind] = 1
-            WHERE [user_id] = ?
-              AND (? IS NULL OR [project_id] = ?)
-        """
         try:
             with self.connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute(sql, (user_id, project_id, project_id))
+                update_project_member_record(
+                    cursor,
+                    {"is_read_remind": 1},
+                    user_id=user_id,
+                    project_id=project_id,
+                )
                 conn.commit()
         except ReminderError:
             raise
@@ -274,15 +270,14 @@ class DatabaseReminderBackend(ReminderBackend):
     def save_project_reminder_settings(
         self, project_id: int, interval_minutes: int
     ) -> Optional[ReminderSettings]:
-        update_sql = """
-            UPDATE [Project]
-            SET [reminder_interval_minutes] = ?
-            WHERE [id] = ?
-        """
         try:
             with self.connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute(update_sql, (interval_minutes, project_id))
+                update_project_record(
+                    cursor,
+                    {"reminder_interval_minutes": interval_minutes},
+                    project_id=project_id,
+                )
                 conn.commit()
             return self.project_reminder_settings(project_id)
         except ReminderError:
@@ -295,15 +290,14 @@ class DatabaseReminderBackend(ReminderBackend):
         self, project_id: int, latest_reminder_time: datetime
     ) -> Optional[ReminderSettings]:
         sql_dt = latest_reminder_time.astimezone(timezone.utc).replace(tzinfo=None)
-        update_sql = """
-            UPDATE [Project]
-            SET [latest_reminder_time] = ?
-            WHERE [id] = ?
-        """
         try:
             with self.connection() as conn:
                 cursor = conn.cursor()
-                cursor.execute(update_sql, (sql_dt, project_id))
+                update_project_record(
+                    cursor,
+                    {"latest_reminder_time": sql_dt},
+                    project_id=project_id,
+                )
                 conn.commit()
             return self.project_reminder_settings(project_id)
         except ReminderError:

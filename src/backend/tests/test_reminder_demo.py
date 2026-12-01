@@ -6,8 +6,8 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.routers.reminder_router import get_reminder_service, router
-from app.services.reminder_fixtures import DemoReminderBackend
-from app.services.reminder_services import ReminderService, ReminderSettingsRegistry
+from fakes.reminder_backend import DemoReminderBackend
+from app.services.reminders.service import ReminderService, ReminderSettingsRegistry
 
 
 USER = 7

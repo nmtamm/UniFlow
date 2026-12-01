@@ -1,5 +1,5 @@
 from typing import Optional, List
-from ..services.task_services import (
+from ..services.tasks.service import (
     auto_extract_task,
     accept_task_service,
     update_task_status_service,
@@ -261,6 +261,8 @@ def edit_task_router(
     current_user_id: int = Depends(get_current_user_id),
 ):
     try:
+        logger.info(f"Editing task {task_id} for user {user_id} in project {project_id} with data: {request.task}")
+
         if user_id != current_user_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,

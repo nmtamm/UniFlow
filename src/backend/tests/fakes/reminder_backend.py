@@ -31,8 +31,8 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
-from ..schemas.reminder import DEFAULT_INTERVAL_MINUTES
-from .reminder_services import MANAGER_WINDOW, MEMBER_WINDOW, ReminderError
+from app.schemas.reminder import DEFAULT_INTERVAL_MINUTES
+from app.services.reminders.service import MANAGER_WINDOW, MEMBER_WINDOW, ReminderError
 
 
 logger = logging.getLogger(__name__)

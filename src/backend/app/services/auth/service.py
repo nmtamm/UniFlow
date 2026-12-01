@@ -8,9 +8,9 @@ except ImportError:
     bcrypt = None
 import pyodbc
 
-from ..database.database_connection import get_db_connection
-from ..utils.auth_token import create_access_token
-from ..schemas.auth import (
+from ...database.database_connection import get_db_connection
+from ...utils.auth_token import create_access_token
+from ...schemas.auth import (
     LoginRequest,
     LoginResponse,
     MemberResponse,
@@ -23,6 +23,8 @@ from ..schemas.auth import (
     DeleteAccountRequest,
     AuthSuccessResponse,
 )
+from ..extraction.repository import update_temp_extracted_task_record
+from .repository import update_user_record
 
 logger = logging.getLogger(__name__)
 
@@ -153,11 +155,7 @@ class AuthService:
             # Lazy upgrade: nếu mật khẩu cũ trong DB chưa phải dạng hash bcrypt, tự động băm và nâng cấp
             if not user_row.password.startswith(("$2a$", "$2b$", "$2y$")):
                 new_hash = hash_password(cleaned_password)
-                cursor.execute(
-                    "UPDATE [User] SET [password] = ? WHERE [id] = ?",
-                    new_hash,
-                    user_row.id,
-                )
+                update_user_record(cursor, user_row.id, {"password": new_hash})
                 conn.commit()
 
             user_info = create_member_response(
@@ -247,10 +245,8 @@ class AuthService:
             if not user_row:
                 raise AuthError(404, "User not found.")
 
-            cursor.execute(
-                "UPDATE [User] SET [fullname] = ? WHERE [id] = ?",
-                cleaned_full_name,
-                db_user_id,
+            update_user_record(
+                cursor, db_user_id, {"fullname": cleaned_full_name}
             )
             conn.commit()
 
@@ -284,11 +280,7 @@ class AuthService:
             # Băm mật khẩu mới bằng bcrypt trước khi lưu
             hashed_new_pw = hash_password(cleaned_new_password)
 
-            cursor.execute(
-                "UPDATE [User] SET [password] = ? WHERE [id] = ?",
-                hashed_new_pw,
-                user_row[0],
-            )
+            update_user_record(cursor, user_row[0], {"password": hashed_new_pw})
             conn.commit()
 
             return ResetPasswordResponse(
@@ -353,11 +345,7 @@ class AuthService:
                 raise AuthError(400, "New password must be at least 8 characters long.")
 
             hashed_new = hash_password(cleaned_new)
-            cursor.execute(
-                "UPDATE [User] SET [password] = ? WHERE [id] = ?",
-                hashed_new,
-                db_user_id,
-            )
+            update_user_record(cursor, db_user_id, {"password": hashed_new})
             conn.commit()
             return AuthSuccessResponse(success=True)
         finally:
@@ -396,9 +384,8 @@ class AuthService:
             cursor.execute("DELETE FROM [Notification_User] WHERE [user_id] = ?", db_user_id)
             cursor.execute("DELETE FROM [Project_Member] WHERE [user_id] = ?", db_user_id)
             cursor.execute("DELETE FROM [Temp_Discord_Server] WHERE [user_id] = ?", db_user_id)
-            cursor.execute(
-                "UPDATE [Temp_Extracted_Task] SET [user_id] = NULL WHERE [user_id] = ?",
-                db_user_id,
+            update_temp_extracted_task_record(
+                cursor, {"user_id": None}, user_id=db_user_id
             )
             cursor.execute("DELETE FROM [User] WHERE [id] = ?", db_user_id)
             conn.commit()

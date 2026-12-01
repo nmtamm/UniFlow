@@ -16,7 +16,7 @@ from ..schemas.auth import (
     DeleteAccountRequest,
     AuthSuccessResponse,
 )
-from ..services.auth_services import (
+from ..services.auth.service import (
     AuthError,
     AuthService,
     create_member_response,

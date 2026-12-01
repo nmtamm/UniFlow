@@ -9,7 +9,7 @@ import zipfile
 from typing import Optional
 from xml.sax.saxutils import escape as xml_escape
 
-from ..schemas.performance_review import (
+from ...schemas.performance_review import (
     AiReportRequest,
     AiReportResponse,
     CreateCycleRequest,
@@ -27,7 +27,7 @@ from ..schemas.performance_review import (
     UpsertReviewReportRequest,
     UpsertReviewResponse,
 )
-from .performance_review_repository import (
+from .repository import (
     WEIGHT_POINTS,
     PerformanceReviewError,
     PerformanceReviewRepository,
