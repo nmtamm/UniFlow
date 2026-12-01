@@ -1,7 +1,49 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '@/services/api';
 import { renderApp } from '@/test/renderApp';
+import type { Role } from '@/types';
+
+afterEach(() => vi.restoreAllMocks());
+
+function renderSummaryWorkspace(path: string, role: Role) {
+  vi.spyOn(api.projects, 'listProjects').mockResolvedValue([
+    {
+      id: 1,
+      name: 'CS300 Project',
+      shortName: 'CS300',
+      platform: 'Discord',
+      channel: '#general',
+      description: '',
+      purposes: [],
+      tone: 'klein',
+    },
+  ]);
+  vi.spyOn(api.projects, 'getProjectRole').mockResolvedValue(role);
+  vi.spyOn(api.summary, 'getSummarySettings').mockResolvedValue({
+    projectId: 1,
+    autoSummaryEnabled: false,
+    minTimeMinutes: 30,
+    minMessages: 7,
+  });
+  vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
+  const readSummary = vi.spyOn(api.summary, 'getProjectSummary').mockResolvedValue({
+    projectId: 1,
+    markdown: '# What the team agreed\n\nStart with the task board.',
+    isNew: false,
+    latestSummarizationTime: '2026-10-21T07:30:00Z',
+    newMessagesCount: 0,
+    model: null,
+    tokensUsed: 0,
+    reason: 'up_to_date',
+  });
+  renderApp(path, {
+    role,
+    member: { id: 7, name: 'Minh Tam', fullName: 'Minh Tam', initials: 'MT', avatarColor: '#4361ee' },
+  });
+  return { readSummary };
+}
 
 describe('role-based views', () => {
   it('redirects signed-out visitors to the login screen', async () => {
@@ -154,26 +196,36 @@ describe('role-based views', () => {
     expect(screen.queryByRole('link', { name: /Task extraction/i })).not.toBeInTheDocument();
   });
 
-  it('lets a manager set the summary cooldown', async () => {
-    renderApp('/summary', 'manager');
-    await userEvent.click(await screen.findByRole('button', { name: 'Summary settings' }));
+  it('lets a manager edit summary settings in the side panel without leaving the current page', async () => {
+    const { readSummary } = renderSummaryWorkspace('/tasks', 'manager');
+    const save = vi.spyOn(api.summary, 'updateSummarySettings').mockResolvedValue({
+      projectId: 1,
+      autoSummaryEnabled: false,
+      minTimeMinutes: 30,
+      minMessages: 20,
+    });
 
+    const sidebar = screen.getByRole('navigation');
+    await userEvent.click(await within(sidebar).findByRole('button', { name: 'Summary settings' }));
     const minMessages = await screen.findByLabelText('Minimum new messages');
+    expect(minMessages).toHaveValue(7);
     await userEvent.clear(minMessages);
     await userEvent.type(minMessages, '20');
     await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
     expect(await screen.findByText('Summary settings saved.')).toBeInTheDocument();
+    expect(save).toHaveBeenCalledWith(1, expect.objectContaining({ minMessages: 20 }));
+    expect(screen.getByRole('heading', { name: 'Task board' })).toBeInTheDocument();
+    expect(readSummary).not.toHaveBeenCalled();
 
-    // 14 new messages is below the new minimum of 20, so nothing is summarized
-    await userEvent.click(screen.getByRole('button', { name: '14 new messages' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Summarize 14 new messages' }));
-    expect(
-      await screen.findByText('Only 14 new messages so far. A summary needs at least 20.'),
-    ).toBeInTheDocument();
+    await userEvent.click(within(sidebar).getByRole('link', { name: 'AI summary' }));
+    const summaryPage = screen.getByRole('main');
+    expect(await within(summaryPage).findByRole('heading', { name: 'What the team agreed' })).toBeVisible();
+    expect(within(summaryPage).getByRole('button', { name: 'Check for new messages' })).toBeVisible();
+    expect(within(summaryPage).queryByRole('button', { name: 'Summary settings' })).toBeNull();
   });
 
   it('does not show summary settings to members', async () => {
-    renderApp('/summary', 'member');
+    renderSummaryWorkspace('/summary', 'member');
     await screen.findByRole('heading', { name: 'What the team agreed' });
     expect(screen.queryByRole('button', { name: 'Summary settings' })).not.toBeInTheDocument();
   });

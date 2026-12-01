@@ -8,6 +8,7 @@ import { summaryApiEnabled, summaryFailure } from '@/services/api/summary';
 import { setSummaryScript } from '@/services/api/summary.mock';
 import type {
   Project,
+  ProjectId,
   SummaryCheckpointItem,
   SummaryFailure,
   SummaryProjectSettings,
@@ -83,6 +84,35 @@ function useCountdown(startSeconds: number | undefined): number {
   return left;
 }
 
+export function useSummaryProjectSettings(projectId: ProjectId) {
+  const enabled = Number.isFinite(projectId) && projectId > 0;
+  const current = useQuery({
+    queryKey: queryKeys.summarySettings(projectId),
+    queryFn: () => api.summary.getSummarySettings(projectId),
+    enabled,
+  });
+
+  const legacy = useQuery({
+    queryKey: ['extraction', 'legacy-summary-settings', projectId],
+    queryFn: () => api.extraction.getSummarySettings(projectId),
+    enabled,
+  });
+
+  const projectSettings = current.data;
+  const settings: SummarySettings | undefined = projectSettings
+    ? {
+        cooldownMinutes: projectSettings.minTimeMinutes,
+        minNewMessages: projectSettings.minMessages,
+      }
+    : legacy.data;
+
+  return {
+    projectSettings,
+    settings,
+    isLoading: current.isLoading || (!projectSettings && legacy.isLoading),
+  };
+}
+
 /** State shared by the AI summary card and the Summarize button in the page's top bar. */
 export function useSummaryScreen(): SummaryScreen {
   const session = useSession();
@@ -105,24 +135,7 @@ export function useSummaryScreen(): SummaryScreen {
   const projectId = Number(project?.id);
   const enabled = Number.isFinite(projectId) && projectId > 0;
 
-  const { data: projectSettings } = useQuery({
-    queryKey: queryKeys.summarySettings(projectId),
-    queryFn: () => api.summary.getSummarySettings(projectId),
-    enabled,
-  });
-
-  const { data: legacySettings } = useQuery({
-    queryKey: ['extraction', 'legacy-summary-settings', projectId],
-    queryFn: () => api.extraction.getSummarySettings(projectId),
-    enabled,
-  });
-
-  const settings: SummarySettings | undefined = projectSettings
-    ? {
-        cooldownMinutes: projectSettings.minTimeMinutes,
-        minNewMessages: projectSettings.minMessages,
-      }
-    : legacySettings;
+  const { projectSettings, settings } = useSummaryProjectSettings(projectId);
 
   const [isPollingJob, setIsPollingJob] = useState(false);
   const statusKey = queryKeys.summaryStatus(projectId);

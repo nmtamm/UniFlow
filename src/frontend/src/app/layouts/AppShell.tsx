@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
-import { useExtractionBadge } from '@/features/extraction';
+import { SummarySettingsButton, useExtractionBadge } from '@/features/extraction';
 import { useCheckInPrompt, useInboxUnreadCount } from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
@@ -30,7 +30,7 @@ function ShellLayout() {
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { label } = useProjectScope(user_id);
+  const { activeProject, label } = useProjectScope(user_id);
   const showToast = useToast();
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();
@@ -101,6 +101,9 @@ function ShellLayout() {
           label="AI summary"
           onNavigate={closeMenu}
         />
+        {isManager && activeProject && (
+          <SummarySettingsButton key={activeProject.id} projectId={activeProject.id} />
+        )}
         {isManager && (
           <NavLinkItem
             to="/extraction"
