@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
@@ -11,9 +11,7 @@ import type {
   ProjectId,
   SummaryCheckpointItem,
   SummaryFailure,
-  SummaryProjectSettings,
   SummaryReason,
-  SummarySettings,
 } from '@/types';
 import { formatCheckpoint } from './logic';
 import type { ScenarioScript } from './summaryScenarios';
@@ -44,8 +42,6 @@ export interface SummaryScreen {
   /** Seconds left on a 429 cooldown, counting down. 0 when summarizing is allowed. */
   retrySeconds: number;
 
-  settings: SummarySettings | undefined;
-  projectSettings?: SummaryProjectSettings;
   summarize: () => void;
 
   /** Historical checkpoints for carousel navigation. */
@@ -84,33 +80,14 @@ function useCountdown(startSeconds: number | undefined): number {
   return left;
 }
 
-export function useSummaryProjectSettings(projectId: ProjectId) {
-  const enabled = Number.isFinite(projectId) && projectId > 0;
-  const current = useQuery({
+export function useSummaryProjectSettings(projectId: ProjectId, refreshOnMount = false) {
+  return useQuery({
     queryKey: queryKeys.summarySettings(projectId),
     queryFn: () => api.summary.getSummarySettings(projectId),
-    enabled,
+    enabled: Number.isFinite(projectId) && projectId > 0,
+    networkMode: 'always',
+    refetchOnMount: refreshOnMount ? 'always' : true,
   });
-
-  const legacy = useQuery({
-    queryKey: ['extraction', 'legacy-summary-settings', projectId],
-    queryFn: () => api.extraction.getSummarySettings(projectId),
-    enabled,
-  });
-
-  const projectSettings = current.data;
-  const settings: SummarySettings | undefined = projectSettings
-    ? {
-        cooldownMinutes: projectSettings.minTimeMinutes,
-        minNewMessages: projectSettings.minMessages,
-      }
-    : legacy.data;
-
-  return {
-    projectSettings,
-    settings,
-    isLoading: current.isLoading || (!projectSettings && legacy.isLoading),
-  };
 }
 
 /** State shared by the AI summary card and the Summarize button in the page's top bar. */
@@ -134,10 +111,12 @@ export function useSummaryScreen(): SummaryScreen {
   const project = activeProject ?? projects.find((p) => projectIds.includes(p.id)) ?? null;
   const projectId = Number(project?.id);
   const enabled = Number.isFinite(projectId) && projectId > 0;
+  const lastProjectId = useRef(projectId);
 
-  const { projectSettings, settings } = useSummaryProjectSettings(projectId);
+  const { data: projectSettings } = useSummaryProjectSettings(projectId);
 
-  const [isPollingJob, setIsPollingJob] = useState(false);
+  const [pollingProjectId, setPollingProjectId] = useState<ProjectId | null>(null);
+  const isPollingJob = pollingProjectId === projectId;
   const statusKey = queryKeys.summaryStatus(projectId);
   const { data: jobStatus } = useQuery({
     queryKey: statusKey,
@@ -146,7 +125,7 @@ export function useSummaryScreen(): SummaryScreen {
     refetchInterval: isPollingJob ? 1500 : false,
   });
 
-  const summaryKey = queryKeys.projectSummary(projectId);
+  const summaryKey = useMemo(() => queryKeys.projectSummary(projectId), [projectId]);
   const { data: summary, isPending } = useQuery({
     queryKey: summaryKey,
     queryFn: () => api.summary.getProjectSummary(projectId),
@@ -155,7 +134,7 @@ export function useSummaryScreen(): SummaryScreen {
     retry: false,
   });
 
-  const checkpointsKey = queryKeys.projectCheckpoints(projectId);
+  const checkpointsKey = useMemo(() => queryKeys.projectCheckpoints(projectId), [projectId]);
   const { data: checkpoints = [], isPending: isCheckpointsLoading } = useQuery({
     queryKey: checkpointsKey,
     queryFn: () => api.summary.getProjectCheckpoints(projectId),
@@ -167,13 +146,13 @@ export function useSummaryScreen(): SummaryScreen {
   useEffect(() => {
     if (!isPollingJob || !jobStatus) return;
     if (jobStatus.status === 'completed') {
-      setIsPollingJob(false);
+      setPollingProjectId(null);
       queryClient.invalidateQueries({ queryKey: checkpointsKey });
       queryClient.invalidateQueries({ queryKey: summaryKey });
       setSelectedCheckpointId(null);
       showToast(jobStatus.message || 'Summary updated successfully.', 'success');
     } else if (jobStatus.status === 'failed') {
-      setIsPollingJob(false);
+      setPollingProjectId(null);
       showToast(jobStatus.message || 'AI Summarization failed.', 'warn');
     }
   }, [isPollingJob, jobStatus, checkpointsKey, summaryKey, queryClient, showToast]);
@@ -195,13 +174,16 @@ export function useSummaryScreen(): SummaryScreen {
   }, [checkpoints, selectedCheckpointId]);
 
   const summarizeMutation = useMutation({
-    mutationFn: () => api.summary.triggerSummarize(projectId),
-    onSuccess: () => {
+    mutationFn: (id: ProjectId) => api.summary.triggerSummarize(id),
+    onSuccess: (_, id) => {
+      if (id !== lastProjectId.current) return;
       setFailure(null);
-      setIsPollingJob(true);
+      void queryClient.resetQueries({ queryKey: queryKeys.summaryStatus(id), exact: true });
+      setPollingProjectId(id);
       showToast('AI is summarizing conversation in background...', 'info');
     },
-    onError: (error) => {
+    onError: (error, id) => {
+      if (id !== lastProjectId.current) return;
       const next = summaryFailure(error);
       setFailure(next);
       showToast(next.message, 'warn');
@@ -212,7 +194,7 @@ export function useSummaryScreen(): SummaryScreen {
     failure?.kind === 'throttled' ? failure.retryAfterSeconds : undefined,
   );
 
-  // Auto-trigger POST /summarize periodically when autoSummaryEnabled is turned on
+  // Read the latest request state without restarting the timer on each render.
   const autoTriggerState = useRef({
     isPending: false,
     isPolling: false,
@@ -228,21 +210,33 @@ export function useSummaryScreen(): SummaryScreen {
 
   useEffect(() => {
     if (!enabled || !projectSettings?.autoSummaryEnabled) return;
-    const intervalMs = Math.max(
-      30_000,
-      (projectSettings.minTimeMinutes > 0 ? projectSettings.minTimeMinutes : 1) * 60_000,
-    );
-    const interval = setInterval(() => {
+    const intervalMs = Math.max(1, projectSettings.minTimeMinutes) * 60_000;
+    let deadline = Date.now() + intervalMs;
+    let timer: ReturnType<typeof setTimeout>;
+
+    const schedule = () => {
+      // Browser timeouts accept a signed 32-bit delay, even if the project interval is longer.
+      timer = setTimeout(tick, Math.min(deadline - Date.now(), 2_147_483_647));
+    };
+    const tick = () => {
+      if (Date.now() < deadline) {
+        schedule();
+        return;
+      }
       const state = autoTriggerState.current;
       if (!state.isPending && !state.isPolling && state.retrySeconds <= 0) {
-        state.mutate();
+        state.mutate(projectId);
       }
       queryClient.invalidateQueries({ queryKey: checkpointsKey });
       queryClient.invalidateQueries({ queryKey: summaryKey });
-    }, intervalMs);
-    return () => clearInterval(interval);
+      deadline = Date.now() + intervalMs;
+      schedule();
+    };
+    schedule();
+    return () => clearTimeout(timer);
   }, [
     enabled,
+    projectId,
     projectSettings?.autoSummaryEnabled,
     projectSettings?.minTimeMinutes,
     checkpointsKey,
@@ -252,10 +246,10 @@ export function useSummaryScreen(): SummaryScreen {
 
   // Clear a stale failure when the project changes, so one project's error is never shown against
   // another project's summary.
-  const lastProjectId = useRef(projectId);
   useEffect(() => {
-    if (lastProjectId.current !== projectId) {
+    if (!Object.is(lastProjectId.current, projectId)) {
       lastProjectId.current = projectId;
+      setPollingProjectId(null);
       setFailure(null);
       setSelectedCheckpointId(null);
       setSearchQuery('');
@@ -273,8 +267,8 @@ export function useSummaryScreen(): SummaryScreen {
   };
 
   const summarize = () => {
-    if (summarizeMutation.isPending || retrySeconds > 0) return;
-    summarizeMutation.mutate();
+    if (!enabled || summarizeMutation.isPending || isPollingJob || retrySeconds > 0) return;
+    summarizeMutation.mutate(projectId);
   };
 
   const selectCheckpoint = (checkpoint: SummaryCheckpointItem) => {
@@ -302,8 +296,6 @@ export function useSummaryScreen(): SummaryScreen {
     reason: summary?.reason ?? null,
     failure,
     retrySeconds,
-    settings,
-    projectSettings,
     summarize,
     checkpoints,
     selectedCheckpointId,

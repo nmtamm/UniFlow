@@ -54,10 +54,6 @@ function createMockScreen(overrides: Partial<SummaryScreen> = {}): SummaryScreen
     failure: null,
     retrySeconds: 0,
     activeScript: 'up_to_date',
-    settings: {
-      cooldownMinutes: 30,
-      minNewMessages: 10,
-    },
     summarize: vi.fn(),
     selectScript: vi.fn(),
     checkpoints: [],

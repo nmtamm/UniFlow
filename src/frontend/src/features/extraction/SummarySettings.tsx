@@ -1,12 +1,21 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { useState, type SubmitEvent } from 'react';
+import { isAxiosError } from 'axios';
+import { useEffect, useState, type SubmitEvent } from 'react';
 import { NavButtonItem } from '@/components/layout';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api, queryKeys } from '@/services/api';
-import type { ProjectId, SummaryProjectSettings, SummarySettings } from '@/types';
+import type { ProjectId, SummaryProjectSettings } from '@/types';
 import { useSummaryProjectSettings } from './useSummaryScreen';
+
+const MIN_INTERVAL_MINUTES = 30;
+const MAX_SQL_INT = 2_147_483_647;
+
+function settingsErrorMessage(error: unknown, fallback: string) {
+  const detail = isAxiosError<{ detail?: unknown }>(error) ? error.response?.data?.detail : null;
+  return typeof detail === 'string' && detail.trim() ? detail : fallback;
+}
 
 /** Sidebar action for configuring summaries in the active project. */
 export function SummarySettingsButton({ projectId }: { projectId: ProjectId }) {
@@ -26,55 +35,70 @@ function ProjectSummarySettings({
   projectId: ProjectId;
   onClose: () => void;
 }) {
-  const { projectSettings, settings, isLoading } = useSummaryProjectSettings(projectId);
+  const { data, isFetchedAfterMount, isError, isFetching, error, refetch } =
+    useSummaryProjectSettings(projectId, true);
+  const [initial, setInitial] = useState<SummaryProjectSettings>();
 
-  if (isLoading) {
+  useEffect(() => {
+    if (isFetchedAfterMount && !isError && data) setInitial((previous) => previous ?? data);
+  }, [data, isError, isFetchedAfterMount]);
+
+  if (!initial) {
+    const readFailed = isFetchedAfterMount && isError && !isFetching;
     return (
-      <Modal open onClose={onClose} icon="sliders" maxWidth={460} title="Summary settings">
-        <p role="status">Loading summary settings…</p>
+      <Modal
+        open
+        onClose={onClose}
+        icon="sliders"
+        maxWidth={460}
+        title="Summary settings"
+        footer={
+          readFailed && (
+            <Button variant="primary" onClick={() => void refetch()}>
+              Retry
+            </Button>
+          )
+        }
+      >
+        {readFailed ? (
+          <p role="alert" className="form-error">
+            {settingsErrorMessage(error, 'Could not load summary settings. Try again.')}
+          </p>
+        ) : (
+          <p role="status">Loading summary settings…</p>
+        )}
       </Modal>
     );
   }
 
-  return (
-    <SummarySettingsModal
-      projectId={projectId}
-      initial={projectSettings}
-      fallbackSettings={settings}
-      onClose={onClose}
-    />
-  );
+  return <SummarySettingsModal projectId={projectId} initial={initial} onClose={onClose} />;
 }
 
 function SummarySettingsModal({
   projectId,
   initial,
-  fallbackSettings,
   onClose,
 }: {
   projectId: ProjectId;
-  initial?: SummaryProjectSettings;
-  fallbackSettings?: SummarySettings;
+  initial: SummaryProjectSettings;
   onClose: () => void;
 }) {
   const queryClient = useQueryClient();
   const showToast = useToast();
 
-  const [autoSummaryEnabled, setAutoSummaryEnabled] = useState(
-    initial?.autoSummaryEnabled ?? false,
-  );
-  const [cooldown, setCooldown] = useState(
-    String(initial?.minTimeMinutes ?? fallbackSettings?.cooldownMinutes ?? 30),
-  );
-  const [minMessages, setMinMessages] = useState(
-    String(initial?.minMessages ?? fallbackSettings?.minNewMessages ?? 10),
-  );
+  const [autoSummaryEnabled, setAutoSummaryEnabled] = useState(initial.autoSummaryEnabled);
+  const [cooldown, setCooldown] = useState(String(initial.minTimeMinutes));
+  const [minMessages, setMinMessages] = useState(String(initial.minMessages));
 
   const save = useMutation({
-    mutationFn: (settings: Partial<SummaryProjectSettings>) =>
+    mutationFn: (settings: Omit<SummaryProjectSettings, 'projectId'>) =>
       api.summary.updateSummarySettings(projectId, settings),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.summarySettings(projectId) });
+    // Send failures back to the form instead of pausing a save with the dialog locked.
+    networkMode: 'always',
+    onSuccess: async (saved) => {
+      const queryKey = queryKeys.summarySettings(projectId);
+      await queryClient.cancelQueries({ queryKey, exact: true });
+      queryClient.setQueryData(queryKey, saved);
       showToast('Summary settings saved.', 'success');
       onClose();
     },
@@ -83,17 +107,21 @@ function SummarySettingsModal({
   const cooldownValue = Number(cooldown);
   const minMessagesValue = Number(minMessages);
   const cooldownError =
-    cooldown === '' || !Number.isInteger(cooldownValue) || cooldownValue < 0
-      ? 'Enter 0 or a whole number of minutes.'
-      : null;
+    !Number.isInteger(cooldownValue) || cooldownValue < MIN_INTERVAL_MINUTES
+      ? 'Enter at least 30 minutes as a whole number.'
+      : cooldownValue > MAX_SQL_INT
+        ? 'Enter no more than 2,147,483,647 minutes.'
+        : null;
   const minMessagesError =
-    minMessages === '' || !Number.isInteger(minMessagesValue) || minMessagesValue < 1
+    !Number.isInteger(minMessagesValue) || minMessagesValue < 1
       ? 'Enter a whole number of 1 or more.'
-      : null;
+      : minMessagesValue > MAX_SQL_INT
+        ? 'Enter no more than 2,147,483,647 messages.'
+        : null;
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-    if (cooldownError || minMessagesError) return;
+    if (save.isPending || cooldownError || minMessagesError) return;
     save.mutate({
       autoSummaryEnabled,
       minTimeMinutes: cooldownValue,
@@ -105,6 +133,7 @@ function SummarySettingsModal({
     <Modal
       open
       onClose={onClose}
+      closeDisabled={save.isPending}
       icon="sliders"
       maxWidth={460}
       title="Summary settings"
@@ -131,7 +160,7 @@ function SummarySettingsModal({
             <h4>Auto-summarize</h4>
             <p>
               {autoSummaryEnabled
-                ? 'Summaries run automatically when the time and message requirements are met.'
+                ? 'UniFlow checks for new messages at this interval while the AI Summary screen is open.'
                 : 'Summaries run only when you request them.'}
             </p>
           </div>
@@ -139,6 +168,7 @@ function SummarySettingsModal({
             <input
               type="checkbox"
               checked={autoSummaryEnabled}
+              disabled={save.isPending}
               onChange={(e) => setAutoSummaryEnabled(e.target.checked)}
             />
             <span className="settings-switch-slider"></span>
@@ -152,9 +182,11 @@ function SummarySettingsModal({
               id="summary-cooldown"
               type="number"
               inputMode="numeric"
-              min={0}
+              min={MIN_INTERVAL_MINUTES}
+              max={MAX_SQL_INT}
               step={1}
               value={cooldown}
+              disabled={save.isPending}
               aria-invalid={Boolean(cooldownError)}
               aria-describedby={cooldownError ? 'summary-cooldown-error' : undefined}
               onChange={(e) => setCooldown(e.target.value)}
@@ -176,8 +208,10 @@ function SummarySettingsModal({
               type="number"
               inputMode="numeric"
               min={1}
+              max={MAX_SQL_INT}
               step={1}
               value={minMessages}
+              disabled={save.isPending}
               aria-invalid={Boolean(minMessagesError)}
               aria-describedby={minMessagesError ? 'summary-min-messages-error' : undefined}
               onChange={(e) => setMinMessages(e.target.value)}
@@ -191,7 +225,11 @@ function SummarySettingsModal({
           )}
         </div>
 
-        {save.error && <div className="form-error">{save.error.message}</div>}
+        {save.error && (
+          <p role="alert" className="form-error">
+            {settingsErrorMessage(save.error, 'Could not save summary settings. Try again.')}
+          </p>
+        )}
       </form>
     </Modal>
   );

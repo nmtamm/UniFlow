@@ -24,11 +24,9 @@ import {
 import {
   mockGetCheckpoints,
   mockGetSummary,
-  mockGetSummarySettings,
   mockGetSummaryStatus,
   mockSummarize,
   mockTriggerSummarize,
-  mockUpdateSummarySettings,
 } from './summary.mock';
 
 export type * from './dto/summary.dto';
@@ -143,7 +141,6 @@ export async function getSummaryStatus(projectId: number): Promise<SummaryStatus
  * Gets project AI summary configuration (Auto-summary switch, min interval, min messages).
  */
 export async function getSummarySettings(projectId: number): Promise<SummaryProjectSettings> {
-  // if (!summaryApiEnabled()) return toSummaryProjectSettings(await mockGetSummarySettings(projectId));
   const { data } = await axios.get<SummarySettingsResponse>(
     `${API_URL}/projects/${projectId}/summary/settings`,
     sessionConfig(),
@@ -156,16 +153,13 @@ export async function getSummarySettings(projectId: number): Promise<SummaryProj
  */
 export async function updateSummarySettings(
   projectId: number,
-  settings: Partial<SummaryProjectSettings>,
+  settings: Omit<SummaryProjectSettings, 'projectId'>,
 ): Promise<SummaryProjectSettings> {
-  // if (!summaryApiEnabled()) {
-  //   return toSummaryProjectSettings(await mockUpdateSummarySettings(projectId, settings));
-  // }
-  const payload = {
+  const payload: SummarySettingsResponse = {
     project_id: projectId,
-    auto_summary_enabled: Boolean(settings.autoSummaryEnabled),
-    min_time_minutes: settings.minTimeMinutes ?? 30,
-    min_messages: settings.minMessages ?? 10,
+    auto_summary_enabled: settings.autoSummaryEnabled,
+    min_time_minutes: settings.minTimeMinutes,
+    min_messages: settings.minMessages,
   };
   const { data } = await axios.put<SummarySettingsResponse>(
     `${API_URL}/projects/${projectId}/summary/settings`,

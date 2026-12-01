@@ -1,11 +1,15 @@
-import { screen, within } from '@testing-library/react';
+import { onlineManager } from '@tanstack/react-query';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/services/api';
 import { renderApp } from '@/test/renderApp';
 import type { Role } from '@/types';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
+});
 
 function renderSummaryWorkspace(path: string, role: Role) {
   vi.spyOn(api.projects, 'listProjects').mockResolvedValue([
@@ -19,14 +23,24 @@ function renderSummaryWorkspace(path: string, role: Role) {
       purposes: [],
       tone: 'klein',
     },
+    {
+      id: 2,
+      name: 'Research Lab',
+      shortName: 'LAB',
+      platform: 'Telegram',
+      channel: '',
+      description: '',
+      purposes: [],
+      tone: 'purple',
+    },
   ]);
   vi.spyOn(api.projects, 'getProjectRole').mockResolvedValue(role);
-  vi.spyOn(api.summary, 'getSummarySettings').mockResolvedValue({
-    projectId: 1,
+  const readSettings = vi.spyOn(api.summary, 'getSummarySettings').mockImplementation(async (projectId) => ({
+    projectId,
     autoSummaryEnabled: false,
     minTimeMinutes: 30,
-    minMessages: 7,
-  });
+    minMessages: projectId === 1 ? 7 : 12,
+  }));
   vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
   const readSummary = vi.spyOn(api.summary, 'getProjectSummary').mockResolvedValue({
     projectId: 1,
@@ -42,7 +56,7 @@ function renderSummaryWorkspace(path: string, role: Role) {
     role,
     member: { id: 7, name: 'Minh Tam', fullName: 'Minh Tam', initials: 'MT', avatarColor: '#4361ee' },
   });
-  return { readSummary };
+  return { readSettings, readSummary };
 }
 
 describe('role-based views', () => {
@@ -87,7 +101,19 @@ describe('role-based views', () => {
   });
 
   it('provides the AI summary screen to members', async () => {
-    renderApp('/dashboard', 'member');
+    renderSummaryWorkspace('/dashboard', 'member');
+    const trigger = vi.spyOn(api.summary, 'triggerSummarize').mockResolvedValue({
+      projectId: 1,
+      status: 'processing',
+    });
+    vi.spyOn(api.summary, 'getSummaryStatus').mockResolvedValue({
+      projectId: 1,
+      status: 'completed',
+      reason: 'up_to_date',
+      latestCheckpointId: null,
+      message: 'Conversation is up to date.',
+      updatedAt: null,
+    });
 
     // Left panel does NOT have "Fetch messages"
     expect(screen.queryByRole('button', { name: /Fetch messages/i })).not.toBeInTheDocument();
@@ -106,6 +132,7 @@ describe('role-based views', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Check for new messages' }));
     expect(await screen.findByText(/Conversation is up to date/i)).toBeInTheDocument();
+    expect(trigger).toHaveBeenCalledWith(1);
   });
 
   it('renders Tam as a manager in CS300_Project and as a member in AI_Research_Lab', async () => {
@@ -222,6 +249,72 @@ describe('role-based views', () => {
     expect(await within(summaryPage).findByRole('heading', { name: 'What the team agreed' })).toBeVisible();
     expect(within(summaryPage).getByRole('button', { name: 'Check for new messages' })).toBeVisible();
     expect(within(summaryPage).queryByRole('button', { name: 'Summary settings' })).toBeNull();
+  });
+
+  it('retries a settings read and keeps valid edits when a save fails', async () => {
+    const { readSettings } = renderSummaryWorkspace('/tasks', 'manager');
+    let rejectRead!: (error: Error) => void;
+    readSettings.mockImplementationOnce(
+      () => new Promise((_, reject) => { rejectRead = reject; }),
+    );
+    const save = vi.spyOn(api.summary, 'updateSummarySettings')
+      .mockRejectedValueOnce(new Error('Connection interrupted'))
+      .mockResolvedValueOnce({ projectId: 1, autoSummaryEnabled: false, minTimeMinutes: 30, minMessages: 1 });
+    const user = userEvent.setup();
+
+    const openSettings = await screen.findByRole('button', { name: 'Summary settings' });
+    act(() => onlineManager.setOnline(false));
+    await user.click(openSettings);
+    const dialog = screen.getByRole('dialog', { name: 'Summary settings' });
+    expect(within(dialog).getByRole('status')).toHaveTextContent('Loading summary settings');
+    rejectRead(new Error('Network unavailable'));
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent('Could not load summary settings');
+    expect(within(dialog).queryByRole('button', { name: 'Save settings' })).toBeNull();
+    act(() => onlineManager.setOnline(true));
+    await user.click(within(dialog).getByRole('button', { name: 'Retry' }));
+
+    const interval = await screen.findByLabelText('Minimum time between summaries');
+    const messages = screen.getByLabelText('Minimum new messages');
+    const submit = screen.getByRole('button', { name: 'Save settings' });
+    await user.clear(interval);
+    await user.type(interval, '29');
+    expect(submit).toBeDisabled();
+    await user.clear(interval);
+    await user.type(interval, '30');
+    await user.clear(messages);
+    await user.type(messages, '0');
+    expect(submit).toBeDisabled();
+    expect(save).not.toHaveBeenCalled();
+    await user.clear(messages);
+    await user.type(messages, '1');
+    act(() => onlineManager.setOnline(false));
+    await user.click(submit);
+    const formDialog = screen.getByRole('dialog', { name: 'Summary settings' });
+    expect(await within(formDialog).findByRole('alert')).toHaveTextContent(
+      'Could not save summary settings',
+    );
+    expect(interval).toHaveValue(30);
+    expect(messages).toHaveValue(1);
+    act(() => onlineManager.setOnline(true));
+    await user.click(submit);
+    await waitFor(() => expect(screen.queryByRole('dialog', { name: 'Summary settings' })).toBeNull());
+    expect(save).toHaveBeenLastCalledWith(1, {
+      autoSummaryEnabled: false,
+      minTimeMinutes: 30,
+      minMessages: 1,
+    });
+  });
+
+  it('loads settings for the newly selected project', async () => {
+    renderSummaryWorkspace('/tasks', 'manager');
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Summary settings' }));
+    expect(await screen.findByLabelText('Minimum new messages')).toHaveValue(7);
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    await user.click(screen.getByTitle('Switch project or add one from Discord / Telegram'));
+    await user.click(await screen.findByRole('menuitemradio', { name: /Research Lab/ }));
+    await user.click(await screen.findByRole('button', { name: 'Summary settings' }));
+    expect(await screen.findByLabelText('Minimum new messages')).toHaveValue(12);
   });
 
   it('does not show summary settings to members', async () => {

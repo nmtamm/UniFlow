@@ -1,6 +1,13 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { getProjectSummary, summarizeProject, summaryApiEnabled, summaryFailure } from './summary';
+import {
+  getProjectSummary,
+  getSummarySettings,
+  summarizeProject,
+  summaryApiEnabled,
+  summaryFailure,
+  updateSummarySettings,
+} from './summary';
 import type { SummaryResponse } from './dto/summary.dto';
 
 const RESPONSE: SummaryResponse = {
@@ -88,6 +95,45 @@ describe('getProjectSummary', () => {
     expect(summary.model).toBeNull();
     expect(summary.tokensUsed).toBe(0);
     expect(summary.isNew).toBe(false);
+  });
+});
+
+describe('Summary settings REST client', () => {
+  const response = {
+    project_id: 7,
+    auto_summary_enabled: false,
+    min_time_minutes: 30,
+    min_messages: 1,
+  };
+
+  beforeEach(() => localStorage.setItem('auth_token', 'settings-test-token'));
+
+  it('reads settings for the project with session authentication', async () => {
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: response });
+    await expect(getSummarySettings(7)).resolves.toEqual({
+      projectId: 7,
+      autoSummaryEnabled: false,
+      minTimeMinutes: 30,
+      minMessages: 1,
+    });
+    expect(get).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/projects\/7\/summary\/settings$/),
+      { headers: { Authorization: 'Bearer settings-test-token' } },
+    );
+  });
+
+  it('sends all settings and returns the server values', async () => {
+    const put = vi
+      .spyOn(axios, 'put')
+      .mockResolvedValue({ data: { ...response, min_messages: 2 } });
+    await expect(
+      updateSummarySettings(7, { autoSummaryEnabled: false, minTimeMinutes: 30, minMessages: 1 }),
+    ).resolves.toMatchObject({ projectId: 7, minMessages: 2 });
+    expect(put).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/projects\/7\/summary\/settings$/),
+      response,
+      { headers: { Authorization: 'Bearer settings-test-token' } },
+    );
   });
 });
 
