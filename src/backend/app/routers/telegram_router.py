@@ -19,7 +19,6 @@ def get_member_router(payload: str):
     try:
         group = get_telegram_chat(payload)
         if group is None:
-            logger.info(f"No group found for payload: {payload}")
             return {"message": "Bot is not added to the group."}
         return {
             "success": True,
@@ -37,7 +36,6 @@ def get_message_router(chat_id: str):
         chat_id = int(chat_id)
         messages = get_messages(chat_id)
         if messages is None:
-            logger.info(f"No message found for chat_id: {chat_id}")
             raise HTTPException(status_code=404, detail="Message not found")
         return messages
     except Exception as e:

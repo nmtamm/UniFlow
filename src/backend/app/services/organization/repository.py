@@ -59,7 +59,6 @@ def get_project_sprints(project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving sprints for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT id, name, description, start_date, end_date FROM Sprint WHERE project_id = ?",
@@ -76,9 +75,6 @@ def get_project_sprints(project_id: int):
                 )
                 for row in cursor.fetchall()
             ]
-            logger.info(
-                f"Sprints retrieved successfully for project_id {project_id}: {sprints}"
-            )
             return sprints
         except Exception as e:
             logger.error(f"Error retrieving sprints for project_id {project_id}: {e}")
@@ -90,7 +86,6 @@ def get_project_purposes(project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving purposes for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT id, description FROM Purpose WHERE project_id = ?",
@@ -104,9 +99,6 @@ def get_project_purposes(project_id: int):
                 )
                 for row in cursor.fetchall()
             ]
-            logger.info(
-                f"Purposes retrieved successfully for project_id {project_id}: {purposes}"
-            )
             return purposes
         except Exception as e:
             logger.error(f"Error retrieving purposes for project_id {project_id}: {e}")

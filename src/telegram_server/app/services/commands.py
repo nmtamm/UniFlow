@@ -63,7 +63,6 @@ async def get_tasks(
     }
     response = requests.get(f"{BACKEND_URL}/tasks", params=params)
 
-    logger.info(f"Response from backend: {response.status_code} - {response.text}")
     if response.status_code == 200:
         tasks_info = response.json()
         await update.message.reply_text(tasks_info)
@@ -88,7 +87,6 @@ async def get_pending_tasks(
     }
     response = requests.get(f"{BACKEND_URL}/tasks", params=params)
 
-    logger.info(f"Response from backend: {response.status_code} - {response.text}")
     if response.status_code == 200:
         tasks_info = response.json()
         await update.message.reply_text(tasks_info)
@@ -113,7 +111,6 @@ async def get_todo_tasks(
     }
     response = requests.get(f"{BACKEND_URL}/tasks", params=params)
 
-    logger.info(f"Response from backend: {response.status_code} - {response.text}")
     if response.status_code == 200:
         tasks_info = response.json()
         await update.message.reply_text(tasks_info)
@@ -138,7 +135,6 @@ async def get_in_progress_tasks(
     }
     response = requests.get(f"{BACKEND_URL}/tasks", params=params)
 
-    logger.info(f"Response from backend: {response.status_code} - {response.text}")
     if response.status_code == 200:
         tasks_info = response.json()
         await update.message.reply_text(tasks_info)
@@ -163,7 +159,6 @@ async def get_in_review_tasks(
     }
     response = requests.get(f"{BACKEND_URL}/tasks", params=params)
 
-    logger.info(f"Response from backend: {response.status_code} - {response.text}")
     if response.status_code == 200:
         tasks_info = response.json()
         await update.message.reply_text(tasks_info)
@@ -188,7 +183,6 @@ async def get_done_tasks(
     }
     response = requests.get(f"{BACKEND_URL}/tasks", params=params)
 
-    logger.info(f"Response from backend: {response.status_code} - {response.text}")
     if response.status_code == 200:
         tasks_info = response.json()
         await update.message.reply_text(tasks_info)

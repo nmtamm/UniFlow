@@ -38,15 +38,8 @@ async def track_bot_added(
         group_id = chat.id
         group_name = chat.title
 
-        logger.info(f"Bot added to group: {group_name} (ID: {group_id}) by user: {added_by_user.full_name} (ID: {added_by_user.id}, username: {added_by_user.username})")
-
         try:
             admins = await context.bot.get_chat_administrators(group_id)
-
-            logger.info(f"Administrators in group {group_name} (ID: {group_id}):")
-            for admin in admins:
-                logger.info(f"- {admin.user.full_name} (ID: {admin.user.id}, username: {admin.user.username}, status: {admin.status})")     
-                save_project_member(group_id, group_name, admin.user.id, admin.user.full_name, admin.status)
 
         except Exception as e:
             logger.error(f"Error fetching administrators for group {group_name} (ID: {group_id}): {e}")

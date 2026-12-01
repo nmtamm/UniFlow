@@ -20,9 +20,6 @@ def save_message(
 
             # Check if the message_id already exists
             if message_id in existing_message_ids:
-                logger.info(
-                    f"Message with message_id {message_id} already exists in the database. Skipping insertion."
-                )
                 return {
                     "success": False,
                     "message": f"Message with message_id {message_id} already exists in the database. Skipping insertion.",

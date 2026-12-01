@@ -36,16 +36,12 @@ async def handle_group_message(
 
     attachments = []
     if message.photo:
-        logger.info(f"message.photo: {message.photo[-1]}")
         attachments.extend(message.photo[-1:])
     elif message.document:
-        logger.info(f"message.document: {message.document}")
         attachments.append(message.document)
     elif message.video:
-        logger.info(f"message.video: {message.video}")
         attachments.append(message.video)
     elif message.audio:
-        logger.info(f"message.audio: {message.audio}")
         attachments.append(message.audio)
 
     record = {
@@ -69,9 +65,6 @@ async def handle_group_message(
     saved_messages.append(record)
 
     for message in saved_messages:
-        logger.info(
-            f"Saved message: {message['text']} from user_id: {message['user_id']} in chat_id: {message['chat_id']} at {message['date']}"
-        )
         save_message(
             message_id=message["message_id"],
             chat_id=message["chat_id"],
@@ -100,7 +93,4 @@ async def handle_group_message(
 
         backblaze_url = backblaze_upload(file_path)
         print(f"Uploaded to Backblaze: {backblaze_url}")
-        logger.info(
-            f"Saved attachment for message_id: {message['message_id']} with URL: {backblaze_url}"
-        )
         save_attachment(message["message_id"], backblaze_url)

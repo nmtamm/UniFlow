@@ -18,7 +18,6 @@ router = APIRouter(prefix="/discord", tags=["Discord"])
 
 @router.post("/login", summary="Login with Discord")
 def login(request: LoginRequest):
-    logger.info(f"Received login request for user_id: {request.user_id}")
     return discord_login(request.user_id)
 
 

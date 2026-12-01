@@ -39,7 +39,6 @@ def query_username(query: str):
                 "select user_name from [User] where user_name like ?", (f"%{query}%",)
             )
             usernames = [row[0] for row in cursor.fetchall()]
-            logger.info(f"Usernames matching '{query}': {usernames}")
             return usernames
         except Exception as e:
             print(f"Error executing query: {e}")

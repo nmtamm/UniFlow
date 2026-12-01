@@ -158,7 +158,6 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
                 return False
             project_id = cursor.fetchone()[0]
             conn.commit()
-            logger.info(f"Project '{name}' added successfully.")
 
             for member in refined_members:
                 cursor.execute(
@@ -176,7 +175,6 @@ def add_project(name: str, server_id: str, platform: str, members: list[ProjectM
                     )
                     return False
             conn.commit()
-            logger.info(f"Project members for project '{name}' added successfully.")
 
             # Delete temporary Discord servers after adding the project
             if platform == "Discord":
@@ -219,7 +217,6 @@ def get_roles():
             cursor = conn.cursor()
             cursor.execute("SELECT * FROM Role")
             roles = [{"id": row[0], "name": row[1]} for row in cursor.fetchall()]
-            logger.info(f"Roles retrieved successfully: {roles}")
             return roles
         except Exception as e:
             logger.error(f"Error retrieving roles: {e}")
@@ -231,7 +228,6 @@ def get_project_id(server_id: str):
 
     if conn:
         try:
-            logger.info(f"Retrieving project_id for server_id: {server_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT id FROM Project WHERE server_id = ?",
@@ -242,9 +238,6 @@ def get_project_id(server_id: str):
                 logger.info(f"No project_id found for server_id: {server_id}")
                 return None
             project_id = row[0]
-            logger.info(
-                f"project_id retrieved successfully for server_id {server_id}: {project_id}"
-            )
             return project_id
         except Exception as e:
             logger.error(f"Error retrieving project_id for server_id {server_id}: {e}")
@@ -256,9 +249,6 @@ def get_project_members(project_id: int):
 
     if conn:
         try:
-            logger.info(
-                f"Retrieving project members with details for project_id: {project_id}"
-            )
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -277,9 +267,6 @@ def get_project_members(project_id: int):
                 }
                 for row in cursor.fetchall()
             ]
-            logger.info(
-                f"Project members with details retrieved successfully for project_id {project_id}: {members}"
-            )
             return members
         except Exception as e:
             logger.error(
@@ -293,7 +280,6 @@ def get_server_platform(project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving platform for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT platform FROM Project WHERE id = ?",
@@ -304,9 +290,6 @@ def get_server_platform(project_id: int):
                 logger.info(f"No platform found for project_id: {project_id}")
                 return None
             platform = row[0]
-            logger.info(
-                f"Platform retrieved successfully for project_id {project_id}: {platform}"
-            )
             return platform
         except Exception as e:
             logger.error(f"Error retrieving platform for project_id {project_id}: {e}")
@@ -318,16 +301,12 @@ def get_project_sprint_names(project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving sprints for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT name FROM Sprint WHERE project_id = ?",
                 (project_id,),
             )
             sprints = [row[0] for row in cursor.fetchall()]
-            logger.info(
-                f"Sprints retrieved successfully for project_id {project_id}: {sprints}"
-            )
             return sprints
         except Exception as e:
             logger.error(f"Error retrieving sprints for project_id {project_id}: {e}")
@@ -339,16 +318,12 @@ def get_project_purpose_descriptions(project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving purposes for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT description FROM Purpose WHERE project_id = ?",
                 (project_id,),
             )
             purposes = [row[0] for row in cursor.fetchall()]
-            logger.info(
-                f"Purposes retrieved successfully for project_id {project_id}: {purposes}"
-            )
             return purposes
         except Exception as e:
             logger.error(f"Error retrieving purposes for project_id {project_id}: {e}")
@@ -360,7 +335,6 @@ def get_server_id(project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving server_id for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT server_id FROM Project WHERE id = ?",
@@ -371,9 +345,6 @@ def get_server_id(project_id: int):
                 logger.info(f"No server_id found for project_id: {project_id}")
                 return None
             server_id = row[0]
-            logger.info(
-                f"server_id retrieved successfully for project_id {project_id}: {server_id}"
-            )
             return server_id
         except Exception as e:
             logger.error(f"Error retrieving server_id for project_id {project_id}: {e}")
@@ -385,7 +356,6 @@ def get_projects(user_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving projects for user_id: {user_id}")
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -400,9 +370,6 @@ def get_projects(user_id: int):
                 {"id": row[0], "name": row[1], "platform": row[2]}
                 for row in cursor.fetchall()
             ]
-            logger.info(
-                f"Projects retrieved successfully for user_id {user_id}: {projects}"
-            )
             for project in projects:
                 project_id = project["id"]
                 cursor.execute(
@@ -428,9 +395,6 @@ def get_role(user_id: int, project_id: int):
 
     if conn:
         try:
-            logger.info(
-                f"Retrieving role for user_id: {user_id} in project_id: {project_id}"
-            )
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -448,9 +412,6 @@ def get_role(user_id: int, project_id: int):
                 )
                 return None
             role_name = row[0]
-            logger.info(
-                f"Role retrieved successfully for user_id {user_id} in project_id {project_id}: {role_name}"
-            )
             return role_name
         except Exception as e:
             logger.error(
@@ -464,7 +425,6 @@ def check_project_existence(server_id: str):
 
     if conn:
         try:
-            logger.info(f"Checking existence of project with server_id: {server_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT COUNT(*) FROM Project WHERE server_id = ?",
@@ -472,9 +432,6 @@ def check_project_existence(server_id: str):
             )
             count = cursor.fetchone()[0]
             exists = count > 0
-            logger.info(
-                f"Project existence check for server_id {server_id}: {'exists' if exists else 'does not exist'}"
-            )
             return exists
         except Exception as e:
             logger.error(f"Error checking project existence for server_id {server_id}: {e}")

@@ -320,9 +320,6 @@ def add_task(task: TaskResponse):
 
     if conn:
         try:
-            logger.info(f"Adding new task: {task}")
-
-            # Turn assigned_time and due_date into datetime objects if they are strings
             # Assigned time = current time
             task.assigned_time = datetime.now()
 
@@ -373,8 +370,6 @@ def add_task(task: TaskResponse):
                         f"Failed to insert resource '{attachment_url}' for task_id {task_id}. No changes made."
                     )
                     return False
-
-            logger.info(f"Task added successfully with id: {task_id}")
             return True
         except Exception as e:
             conn.rollback()
@@ -388,8 +383,6 @@ def update_task(task: TaskResponse):
 
     if conn:
         try:
-            logger.info(f"Updating task with id: {task.id}")
-
             # If task.assigned_time is None, do not update it
             if task.assigned_time is None:
                 task.assigned_time = get_task_assigned_time(task.id)
@@ -429,7 +422,6 @@ def update_task(task: TaskResponse):
                 )
                 return False
             conn.commit()
-            logger.info(f"Task with id {task.id} updated successfully.")
             return True
         except Exception as e:
             conn.rollback()
@@ -443,7 +435,6 @@ def get_task_assigned_time(task_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving assigned_time for task_id: {task_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "SELECT assigned_time FROM Task WHERE id = ?",
@@ -454,9 +445,6 @@ def get_task_assigned_time(task_id: int):
                 logger.info(f"No task found with id: {task_id}")
                 return None
             assigned_time = row[0]
-            logger.info(
-                f"assigned_time retrieved successfully for task_id {task_id}: {assigned_time}"
-            )
             return assigned_time
         except Exception as e:
             logger.error(f"Error retrieving assigned_time for task_id {task_id}: {e}")
@@ -468,7 +456,6 @@ def get_tasks(user_id: int, project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving tasks for user_id: {user_id}")
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -489,7 +476,6 @@ def get_tasks(user_id: int, project_id: int):
                     "status": row[4],
                 }
                 tasks.append(task)
-            logger.info(f"Tasks retrieved successfully for user_id {user_id}: {tasks}")
             return tasks
         except Exception as e:
             logger.error(f"Error retrieving tasks for user_id {user_id}: {e}")

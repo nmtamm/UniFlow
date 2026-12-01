@@ -27,7 +27,6 @@ def extract_task_helper(
     payload: dict,
 ):
     # Read prompt template
-    logger.info("Reading prompt template from %s", TASK_EXTRACTION_INS_FILE_PATH)
     with open(TASK_EXTRACTION_INS_FILE_PATH, "r", encoding="utf-8") as f:
         prompt_template = f.read()
 
@@ -42,13 +41,6 @@ def extract_task_helper(
 
     for index, model in enumerate(models):
         try:
-            logger.info(
-                "Attempting task extraction using model %s (%d/%d)",
-                model,
-                index + 1,
-                len(models),
-            )
-
             response = client.models.generate_content(
                 model=model,
                 contents=prompt,
@@ -120,13 +112,6 @@ def _generate_structured_json(
     """Try each configured Gemini model in order until structured JSON validates."""
     for index, model in enumerate(models):
         try:
-            logger.info(
-                "Attempting %s using model %s (%d/%d)",
-                task_label,
-                model,
-                index + 1,
-                len(models),
-            )
             response = client.models.generate_content(
                 model=model,
                 contents=prompt,
@@ -201,30 +186,3 @@ def propose_purposes_with_ai(
         purposes=draft.purposes,
         assignments=draft.assignments,
     )
-
-    # result = []
-
-    # batch_size = 200
-
-    # # Extract 200 messages per time until all messages are processed
-    # for batch_index, i in enumerate(
-    #     range(0, len(messages), batch_size),
-    #     start=1,
-    # ):
-    #     batch_messages = messages[i : i + batch_size]
-
-        
-
-        
-
-    #     if tasks is None:
-    #         logger.info("No task extracted from batch %d to %d", i, i + 200)
-    #         continue
-
-    #     result.extend(tasks.tasks if tasks.tasks else [])
-
-    # if not result:
-    #     logger.error("No tasks extracted from any batch")
-    #     return None
-    # logger.info("Extracted %d tasks from all batches", len(result))
-    # return GeminiResponse(tasks=result, no_task_reason=None)

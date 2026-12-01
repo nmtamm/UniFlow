@@ -291,7 +291,6 @@ class AuthService:
 
     def check_username_exist(self, username: str) -> bool:
         cleaned_username = username.strip()
-        logger.info(f"Checking if username exists: {cleaned_username}")
 
         if not cleaned_username:
             raise AuthError(400, "Username cannot be empty.")

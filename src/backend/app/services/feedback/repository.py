@@ -41,7 +41,6 @@ def get_assignment_feedback():
 
     if conn:
         try:
-            logger.info(f"Retrieving assignment feedback")
             cursor = conn.cursor()
             cursor.execute("""
                 SELECT id, task_id, member_feedback, manager_response, reason, requested_due_date, status
@@ -80,7 +79,6 @@ def create_assignment_feedback(feedback: AssignmentFeedbackResponse):
 
     if conn:
         try:
-            logger.info(f"Creating assignment feedback: {feedback}")
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -116,7 +114,6 @@ def update_assignment_feedback(feedback: AssignmentFeedbackResponse):
 
     if conn:
         try:
-            logger.info(f"Updating assignment feedback with id: {feedback.id}")
             cursor = conn.cursor()
             updated = update_feedback_record(
                 cursor,
@@ -136,9 +133,6 @@ def update_assignment_feedback(feedback: AssignmentFeedbackResponse):
                 )
                 return False
             conn.commit()
-            logger.info(
-                f"Assignment feedback with id {feedback.id} updated successfully."
-            )
             return True
         except Exception as e:
             conn.rollback()
@@ -156,9 +150,6 @@ def reply_to_assignment_feedback(
 
     if conn:
         try:
-            logger.info(
-                f"Replying to assignment feedback with id: {assignment_feedback_id}"
-            )
             cursor = conn.cursor()
             updated = update_feedback_record(
                 cursor,
@@ -171,9 +162,6 @@ def reply_to_assignment_feedback(
                 )
                 return False
             conn.commit()
-            logger.info(
-                f"Assignment feedback with id {assignment_feedback_id} replied successfully."
-            )
             return True
         except Exception as e:
             conn.rollback()

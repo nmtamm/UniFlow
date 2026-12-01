@@ -40,7 +40,6 @@ def discord_callback(request: Request):
 
     code = request.query_params.get("code")
     user_id = request.query_params.get("state")
-    logger.info(f"Checkpoint")
     if not code:
         return HTMLResponse("""
             <html>
@@ -55,9 +54,6 @@ def discord_callback(request: Request):
 
     try:
         servers = get_discord_servers(code)
-
-        logger.info(f"Retrieved Discord servers: {servers}")
-        logger.info(f"Adding temporary Discord servers for user_id: {user_id}")
         add_temp_discord_servers(servers, user_id)
 
         return HTMLResponse(f"""
@@ -258,8 +254,6 @@ async def get_discord_messages(server_id: str):
 
                             refined_filename = f"attachments/{channel.id}_{message.id}_{index}{extension}"
 
-                            logger.info(f"Downloading attachment: {refined_filename}")
-
                             with open(refined_filename, "wb") as f:
                                 f.write(response.content)
                             # Upload to Backblaze and get the URL
@@ -314,7 +308,6 @@ def get_telegram_messages(chat_id: int):
             ]
 
         if messages is None:
-            logger.info(f"No message found for chat_id: {chat_id}")
             raise HTTPException(status_code=404, detail="Message not found")
         for message in messages:
             attachments = get_telegram_attachment(message["id"])

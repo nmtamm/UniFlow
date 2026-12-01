@@ -55,7 +55,6 @@ async def request_auto_extract_task_router(user_id: int, project_id: int):
     # Run through each key in GEMINI_API_KEYS until a successful extraction occurs
     for index, api_key in enumerate(GEMINI_API_KEYS):
         try:
-            logger.info(f"Attempting task extraction with GEMINI_API_KEY index {index}")
             result = await auto_extract_task(genai.Client(api_key=api_key), project_id)
             if result is not None:
                 return {
@@ -138,9 +137,6 @@ def edit_extracted_task_router(
     user_id: int, project_id: int, task_id: int, task: ExtractedTaskResponse
 ):
     try:
-        logger.info(
-            f"Editing extracted task {task_id} for user {user_id} in project {project_id} with data: {task}"
-        )
         success = edit_extracted_task(task)
         if not success:
             raise HTTPException(
@@ -282,13 +278,7 @@ def edit_task_router(
                 detail="Review can only be changed when completing a task.",
             )
 
-        logger.info(
-            f"Editing task {task_id} for user {user_id} in project {project_id} with data: {request.task}"
-        )
         if request.feedback:
-            logger.info(
-                f"Updating assignment feedback for task {task_id} with data: {request.feedback}"
-            )
             assignment_feedback_update_success = update_assignment_feedback(
                 request.feedback
             )
@@ -316,7 +306,6 @@ def accept_task_router(
     task_id: int,
 ):
     try:
-        logger.info(f"User {user_id} accepting task {task_id} in project {project_id}")
         return accept_task_service(
             task_id=task_id, user_id=user_id, project_id=project_id
         )
@@ -360,10 +349,6 @@ def update_task_status_router(
             detail="The user in the task URL must match the authenticated user.",
         )
     try:
-        logger.info(
-            f"User {user_id} updating status of task {task_id} in project {project_id}: "
-            f"{request.expected_status} -> {request.status}"
-        )
         return update_task_status_service(
             task_id=task_id,
             request=request,
@@ -406,9 +391,6 @@ def reply_to_feedback_router(
     reply: ReplyAssignmentFeedbackRequest,
 ):
     try:
-        logger.info(
-            f"Replying to feedback {feedback_id} for user {user_id} and project {project_id} with data: {reply}"
-        )
         success = reply_to_assignment_feedback(
             feedback_id, reply.manager_feedback, reply.status
         )

@@ -23,9 +23,6 @@ def get_telegram_chat(payload_token: str):
                 return None
 
             chat_id = row[0]
-            logger.info(
-                f"Retrieved chat_id: {chat_id} for payload_token: {payload_token}"
-            )
             cursor.execute(
                 "select chat_name, user_id, user_name, role from Temp_Telegram_Group where chat_id = ?",
                 chat_id,
@@ -61,7 +58,6 @@ def add_temp_discord_servers(servers: list[dict], user_id: int):
                     (user_id, server["id"], server["name"]),
                 )
             conn.commit()
-            logger.info(f"Temporary Discord servers added successfully: {servers}")
         except Exception as e:
             conn.rollback()
             logger.error(f"Error adding temporary Discord servers: {e}")
@@ -79,7 +75,6 @@ def get_temp_discord_servers(user_id: int):
                 (user_id,),
             )
             servers = [{"id": row[0], "name": row[1]} for row in cursor.fetchall()]
-            logger.info(f"Temporary Discord servers retrieved successfully: {servers}")
             return servers
         except Exception as e:
             logger.error(f"Error retrieving temporary Discord servers: {e}")
@@ -127,9 +122,6 @@ def get_telegram_attachment(message_id: int):
             if attachments is None:
                 logger.info(f"No attachments found for message_id {message_id}")
                 return None
-            logger.info(
-                f"Telegram attachments retrieved successfully for message_id {message_id}: {attachments}"
-            )
             return attachments
         except Exception as e:
             logger.error(
@@ -153,9 +145,6 @@ def delete_temp_discord_servers(user_id: int):
                 )
                 return False
             conn.commit()
-            logger.info(
-                f"Temporary Discord servers cleared successfully for user_id: {user_id}"
-            )
             return True
         except Exception as e:
             conn.rollback()
@@ -169,7 +158,6 @@ def delete_temp_telegram_groups(chat_id: str):
 
     if conn:
         try:
-            logger.info(f"Clearing temporary Telegram groups for chat_id: {chat_id}")
             chat_id = int(chat_id)
             cursor = conn.cursor()
             cursor.execute(
@@ -181,9 +169,6 @@ def delete_temp_telegram_groups(chat_id: str):
                 )
                 return False
             conn.commit()
-            logger.info(
-                f"Temporary Telegram groups cleared successfully for chat_id: {chat_id}"
-            )
             return True
         except Exception as e:
             conn.rollback()
@@ -197,11 +182,7 @@ def get_latest_extraction_time(server_id: str):
 
     if conn:
         try:
-            logger.info(f"Retrieving latest extraction time for server_id: {server_id}")
             cursor = conn.cursor()
-            logger.info(
-                f"Executing query to get latest extraction time for server_id: {server_id}"
-            )
             cursor.execute(
                 "SELECT latest_extraction_time FROM Project WHERE server_id = ?",
                 (server_id,),
@@ -212,12 +193,8 @@ def get_latest_extraction_time(server_id: str):
                     f"No latest extraction time found for server_id: {server_id}"
                 )
                 return None
-            logger.info("row: " + str(row))
 
             latest_extraction_time = row[0]
-            logger.info(
-                f"Latest extraction time retrieved successfully for server_id {server_id}: {latest_extraction_time}"
-            )
             # Turn into string before return
             return (
                 latest_extraction_time.isoformat() if latest_extraction_time else None
@@ -234,9 +211,6 @@ def get_user_id(social_account_id: str, server_id: str):
 
     if conn:
         try:
-            logger.info(
-                f"Retrieving user_id for social_account_id: {social_account_id} and server_id: {server_id}"
-            )
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -255,9 +229,6 @@ def get_user_id(social_account_id: str, server_id: str):
                 )
                 return None
             user_id = row[0]
-            logger.info(
-                f"user_id retrieved successfully for social_account_id {social_account_id} and server_id {server_id}: {user_id}"
-            )
             return user_id
         except Exception as e:
             logger.error(

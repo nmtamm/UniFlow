@@ -13,6 +13,8 @@ from ...schemas.task import TaskResponse, TaskStatusUpdateRequest
 from ..messaging.repository import get_user_id
 from ..extraction.service import auto_extract_task
 from ..projects.repository import get_project_id, get_role
+from ..storage.backblaze import backblaze_upload, get_backblaze_url
+
 from .repository import (
     ManualTaskError,
     get_task_by_id,
@@ -266,6 +268,13 @@ def accept_task_service(
             detail=f"Task with ID {task_id} not found.",
         )
 
+    # Get the url for attachments if the string does not start with "http" or "https"
+    if task.attachments:
+        task.attachments = [
+            get_backblaze_url(attachment) if not attachment.startswith(("http://", "https://")) else attachment
+            for attachment in task.attachments
+        ]
+
     if project_id is not None and task.project_id != project_id:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
@@ -329,6 +338,13 @@ def update_task_status_service(
             status_code=status.HTTP_404_NOT_FOUND,
             detail=f"Task with ID {task_id} not found.",
         )
+
+    # Get the url for attachments if the string does not start with "http" or "https"
+    if task.attachments:
+        task.attachments = [
+            get_backblaze_url(attachment) if not attachment.startswith(("http://", "https://")) else attachment
+            for attachment in task.attachments
+        ]
 
     if project_id is not None and task.project_id != project_id:
         raise HTTPException(

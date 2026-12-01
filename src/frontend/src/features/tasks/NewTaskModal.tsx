@@ -69,7 +69,7 @@ export function NewTaskModal({
   const [purposeId, setPurposeId] = useState(
     reworkFrom?.purpose_id ?? target?.purposes[0]?.id ?? 0,
   );
-  const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? 0);
+  const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? target?.sprints[0]?.id ?? 0);
   const [parentId, setParentId] = useState(reworkFrom?.id ?? 0);
   const [dueDate, setDueDate] = useState(() => {
     if (reworkFrom?.dueDate) {
@@ -230,564 +230,564 @@ export function NewTaskModal({
         onClose={onClose}
         closeDisabled={busy || setupModal !== null}
         className="task-creation"
-      icon="plus"
-      maxWidth={680}
-      title={isReworkMode ? 'Create a rework task' : 'Create task'}
-      badge={
-        <span
-          className={
-            isReworkMode
-              ? 'task-creation-badge rework'
-              : personal
-                ? 'task-creation-badge personal'
-                : 'task-creation-badge'
-          }
-        >
-          {isReworkMode ? 'Rework' : personal ? 'Personal' : 'Official'}
-        </span>
-      }
-      footer={
-        <>
-          <Button size="md" onClick={onClose} disabled={busy}>
-            Cancel
-          </Button>
-          <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-            <div className="task-personal-checkbox-wrapper">
-              <label
-                className={`task-personal-checkbox-label ${!isManager || isReworkMode ? 'disabled' : ''}`}
-              >
-                <input
-                  type="checkbox"
-                  checked={isReworkMode ? false : personal}
-                  disabled={!isManager || isReworkMode || busy}
-                  onChange={(e) => {
-                    if (isManager && !isReworkMode) {
-                      setPersonal(e.target.checked);
-                    }
-                  }}
-                />
-                <span>Personal task</span>
-              </label>
-              <div className="task-info-tooltip-wrapper">
-                <button
-                  type="button"
-                  className="task-info-btn"
-                  aria-label="Task type information"
-                  tabIndex={-1}
-                >
-                  <Icon name="info" size={15} />
-                </button>
-                <div className="task-info-tooltip-content" role="tooltip">
-                  <div className="tooltip-item">
-                    <strong>Official:</strong> Logged and evaluated in performance reviews.
-                  </div>
-                  <div className="tooltip-item">
-                    <strong>Personal:</strong> Self-tracked checklist; excluded from performance reviews.
-                  </div>
-                </div>
-              </div>
-            </div>
-
-            <Button
-              size="md"
-              variant="dark"
-              type="submit"
-              form={formId}
-              disabled={busy || !canSubmit}
-            >
-              {busy
-                ? attachedFiles.length > 0
-                  ? 'Creating task & uploading files…'
-                  : 'Creating task…'
-                : 'Create task'}
+        icon="plus"
+        maxWidth={680}
+        title={isReworkMode ? 'Create a rework task' : 'Create task'}
+        badge={
+          <span
+            className={
+              isReworkMode
+                ? 'task-creation-badge rework'
+                : personal
+                  ? 'task-creation-badge personal'
+                  : 'task-creation-badge'
+            }
+          >
+            {isReworkMode ? 'Rework' : personal ? 'Personal' : 'Official'}
+          </span>
+        }
+        footer={
+          <>
+            <Button size="md" onClick={onClose} disabled={busy}>
+              Cancel
             </Button>
-          </div>
-        </>
-      }
-    >
-      <form id={formId} onSubmit={submit} aria-busy={busy}>
-        {reworkFrom && (() => {
-          const parentProject = projects.find(({ project }) => project.id === reworkFrom.projectId);
-          const parentAssignee = parentProject?.members.find((m) => m.id === reworkFrom.assigneeId);
-          return (
-            <section
-              aria-label="Parent task details"
-              style={{
-                marginBottom: 14,
-                padding: '12px 14px',
-                borderRadius: 12,
-                border: '1px solid var(--border)',
-                background: 'var(--clay-surface)',
-              }}
-            >
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  justifyContent: 'space-between',
-                  gap: 8,
-                  marginBottom: 6,
-                  flexWrap: 'wrap',
-                }}
-              >
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <span className="font-mono text-[11px] font-bold text-muted">
-                    Parent #{reworkFrom.id}
-                  </span>
-                  <Tag tone={TASK_STATUS_TONE[reworkFrom.status]}>
-                    {TASK_STATUS_LABEL[reworkFrom.status]}
-                  </Tag>
-                  {reworkFrom.sprint && <Tag tone="ghost">{reworkFrom.sprint}</Tag>}
-                </div>
-                {reworkFrom.dueDate && (
-                  <span className="text-[11.5px] font-mono text-muted">
-                    Due: {formatLong(reworkFrom.dueDate)}
-                  </span>
-                )}
-              </div>
-              <div className="text-[13.5px] font-bold text-ink" style={{ marginBottom: 4 }}>
-                {reworkFrom.title}
-              </div>
-              {reworkFrom.description && (
-                <p
-                  className="m-0 text-[12px] text-ink-secondary"
-                  style={{ lineHeight: 1.45, marginBottom: 8 }}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
+              <div className="task-personal-checkbox-wrapper">
+                <label
+                  className={`task-personal-checkbox-label ${!isManager || isReworkMode ? 'disabled' : ''}`}
                 >
-                  {reworkFrom.description}
-                </p>
-              )}
-              <div
+                  <input
+                    type="checkbox"
+                    checked={isReworkMode ? false : personal}
+                    disabled={!isManager || isReworkMode || busy}
+                    onChange={(e) => {
+                      if (isManager && !isReworkMode) {
+                        setPersonal(e.target.checked);
+                      }
+                    }}
+                  />
+                  <span>Personal task</span>
+                </label>
+                <div className="task-info-tooltip-wrapper">
+                  <button
+                    type="button"
+                    className="task-info-btn"
+                    aria-label="Task type information"
+                    tabIndex={-1}
+                  >
+                    <Icon name="info" size={15} />
+                  </button>
+                  <div className="task-info-tooltip-content" role="tooltip">
+                    <div className="tooltip-item">
+                      <strong>Official:</strong> Logged and evaluated in performance reviews.
+                    </div>
+                    <div className="tooltip-item">
+                      <strong>Personal:</strong> Self-tracked checklist; excluded from performance reviews.
+                    </div>
+                  </div>
+                </div>
+              </div>
+
+              <Button
+                size="md"
+                variant="dark"
+                type="submit"
+                form={formId}
+                disabled={busy || !canSubmit}
+              >
+                {busy
+                  ? attachedFiles.length > 0
+                    ? 'Creating task & uploading files…'
+                    : 'Creating task…'
+                  : 'Create task'}
+              </Button>
+            </div>
+          </>
+        }
+      >
+        <form id={formId} onSubmit={submit} aria-busy={busy}>
+          {reworkFrom && (() => {
+            const parentProject = projects.find(({ project }) => project.id === reworkFrom.projectId);
+            const parentAssignee = parentProject?.members.find((m) => m.id === reworkFrom.assigneeId);
+            return (
+              <section
+                aria-label="Parent task details"
                 style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 14,
-                  flexWrap: 'wrap',
-                  fontSize: 12,
-                  color: 'var(--muted)',
+                  marginBottom: 14,
+                  padding: '12px 14px',
+                  borderRadius: 12,
+                  border: '1px solid var(--border)',
+                  background: 'var(--clay-surface)',
                 }}
               >
-                <span>
-                  Project:{' '}
-                  <strong className="text-ink">
-                    {parentProject?.project.name ?? reworkFrom.projectId}
-                  </strong>
-                </span>
-                <span>
-                  Assignee:{' '}
-                  <strong className="text-ink">{parentAssignee?.name ?? 'Unassigned'}</strong>
-                </span>
-                <span>
-                  Purpose: <strong className="text-ink">{reworkFrom.purpose ?? 'No purpose'}</strong>
-                </span>
-              </div>
-              {reworkFrom.resources && reworkFrom.resources.length > 0 && (
                 <div
                   style={{
                     display: 'flex',
                     alignItems: 'center',
-                    gap: 6,
+                    justifyContent: 'space-between',
+                    gap: 8,
+                    marginBottom: 6,
                     flexWrap: 'wrap',
-                    marginTop: 8,
-                    paddingTop: 8,
-                    borderTop: '1px solid var(--border)',
                   }}
                 >
-                  <span className="text-[11px] font-semibold text-muted">Attachments:</span>
-                  {reworkFrom.resources.map((res, idx) => {
-                    const parsed = formatResourceLabel(res);
-                    let label = parsed.label;
-                    if (!parsed.isFile) {
-                      try {
-                        const u = new URL(res);
-                        label =
-                          u.hostname +
-                          (u.pathname !== '/' && u.pathname.length < 24 ? u.pathname : '');
-                      } catch {
-                        label = res.length > 28 ? `${res.slice(0, 25)}...` : res;
-                      }
-                    }
-                    return (
-                      <a
-                        key={idx}
-                        href={res}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        title={res}
-                        className="inline-flex items-center gap-1 font-mono text-[10.5px] text-primary hover:underline bg-clay-card px-2 py-0.5 rounded border border-border"
-                      >
-                        <Icon
-                          name={parsed.isFile ? 'paperclip' : 'externalLink'}
-                          size={10}
-                          className="shrink-0"
-                        />
-                        <span>{label}</span>
-                      </a>
-                    );
-                  })}
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                    <span className="font-mono text-[11px] font-bold text-muted">
+                      Parent #{reworkFrom.id}
+                    </span>
+                    <Tag tone={TASK_STATUS_TONE[reworkFrom.status]}>
+                      {TASK_STATUS_LABEL[reworkFrom.status]}
+                    </Tag>
+                    {reworkFrom.sprint && <Tag tone="ghost">{reworkFrom.sprint}</Tag>}
+                  </div>
+                  {reworkFrom.dueDate && (
+                    <span className="text-[11.5px] font-mono text-muted">
+                      Due: {formatLong(reworkFrom.dueDate)}
+                    </span>
+                  )}
                 </div>
-              )}
-            </section>
-          );
-        })()}
-        <fieldset disabled={busy} className="task-creation-fields">
-          <div className="task-creation-section">
-            <label>
-              <span className="field-label">
-                Task title<span aria-hidden="true">*</span>
-              </span>
-              <input
-                type="text"
-                value={title}
-                maxLength={100}
-                placeholder={
-                  'e.g. Compile SAD'
-                }
-                required
-                onChange={(event) => setTitle(event.target.value)}
-              />
-            </label>
-            <label>
-              <span className="field-label">
-                Description{isReworkMode && <span aria-hidden="true">*</span>}
-              </span>
-              <textarea
-                value={description}
-                required={isReworkMode}
-                placeholder={
-                  isReworkMode
-                    ? 'Explain why this task needs to be reworked...'
-                    : 'e.g. Determine the architecture patterns, draw logical view, C1, C2 diagrams, ...'
-                }
-                rows={3}
-                onChange={(event) => setDescription(event.target.value)}
-              />
-            </label>
-          </div>
-
-          <div className="task-creation-section task-creation-grid">
-            <div>
-              <span id={`${formId}-project-label`} className="field-label">
-                Target Project<span aria-hidden="true">*</span>
-              </span>
-              <Select
-                id={`${formId}-project`}
-                ariaLabelledBy={`${formId}-project-label`}
-                value={target ? String(target.project.id) : ''}
-                disabled={isReworkMode || !isAll || projects.length === 0}
-                onValueChange={(value) => changeProject(Number(value))}
-                options={projects.map(({ project }) => ({
-                  value: String(project.id),
-                  label: project.name,
-                }))}
-              />
-            </div>
-            <div>
-              {personal ? (
-                <label>
-                  <span className="field-label">Assignee</span>
-                  <input
-                    id={`${formId}-assignee`}
-                    type="text"
-                    readOnly
-                    value={`${member.fullName || member.name} (You)`}
-                  />
-                </label>
-              ) : (
-                <>
-                  <span id={`${formId}-assignee-label`} className="field-label">
-                    Assignee<span aria-hidden="true">*</span>
+                <div className="text-[13.5px] font-bold text-ink" style={{ marginBottom: 4 }}>
+                  {reworkFrom.title}
+                </div>
+                {reworkFrom.description && (
+                  <p
+                    className="m-0 text-[12px] text-ink-secondary"
+                    style={{ lineHeight: 1.45, marginBottom: 8 }}
+                  >
+                    {reworkFrom.description}
+                  </p>
+                )}
+                <div
+                  style={{
+                    display: 'flex',
+                    alignItems: 'center',
+                    gap: 14,
+                    flexWrap: 'wrap',
+                    fontSize: 12,
+                    color: 'var(--muted)',
+                  }}
+                >
+                  <span>
+                    Project:{' '}
+                    <strong className="text-ink">
+                      {parentProject?.project.name ?? reworkFrom.projectId}
+                    </strong>
                   </span>
-                  <Select
-                    id={`${formId}-assignee`}
-                    ariaLabelledBy={`${formId}-assignee-label`}
-                    value={assigneeId ? String(assigneeId) : ''}
-                    placeholder="Choose a project member"
-                    required
-                    disabled={isReworkMode}
-                    onValueChange={(value) => {
-                      if (!isReworkMode) setAssigneeId(Number(value));
+                  <span>
+                    Assignee:{' '}
+                    <strong className="text-ink">{parentAssignee?.name ?? 'Unassigned'}</strong>
+                  </span>
+                  <span>
+                    Purpose: <strong className="text-ink">{reworkFrom.purpose ?? 'No purpose'}</strong>
+                  </span>
+                </div>
+                {reworkFrom.resources && reworkFrom.resources.length > 0 && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      gap: 6,
+                      flexWrap: 'wrap',
+                      marginTop: 8,
+                      paddingTop: 8,
+                      borderTop: '1px solid var(--border)',
                     }}
-                    options={(target?.members ?? []).map((person) => ({
-                      value: String(person.id),
-                      label: person.fullName || person.name,
-                    }))}
-                  />
-                </>
-              )}
+                  >
+                    <span className="text-[11px] font-semibold text-muted">Attachments:</span>
+                    {reworkFrom.resources.map((res, idx) => {
+                      const parsed = formatResourceLabel(res);
+                      let label = parsed.label;
+                      if (!parsed.isFile) {
+                        try {
+                          const u = new URL(res);
+                          label =
+                            u.hostname +
+                            (u.pathname !== '/' && u.pathname.length < 24 ? u.pathname : '');
+                        } catch {
+                          label = res.length > 28 ? `${res.slice(0, 25)}...` : res;
+                        }
+                      }
+                      return (
+                        <a
+                          key={idx}
+                          href={res}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          title={res}
+                          className="inline-flex items-center gap-1 font-mono text-[10.5px] text-primary hover:underline bg-clay-card px-2 py-0.5 rounded border border-border"
+                        >
+                          <Icon
+                            name={parsed.isFile ? 'paperclip' : 'externalLink'}
+                            size={10}
+                            className="shrink-0"
+                          />
+                          <span>{label}</span>
+                        </a>
+                      );
+                    })}
+                  </div>
+                )}
+              </section>
+            );
+          })()}
+          <fieldset disabled={busy} className="task-creation-fields">
+            <div className="task-creation-section">
+              <label>
+                <span className="field-label">
+                  Task title<span aria-hidden="true">*</span>
+                </span>
+                <input
+                  type="text"
+                  value={title}
+                  maxLength={100}
+                  placeholder={
+                    'e.g. Compile SAD'
+                  }
+                  required
+                  onChange={(event) => setTitle(event.target.value)}
+                />
+              </label>
+              <label>
+                <span className="field-label">
+                  Description{isReworkMode && <span aria-hidden="true">*</span>}
+                </span>
+                <textarea
+                  value={description}
+                  required={isReworkMode}
+                  placeholder={
+                    isReworkMode
+                      ? 'Explain why this task needs to be reworked...'
+                      : 'e.g. Determine the architecture patterns, draw logical view, C1, C2 diagrams, ...'
+                  }
+                  rows={3}
+                  onChange={(event) => setDescription(event.target.value)}
+                />
+              </label>
             </div>
-            <div>
-              <span id={`${formId}-purpose-label`} className="field-label">
-                Purpose
-              </span>
-              <Select
-                id={`${formId}-purpose`}
-                ariaLabelledBy={`${formId}-purpose-label`}
-                value={String(purposeId)}
-                onValueChange={(value) => setPurposeId(Number(value))}
-                options={[
-                  { value: '0', label: 'No purpose' },
-                  ...(target?.purposes ?? []).map((purpose) => ({
-                    value: String(purpose.id),
-                    label: purpose.description,
-                  })),
-                ]}
-                footerAction={
-                  isTargetManager
-                    ? {
+
+            <div className="task-creation-section task-creation-grid">
+              <div>
+                <span id={`${formId}-project-label`} className="field-label">
+                  Target Project<span aria-hidden="true">*</span>
+                </span>
+                <Select
+                  id={`${formId}-project`}
+                  ariaLabelledBy={`${formId}-project-label`}
+                  value={target ? String(target.project.id) : ''}
+                  disabled={isReworkMode || !isAll || projects.length === 0}
+                  onValueChange={(value) => changeProject(Number(value))}
+                  options={projects.map(({ project }) => ({
+                    value: String(project.id),
+                    label: project.name,
+                  }))}
+                />
+              </div>
+              <div>
+                {personal ? (
+                  <label>
+                    <span className="field-label">Assignee</span>
+                    <input
+                      id={`${formId}-assignee`}
+                      type="text"
+                      readOnly
+                      value={`${member.fullName || member.name} (You)`}
+                    />
+                  </label>
+                ) : (
+                  <>
+                    <span id={`${formId}-assignee-label`} className="field-label">
+                      Assignee<span aria-hidden="true">*</span>
+                    </span>
+                    <Select
+                      id={`${formId}-assignee`}
+                      ariaLabelledBy={`${formId}-assignee-label`}
+                      value={assigneeId ? String(assigneeId) : ''}
+                      placeholder="Choose a project member"
+                      required
+                      disabled={isReworkMode}
+                      onValueChange={(value) => {
+                        if (!isReworkMode) setAssigneeId(Number(value));
+                      }}
+                      options={(target?.members ?? []).map((person) => ({
+                        value: String(person.id),
+                        label: person.fullName || person.name,
+                      }))}
+                    />
+                  </>
+                )}
+              </div>
+              <div>
+                <span id={`${formId}-purpose-label`} className="field-label">
+                  Purpose
+                </span>
+                <Select
+                  id={`${formId}-purpose`}
+                  ariaLabelledBy={`${formId}-purpose-label`}
+                  value={String(purposeId)}
+                  onValueChange={(value) => setPurposeId(Number(value))}
+                  options={[
+                    { value: '0', label: 'No purpose' },
+                    ...(target?.purposes ?? []).map((purpose) => ({
+                      value: String(purpose.id),
+                      label: purpose.description,
+                    })),
+                  ]}
+                  footerAction={
+                    isTargetManager
+                      ? {
                         label: 'New purpose',
                         onSelect: () => setSetupModal('purpose'),
                       }
-                    : undefined
-                }
-              />
+                      : undefined
+                  }
+                />
+              </div>
+              <label>
+                <span className="field-label">
+                  Deadline<span aria-hidden="true">*</span>
+                </span>
+                <input
+                  type="date"
+                  required={!personal}
+                  min={today()}
+                  value={dueDate}
+                  onChange={(event) => setDueDate(event.target.value)}
+                  aria-invalid={isDateInvalid ? true : undefined}
+                  aria-describedby={isDateInvalid ? `${formId}-date-error` : undefined}
+                />
+                {isDateInvalid && (
+                  <p id={`${formId}-date-error`} className="form-error" role="alert" style={{ marginTop: 4, fontSize: '11.5px' }}>
+                    Due date has to be larger than assigned date.
+                  </p>
+                )}
+              </label>
             </div>
-            <label>
-              <span className="field-label">
-                Deadline<span aria-hidden="true">*</span>
-              </span>
-              <input
-                type="date"
-                required={!personal}
-                min={today()}
-                value={dueDate}
-                onChange={(event) => setDueDate(event.target.value)}
-                aria-invalid={isDateInvalid ? true : undefined}
-                aria-describedby={isDateInvalid ? `${formId}-date-error` : undefined}
-              />
-              {isDateInvalid && (
-                <p id={`${formId}-date-error`} className="form-error" role="alert" style={{ marginTop: 4, fontSize: '11.5px' }}>
-                  Due date has to be larger than assigned date.
-                </p>
-              )}
-            </label>
-          </div>
 
-          <div className="task-creation-section task-creation-grid">
-            <div>
-              <span id={`${formId}-sprint-label`} className="field-label">
-                Sprint
-              </span>
-              <Select
-                id={`${formId}-sprint`}
-                ariaLabelledBy={`${formId}-sprint-label`}
-                value={String(sprintId)}
-                onValueChange={(value) => setSprintId(Number(value))}
-                options={[
-                  { value: '0', label: 'Unsprinted' },
-                  ...(target?.sprints ?? []).map((sprint) => ({
-                    value: String(sprint.id),
-                    label: sprint.name,
-                  })),
-                ]}
-                footerAction={
-                  isTargetManager
-                    ? {
+            <div className="task-creation-section task-creation-grid">
+              <div>
+                <span id={`${formId}-sprint-label`} className="field-label">
+                  Sprint
+                </span>
+                <Select
+                  id={`${formId}-sprint`}
+                  ariaLabelledBy={`${formId}-sprint-label`}
+                  value={String(sprintId)}
+                  onValueChange={(value) => setSprintId(Number(value))}
+                  options={[
+                    { value: '0', label: 'Unsprinted' },
+                    ...(target?.sprints ?? []).map((sprint) => ({
+                      value: String(sprint.id),
+                      label: sprint.name,
+                    })),
+                  ]}
+                  footerAction={
+                    isTargetManager
+                      ? {
                         label: 'New sprint',
                         onSelect: () => setSetupModal('sprint'),
                       }
-                    : undefined
-                }
-              />
-            </div>
-            <div>
-              <span id={`${formId}-parent-label`} className="field-label">
-                Parent Task (if any)
-              </span>
-              <Select
-                id={`${formId}-parent`}
-                ariaLabelledBy={`${formId}-parent-label`}
-                value={String(parentId)}
-                disabled={isReworkMode}
-                onValueChange={(value) => {
-                  if (!isReworkMode) setParentId(Number(value));
-                }}
-                options={[
-                  { value: '0', label: 'None' },
-                  ...tasks
-                    .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
-                    .map((task) => ({
-                      value: String(task.id),
-                      label: task.title,
-                    })),
-                ]}
-              />
-            </div>
-          </div>
-
-          <div className="task-creation-section">
-            <div className="task-resource-header">
-              <label className="field-label" htmlFor={`${formId}-link`}>
-                Relevant resources and documents
-              </label>
-              <div className="task-resource-actions" role="toolbar" aria-label="Add resources">
-                <button
-                  type="button"
-                  className={`task-resource-icon-btn ${resourceType === 'link' ? 'active' : ''}`}
-                  onClick={() => {
-                    if (link.trim()) {
-                      addLink();
-                    } else {
-                      setResourceType('link');
-                      setInvalidLink('');
-                      setTimeout(() => linkInputRef.current?.focus(), 50);
-                    }
+                      : undefined
+                  }
+                />
+              </div>
+              <div>
+                <span id={`${formId}-parent-label`} className="field-label">
+                  Parent Task (if any)
+                </span>
+                <Select
+                  id={`${formId}-parent`}
+                  ariaLabelledBy={`${formId}-parent-label`}
+                  value={String(parentId)}
+                  disabled={isReworkMode}
+                  onValueChange={(value) => {
+                    if (!isReworkMode) setParentId(Number(value));
                   }}
-                  title="Add link"
-                  aria-label="Add link"
-                >
-                  <Icon name="link" size={15} />
-                </button>
-                <button
-                  type="button"
-                  className={`task-resource-icon-btn ${resourceType === 'file' ? 'active' : ''}`}
-                  onClick={() => {
-                    setResourceType('file');
-                    setInvalidLink('');
-                    fileInputRef.current?.click();
-                  }}
-                  title="Attach file"
-                  aria-label="Attach file"
-                >
-                  <Icon name="paperclip" size={15} />
-                </button>
+                  options={[
+                    { value: '0', label: 'None' },
+                    ...tasks
+                      .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
+                      .map((task) => ({
+                        value: String(task.id),
+                        label: task.title,
+                      })),
+                  ]}
+                />
               </div>
             </div>
 
-            {resourceType === 'link' ? (
-              <div className="task-resource-link-input-wrapper">
-                <div className="task-creation-link">
-                  <div className="task-resource-input-box">
-                    <Icon name="link" size={14} className="task-resource-leading-icon" />
-                    <input
-                      ref={linkInputRef}
-                      id={`${formId}-link`}
-                      type="text"
-                      value={link}
-                      placeholder="Paste URL (e.g. https://...) and press Enter"
-                      aria-invalid={Boolean(invalidLink)}
-                      aria-describedby={invalidLink ? `${formId}-link-error` : undefined}
-                      onChange={(event) => {
-                        setLink(event.target.value);
-                        setInvalidLink('');
-                      }}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') {
-                          event.preventDefault();
-                          addLink();
-                        }
-                      }}
-                    />
-                  </div>
+            <div className="task-creation-section">
+              <div className="task-resource-header">
+                <label className="field-label" htmlFor={`${formId}-link`}>
+                  Relevant resources and documents
+                </label>
+                <div className="task-resource-actions" role="toolbar" aria-label="Add resources">
                   <button
                     type="button"
-                    className="task-resource-add-icon-btn"
-                    onClick={addLink}
-                    title="Add URL"
+                    className={`task-resource-icon-btn ${resourceType === 'link' ? 'active' : ''}`}
+                    onClick={() => {
+                      if (link.trim()) {
+                        addLink();
+                      } else {
+                        setResourceType('link');
+                        setInvalidLink('');
+                        setTimeout(() => linkInputRef.current?.focus(), 50);
+                      }
+                    }}
+                    title="Add link"
                     aria-label="Add link"
                   >
-                    <Icon name="plus" size={15} />
+                    <Icon name="link" size={15} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`task-resource-icon-btn ${resourceType === 'file' ? 'active' : ''}`}
+                    onClick={() => {
+                      setResourceType('file');
+                      setInvalidLink('');
+                      fileInputRef.current?.click();
+                    }}
+                    title="Attach file"
+                    aria-label="Attach file"
+                  >
+                    <Icon name="paperclip" size={15} />
                   </button>
                 </div>
               </div>
-            ) : (
-              <div
-                className="task-file-dropzone-placeholder"
-                onClick={() => fileInputRef.current?.click()}
-                role="button"
-                tabIndex={0}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter' || e.key === ' ') {
-                    e.preventDefault();
-                    fileInputRef.current?.click();
-                  }
-                }}
-                title="Click to browse files (Storage: Backblaze B2)"
-              >
-                <input
-                  ref={fileInputRef}
-                  type="file"
-                  multiple
-                  style={{ display: 'none' }}
-                  onChange={handleFileSelect}
-                />
-                <div className="task-file-dropzone-inner">
-                  <div className="task-file-dropzone-icon">
-                    <Icon name="fileUp" size={18} />
-                  </div>
-                  <div className="task-file-dropzone-text">
-                    <span className="task-file-primary-text">
-                      <strong>Click to upload files</strong> or drag and drop
-                    </span>
-                    <span className="task-file-sub-text">
-                      Files will be stored on Backblaze B2 (Placeholder ready to connect)
-                    </span>
+
+              {resourceType === 'link' ? (
+                <div className="task-resource-link-input-wrapper">
+                  <div className="task-creation-link">
+                    <div className="task-resource-input-box">
+                      <Icon name="link" size={14} className="task-resource-leading-icon" />
+                      <input
+                        ref={linkInputRef}
+                        id={`${formId}-link`}
+                        type="text"
+                        value={link}
+                        placeholder="Paste URL (e.g. https://...) and press Enter"
+                        aria-invalid={Boolean(invalidLink)}
+                        aria-describedby={invalidLink ? `${formId}-link-error` : undefined}
+                        onChange={(event) => {
+                          setLink(event.target.value);
+                          setInvalidLink('');
+                        }}
+                        onKeyDown={(event) => {
+                          if (event.key === 'Enter') {
+                            event.preventDefault();
+                            addLink();
+                          }
+                        }}
+                      />
+                    </div>
+                    <button
+                      type="button"
+                      className="task-resource-add-icon-btn"
+                      onClick={addLink}
+                      title="Add URL"
+                      aria-label="Add link"
+                    >
+                      <Icon name="plus" size={15} />
+                    </button>
                   </div>
                 </div>
-              </div>
-            )}
-
-            {invalidLink && (
-              <p id={`${formId}-link-error`} className="form-error" role="alert">
-                {invalidLink}
-              </p>
-            )}
-
-            {/* List of attached resources (both links and files) */}
-            {(resources.length > 0 || attachedFiles.length > 0) && (
-              <div className="flex flex-col gap-1.5 w-full mt-1">
-                {resources.map((resource) => (
-                  <div key={resource} className="task-resource-item">
-                    <div className="task-resource-item-info">
-                      <Icon name="link" size={13} className="shrink-0 text-primary" />
-                      <span className="task-resource-name">{resource}</span>
-                      <span className="task-resource-badge link-badge">Link</span>
+              ) : (
+                <div
+                  className="task-file-dropzone-placeholder"
+                  onClick={() => fileInputRef.current?.click()}
+                  role="button"
+                  tabIndex={0}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') {
+                      e.preventDefault();
+                      fileInputRef.current?.click();
+                    }
+                  }}
+                  title="Click to browse files (Storage: Backblaze B2)"
+                >
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    multiple
+                    style={{ display: 'none' }}
+                    onChange={handleFileSelect}
+                  />
+                  <div className="task-file-dropzone-inner">
+                    <div className="task-file-dropzone-icon">
+                      <Icon name="fileUp" size={18} />
                     </div>
-                    <button
-                      type="button"
-                      className="task-resource-remove-btn"
-                      aria-label={`Remove ${resource}`}
-                      onClick={() =>
-                        setResources((previous) => previous.filter((item) => item !== resource))
-                      }
-                      title="Remove link"
-                    >
-                      <Icon name="close" size={13} />
-                    </button>
-                  </div>
-                ))}
-
-                {attachedFiles.map((item) => (
-                  <div key={item.id} className="task-resource-item">
-                    <div className="task-resource-item-info">
-                      <Icon name="paperclip" size={13} className="shrink-0 text-amber-600" />
-                      <span className="task-resource-name">{item.name}</span>
-                      <span className="task-resource-meta">{item.size}</span>
-                      <span className="task-resource-badge b2-badge">Backblaze File</span>
+                    <div className="task-file-dropzone-text">
+                      <span className="task-file-primary-text">
+                        <strong>Click to upload files</strong> or drag and drop
+                      </span>
+                      <span className="task-file-sub-text">
+                        Files will be stored on Backblaze B2 (Placeholder ready to connect)
+                      </span>
                     </div>
-                    <button
-                      type="button"
-                      className="task-resource-remove-btn"
-                      aria-label={`Remove ${item.name}`}
-                      onClick={() =>
-                        setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
-                      }
-                      title="Remove file"
-                    >
-                      <Icon name="close" size={13} />
-                    </button>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </fieldset>
-        {error && (
-          <p ref={errorRef} className="form-error task-creation-error" role="alert">
-            {error}
-          </p>
-        )}
-      </form>
-    </Modal>
+                </div>
+              )}
+
+              {invalidLink && (
+                <p id={`${formId}-link-error`} className="form-error" role="alert">
+                  {invalidLink}
+                </p>
+              )}
+
+              {/* List of attached resources (both links and files) */}
+              {(resources.length > 0 || attachedFiles.length > 0) && (
+                <div className="flex flex-col gap-1.5 w-full mt-1">
+                  {resources.map((resource) => (
+                    <div key={resource} className="task-resource-item">
+                      <div className="task-resource-item-info">
+                        <Icon name="link" size={13} className="shrink-0 text-primary" />
+                        <span className="task-resource-name">{resource}</span>
+                        <span className="task-resource-badge link-badge">Link</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="task-resource-remove-btn"
+                        aria-label={`Remove ${resource}`}
+                        onClick={() =>
+                          setResources((previous) => previous.filter((item) => item !== resource))
+                        }
+                        title="Remove link"
+                      >
+                        <Icon name="close" size={13} />
+                      </button>
+                    </div>
+                  ))}
+
+                  {attachedFiles.map((item) => (
+                    <div key={item.id} className="task-resource-item">
+                      <div className="task-resource-item-info">
+                        <Icon name="paperclip" size={13} className="shrink-0 text-amber-600" />
+                        <span className="task-resource-name">{item.name}</span>
+                        <span className="task-resource-meta">{item.size}</span>
+                        <span className="task-resource-badge b2-badge">Backblaze File</span>
+                      </div>
+                      <button
+                        type="button"
+                        className="task-resource-remove-btn"
+                        aria-label={`Remove ${item.name}`}
+                        onClick={() =>
+                          setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
+                        }
+                        title="Remove file"
+                      >
+                        <Icon name="close" size={13} />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </div>
+          </fieldset>
+          {error && (
+            <p ref={errorRef} className="form-error task-creation-error" role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      </Modal>
 
       {setupModal === 'purpose' && target && isTargetManager && (
         <NewPurposeModal

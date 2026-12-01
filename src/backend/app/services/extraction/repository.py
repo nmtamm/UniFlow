@@ -88,59 +88,59 @@ class ExtractionRepository:
 
         return True
 
-    def get_project_tasks(
-        self, conn, project_id: int, status: Optional[str] = None
-    ) -> List[Dict[str, Any]]:
-        """Query project tasks with resources and assignee details."""
-        cursor = conn.cursor()
-        query = """
-            SELECT t.[id], t.[description], t.[assigned_time], t.[due_date], 
-                   t.[complete_time], t.[status], t.[personal], t.[parent_task_id], 
-                   t.[user_id], u.[user_name], u.[fullname]
-            FROM [Task] t
-            LEFT JOIN [User] u ON t.[user_id] = u.[id]
-            WHERE t.[project_id] = ?
-        """
-        params = [project_id]
-        if status:
-            query += " AND t.[status] = ?"
-            params.append(status)
+    # def get_project_tasks(
+    #     self, conn, project_id: int, status: Optional[str] = None
+    # ) -> List[Dict[str, Any]]:
+    #     """Query project tasks with resources and assignee details."""
+    #     cursor = conn.cursor()
+    #     query = """
+    #         SELECT t.[id], t.[description], t.[assigned_time], t.[due_date], 
+    #                t.[complete_time], t.[status], t.[personal], t.[parent_task_id], 
+    #                t.[user_id], u.[user_name], u.[fullname]
+    #         FROM [Task] t
+    #         LEFT JOIN [User] u ON t.[user_id] = u.[id]
+    #         WHERE t.[project_id] = ?
+    #     """
+    #     params = [project_id]
+    #     if status:
+    #         query += " AND t.[status] = ?"
+    #         params.append(status)
 
-        query += " ORDER BY t.[id] DESC"
-        cursor.execute(query, params)
+    #     query += " ORDER BY t.[id] DESC"
+    #     cursor.execute(query, params)
 
-        tasks = []
-        for r in cursor.fetchall():
-            tid = r[0]
-            full_desc = r[1] or ""
-            parts = full_desc.split("\n\n", 1)
-            title = parts[0]
-            desc = parts[1] if len(parts) > 1 else ""
+    #     tasks = []
+    #     for r in cursor.fetchall():
+    #         tid = r[0]
+    #         full_desc = r[1] or ""
+    #         parts = full_desc.split("\n\n", 1)
+    #         title = parts[0]
+    #         desc = parts[1] if len(parts) > 1 else ""
 
-            cursor.execute("SELECT [link] FROM [Resource] WHERE [task_id] = ?", tid)
-            resources = [res[0] for res in cursor.fetchall()]
+    #         cursor.execute("SELECT [link] FROM [Resource] WHERE [task_id] = ?", tid)
+    #         resources = [res[0] for res in cursor.fetchall()]
 
-            tasks.append(
-                {
-                    "id": f"TASK-{tid}",
-                    "task_id": tid,
-                    "project_id": project_id,
-                    "title": title,
-                    "description": desc,
-                    "user_id": r[8],
-                    "user_name": r[9],
-                    "fullname": r[10],
-                    "status": r[5],
-                    "due_date": r[3].strftime("%Y-%m-%d") if r[3] else None,
-                    "assigned_time": r[2].isoformat() if r[2] else None,
-                    "complete_time": r[4].isoformat() if r[4] else None,
-                    "is_personal": bool(r[6]),
-                    "parent_task_id": r[7],
-                    "resources": resources,
-                }
-            )
+    #         tasks.append(
+    #             {
+    #                 "id": f"TASK-{tid}",
+    #                 "task_id": tid,
+    #                 "project_id": project_id,
+    #                 "title": title,
+    #                 "description": desc,
+    #                 "user_id": r[8],
+    #                 "user_name": r[9],
+    #                 "fullname": r[10],
+    #                 "status": r[5],
+    #                 "due_date": r[3].strftime("%Y-%m-%d") if r[3] else None,
+    #                 "assigned_time": r[2].isoformat() if r[2] else None,
+    #                 "complete_time": r[4].isoformat() if r[4] else None,
+    #                 "is_personal": bool(r[6]),
+    #                 "parent_task_id": r[7],
+    #                 "resources": resources,
+    #             }
+    #         )
 
-        return tasks
+    #     return tasks
 
 
 _extraction_repo = ExtractionRepository()
@@ -191,7 +191,6 @@ def update_latest_extraction_time(server_id: str):
 
     if conn:
         try:
-            logger.info(f"Updating latest extraction time for server_id: {server_id}")
             # convert latest_extraction_time to datetime object
             latest_extraction_time = pd.Timestamp.now(tz="UTC")
             cursor = conn.cursor()
@@ -211,7 +210,6 @@ def save_extracted_task(task: ExtractedTask, project_id: int):
 
     if conn:
         try:
-            logger.info(f"Saving extracted task: {task}")
             purpose_id = None
             sprint_id = None
             cursor = conn.cursor()
@@ -292,8 +290,6 @@ def save_extracted_task(task: ExtractedTask, project_id: int):
 
             # Save the attachments for the task
             save_extracted_task_resource(task_id, task.attachments)
-
-            logger.info(f"Extracted tasks saved successfully.")
         except Exception as e:
             conn.rollback()
             logger.error(f"Error saving extracted tasks: {e}")
@@ -304,7 +300,6 @@ def save_extracted_task_resource(task_id: int, resource_url: list[str]):
 
     if conn:
         try:
-            logger.info(f"Saving extracted task resources for task_id: {task_id}")
             cursor = conn.cursor()
             for url in resource_url:
                 cursor.execute(
@@ -312,9 +307,6 @@ def save_extracted_task_resource(task_id: int, resource_url: list[str]):
                     (task_id, url),
                 )
             conn.commit()
-            logger.info(
-                f"Extracted task resources saved successfully for task_id: {task_id}"
-            )
         except Exception as e:
             conn.rollback()
             logger.error(
@@ -328,7 +320,6 @@ def get_extracted_tasks(project_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving extracted tasks for project_id: {project_id}")
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -372,7 +363,6 @@ def delete_extracted_task(task_id: int):
 
     if conn:
         try:
-            logger.info(f"Deleting extracted task with id: {task_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "DELETE FROM Temp_Extracted_Task WHERE id = ?",
@@ -384,8 +374,6 @@ def delete_extracted_task(task_id: int):
                 )
                 return False
             conn.commit()
-
-            logger.info(f"Extracted task with id {task_id} deleted successfully.")
             return True
         except Exception as e:
             conn.rollback()
@@ -399,7 +387,6 @@ def delete_extracted_task_resource(task_id: int):
 
     if conn:
         try:
-            logger.info(f"Deleting extracted task resources for task_id: {task_id}")
             cursor = conn.cursor()
             cursor.execute(
                 "DELETE FROM Temp_Extracted_Task_Resource WHERE extracted_task_id = ?",
@@ -411,9 +398,6 @@ def delete_extracted_task_resource(task_id: int):
                 )
                 return False
             conn.commit()
-            logger.info(
-                f"Extracted task resources for task_id {task_id} deleted successfully."
-            )
             return True
         except Exception as e:
             conn.rollback()
@@ -429,7 +413,6 @@ def get_extracted_task(task_id: int):
 
     if conn:
         try:
-            logger.info(f"Retrieving extracted task with id: {task_id}")
             cursor = conn.cursor()
             cursor.execute(
                 """
@@ -486,8 +469,6 @@ def get_extracted_task(task_id: int):
                 id=task_id,
                 status="",
             )
-
-            logger.info(f"Extracted task retrieved successfully: {task}")
             return task
         except Exception as e:
             logger.error(f"Error retrieving extracted task with id {task_id}: {e}")
@@ -499,8 +480,6 @@ def edit_extracted_task(task: ExtractedTaskResponse):
 
     if conn:
         try:
-            logger.info(f"Editing extracted task with id: {task.id}")
-
             # Turn assigned_time and due_date into datetime objects if they are strings
             if isinstance(task.due_date, str):
                 task.due_date = datetime.fromisoformat(task.due_date)
@@ -530,7 +509,6 @@ def edit_extracted_task(task: ExtractedTaskResponse):
                 return False
 
             conn.commit()
-            logger.info(f"Extracted task with id {task.id} edited successfully.")
             return True
         except Exception as e:
             conn.rollback()

@@ -129,9 +129,6 @@ def mark_all_notifications_read(user_id: int, project_id: int):
 
     if conn:
         try:
-            logger.info(
-                f"Marking all notifications as read for user_id: {user_id} and project_id: {project_id}"
-            )
             cursor = conn.cursor()
             updated = update_notification_user_records(
                 cursor, user_id, project_id, {"status": "read"}
@@ -142,9 +139,6 @@ def mark_all_notifications_read(user_id: int, project_id: int):
                 )
                 return False
             conn.commit()
-            logger.info(
-                f"All notifications marked as read for user_id {user_id} and project_id {project_id}."
-            )
             return True
         except Exception as e:
             conn.rollback()

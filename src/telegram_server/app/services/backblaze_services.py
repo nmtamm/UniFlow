@@ -31,7 +31,6 @@ def backblaze_upload(local_file_path: str):
 
         # Delete the local file after successful upload
         os.remove(local_file_path)
-        logger.info(f"Success: {local_file_path} uploaded to {bucket_name}/{r2_object_key} and local file deleted.")
 
         return r2_object_key
     except ClientError as e:
