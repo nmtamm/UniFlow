@@ -1,32 +1,48 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useState, type SubmitEvent } from 'react';
+import { NavButtonItem } from '@/components/layout';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
-import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { api, queryKeys } from '@/services/api';
 import type { ProjectId, SummaryProjectSettings, SummarySettings } from '@/types';
-import type { SummaryScreen } from './useSummaryScreen';
+import { useSummaryProjectSettings } from './useSummaryScreen';
 
-/** Top-bar button, managers only: opens the cooldown and auto-summary settings for the summarized project. */
-export function SummarySettingsButton({ screen }: { screen: SummaryScreen }) {
-  const { isManager } = useRole();
+/** Sidebar action for configuring summaries in the active project. */
+export function SummarySettingsButton({ projectId }: { projectId: ProjectId }) {
   const [open, setOpen] = useState(false);
-  if (!isManager || !screen.project) return null;
   return (
     <>
-      <Button size="sm" variant="ghost" icon="sliders" onClick={() => setOpen(true)}>
-        Summary settings
-      </Button>
-      {open && (
-        <SummarySettingsModal
-          projectId={screen.project.id}
-          initial={screen.projectSettings}
-          fallbackSettings={screen.settings}
-          onClose={() => setOpen(false)}
-        />
-      )}
+      <NavButtonItem label="Summary settings" icon="sliders" onClick={() => setOpen(true)} />
+      {open && <ProjectSummarySettings projectId={projectId} onClose={() => setOpen(false)} />}
     </>
+  );
+}
+
+function ProjectSummarySettings({
+  projectId,
+  onClose,
+}: {
+  projectId: ProjectId;
+  onClose: () => void;
+}) {
+  const { projectSettings, settings, isLoading } = useSummaryProjectSettings(projectId);
+
+  if (isLoading) {
+    return (
+      <Modal open onClose={onClose} icon="sliders" maxWidth={460} title="Summary settings">
+        <p role="status">Loading summary settings…</p>
+      </Modal>
+    );
+  }
+
+  return (
+    <SummarySettingsModal
+      projectId={projectId}
+      initial={projectSettings}
+      fallbackSettings={settings}
+      onClose={onClose}
+    />
   );
 }
 
@@ -112,11 +128,11 @@ function SummarySettingsModal({
         {/* Toggle Switch for Auto-summarization */}
         <div className="settings-switch-wrapper">
           <div className="settings-switch-info">
-            <h4>Tự động tóm tắt (Auto-summarize)</h4>
+            <h4>Auto-summarize</h4>
             <p>
               {autoSummaryEnabled
-                ? 'Đang bật: Hệ thống sẽ tự động tóm tắt định kỳ khi đủ điều kiện.'
-                : 'Đang tắt (Never): Chỉ tóm tắt khi người dùng bấm nút thủ công.'}
+                ? 'Summaries run automatically when the time and message requirements are met.'
+                : 'Summaries run only when you request them.'}
             </p>
           </div>
           <label className="settings-switch" aria-label="Toggle auto summary">
@@ -130,7 +146,7 @@ function SummarySettingsModal({
         </div>
 
         <div className="settings-field">
-          <label htmlFor="summary-cooldown">Thời gian tối thiểu giữa các lần tóm tắt</label>
+          <label htmlFor="summary-cooldown">Minimum time between summaries</label>
           <div className="settings-input">
             <input
               id="summary-cooldown"
@@ -143,7 +159,7 @@ function SummarySettingsModal({
               aria-describedby={cooldownError ? 'summary-cooldown-error' : undefined}
               onChange={(e) => setCooldown(e.target.value)}
             />
-            <span>phút</span>
+            <span>minutes</span>
           </div>
           {cooldownError && (
             <p id="summary-cooldown-error" className="is-error">
@@ -153,7 +169,7 @@ function SummarySettingsModal({
         </div>
 
         <div className="settings-field">
-          <label htmlFor="summary-min-messages">Số tin nhắn mới tối thiểu để tóm tắt</label>
+          <label htmlFor="summary-min-messages">Minimum new messages</label>
           <div className="settings-input">
             <input
               id="summary-min-messages"
@@ -166,7 +182,7 @@ function SummarySettingsModal({
               aria-describedby={minMessagesError ? 'summary-min-messages-error' : undefined}
               onChange={(e) => setMinMessages(e.target.value)}
             />
-            <span>tin nhắn</span>
+            <span>messages</span>
           </div>
           {minMessagesError && (
             <p id="summary-min-messages-error" className="is-error">
