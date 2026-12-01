@@ -320,6 +320,7 @@ def update_task_status_service(
         "to-do": "on-going",
         "on-going": "in-review",
         "in-review": "done",
+        "pending-accept": "to-do",  # For acceptance flow
     }
 
     task = get_task_by_id(task_id)

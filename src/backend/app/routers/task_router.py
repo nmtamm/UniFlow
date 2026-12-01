@@ -261,8 +261,6 @@ def edit_task_router(
     current_user_id: int = Depends(get_current_user_id),
 ):
     try:
-        logger.info(f"Editing task {task_id} for user {user_id} in project {project_id} with data: {request.task}")
-
         if user_id != current_user_id:
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -278,17 +276,6 @@ def edit_task_router(
             raise HTTPException(status_code=404, detail="Task not found.")
         if request.task.status is None:
             raise HTTPException(status_code=400, detail="Task status is required.")
-        if request.task.status != current_task.status:
-            update_task_status_service(
-                task_id=task_id,
-                request=TaskStatusUpdateRequest(
-                    expected_status=current_task.status,
-                    status=request.task.status,
-                    review=request.task.review,
-                ),
-                user_id=user_id,
-                project_id=project_id,
-            )
         elif request.task.review != current_task.review:
             raise HTTPException(
                 status_code=409,

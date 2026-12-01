@@ -68,7 +68,6 @@ def get_assignment_feedback():
                     requested_due_date=row[5].isoformat() if row[5] else None,
                     status=row[6],
                 )
-                logger.info(f"Retrieved assignment feedback: {feedback}")
                 feedbacks.append(feedback)
             return feedbacks
         except Exception as e:
