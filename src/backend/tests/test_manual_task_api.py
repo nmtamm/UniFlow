@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.routers.manual_task_router import get_manual_task_service, router
 from app.schemas.manual_tasks import ManualTaskCreate, ManualTaskResponse
-from app.services.tasks.repository import DatabaseManualTaskBackend, ManualTaskError
+from app.services.tasks.repository import ManualTaskError, ManualTaskRepository
 from app.services.tasks.service import ManualTaskService
 from app.utils.auth_token import get_current_user_id
 
@@ -21,10 +21,11 @@ OUTSIDER_ID = 9
 
 
 class ReworkCreationCursor:
-    def __init__(self):
+    def __init__(self, database_utc_now=None):
         self.statements = []
         self.parameters = []
         self.result = None
+        self.database_utc_now = database_utc_now or datetime.now(timezone.utc).replace(tzinfo=None)
 
     def execute(self, query, *params):
         statement = " ".join(query.split())
@@ -40,11 +41,10 @@ class ReworkCreationCursor:
             self.result = ("Manager",)
         elif "WHERE [parent_task_id] = ? AND [status] <> 'done'" in statement:
             self.result = None
+        elif "SELECT GETUTCDATE(), CAST(? AS DATETIME)" in statement:
+            self.result = (self.database_utc_now, self.parameters[-1][0])
         elif "INSERT INTO [Task]" in statement:
-            self.result = (
-                10,
-                datetime(2026, 11, 30, tzinfo=timezone.utc),
-            )
+            self.result = (10, self.database_utc_now)
         elif "UPDATE [Task] SET [status] = ?" in statement:
             self.result = (3,)
         else:
@@ -57,8 +57,8 @@ class ReworkCreationCursor:
 
 
 class ReworkCreationConnection:
-    def __init__(self):
-        self.cursor_instance = ReworkCreationCursor()
+    def __init__(self, database_utc_now=None):
+        self.cursor_instance = ReworkCreationCursor(database_utc_now)
         self.committed = False
 
     def cursor(self):
@@ -84,6 +84,11 @@ def task():
 
 
 class ManualTaskApiTests(unittest.TestCase):
+    def test_service_defaults_to_manual_task_repository(self):
+        service = ManualTaskService()
+
+        self.assertIsInstance(service.backend, ManualTaskRepository)
+
     def setUp(self):
         self.backend = Mock()
         self.backend.create.return_value = task()
@@ -593,19 +598,13 @@ class ManualTaskApiTests(unittest.TestCase):
                       (self.add, self.backend.add_resource), (self.remove, self.backend.remove_resource),
                       (self.delete_task, self.backend.delete_task))
         for operation, method in operations:
-            for code in (400, 401, 403, 404, 409, 503):
+            for code in (400, 401, 403, 404, 409, 422, 503):
                 with self.subTest(method=method, code=code):
                     method.side_effect = ManualTaskError(code, "Safe failure")
                     response = operation()
                     self.assertEqual(response.status_code, code)
                     self.assertEqual(response.json(), {"detail": "Safe failure"})
             method.side_effect = None
-
-    def test_all_routes_fail_closed_until_backend_is_connected(self):
-        self.app.dependency_overrides.clear()
-        for response in (self.create(), self.patch({"description": "New"}), self.add(),
-                         self.remove(), self.delete_task()):
-            self.assertEqual(response.status_code, 503)
 
     def test_invalid_creation_response_cannot_report_success(self):
         for changes in ({"id": 0}, {"project_id": 2}, {"user_id": 3}, {"status": "done"},
@@ -648,9 +647,43 @@ class ManualTaskApiTests(unittest.TestCase):
 
 
 class ManualTaskRepositoryReworkTests(unittest.TestCase):
+    def test_same_day_end_of_day_deadline_is_compared_and_stored_in_utc(self):
+        assigned_time = datetime(2030, 3, 10, 10, 0)
+        connection = ReworkCreationConnection(assigned_time)
+        backend = ManualTaskRepository(connection_factory=lambda: connection)
+        due_date = datetime(
+            2030, 3, 10, 23, 59, tzinfo=timezone(timedelta(hours=7))
+        )
+        request = ManualTaskCreate(
+            description="Address the manager's review.",
+            due_date=due_date,
+            user_id=ASSIGNEE_ID,
+            is_rework=True,
+            parent_task_id=3,
+        )
+
+        result = backend.create(1, request, actor_user_id=MANAGER_ID)
+
+        cursor = connection.cursor_instance
+        deadline_check = cursor.statements.index(
+            "SELECT GETUTCDATE(), CAST(? AS DATETIME)"
+        )
+        insert = next(
+            i for i, statement in enumerate(cursor.statements)
+            if "INSERT INTO [Task]" in statement
+        )
+        self.assertEqual(
+            cursor.statements[insert].count("?"),
+            len(cursor.parameters[insert]),
+        )
+        self.assertEqual(cursor.parameters[deadline_check], (datetime(2030, 3, 10, 16, 59),))
+        self.assertEqual(cursor.parameters[insert][2], assigned_time)
+        self.assertEqual(cursor.parameters[insert][3], datetime(2030, 3, 10, 16, 59))
+        self.assertEqual(result["status"], "to-do")
+
     def test_creating_rework_marks_parent_rework_requested_in_same_transaction(self):
         connection = ReworkCreationConnection()
-        backend = DatabaseManualTaskBackend(connection_factory=lambda: connection)
+        backend = ManualTaskRepository(connection_factory=lambda: connection)
         request = ManualTaskCreate(
             description="Address the manager's review.",
             due_date=datetime.now(timezone.utc) + timedelta(days=2),

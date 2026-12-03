@@ -5,7 +5,7 @@ Reminders are derived from project cadence and task/project state:
     member  : pending-accept / to-do / on-going (assigned to user_id)
     manager : in-review (in projects managed by user_id)
 
-Until a ReminderBackend is wired into the router, every route answers 503.
+ReminderService defaults to the SQL repository and can accept an alternate backend.
 """
 
 import logging
@@ -217,15 +217,11 @@ class ReminderService:
         clock=None,
         registry: Optional[ReminderSettingsRegistry] = None,
     ):
-        self.backend = backend
+        self.backend = backend if backend is not None else ReminderBackend()
         self.clock = clock or (lambda: datetime.now(timezone.utc))
         self.registry = registry if registry is not None else settings_registry
         self._settings: dict[int, ReminderSettings] = {}
 
-    def connected_backend(self) -> ReminderBackend:
-        if self.backend is None:
-            raise ReminderError(503, "Reminder service is not connected.")
-        return self.backend
 
     @staticmethod
     def validate_row(value) -> ReminderTaskRow:
@@ -241,7 +237,7 @@ class ReminderService:
     # ---------- cadence ----------
 
     def require_manager(self, user_id: int, project_id: int) -> None:
-        managed = self.connected_backend().managed_project_ids(user_id, project_id)
+        managed = self.backend.managed_project_ids(user_id, project_id)
         if not managed or project_id not in managed:
             raise ReminderError(403, "You do not manage this project.")
 
@@ -249,7 +245,7 @@ class ReminderService:
         cached = self._settings.get(project_id)
         if cached is not None:
             return cached
-        stored = self.connected_backend().project_reminder_settings(project_id)
+        stored = self.backend.project_reminder_settings(project_id)
         settings = self.read_settings(stored, project_id)
         self._settings[project_id] = settings
         return settings
@@ -277,7 +273,7 @@ class ReminderService:
         self, user_id: int, project_id: int, interval_minutes: int
     ) -> ReminderSettings:
         self.require_manager(user_id, project_id)
-        stored = self.connected_backend().save_project_reminder_settings(
+        stored = self.backend.save_project_reminder_settings(
             project_id, interval_minutes
         )
         self.registry.set(project_id, interval_minutes)
@@ -288,7 +284,7 @@ class ReminderService:
         return settings
 
     def mark_read(self, user_id: int, project_id: Optional[int] = None) -> None:
-        self.connected_backend().mark_project_reminders_read(user_id, project_id)
+        self.backend.mark_project_reminders_read(user_id, project_id)
 
     def next_reminder_at(
         self,
@@ -364,7 +360,7 @@ class ReminderService:
         project_id: Optional[int] = None,
         scope: str = "self",
     ) -> list[ReminderRead]:
-        backend = self.connected_backend()
+        backend = self.backend
         audience = audience_for(scope)
         now = as_utc(self.clock())
         backend.sweep_due_project_reminders(user_id, now, project_id)

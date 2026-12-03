@@ -1,25 +1,8 @@
 from typing import Optional, List
-from ..services.tasks.service import (
-    auto_extract_task,
-    accept_task_service,
-    update_task_status_service,
-    get_tasks as get_tasks_service,
-)
-from ..services.database_services import (
-    get_project_id,
-    get_extracted_tasks,
-    add_task,
-    get_extracted_task,
-    delete_extracted_task,
-    edit_extracted_task,
-    delete_extracted_task_resource,
-    get_task_by_id,
-    get_project_tasks,
-    update_task,
-    update_assignment_feedback,
-    get_assignment_feedback,
-    reply_to_assignment_feedback,
-)
+from ..services.tasks.service import ManualTaskService
+from ..services.extraction.service import ExtractionService
+from ..services.tasks.repository import ManualTaskRepository
+from ..services.feedback.service import FeedbackService
 from ..schemas.task import (
     ExtractedTaskResponse,
     TaskResponse,
@@ -44,18 +27,34 @@ import os
 load_dotenv()
 
 logger = logging.getLogger(__name__)
+task_repository = ManualTaskRepository()
+task_service = ManualTaskService(backend=task_repository)
 router = APIRouter(tags=["Task"])
+
+
+def get_feedback_service() -> FeedbackService:
+    return FeedbackService()
+
+
+def get_extraction_service() -> ExtractionService:
+    return ExtractionService()
 
 
 @router.post(
     "/{user_id}/projects/{project_id}/extracted-tasks",
     summary="Request auto-extraction of tasks from messages",
 )
-async def request_auto_extract_task_router(user_id: int, project_id: int):
+async def request_auto_extract_task_router(
+    user_id: int,
+    project_id: int,
+    extraction_service: ExtractionService = Depends(get_extraction_service),
+):
     # Run through each key in GEMINI_API_KEYS until a successful extraction occurs
     for index, api_key in enumerate(GEMINI_API_KEYS):
         try:
-            result = await auto_extract_task(genai.Client(api_key=api_key), project_id)
+            result = await extraction_service.auto_extract_task(
+                genai.Client(api_key=api_key), project_id
+            )
             if result is not None:
                 return {
                     "success": True,
@@ -79,9 +78,13 @@ async def request_auto_extract_task_router(user_id: int, project_id: int):
     "/{user_id}/projects/{project_id}/extracted-tasks",
     summary="Get extracted tasks for a project",
 )
-def get_auto_extract_task_router(user_id: int, project_id: int):
+def get_auto_extract_task_router(
+    user_id: int,
+    project_id: int,
+    extraction_service: ExtractionService = Depends(get_extraction_service),
+):
     try:
-        result = get_extracted_tasks(project_id)
+        result = extraction_service.get_extracted_tasks(project_id)
         if result is None:
             raise HTTPException(status_code=404, detail="Server not found.")
         return result
@@ -94,25 +97,32 @@ def get_auto_extract_task_router(user_id: int, project_id: int):
     "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}/promote",
     summary="Promote an extracted task to a to-do task",
 )
-def promote_extracted_task_router(user_id: int, project_id: int, task_id: int):
+def promote_extracted_task_router(
+    user_id: int,
+    project_id: int,
+    task_id: int,
+    extraction_service: ExtractionService = Depends(get_extraction_service),
+):
     try:
-        extracted_task = get_extracted_task(task_id)
+        extracted_task = extraction_service.get_extracted_task(task_id)
 
         if extracted_task is None:
             raise HTTPException(status_code=404, detail="Extracted task not found.")
 
-        task_add_success = add_task(extracted_task)
+        task_add_success = task_repository.add_task(extracted_task)
         if not task_add_success:
             raise HTTPException(
                 status_code=500, detail="Failed to promote extracted task."
             )
-        extracted_task_resource_delete_success = delete_extracted_task_resource(task_id)
+        extracted_task_resource_delete_success = (
+            extraction_service.delete_extracted_task_resource(task_id)
+        )
         if not extracted_task_resource_delete_success:
             logger.info(
                 "No resource found for the extracted task, proceeding to delete the task itself."
             )
 
-        extracted_task_delete_success = delete_extracted_task(task_id)
+        extracted_task_delete_success = extraction_service.delete_extracted_task(task_id)
         if not extracted_task_delete_success:
             raise HTTPException(
                 status_code=500,
@@ -134,10 +144,14 @@ def promote_extracted_task_router(user_id: int, project_id: int, task_id: int):
     summary="Edit an extracted task",
 )
 def edit_extracted_task_router(
-    user_id: int, project_id: int, task_id: int, task: ExtractedTaskResponse
+    user_id: int,
+    project_id: int,
+    task_id: int,
+    task: ExtractedTaskResponse,
+    extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
     try:
-        success = edit_extracted_task(task)
+        success = extraction_service.edit_extracted_task(task)
         if not success:
             raise HTTPException(
                 status_code=500, detail="Failed to edit extracted task."
@@ -155,15 +169,20 @@ def edit_extracted_task_router(
     "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}",
     summary="Discard an extracted task",
 )
-def discard_extracted_task_router(user_id: int, project_id: int, task_id: int):
+def discard_extracted_task_router(
+    user_id: int,
+    project_id: int,
+    task_id: int,
+    extraction_service: ExtractionService = Depends(get_extraction_service),
+):
     try:
-        resource_delete_success = delete_extracted_task_resource(task_id)
+        resource_delete_success = extraction_service.delete_extracted_task_resource(task_id)
         if not resource_delete_success:
             logger.info(
                 "No resource found for the extracted task, proceeding to delete the task itself."
             )
 
-        task_delete_success = delete_extracted_task(task_id)
+        task_delete_success = extraction_service.delete_extracted_task(task_id)
         if not task_delete_success:
             raise HTTPException(
                 status_code=500, detail="Failed to discard extracted task."
@@ -196,7 +215,7 @@ def get_project_tasks_router(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The user in the task URL must match the authenticated user.",
             )
-        tasks = get_project_tasks(project_id) or []
+        tasks = task_repository.get_project_tasks(project_id) or []
         # Return empty list 200 OK if no tasks exist
         if not tasks:
             return []
@@ -230,7 +249,7 @@ def get_task_router(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The user in the task URL must match the authenticated user.",
             )
-        tasks = get_project_tasks(project_id) or []
+        tasks = task_repository.get_project_tasks(project_id) or []
         for task in tasks:
             if task.id == task_id:
                 # Personal tasks are only visible to their creator/owner
@@ -255,6 +274,7 @@ def edit_task_router(
     task_id: int,
     request: EditTaskRequest,
     current_user_id: int = Depends(get_current_user_id),
+    feedback_service: FeedbackService = Depends(get_feedback_service),
 ):
     try:
         if user_id != current_user_id:
@@ -262,7 +282,7 @@ def edit_task_router(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The user in the task URL must match the authenticated user.",
             )
-        current_task = get_task_by_id(task_id)
+        current_task = task_repository.get_task_by_id(task_id)
         if (
             current_task is None
             or current_task.project_id != project_id
@@ -274,14 +294,14 @@ def edit_task_router(
             raise HTTPException(status_code=400, detail="Task status is required.")
 
         if request.feedback:
-            assignment_feedback_update_success = update_assignment_feedback(
+            assignment_feedback_update_success = feedback_service.update_assignment_feedback(
                 request.feedback
             )
             if not assignment_feedback_update_success:
                 raise HTTPException(
                     status_code=500, detail="Failed to update assignment feedback."
                 )
-        task_update_success = update_task(request.task)
+        task_update_success = task_repository.update_task(request.task)
         if not task_update_success:
             raise HTTPException(status_code=500, detail="Failed to update task.")
         return {"success": True, "message": "Task edited successfully."}
@@ -301,7 +321,7 @@ def accept_task_router(
     task_id: int,
 ):
     try:
-        return accept_task_service(
+        return task_service.accept_task_service(
             task_id=task_id, user_id=user_id, project_id=project_id
         )
     except HTTPException:
@@ -322,7 +342,7 @@ def accept_task_legacy_fallback_router(
     task_id: int,
     user_id: Optional[int] = Query(None),
 ):
-    return accept_task_service(task_id=task_id, user_id=user_id)
+    return task_service.accept_task_service(task_id=task_id, user_id=user_id)
 
 
 @router.patch(
@@ -344,7 +364,7 @@ def update_task_status_router(
             detail="The user in the task URL must match the authenticated user.",
         )
     try:
-        return update_task_status_service(
+        return task_service.update_task_status_service(
             task_id=task_id,
             request=request,
             user_id=user_id,
@@ -361,9 +381,13 @@ def update_task_status_router(
     "/{user_id}/projects/{project_id}/feedbacks",
     summary="Get assignment feedbacks for a project",
 )
-def get_project_feedbacks_router(user_id: int, project_id: int):
+def get_project_feedbacks_router(
+    user_id: int,
+    project_id: int,
+    service: FeedbackService = Depends(get_feedback_service),
+):
     try:
-        feedbacks = get_assignment_feedback()
+        feedbacks = service.get_assignment_feedback()
 
         # Filter feedbacks for the specific project
         feedbacks = [f for f in feedbacks if f.project_id == project_id]
@@ -384,9 +408,10 @@ def reply_to_feedback_router(
     project_id: int,
     feedback_id: int,
     reply: ReplyAssignmentFeedbackRequest,
+    service: FeedbackService = Depends(get_feedback_service),
 ):
     try:
-        success = reply_to_assignment_feedback(
+        success = service.reply_to_assignment_feedback(
             feedback_id, reply.manager_feedback, reply.status
         )
         if not success:

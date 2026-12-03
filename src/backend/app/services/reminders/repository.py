@@ -6,16 +6,13 @@ from datetime import datetime, timezone
 from typing import Optional
 
 from ...schemas.reminder import ReminderSettings
-from ..projects.repository import (
-    update_project_member_record,
-    update_project_record,
-)
+from ..projects.repository import ProjectRepository
 from .service import ReminderBackend, ReminderError, ReminderTaskRow
 
 logger = logging.getLogger(__name__)
 
 
-class DatabaseReminderBackend(ReminderBackend):
+class ReminderRepository(ReminderBackend):
     """Database persistence implementation for ReminderBackend."""
 
     def __init__(self, connection_factory=None):
@@ -110,12 +107,12 @@ class DatabaseReminderBackend(ReminderBackend):
                     conn.commit()
                     return []
 
-                update_project_member_record(
+                ProjectRepository().update_project_member_record(
                     cursor,
                     {"is_read_remind": 0},
                     project_ids=due_project_ids,
                 )
-                update_project_record(
+                ProjectRepository().update_project_record(
                     cursor,
                     {"latest_reminder_time": sql_dt},
                     project_ids=due_project_ids,
@@ -160,7 +157,7 @@ class DatabaseReminderBackend(ReminderBackend):
         try:
             with self.connection() as conn:
                 cursor = conn.cursor()
-                update_project_member_record(
+                ProjectRepository().update_project_member_record(
                     cursor,
                     {"is_read_remind": 1},
                     user_id=user_id,
@@ -273,7 +270,7 @@ class DatabaseReminderBackend(ReminderBackend):
         try:
             with self.connection() as conn:
                 cursor = conn.cursor()
-                update_project_record(
+                ProjectRepository().update_project_record(
                     cursor,
                     {"reminder_interval_minutes": interval_minutes},
                     project_id=project_id,
@@ -293,7 +290,7 @@ class DatabaseReminderBackend(ReminderBackend):
         try:
             with self.connection() as conn:
                 cursor = conn.cursor()
-                update_project_record(
+                ProjectRepository().update_project_record(
                     cursor,
                     {"latest_reminder_time": sql_dt},
                     project_id=project_id,

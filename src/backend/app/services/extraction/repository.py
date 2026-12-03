@@ -3,22 +3,18 @@
 import logging
 from contextlib import contextmanager
 from dataclasses import dataclass
-from datetime import datetime, timedelta
-from typing import Any, Dict, List, Optional, Union
+from datetime import datetime
+from typing import Any, Optional
 
-from ...schemas.task import ExtractedTaskItem
-from .service import ExtractionError
-from ..projects.repository import update_project_record
-from ..tasks.repository import update_task_record
-import logging
 import pandas as pd
-from datetime import datetime, timedelta
-from typing import Optional, List, Dict, Any, Union
-from ...database.database_connection import get_db_connection
+
 from ...schemas.task import (
-    TaskResponse, ExtractedTask,
-    ExtractedTaskResponse, ExtractedTaskItem,
+    ExtractedTask,
+    ExtractedTaskResponse,
+    TaskResponse,
 )
+from ..projects.repository import ProjectRepository
+from ..tasks.repository import ManualTaskRepository
 
 
 logger = logging.getLogger(__name__)
@@ -32,7 +28,26 @@ class ProjectInfo:
     platform: str
 
 
+class ExtractionError(Exception):
+    """An integration failure with a client-safe HTTP message."""
+
+    def __init__(self, status_code: int, detail: str, retry_after: Optional[int] = None):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+        self.retry_after = retry_after
+
+
 class ExtractionRepository:
+    _TEMP_EXTRACTED_TASK_UPDATE_COLUMNS = {
+        "title": "[title]",
+        "description": "[description]",
+        "due_date": "[due_date]",
+        "user_id": "[user_id]",
+        "sprint_id": "[sprint_id]",
+        "purpose_id": "[purpose_id]",
+    }
+
     def __init__(self, connection_factory=None):
         self.connection_factory = connection_factory
 
@@ -48,6 +63,9 @@ class ExtractionRepository:
             raise ExtractionError(503, "Database is unavailable for task extraction.")
         try:
             yield conn
+        except Exception:
+            conn.rollback()
+            raise
         finally:
             conn.close()
 
@@ -59,7 +77,7 @@ class ExtractionRepository:
         filters = {"id": task_id, "status": "pending-accept"}
         if user_id:
             filters["user_id"] = user_id
-        updated = update_task_record(
+        updated = ManualTaskRepository().update_task_record(
             cursor, None, {"status": "to-do"}, filters=filters
         )
 
@@ -87,6 +105,319 @@ class ExtractionRepository:
             )
 
         return True
+
+    @staticmethod
+    def update_temp_extracted_task_record(
+        cursor,
+        updates: dict[str, Any],
+        *,
+        task_id: Optional[int] = None,
+        user_id: Optional[int] = None,
+    ) -> bool:
+        unknown_fields = updates.keys() - ExtractionRepository._TEMP_EXTRACTED_TASK_UPDATE_COLUMNS.keys()
+        if unknown_fields:
+            raise ValueError(
+                "Unsupported Temp_Extracted_Task update fields: "
+                f"{sorted(unknown_fields)}"
+            )
+        if (task_id is None) == (user_id is None):
+            raise ValueError("Provide exactly one extracted-task selector.")
+        if not updates:
+            return False
+
+        fields = list(updates)
+        set_clause = ", ".join(
+            f"{ExtractionRepository._TEMP_EXTRACTED_TASK_UPDATE_COLUMNS[field]} = ?"
+            for field in fields
+        )
+        selector_column = "[id]" if task_id is not None else "[user_id]"
+        selector_value = task_id if task_id is not None else user_id
+        cursor.execute(
+            f"UPDATE [Temp_Extracted_Task] SET {set_clause} "
+            f"WHERE {selector_column} = ?",
+            *(updates[field] for field in fields),
+            selector_value,
+        )
+        return cursor.rowcount != 0
+
+    def update_latest_extraction_time(self, server_id: str) -> None:
+        try:
+            latest_extraction_time = pd.Timestamp.now(tz="UTC")
+            with self.connection() as conn:
+                cursor = conn.cursor()
+                ProjectRepository().update_project_record(
+                    cursor,
+                    {"latest_extraction_time": latest_extraction_time},
+                    server_id=server_id,
+                )
+                conn.commit()
+        except Exception as exc:
+            logger.error("Error updating latest extraction time: %s", exc)
+
+    def save_extracted_task(self, task: ExtractedTask, project_id: int) -> None:
+        try:
+            with self.connection() as conn:
+                purpose_id = None
+                sprint_id = None
+                cursor = conn.cursor()
+
+                if task.purpose:
+                    cursor.execute(
+                        "SELECT id FROM Purpose WHERE project_id = ? AND description = ?",
+                        (project_id, task.purpose),
+                    )
+                    purpose_row = cursor.fetchone()
+                    if purpose_row is None:
+                        raise ValueError(
+                            f"Purpose '{task.purpose}' not found for project_id {project_id}"
+                        )
+                    purpose_id = purpose_row[0]
+                if task.sprint:
+                    cursor.execute(
+                        "SELECT id FROM Sprint WHERE project_id = ? AND name = ?",
+                        (project_id, task.sprint),
+                    )
+                    sprint_row = cursor.fetchone()
+                    if sprint_row is None:
+                        raise ValueError(
+                            f"Sprint '{task.sprint}' not found for project_id {project_id}"
+                        )
+                    sprint_id = sprint_row[0]
+                if task.user_id:
+                    cursor.execute(
+                        "SELECT user_id FROM Project_Member "
+                        "WHERE project_id = ? AND messaging_account_id = ?",
+                        (project_id, task.user_id),
+                    )
+                    user_row = cursor.fetchone()
+                    if user_row is None:
+                        logger.warning(
+                            "User with messaging_account_id '%s' not found in "
+                            "project_id %s. Task will be saved without user assignment.",
+                            task.user_id,
+                            project_id,
+                        )
+                        user_id = None
+                    else:
+                        user_id = user_row[0]
+                else:
+                    user_id = None
+
+                task.assigned_time = None
+                if isinstance(task.due_date, str):
+                    task.due_date = datetime.fromisoformat(task.due_date)
+
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    INSERT INTO Temp_Extracted_Task
+                    (title, project_id, description, assigned_time, due_date, user_id, sprint_id, purpose_id)
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    SELECT CAST(SCOPE_IDENTITY() AS INT);
+                    """,
+                    (
+                        task.title,
+                        project_id,
+                        task.description,
+                        task.assigned_time,
+                        task.due_date,
+                        user_id,
+                        sprint_id,
+                        purpose_id,
+                    ),
+                )
+                task_id = cursor.fetchone()[0]
+                conn.commit()
+
+            self.save_extracted_task_resource(task_id, task.attachments)
+        except Exception as exc:
+            logger.error("Error saving extracted tasks: %s", exc)
+
+    def save_extracted_task_resource(
+        self, task_id: int, resource_url: list[str]
+    ) -> None:
+        try:
+            with self.connection() as conn:
+                cursor = conn.cursor()
+                for url in resource_url:
+                    cursor.execute(
+                        "INSERT INTO Temp_Extracted_Task_Resource "
+                        "(extracted_task_id, url) VALUES (?, ?)",
+                        (task_id, url),
+                    )
+                conn.commit()
+        except Exception as exc:
+            logger.error(
+                "Error saving extracted task resources for task_id %s: %s",
+                task_id,
+                exc,
+            )
+
+    def get_extracted_tasks(self, project_id: int):
+        try:
+            with self.connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT id, title, project_id, description, due_date, user_id, sprint_id, purpose_id
+                    FROM Temp_Extracted_Task
+                    WHERE project_id = ?
+                    """,
+                    (project_id,),
+                )
+                tasks = [
+                    {
+                        "id": row[0],
+                        "title": row[1],
+                        "project_id": row[2],
+                        "description": row[3],
+                        "due_date": row[4],
+                        "user_id": row[5],
+                        "sprint_id": row[6],
+                        "purpose_id": row[7],
+                    }
+                    for row in cursor.fetchall()
+                ]
+
+                for task in tasks:
+                    cursor.execute(
+                        "SELECT url FROM Temp_Extracted_Task_Resource "
+                        "WHERE extracted_task_id = ?",
+                        (task["id"],),
+                    )
+                    task["attachments"] = [row[0] for row in cursor.fetchall()]
+                return tasks
+        except Exception as exc:
+            logger.error(
+                "Error retrieving extracted tasks for project_id %s: %s",
+                project_id,
+                exc,
+            )
+            return None
+
+    def delete_extracted_task(self, task_id: int) -> bool:
+        try:
+            with self.connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "DELETE FROM Temp_Extracted_Task WHERE id = ?",
+                    (task_id,),
+                )
+                if cursor.rowcount == 0:
+                    logger.warning(
+                        "No extracted task found with id %s to delete. No changes made.",
+                        task_id,
+                    )
+                    return False
+                conn.commit()
+                return True
+        except Exception as exc:
+            logger.error("Error deleting extracted task with id %s: %s", task_id, exc)
+            return False
+
+    def delete_extracted_task_resource(self, task_id: int) -> bool:
+        try:
+            with self.connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "DELETE FROM Temp_Extracted_Task_Resource "
+                    "WHERE extracted_task_id = ?",
+                    (task_id,),
+                )
+                if cursor.rowcount == 0:
+                    logger.warning(
+                        "No extracted task resources found for task_id %s to delete. "
+                        "No changes made.",
+                        task_id,
+                    )
+                    return False
+                conn.commit()
+                return True
+        except Exception as exc:
+            logger.error(
+                "Error deleting extracted task resources for task_id %s: %s",
+                task_id,
+                exc,
+            )
+            return False
+
+    def get_extracted_task(self, task_id: int):
+        try:
+            with self.connection() as conn:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT title, description, assigned_time, due_date, user_id, project_id, sprint_id, purpose_id
+                    FROM Temp_Extracted_Task
+                    WHERE id = ?
+                    """,
+                    (task_id,),
+                )
+                row = cursor.fetchone()
+                if row is None:
+                    logger.info("No extracted task found with id: %s", task_id)
+                    return None
+
+                cursor.execute(
+                    "SELECT url FROM Temp_Extracted_Task_Resource "
+                    "WHERE extracted_task_id = ?",
+                    (task_id,),
+                )
+                attachments = [resource[0] for resource in cursor.fetchall()]
+                assigned_time = row[2].isoformat() if row[2] else None
+                due_date = row[3].isoformat() if row[3] else None
+                return TaskResponse(
+                    title=row[0],
+                    description=row[1],
+                    assigned_time=assigned_time,
+                    due_date=due_date,
+                    user_id=row[4],
+                    project_id=row[5],
+                    sprint_id=row[6],
+                    purpose_id=row[7],
+                    attachments=attachments,
+                    personal=False,
+                    id=task_id,
+                    status="",
+                )
+        except Exception as exc:
+            logger.error("Error retrieving extracted task with id %s: %s", task_id, exc)
+            return None
+
+    def edit_extracted_task(self, task: ExtractedTaskResponse) -> bool:
+        try:
+            if isinstance(task.due_date, str):
+                task.due_date = datetime.fromisoformat(task.due_date)
+            if task.sprint_id == 0:
+                task.sprint_id = None
+            if task.purpose_id == 0:
+                task.purpose_id = None
+
+            with self.connection() as conn:
+                cursor = conn.cursor()
+                updated = self.update_temp_extracted_task_record(
+                    cursor,
+                    {
+                        "title": task.title,
+                        "description": task.description,
+                        "due_date": task.due_date,
+                        "user_id": task.user_id,
+                        "sprint_id": task.sprint_id,
+                        "purpose_id": task.purpose_id,
+                    },
+                    task_id=task.id,
+                )
+                if not updated:
+                    logger.warning(
+                        "No extracted task found with id %s to edit. No changes made.",
+                        task.id,
+                    )
+                    return False
+                conn.commit()
+                return True
+        except Exception as exc:
+            logger.error("Error editing extracted task with id %s: %s", task.id, exc)
+            return False
 
     # def get_project_tasks(
     #     self, conn, project_id: int, status: Optional[str] = None
@@ -141,378 +472,3 @@ class ExtractionRepository:
     #         )
 
     #     return tasks
-
-
-_extraction_repo = ExtractionRepository()
-
-_TEMP_EXTRACTED_TASK_UPDATE_COLUMNS = {
-    "title": "[title]",
-    "description": "[description]",
-    "due_date": "[due_date]",
-    "user_id": "[user_id]",
-    "sprint_id": "[sprint_id]",
-    "purpose_id": "[purpose_id]",
-}
-
-
-def update_temp_extracted_task_record(
-    cursor,
-    updates: dict[str, Any],
-    *,
-    task_id: Optional[int] = None,
-    user_id: Optional[int] = None,
-) -> bool:
-    unknown_fields = updates.keys() - _TEMP_EXTRACTED_TASK_UPDATE_COLUMNS.keys()
-    if unknown_fields:
-        raise ValueError(
-            "Unsupported Temp_Extracted_Task update fields: "
-            f"{sorted(unknown_fields)}"
-        )
-    if (task_id is None) == (user_id is None):
-        raise ValueError("Provide exactly one extracted-task selector.")
-    if not updates:
-        return False
-
-    fields = list(updates)
-    set_clause = ", ".join(
-        f"{_TEMP_EXTRACTED_TASK_UPDATE_COLUMNS[field]} = ?" for field in fields
-    )
-    selector_column = "[id]" if task_id is not None else "[user_id]"
-    selector_value = task_id if task_id is not None else user_id
-    cursor.execute(
-        f"UPDATE [Temp_Extracted_Task] SET {set_clause} WHERE {selector_column} = ?",
-        *(updates[field] for field in fields),
-        selector_value,
-    )
-    return cursor.rowcount != 0
-
-def update_latest_extraction_time(server_id: str):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            # convert latest_extraction_time to datetime object
-            latest_extraction_time = pd.Timestamp.now(tz="UTC")
-            cursor = conn.cursor()
-            update_project_record(
-                cursor,
-                {"latest_extraction_time": latest_extraction_time},
-                server_id=server_id,
-            )
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"Error updating latest extraction time: {e}")
-        finally:
-            conn.close()
-
-def save_extracted_task(task: ExtractedTask, project_id: int):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            purpose_id = None
-            sprint_id = None
-            cursor = conn.cursor()
-
-            if task.purpose:
-                # Get the purpose_id
-
-                cursor.execute(
-                    "SELECT id FROM Purpose WHERE project_id = ? AND description = ?",
-                    (project_id, task.purpose),
-                )
-                purpose_row = cursor.fetchone()
-                if purpose_row is None:
-                    raise ValueError(
-                        f"Purpose '{task.purpose}' not found for project_id {project_id}"
-                    )
-                purpose_id = purpose_row[0]
-            if task.sprint:
-                # Get the sprint_id
-                cursor.execute(
-                    "SELECT id FROM Sprint WHERE project_id = ? AND name = ?",
-                    (project_id, task.sprint),
-                )
-                sprint_row = cursor.fetchone()
-                if sprint_row is None:
-                    raise ValueError(
-                        f"Sprint '{task.sprint}' not found for project_id {project_id}"
-                    )
-                sprint_id = sprint_row[0]
-            if task.user_id:
-                # Get the user_id
-                cursor.execute(
-                    "SELECT user_id FROM Project_Member WHERE project_id = ? AND messaging_account_id = ?",
-                    (project_id, task.user_id),
-                )
-                id_row = cursor.fetchone()
-                if id_row is None:
-                    logger.warning(
-                        f"User with messaging_account_id '{task.user_id}' not found in project_id {project_id}. Task will be saved without user assignment."
-                    )
-                    user_id = None
-                else:
-                    user_id = id_row[0]
-            else:
-                user_id = None
-
-            # Keep assigned_time null since it should be set only when the task is accepted by member
-            task.assigned_time = None
-
-            # Convert assigned_time and due_date to datetime objects if they are strings
-            if isinstance(task.due_date, str):
-                task.due_date = datetime.fromisoformat(task.due_date)
-
-            cursor.execute(
-                """
-                SET NOCOUNT ON;
-                INSERT INTO Temp_Extracted_Task
-                (title, project_id, description, assigned_time, due_date, user_id, sprint_id, purpose_id)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                SELECT CAST(SCOPE_IDENTITY() AS INT);
-                """,
-                (
-                    task.title,
-                    project_id,
-                    task.description,
-                    task.assigned_time,
-                    task.due_date,
-                    user_id,
-                    sprint_id,
-                    purpose_id,
-                ),
-            )
-
-            # Get the newly inserted task_id
-            task_id = cursor.fetchone()[0]
-
-            conn.commit()
-
-            # Save the attachments for the task
-            save_extracted_task_resource(task_id, task.attachments)
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"Error saving extracted tasks: {e}")
-            conn.close()
-
-def save_extracted_task_resource(task_id: int, resource_url: list[str]):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            cursor = conn.cursor()
-            for url in resource_url:
-                cursor.execute(
-                    "insert into Temp_Extracted_Task_Resource (extracted_task_id, url) values (?, ?)",
-                    (task_id, url),
-                )
-            conn.commit()
-        except Exception as e:
-            conn.rollback()
-            logger.error(
-                f"Error saving extracted task resources for task_id {task_id}: {e}"
-            )
-        finally:
-            conn.close()
-
-def get_extracted_tasks(project_id: int):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                select id, title, project_id, description, due_date, user_id, sprint_id, purpose_id
-                from Temp_Extracted_Task
-                where project_id = ?
-                """,
-                (project_id,),
-            )
-            tasks = []
-            for row in cursor.fetchall():
-                task = {
-                    "id": row[0],
-                    "title": row[1],
-                    "project_id": row[2],
-                    "description": row[3],
-                    "due_date": row[4],
-                    "user_id": row[5],
-                    "sprint_id": row[6],
-                    "purpose_id": row[7],
-                }
-                tasks.append(task)
-
-            for task in tasks:
-                cursor.execute(
-                    "SELECT url FROM Temp_Extracted_Task_Resource WHERE extracted_task_id = ?",
-                    (task["id"],),
-                )
-                attachments = [row[0] for row in cursor.fetchall()]
-                task["attachments"] = attachments
-            return tasks
-        except Exception as e:
-            logger.error(
-                f"Error retrieving extracted tasks for project_id {project_id}: {e}"
-            )
-        finally:
-            conn.close()
-
-def delete_extracted_task(task_id: int):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                "DELETE FROM Temp_Extracted_Task WHERE id = ?",
-                (task_id,),
-            )
-            if cursor.rowcount == 0:
-                logger.warning(
-                    f"No extracted task found with id {task_id} to delete. No changes made."
-                )
-                return False
-            conn.commit()
-            return True
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"Error deleting extracted task with id {task_id}: {e}")
-            return False
-        finally:
-            conn.close()
-
-def delete_extracted_task_resource(task_id: int):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                "DELETE FROM Temp_Extracted_Task_Resource WHERE extracted_task_id = ?",
-                (task_id,),
-            )
-            if cursor.rowcount == 0:
-                logger.warning(
-                    f"No extracted task resources found for task_id {task_id} to delete. No changes made."
-                )
-                return False
-            conn.commit()
-            return True
-        except Exception as e:
-            conn.rollback()
-            logger.error(
-                f"Error deleting extracted task resources for task_id {task_id}: {e}"
-            )
-            return False
-        finally:
-            conn.close()
-
-def get_extracted_task(task_id: int):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT title, description, assigned_time, due_date, user_id, project_id, sprint_id, purpose_id
-                FROM Temp_Extracted_Task
-                WHERE id = ?
-                """,
-                (task_id,),
-            )
-            row = cursor.fetchone()
-            if row is None:
-                logger.info(f"No extracted task found with id: {task_id}")
-                return None
-
-            task = {
-                "title": row[0],
-                "description": row[1],
-                "assigned_time": row[2],
-                "due_date": row[3],
-                "user_id": row[4],
-                "project_id": row[5],
-                "sprint_id": row[6],
-                "purpose_id": row[7],
-                "personal": False,  # default value
-            }
-
-            cursor.execute(
-                "SELECT url FROM Temp_Extracted_Task_Resource WHERE extracted_task_id = ?",
-                (task_id,),
-            )
-            attachments = [row[0] for row in cursor.fetchall()]
-            task["attachments"] = attachments
-
-            # convert assigned_time and due_date to ISO format strings
-            if task["assigned_time"]:
-                task["assigned_time"] = task["assigned_time"].isoformat()
-            if task["due_date"]:
-                task["due_date"] = task["due_date"].isoformat()
-
-            task["personal"] = False
-
-            # Form into Task object
-            task = TaskResponse(
-                title=task["title"],
-                description=task["description"],
-                assigned_time=task["assigned_time"],
-                due_date=task["due_date"],
-                user_id=task["user_id"],
-                project_id=task["project_id"],
-                sprint_id=task["sprint_id"],
-                purpose_id=task["purpose_id"],
-                attachments=task["attachments"],
-                personal=task["personal"],
-                id=task_id,
-                status="",
-            )
-            return task
-        except Exception as e:
-            logger.error(f"Error retrieving extracted task with id {task_id}: {e}")
-        finally:
-            conn.close()
-
-def edit_extracted_task(task: ExtractedTaskResponse):
-    conn = get_db_connection()
-
-    if conn:
-        try:
-            # Turn assigned_time and due_date into datetime objects if they are strings
-            if isinstance(task.due_date, str):
-                task.due_date = datetime.fromisoformat(task.due_date)
-
-            if task.sprint_id == 0:
-                task.sprint_id = None
-            if task.purpose_id == 0:
-                task.purpose_id = None
-
-            cursor = conn.cursor()
-            updated = update_temp_extracted_task_record(
-                cursor,
-                {
-                    "title": task.title,
-                    "description": task.description,
-                    "due_date": task.due_date,
-                    "user_id": task.user_id,
-                    "sprint_id": task.sprint_id,
-                    "purpose_id": task.purpose_id,
-                },
-                task_id=task.id,
-            )
-            if not updated:
-                logger.warning(
-                    f"No extracted task found with id {task.id} to edit. No changes made."
-                )
-                return False
-
-            conn.commit()
-            return True
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"Error editing extracted task with id {task.id}: {e}")
-            return False
-        finally:
-            conn.close()

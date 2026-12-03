@@ -1,98 +1,92 @@
-"""REST integration boundary; ingestion, inference, and fact validation live elsewhere."""
+"""Extraction workflows and persistence boundary."""
 
-from typing import Optional, Protocol, Union
+from typing import Any, Optional, Protocol
 
-from pydantic import ValidationError
+from ...schemas.task import ExtractedTask, ExtractedTaskResponse, TaskResponse
 
-from ...schemas.extraction import ExtractionRequest, ExtractionResponse
+from .repository import ExtractionRepository
 
-
-class ExtractionError(Exception):
-    """An integration failure with a client-safe HTTP message."""
-
-    def __init__(self, status_code: int, detail: str, retry_after: Optional[int] = None):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
-        self.retry_after = retry_after
 
 
 class ExtractionBackend(Protocol):
-    def extract(self, channel_id: str) -> Union[ExtractionResponse, dict]:
-        """Return reviewed-for-validity candidates for the channel's project.
+    """Persistence operations required by extraction use cases."""
 
-        The integration resolves the project, verifies trusted manager access,
-        loads the last_fetched_at window/roster/purposes, and runs the extraction
-        pipeline with its fact validator. It must neither save candidates as
-        tasks nor advance last_fetched_at before manager review is submitted.
-        Raise ExtractionError for known failures.
-        """
-        ...
+    def save_extracted_task(self, task: ExtractedTask, project_id: int) -> None: ...
+
+    def update_latest_extraction_time(self, server_id: str) -> None: ...
+
+    def get_extracted_tasks(
+        self, project_id: int
+    ) -> Optional[list[dict[str, Any]]]: ...
+
+    def get_extracted_task(self, task_id: int) -> Optional[TaskResponse]: ...
+
+    def delete_extracted_task_resource(self, task_id: int) -> bool: ...
+
+    def delete_extracted_task(self, task_id: int) -> bool: ...
+
+    def edit_extracted_task(self, task: ExtractedTaskResponse) -> bool: ...
 
 
 class ExtractionService:
     def __init__(self, backend: Optional[ExtractionBackend] = None):
-        self.backend = backend
+        self.backend = backend if backend is not None else ExtractionRepository()
 
-    def extract(self, request: ExtractionRequest) -> ExtractionResponse:
-        if self.backend is None:
-            raise ExtractionError(503, "Task extraction service is not connected.")
-        result = self.backend.extract(request.channel_id)
-        try:
-            return ExtractionResponse.model_validate(result)
-        except ValidationError as exc:
-            # Invalid model/integration output is an upstream failure, not an
-            # HTTP 422 blaming the caller, and must not expose the raw output.
-            raise ExtractionError(502, "Task extraction service returned an invalid result.") from exc
+    def get_extracted_tasks(self, project_id: int) -> Optional[list[dict[str, Any]]]:
+        return self.backend.get_extracted_tasks(project_id)
 
+    def get_extracted_task(self, task_id: int) -> Optional[TaskResponse]:
+        return self.backend.get_extracted_task(task_id)
 
-async def auto_extract_task(client, project_id: int):
-    """Run the legacy auto-extraction workflow through the shared extraction pipeline."""
-    import asyncio
+    def delete_extracted_task_resource(self, task_id: int) -> bool:
+        return self.backend.delete_extracted_task_resource(task_id)
 
-    from ..database_services import (
-        get_project_purpose_descriptions,
-        get_project_sprint_names,
-        get_server_id,
-        get_server_platform,
-        save_extracted_task,
-        update_latest_extraction_time,
-    )
-    from ..ai.gemini import extract_task as gemini_extract_task
-    from ..messaging.service import (
-        get_discord_messages,
-        get_telegram_messages,
-    )
+    def delete_extracted_task(self, task_id: int) -> bool:
+        return self.backend.delete_extracted_task(task_id)
 
-    platform = get_server_platform(project_id)
-    if platform is None:
-        raise ValueError(f"Server with ID {project_id} not found.")
+    def edit_extracted_task(self, task: ExtractedTaskResponse) -> bool:
+        return self.backend.edit_extracted_task(task)
 
-    server_id = get_server_id(project_id)
-    if platform == "Discord":
-        messages = await get_discord_messages(server_id)
-    elif platform == "Telegram":
-        messages = get_telegram_messages(server_id)
-    else:
-        raise ValueError(f"Unsupported messaging platform: {platform}")
+    async def auto_extract_task(self, client, project_id: int):
+        """Run the legacy auto-extraction workflow through the shared extraction pipeline."""
+        import asyncio
 
-    sprints = get_project_sprint_names(project_id)
-    purposes = get_project_purpose_descriptions(project_id)
-    batch_size = 200
-    total_tasks = []
-    for start in range(0, len(messages), batch_size):
-        batch_messages = messages[start : start + batch_size]
-        tasks = await asyncio.to_thread(
-            gemini_extract_task, client, purposes, sprints, batch_messages
-        )
-        if tasks is None or tasks.no_task_reason is not None:
-            continue
-        refined_tasks = tasks.tasks or []
-        if not refined_tasks:
-            continue
-        for task in refined_tasks:
-            save_extracted_task(task, project_id)
-        total_tasks.extend(refined_tasks)
+        from ..projects.service import ProjectService
+        from ..ai.gemini import GeminiService
+        from ..messaging.service import MessagingService
 
-    update_latest_extraction_time(server_id)
-    return total_tasks
+        project_service = ProjectService()
+        gemini_service = GeminiService()
+        messaging_service = MessagingService()
+        platform = project_service.get_server_platform(project_id)
+        if platform is None:
+            raise ValueError(f"Server with ID {project_id} not found.")
+
+        server_id = project_service.get_server_id(project_id)
+        if platform == "Discord":
+            messages = await messaging_service.get_discord_messages(server_id)
+        elif platform == "Telegram":
+            messages = messaging_service.get_telegram_messages(server_id)
+        else:
+            raise ValueError(f"Unsupported messaging platform: {platform}")
+
+        sprints = project_service.get_project_sprint_names(project_id)
+        purposes = project_service.get_project_purpose_descriptions(project_id)
+        batch_size = 200
+        total_tasks = []
+        for start in range(0, len(messages), batch_size):
+            batch_messages = messages[start : start + batch_size]
+            tasks = await asyncio.to_thread(
+                gemini_service.extract_task, client, purposes, sprints, batch_messages
+            )
+            if tasks is None or tasks.no_task_reason is not None:
+                continue
+            refined_tasks = tasks.tasks or []
+            if not refined_tasks:
+                continue
+            for task in refined_tasks:
+                self.backend.save_extracted_task(task, project_id)
+            total_tasks.extend(refined_tasks)
+
+        self.backend.update_latest_extraction_time(server_id)
+        return total_tasks

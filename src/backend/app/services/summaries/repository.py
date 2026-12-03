@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
 
-from ..projects.repository import update_project_record
+from ..projects.repository import ProjectRepository
 
 
 class SummaryError(Exception):
@@ -161,7 +161,7 @@ class SummaryRepository:
             summary,
             project_id,
         )
-        update_project_record(
+        ProjectRepository().update_project_record(
             cursor,
             {"latest_summarization_time": naive_cp},
             project_id=project_id,
@@ -169,7 +169,7 @@ class SummaryRepository:
 
     def save_min_time(self, conn, project_id: int, min_time_minutes: int) -> None:
         cursor = conn.cursor()
-        update_project_record(
+        ProjectRepository().update_project_record(
             cursor,
             {"auto_summary_interval_minutes": max(0, int(min_time_minutes))},
             project_id=project_id,

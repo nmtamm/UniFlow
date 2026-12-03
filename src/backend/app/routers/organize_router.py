@@ -18,8 +18,8 @@ from ..schemas.sprint import (
     SprintProposal,
     SprintProposalDraft,
 )
-from ..services.organization import service as organization_service
-from ..services.ai import gemini as gemini_services
+from ..services.organization.service import OrganizationService
+from ..services.ai.gemini import GeminiService
 from ..utils.auth_token import get_current_user_id
 from ..utils.config import GEMINI_API_KEYS
 
@@ -28,18 +28,16 @@ router = APIRouter(tags=["Organize Tasks"])
 PathId = Annotated[int, Path(gt=0, le=2147483647)]
 CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 
+
+def get_organization_service() -> OrganizationService:
+    return OrganizationService()
+
+
+Service = Annotated[OrganizationService, Depends(get_organization_service)]
+
 # In-memory storage for active AI proposals to validate on apply (without requiring database DDL)
 _ACTIVE_SPRINT_PROPOSALS: dict[str, dict[str, Any]] = {}
 _ACTIVE_PURPOSE_PROPOSALS: dict[str, dict[str, Any]] = {}
-
-
-def _require_manager(user_id: int, project_id: int) -> None:
-    organization_service.require_manager(user_id, project_id)
-
-
-def _validate_sprint_dates(start_date: str, end_date: str) -> None:
-    organization_service.validate_sprint_dates(start_date, end_date)
-
 
 def _run_db_call(fn):
     try:
@@ -69,14 +67,15 @@ def create_sprint_endpoint(
     project_id: PathId,
     payload: SprintCreate,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
     name = payload.name.strip()
     if not name:
         raise HTTPException(status_code=422, detail="Sprint name is required.")
-    _validate_sprint_dates(payload.start_date, payload.end_date)
+    service.validate_sprint_dates(payload.start_date, payload.end_date)
     return _run_db_call(
-        lambda: organization_service.create_sprint(
+        lambda: service.create_sprint(
             project_id=project_id,
             name=name,
             description=payload.description.strip() if payload.description else None,
@@ -96,13 +95,14 @@ def create_purpose_endpoint(
     project_id: PathId,
     payload: PurposeCreate,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
     description = payload.description.strip()
     if not description:
         raise HTTPException(status_code=422, detail="Purpose description is required.")
     return _run_db_call(
-        lambda: organization_service.create_purpose(
+        lambda: service.create_purpose(
             project_id=project_id,
             description=description,
         )
@@ -118,10 +118,11 @@ def assign_sprint_endpoint(
     project_id: PathId,
     payload: SprintAssignmentRequest,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
     _run_db_call(
-        lambda: organization_service.assign_tasks_to_sprint(
+        lambda: service.assign_tasks_to_sprint(
             project_id=project_id,
             sprint_id=payload.sprint_id,
             task_ids=payload.task_ids,
@@ -139,10 +140,11 @@ def assign_purpose_endpoint(
     project_id: PathId,
     payload: PurposeAssignmentRequest,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
     _run_db_call(
-        lambda: organization_service.assign_tasks_to_purpose(
+        lambda: service.assign_tasks_to_purpose(
             project_id=project_id,
             purpose_id=payload.purpose_id,
             task_ids=payload.task_ids,
@@ -159,19 +161,20 @@ def assign_purpose_endpoint(
 def create_sprint_proposal_endpoint(
     project_id: PathId,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
 
     def _generate():
-        existing = organization_service.get_project_sprints(project_id) or []
-        unsprinted = organization_service.get_unsprinted_tasks(project_id)
+        existing = service.get_project_sprints(project_id) or []
+        unsprinted = service.get_unsprinted_tasks(project_id)
         if not unsprinted:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="No unsprinted tasks available for proposal.",
             )
         client = genai.Client(api_key=GEMINI_API_KEYS[0])
-        proposal = gemini_services.propose_sprints_with_ai(
+        proposal = GeminiService().propose_sprints_with_ai(
             client=client,
             existing_sprints=[s.model_dump() for s in existing],
             unsprinted_tasks=unsprinted,
@@ -200,8 +203,9 @@ def apply_sprint_proposal_endpoint(
     proposal_id: str,
     payload: SprintProposalDraft,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
     cached = _ACTIVE_SPRINT_PROPOSALS.get(proposal_id)
     if cached is not None and cached.get("project_id") != project_id:
         raise HTTPException(
@@ -209,9 +213,9 @@ def apply_sprint_proposal_endpoint(
             detail="The sprint proposal is out of date or belongs to another project.",
         )
     for item in payload.sprints:
-        _validate_sprint_dates(item.start_date, item.end_date)
+        service.validate_sprint_dates(item.start_date, item.end_date)
     _run_db_call(
-        lambda: organization_service.apply_sprint_proposal_to_db(
+        lambda: service.apply_sprint_proposal_to_db(
             project_id=project_id,
             sprints=[s.model_dump() for s in payload.sprints],
             assignments=[a.model_dump() for a in payload.assignments],
@@ -229,19 +233,20 @@ def apply_sprint_proposal_endpoint(
 def create_purpose_proposal_endpoint(
     project_id: PathId,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
 
     def _generate():
-        existing = organization_service.get_project_purposes(project_id) or []
-        unpurposed = organization_service.get_unpurposed_tasks(project_id)
+        existing = service.get_project_purposes(project_id) or []
+        unpurposed = service.get_unpurposed_tasks(project_id)
         if not unpurposed:
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="No unpurposed tasks available for proposal.",
             )
         client = genai.Client(api_key=GEMINI_API_KEYS[0])
-        proposal = gemini_services.propose_purposes_with_ai(
+        proposal = GeminiService().propose_purposes_with_ai(
             client=client,
             existing_purposes=[p.model_dump() for p in existing],
             unpurposed_tasks=unpurposed,
@@ -270,8 +275,9 @@ def apply_purpose_proposal_endpoint(
     proposal_id: str,
     payload: PurposeProposalDraft,
     current_user_id: CurrentUserId,
+    service: Service,
 ):
-    _require_manager(current_user_id, project_id)
+    service.require_manager(current_user_id, project_id)
     cached = _ACTIVE_PURPOSE_PROPOSALS.get(proposal_id)
     if cached is not None and cached.get("project_id") != project_id:
         raise HTTPException(
@@ -279,7 +285,7 @@ def apply_purpose_proposal_endpoint(
             detail="The purpose proposal is out of date or belongs to another project.",
         )
     _run_db_call(
-        lambda: organization_service.apply_purpose_proposal_to_db(
+        lambda: service.apply_purpose_proposal_to_db(
             project_id=project_id,
             purposes=[p.model_dump() for p in payload.purposes],
             assignments=[a.model_dump() for a in payload.assignments],
