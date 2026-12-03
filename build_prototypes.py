@@ -27,7 +27,8 @@ def build_style_1():
     font_license = re.search(
         r'<script type="text/plain" id="embedded-font-license">[\s\S]*?</script>', template
     ).group(0)
-    fonts = re.search(r"<style>@font-face[\s\S]*?</style>", template).group(0)
+    # The committed prototype is pretty-printed, so allow whitespace after <style>.
+    fonts = re.search(r"<style>\s*@font-face[\s\S]*?</style>", template).group(0)
     favicon = base64.b64encode(
         (Path(FRONTEND_DIR) / "public" / "favicon.svg").read_bytes()
     ).decode("ascii")
@@ -38,7 +39,7 @@ def build_style_1():
             ["npm", "exec", "--", "vite", "build", "--mode", "prototype", "--outDir", output],
             cwd=FRONTEND_DIR,
             check=True,
-            shell=True,
+            shell=os.name == "nt",
         )
         assets = Path(output) / "assets"
         js_file = next(assets.glob("*.js"))
@@ -92,7 +93,7 @@ subprocess.run(
     ["npm", "exec", "--", "vite", "build", "--mode", "prototype", "--outDir", DIST_DIR],
     cwd=FRONTEND_DIR,
     check=True,
-    shell=True,
+    shell=os.name == "nt",
 )
 
 # Read built CSS and JS
@@ -128,7 +129,7 @@ comment2 = re.search(r"<!--[\s\S]*?-->", existing_style2).group(0)
 license2 = re.search(r'<script type="text/plain" id="embedded-font-license">[\s\S]*?</script>', existing_style2).group(0)
 
 # Extract embedded font styles
-fonts2 = re.search(r"<style>@font-face[\s\S]*?</style>", existing_style2).group(0)
+fonts2 = re.search(r"<style>\s*@font-face[\s\S]*?</style>", existing_style2).group(0)
 
 # Extract editorial style from Style 2
 editorial_style = re.search(r'<style id="editorial-style">[\s\S]*?</style>', existing_style2).group(0)

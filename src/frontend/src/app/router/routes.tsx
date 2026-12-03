@@ -6,6 +6,7 @@ import { ExtractionPage } from '@/pages/Extraction/ExtractionPage';
 import { ManageTaskPage } from '@/pages/ManageTask/ManageTaskPage';
 import { NotificationsPage } from '@/pages/Notifications/NotificationsPage';
 import { PerformanceReviewPage } from '@/pages/PerformanceReview/PerformanceReviewPage';
+import { ProjectSettingsPage } from '@/pages/ProjectSettings/ProjectSettingsPage';
 import { SummaryPage } from '@/pages/Summary/SummaryPage';
 import { TasksPage } from '@/pages/Tasks/TasksPage';
 import { AppShell } from '../layouts/AppShell';
@@ -38,6 +39,14 @@ export const routes: RouteObject[] = [
       { path: '/notifications', element: <NotificationsPage /> },
       { path: '/manage/:taskId', element: <ManageTaskPage /> },
       { path: '/account', element: <AccountPage /> },
+      {
+        path: '/project-settings',
+        element: (
+          <RequireManager>
+            <ProjectSettingsPage />
+          </RequireManager>
+        ),
+      },
     ],
   },
   { path: '*', element: <Navigate to="/dashboard" replace /> },

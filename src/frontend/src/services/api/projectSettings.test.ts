@@ -1,0 +1,209 @@
+import axios, { AxiosError, AxiosHeaders } from 'axios';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { useSessionStore } from '@/stores/sessionStore';
+import { apiRoot } from './client';
+import {
+  addProjectMember,
+  getProjectSettings,
+  listSettingsMembers,
+  removeProjectMember,
+  settingsError,
+  updateProjectSettings,
+  type ProjectMemberResponse,
+  type ProjectSettingsErrorResponse,
+  type ProjectSettingsResponse,
+} from './projectSettings';
+
+const settingsUrl = `${apiRoot}/projects/1/settings`;
+const membersUrl = `${apiRoot}/projects/1/members`;
+const auth = { headers: { Authorization: 'Bearer settings-test-token' } };
+const settings: ProjectSettingsResponse = {
+  project_id: 1,
+  name: 'Research Lab',
+  platform: 'Telegram',
+  channel: null,
+  member_count: 2,
+  auto_extract_enabled: false,
+  extract_interval_minutes: 30,
+  auto_summary_enabled: true,
+  summary_interval_minutes: 60,
+  summary_max_messages: 200,
+  reminder_interval_minutes: 1440,
+};
+const manager = {
+  user_id: 7,
+  username: 'manager',
+  fullname: 'Minh Tâm',
+  role: 'manager',
+} satisfies ProjectMemberResponse;
+const member = {
+  user_id: 12,
+  username: 'duy',
+  fullname: null,
+  role: 'member',
+} satisfies ProjectMemberResponse;
+
+function responseError(status: number, data: ProjectSettingsErrorResponse) {
+  const headers = new AxiosHeaders();
+  const config = { headers };
+  return new AxiosError(data.detail, AxiosError.ERR_BAD_REQUEST, config, undefined, {
+    data,
+    status,
+    statusText: String(status),
+    headers,
+    config,
+  });
+}
+
+afterEach(() => vi.restoreAllMocks());
+
+describe('Project settings REST adapter', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'true');
+    useSessionStore.getState().setSession({
+      role: 'manager',
+      member: {
+        id: 7,
+        name: 'manager',
+        fullName: 'Minh Tâm',
+        initials: 'MT',
+        avatarColor: '#4361ee',
+      },
+      token: 'settings-test-token',
+    });
+  });
+
+  it('reads the authenticated project and maps every configuration field', async () => {
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: settings });
+
+    expect(await getProjectSettings(1)).toEqual({
+      projectId: 1,
+      name: 'Research Lab',
+      platform: 'Telegram',
+      channel: null,
+      memberCount: 2,
+      autoExtractEnabled: false,
+      extractIntervalMinutes: 30,
+      autoSummaryEnabled: true,
+      summaryIntervalMinutes: 60,
+      summaryMaxMessages: 200,
+      reminderIntervalMinutes: 1440,
+    });
+    expect(get).toHaveBeenCalledWith(settingsUrl, auth);
+  });
+
+  it('sends a partial PATCH preserving false and maps the saved configuration', async () => {
+    const patch = vi.spyOn(axios, 'patch').mockResolvedValue({
+      data: { ...settings, auto_summary_enabled: false, summary_max_messages: 80 },
+    });
+
+    expect(
+      await updateProjectSettings(1, {
+        autoSummaryEnabled: false,
+        summaryMaxMessages: 80,
+        reminderIntervalMinutes: undefined,
+      }),
+    ).toMatchObject({ autoSummaryEnabled: false, summaryMaxMessages: 80, memberCount: 2 });
+    expect(patch).toHaveBeenCalledWith(
+      settingsUrl,
+      { auto_summary_enabled: false, summary_max_messages: 80 },
+      auth,
+    );
+  });
+
+  it('lists authenticated members in response order', async () => {
+    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: [manager, member] });
+
+    expect(await listSettingsMembers(1)).toEqual([
+      { userId: 7, username: 'manager', fullName: 'Minh Tâm', role: 'manager' },
+      { userId: 12, username: 'duy', fullName: null, role: 'member' },
+    ]);
+    expect(get).toHaveBeenCalledWith(membersUrl, auth);
+  });
+
+  it('posts a trimmed username and maps the 201 response', async () => {
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({ status: 201, data: member });
+
+    expect(await addProjectMember(1, ' duy ')).toEqual({
+      userId: 12,
+      username: 'duy',
+      fullName: null,
+      role: 'member',
+    });
+    expect(post).toHaveBeenCalledWith(membersUrl, { username: 'duy' }, auth);
+  });
+
+  it('sends DELETE and resolves a 204 without a response body', async () => {
+    const del = vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204 });
+
+    await expect(removeProjectMember(1, 12)).resolves.toBeUndefined();
+    expect(del).toHaveBeenCalledWith(`${membersUrl}/12`, auth);
+  });
+
+  it.each([
+    [401, 'The session has expired.'],
+    [403, 'Only project managers can view these settings.'],
+    [404, 'Project not found.'],
+  ])('preserves the GET error and message for HTTP %i', async (status, detail) => {
+    const error = responseError(status, { detail });
+    vi.spyOn(axios, 'get').mockRejectedValue(error);
+
+    await expect(getProjectSettings(1)).rejects.toBe(error);
+    expect(settingsError(error, 'Fallback')).toBe(detail);
+  });
+
+  it.each([
+    [409, 'A project with that name already exists.', { name: 'Existing project' }],
+    [422, 'summary_max_messages must be between 1 and 200.', { summaryMaxMessages: 201 }],
+  ])('preserves the PATCH error and message for HTTP %i', async (status, detail, draft) => {
+    const error = responseError(status, { detail });
+    vi.spyOn(axios, 'patch').mockRejectedValue(error);
+
+    await expect(updateProjectSettings(1, draft)).rejects.toBe(error);
+    expect(settingsError(error, 'Fallback')).toBe(detail);
+  });
+
+  it('preserves the duplicate membership conflict', async () => {
+    const error = responseError(409, { detail: 'This account is already a project member.' });
+    vi.spyOn(axios, 'post').mockRejectedValue(error);
+
+    await expect(addProjectMember(1, 'duy')).rejects.toBe(error);
+    expect(settingsError(error, 'Fallback')).toBe('This account is already a project member.');
+  });
+
+  it('preserves the error response requiring open tasks to be transferred', async () => {
+    const conflict = {
+      detail: "Transfer this member's open project tasks before removing them.",
+      code: 'open_tasks_require_transfer',
+      open_task_count: 3,
+    };
+    const error = responseError(409, conflict);
+    vi.spyOn(axios, 'delete').mockRejectedValue(error);
+
+    await expect(removeProjectMember(1, 12)).rejects.toMatchObject({
+      response: { status: 409, data: conflict },
+    });
+    expect(settingsError(error, 'Fallback')).toBe(conflict.detail);
+  });
+});
+
+it('uses sample data for all five operations while live API access is disabled', async () => {
+  vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
+  const http = [
+    vi.spyOn(axios, 'get'),
+    vi.spyOn(axios, 'patch'),
+    vi.spyOn(axios, 'post'),
+    vi.spyOn(axios, 'delete'),
+  ];
+
+  const before = await getProjectSettings(1);
+  const saved = await updateProjectSettings(1, { summaryMaxMessages: 80 });
+  expect(saved).toEqual({ ...before, summaryMaxMessages: 80 });
+
+  const initialTeam = await listSettingsMembers(1);
+  const added = await addProjectMember(1, 'duy');
+  expect(await listSettingsMembers(1)).toContainEqual(added);
+  await removeProjectMember(1, added.userId);
+  expect(await listSettingsMembers(1)).toEqual(initialTeam);
+  http.forEach((method) => expect(method).not.toHaveBeenCalled());
+});

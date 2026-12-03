@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
-import { SummarySettingsButton, useExtractionBadge } from '@/features/extraction';
+import { useExtractionBadge } from '@/features/extraction';
 import { useCheckInPrompt, useInboxUnreadCount } from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
@@ -93,7 +93,12 @@ function ShellLayout() {
         <NavLinkItem to="/account" icon="user" label="Account" onNavigate={closeMenu} />
         <NavGroupLabel>Project execution</NavGroupLabel>
         <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
-        <NavLinkItem to="/performance-review" icon="star" label="Performance review" onNavigate={closeMenu} />
+        <NavLinkItem
+          to="/performance-review"
+          icon="star"
+          label="Performance review"
+          onNavigate={closeMenu}
+        />
         <NavGroupLabel>Data Retrieval</NavGroupLabel>
         <NavLinkItem
           to="/summary"
@@ -101,9 +106,6 @@ function ShellLayout() {
           label="AI summary"
           onNavigate={closeMenu}
         />
-        {isManager && activeProject && (
-          <SummarySettingsButton key={activeProject.id} projectId={activeProject.id} />
-        )}
         {isManager && (
           <NavLinkItem
             to="/extraction"
@@ -112,6 +114,17 @@ function ShellLayout() {
             badge={extractionBadge}
             onNavigate={closeMenu}
           />
+        )}
+        {isManager && activeProject && (
+          <>
+            <NavGroupLabel>Configuration</NavGroupLabel>
+            <NavLinkItem
+              to="/project-settings"
+              icon="sliders"
+              label="Project settings"
+              onNavigate={closeMenu}
+            />
+          </>
         )}
       </Sidebar>
 

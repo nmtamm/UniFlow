@@ -1,0 +1,88 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { api, queryKeys } from '@/services/api';
+import type { Project, ProjectSettings, ProjectSettingsDraft } from '@/types';
+
+/** The project's current configuration. */
+export function useProjectSettings(projectId: number, previewProject?: Project) {
+  return useQuery({
+    queryKey: queryKeys.projectSettings(projectId),
+    queryFn: () => api.projectSettings.getProjectSettings(projectId, previewProject),
+    enabled: Number.isInteger(projectId) && projectId > 0,
+  });
+}
+
+/** The project's members, managers first. */
+export function useProjectSettingsMembers(projectId: number) {
+  return useQuery({
+    queryKey: queryKeys.projectSettingsMembers(projectId),
+    queryFn: () => api.projectSettings.listSettingsMembers(projectId),
+    enabled: Number.isInteger(projectId) && projectId > 0,
+  });
+}
+
+/**
+ * Account names matching what has been typed. Held briefly so arrowing through the
+ * suggestions does not refetch.
+ */
+export function useUsernameSearch(query: string, enabled: boolean) {
+  const trimmed = query.trim();
+  return useQuery({
+    queryKey: queryKeys.usernameSearch(trimmed),
+    queryFn: () => api.projectSettings.searchUsernames(trimmed),
+    enabled: enabled && trimmed.length >= 2,
+    staleTime: 30_000,
+  });
+}
+
+/**
+ * Saves a subset of the settings. The summary and reminder screens read two of these
+ * fields through their own endpoints, so their caches are dropped on every write.
+ */
+export function useSaveProjectSettings(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (changes: Partial<ProjectSettingsDraft>) =>
+      api.projectSettings.updateProjectSettings(projectId, changes),
+    // Let a failure land in the form rather than pausing the save behind a locked screen.
+    networkMode: 'always',
+    onSuccess: (saved: ProjectSettings) => {
+      queryClient.setQueryData(queryKeys.projectSettings(projectId), saved);
+      queryClient.invalidateQueries({ queryKey: queryKeys.summarySettings(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.reminderSettings(projectId) });
+      // The sidebar switcher and every scope label show the project name.
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+    },
+  });
+}
+
+/** Adds one account to the project by username. */
+export function useAddProjectMember(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (username: string) => api.projectSettings.addProjectMember(projectId, username),
+    networkMode: 'always',
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.members });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
+    },
+  });
+}
+
+/** Removes one member from the project. */
+export function useRemoveProjectMember(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (userId: number) => api.projectSettings.removeProjectMember(projectId, userId),
+    networkMode: 'always',
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.members });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
+      // An unassigned task changes the board.
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
+  });
+}
