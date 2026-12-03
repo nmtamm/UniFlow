@@ -22,7 +22,7 @@ class OrganizeApiTests(unittest.TestCase):
         self.headers = {"Authorization": f"Bearer {create_access_token(1)}"}
         # Patch role check to Manager by default
         self.role_patcher = patch(
-            "app.services.projects.service.get_role",
+            "app.services.projects.repository.ProjectRepository.get_role",
             return_value="Manager",
         )
         self.role_patcher.start()
@@ -43,7 +43,7 @@ class OrganizeApiTests(unittest.TestCase):
 
     def test_non_manager_request_returns_403(self):
         with patch(
-            "app.services.projects.service.get_role",
+            "app.services.projects.repository.ProjectRepository.get_role",
             return_value="Member",
         ):
             res = self.client.post(
@@ -78,7 +78,10 @@ class OrganizeApiTests(unittest.TestCase):
             end_date="2026-12-10",
             project_id=1,
         )
-        with patch("app.services.organization.service.create_sprint", return_value=created):
+        with patch(
+            "app.services.organization.repository.OrganizationRepository.create_sprint",
+            return_value=created,
+        ):
             res = self.client.post(
                 "/api/projects/1/sprints",
                 json={
@@ -95,7 +98,7 @@ class OrganizeApiTests(unittest.TestCase):
 
     def test_create_sprint_returns_503_when_db_stub_not_implemented(self):
         with patch(
-            "app.services.organization.service.create_sprint",
+            "app.services.organization.repository.OrganizationRepository.create_sprint",
             side_effect=NotImplementedError("not wired"),
         ):
             res = self.client.post(
@@ -111,7 +114,10 @@ class OrganizeApiTests(unittest.TestCase):
 
     def test_create_purpose_returns_201(self):
         created = Purpose(id=25, description="Backend", project_id=1)
-        with patch("app.services.organization.service.create_purpose", return_value=created):
+        with patch(
+            "app.services.organization.repository.OrganizationRepository.create_purpose",
+            return_value=created,
+        ):
             res = self.client.post(
                 "/api/projects/1/purposes",
                 json={"description": "Backend"},
@@ -121,7 +127,9 @@ class OrganizeApiTests(unittest.TestCase):
         self.assertEqual(res.json()["id"], 25)
 
     def test_manual_sprint_and_purpose_assignments_return_204(self):
-        with patch("app.services.organization.service.assign_tasks_to_sprint") as mock_sprint:
+        with patch(
+            "app.services.organization.repository.OrganizationRepository.assign_tasks_to_sprint"
+        ) as mock_sprint:
             res = self.client.post(
                 "/api/projects/1/sprint-assignments",
                 json={"sprint_id": 11, "task_ids": [1, 2]},
@@ -130,7 +138,9 @@ class OrganizeApiTests(unittest.TestCase):
         self.assertEqual(res.status_code, 204)
         mock_sprint.assert_called_once_with(project_id=1, sprint_id=11, task_ids=[1, 2])
 
-        with patch("app.services.organization.service.assign_tasks_to_purpose") as mock_purpose:
+        with patch(
+            "app.services.organization.repository.OrganizationRepository.assign_tasks_to_purpose"
+        ) as mock_purpose:
             res = self.client.post(
                 "/api/projects/1/purpose-assignments",
                 json={"purpose_id": 21, "task_ids": [3]},
@@ -155,13 +165,16 @@ class OrganizeApiTests(unittest.TestCase):
             assignments=[{"task_id": 10, "sprint_key": "new-1", "reason": "Fits window"}],
         )
         with (
-            patch("app.services.organization.service.get_project_sprints", return_value=[]),
             patch(
-                "app.services.organization.service.get_unsprinted_tasks",
+                "app.services.organization.repository.OrganizationRepository.get_project_sprints",
+                return_value=[],
+            ),
+            patch(
+                "app.services.organization.repository.OrganizationRepository.get_unsprinted_tasks",
                 return_value=[{"id": 10, "title": "Build API"}],
             ),
             patch(
-                "app.routers.organize_router.gemini_services.propose_sprints_with_ai",
+                "app.routers.organize_router.GeminiService.propose_sprints_with_ai",
                 return_value=sprint_proposal,
             ),
         ):
@@ -172,7 +185,9 @@ class OrganizeApiTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["proposal_id"], "sp-1")
 
-        with patch("app.services.organization.service.apply_sprint_proposal_to_db"):
+        with patch(
+            "app.services.organization.repository.OrganizationRepository.apply_sprint_proposal_to_db"
+        ):
             apply_res = self.client.post(
                 "/api/projects/1/sprint-proposals/sp-1/apply",
                 json=sprint_proposal.model_dump(exclude={"proposal_id"}),
@@ -186,13 +201,16 @@ class OrganizeApiTests(unittest.TestCase):
             assignments=[{"task_id": 10, "purpose_key": "new-1", "reason": "QA work"}],
         )
         with (
-            patch("app.services.organization.service.get_project_purposes", return_value=[]),
             patch(
-                "app.services.organization.service.get_unpurposed_tasks",
+                "app.services.organization.repository.OrganizationRepository.get_project_purposes",
+                return_value=[],
+            ),
+            patch(
+                "app.services.organization.repository.OrganizationRepository.get_unpurposed_tasks",
                 return_value=[{"id": 10, "title": "Write tests"}],
             ),
             patch(
-                "app.routers.organize_router.gemini_services.propose_purposes_with_ai",
+                "app.routers.organize_router.GeminiService.propose_purposes_with_ai",
                 return_value=purpose_proposal,
             ),
         ):
@@ -203,7 +221,9 @@ class OrganizeApiTests(unittest.TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(res.json()["proposal_id"], "pp-1")
 
-        with patch("app.services.organization.service.apply_purpose_proposal_to_db"):
+        with patch(
+            "app.services.organization.repository.OrganizationRepository.apply_purpose_proposal_to_db"
+        ):
             apply_res = self.client.post(
                 "/api/projects/1/purpose-proposals/pp-1/apply",
                 json=purpose_proposal.model_dump(exclude={"proposal_id"}),

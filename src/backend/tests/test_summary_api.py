@@ -103,6 +103,11 @@ class SummaryApiTests(unittest.TestCase):
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
 
+    def test_service_defaults_to_summary_repository(self):
+        service = SummaryService()
+
+        self.assertIsInstance(service.backend, SummaryRepository)
+
     def post(self, **kwargs):
         return self.client.post("/api/projects/1/summarize", **kwargs)
 

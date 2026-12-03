@@ -13,7 +13,7 @@ from ..schemas.reminder import (
     ReminderSettings,
     ReminderSettingsUpdate,
 )
-from ..services.reminders.repository import DatabaseReminderBackend
+from ..services.reminders.repository import ReminderRepository
 from ..services.reminders.service import ReminderError, ReminderService
 
 
@@ -25,8 +25,8 @@ Scope = Annotated[Literal["self", "team"], Query()]
 
 
 def get_reminder_service() -> ReminderService:
-    """Connect DatabaseReminderBackend for live requests."""
-    return ReminderService(backend=DatabaseReminderBackend())
+    """Connect ReminderRepository for live requests."""
+    return ReminderService(backend=ReminderRepository())
 
 
 Service = Annotated[ReminderService, Depends(get_reminder_service)]

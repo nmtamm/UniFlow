@@ -23,7 +23,10 @@ from app.schemas.performance_review import (
     UpdateWeightResponse,
     UpsertReviewResponse,
 )
-from app.services.performance_review.repository import PerformanceReviewError
+from app.services.performance_review.repository import (
+    PerformanceReviewError,
+    PerformanceReviewRepository,
+)
 from app.services.performance_review.service import PerformanceReviewService
 from app.utils.auth_token import create_access_token
 
@@ -132,13 +135,18 @@ class PerformanceReviewApiTest(unittest.TestCase):
         )
         self.repo._require_project_role.return_value = "manager"
 
-        self.service = PerformanceReviewService(repository=self.repo)
+        self.service = PerformanceReviewService(backend=self.repo)
         app.dependency_overrides[get_performance_review_service] = lambda: self.service
         self.client = TestClient(app)
         self.headers = {"Authorization": f"Bearer {create_access_token(4)}"}
 
     def tearDown(self):
         app.dependency_overrides.clear()
+
+    def test_service_defaults_to_performance_review_repository(self):
+        service = PerformanceReviewService()
+
+        self.assertIsInstance(service.backend, PerformanceReviewRepository)
 
     def test_requires_auth_token(self):
         resp = self.client.get("/api/projects/1/performance-cycles")

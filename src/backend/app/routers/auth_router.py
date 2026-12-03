@@ -19,12 +19,8 @@ from ..schemas.auth import (
 from ..services.auth.service import (
     AuthError,
     AuthService,
-    create_member_response,
-    generate_avatar_color,
-    get_initials,
-    hash_password,
-    verify_password,
 )
+from ..services.auth.repository import AuthRepository
 
 logger = logging.getLogger(__name__)
 
@@ -32,7 +28,7 @@ router = APIRouter(prefix="/auth", tags=["Auth"])
 
 
 def get_auth_service() -> AuthService:
-    return AuthService()
+    return AuthService(backend=AuthRepository())
 
 
 Service = Annotated[AuthService, Depends(get_auth_service)]

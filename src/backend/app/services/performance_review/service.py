@@ -6,7 +6,7 @@ import io
 import logging
 import os
 import zipfile
-from typing import Optional
+from typing import Any, ContextManager, Optional, Protocol
 from xml.sax.saxutils import escape as xml_escape
 
 from ...schemas.performance_review import (
@@ -34,6 +34,79 @@ from .repository import (
 )
 
 logger = logging.getLogger(__name__)
+
+
+class PerformanceReviewBackend(Protocol):
+    """Persistence operations required by performance-review use cases."""
+
+    def list_cycles(
+        self, project_id: int, caller_id: int
+    ) -> list[ReviewCycleResponse]: ...
+
+    def create_cycle(
+        self, project_id: int, caller_id: int, body: CreateCycleRequest
+    ) -> ReviewCycleResponse: ...
+
+    def resolve_deadline(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+        body: ResolveDeadlineRequest,
+    ) -> ReviewCycleResponse: ...
+
+    def skip_pending(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+        body: SkipPendingRequest,
+    ) -> ReviewCycleResponse: ...
+
+    def get_tracking(
+        self, project_id: int, cycle_id: str, caller_id: int
+    ) -> CycleTrackingSnapshotResponse: ...
+
+    def send_reminders(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+        body: SendCycleReminderRequest,
+    ) -> SendReminderResponse: ...
+
+    def update_task_weight(
+        self,
+        project_id: int,
+        cycle_id: str,
+        user_id: str,
+        caller_id: int,
+        body: UpdateTaskWeightRequest,
+    ) -> UpdateWeightResponse: ...
+
+    def upsert_review(
+        self,
+        project_id: int,
+        cycle_id: str,
+        kind: str,
+        caller_id: int,
+        body: UpsertReviewReportRequest,
+    ) -> UpsertReviewResponse: ...
+
+    def publish_final_review(
+        self,
+        project_id: int,
+        cycle_id: str,
+        user_id: str,
+        caller_id: int,
+        body: PublishFinalReviewRequest,
+    ) -> PublishReviewResponse: ...
+
+    def connection(self) -> ContextManager[Any]: ...
+
+    def _require_project_role(
+        self, cursor: Any, project_id: int, user_id: int
+    ) -> str: ...
 
 
 def _build_docx_bytes(title: str, lines: list[str]) -> bytes:
@@ -204,19 +277,21 @@ def _fallback_ai_markdown(
 class PerformanceReviewService:
     def __init__(
         self,
-        repository: Optional[PerformanceReviewRepository] = None,
+        backend: Optional[PerformanceReviewBackend] = None,
         ai_client=None,
     ):
-        self.repository = repository or PerformanceReviewRepository()
+        self.backend = (
+            backend if backend is not None else PerformanceReviewRepository()
+        )
         self.ai_client = ai_client
 
     def list_cycles(self, project_id: int, caller_id: int) -> list[ReviewCycleResponse]:
-        return self.repository.list_cycles(project_id, caller_id)
+        return self.backend.list_cycles(project_id, caller_id)
 
     def create_cycle(
         self, project_id: int, caller_id: int, body: CreateCycleRequest
     ) -> ReviewCycleResponse:
-        return self.repository.create_cycle(project_id, caller_id, body)
+        return self.backend.create_cycle(project_id, caller_id, body)
 
     def resolve_deadline(
         self,
@@ -225,7 +300,7 @@ class PerformanceReviewService:
         caller_id: int,
         body: ResolveDeadlineRequest,
     ) -> ReviewCycleResponse:
-        return self.repository.resolve_deadline(project_id, cycle_id, caller_id, body)
+        return self.backend.resolve_deadline(project_id, cycle_id, caller_id, body)
 
     def skip_pending(
         self,
@@ -234,12 +309,12 @@ class PerformanceReviewService:
         caller_id: int,
         body: SkipPendingRequest,
     ) -> ReviewCycleResponse:
-        return self.repository.skip_pending(project_id, cycle_id, caller_id, body)
+        return self.backend.skip_pending(project_id, cycle_id, caller_id, body)
 
     def get_tracking(
         self, project_id: int, cycle_id: str, caller_id: int
     ) -> CycleTrackingSnapshotResponse:
-        return self.repository.get_tracking(project_id, cycle_id, caller_id)
+        return self.backend.get_tracking(project_id, cycle_id, caller_id)
 
     def send_reminders(
         self,
@@ -248,7 +323,7 @@ class PerformanceReviewService:
         caller_id: int,
         body: SendCycleReminderRequest,
     ) -> SendReminderResponse:
-        return self.repository.send_reminders(project_id, cycle_id, caller_id, body)
+        return self.backend.send_reminders(project_id, cycle_id, caller_id, body)
 
     def update_task_weight(
         self,
@@ -258,7 +333,7 @@ class PerformanceReviewService:
         caller_id: int,
         body: UpdateTaskWeightRequest,
     ) -> UpdateWeightResponse:
-        return self.repository.update_task_weight(
+        return self.backend.update_task_weight(
             project_id, cycle_id, user_id, caller_id, body
         )
 
@@ -270,7 +345,7 @@ class PerformanceReviewService:
         caller_id: int,
         body: UpsertReviewReportRequest,
     ) -> UpsertReviewResponse:
-        return self.repository.upsert_review(project_id, cycle_id, kind, caller_id, body)
+        return self.backend.upsert_review(project_id, cycle_id, kind, caller_id, body)
 
     def publish_final_review(
         self,
@@ -280,7 +355,7 @@ class PerformanceReviewService:
         caller_id: int,
         body: PublishFinalReviewRequest,
     ) -> PublishReviewResponse:
-        return self.repository.publish_final_review(
+        return self.backend.publish_final_review(
             project_id, cycle_id, user_id, caller_id, body
         )
 
@@ -291,7 +366,7 @@ class PerformanceReviewService:
         caller_id: int,
         body: AiReportRequest,
     ) -> AiReportResponse:
-        snapshot = self.repository.get_tracking(project_id, cycle_id, caller_id)
+        snapshot = self.backend.get_tracking(project_id, cycle_id, caller_id)
         reviewee = next(
             (r for r in snapshot.reviewees if r.id == body.targetUserId), None
         )
@@ -346,15 +421,15 @@ class PerformanceReviewService:
         caller_id: int,
         fmt: str,
     ) -> tuple[bytes, str, str]:
-        with self.repository.connection() as conn:
+        with self.backend.connection() as conn:
             cursor = conn.cursor()
-            role = self.repository._require_project_role(cursor, project_id, caller_id)
+            role = self.backend._require_project_role(cursor, project_id, caller_id)
         if role != "manager" and str(caller_id) != str(user_id):
             raise PerformanceReviewError(
                 403, "Members can only export their own performance report."
             )
 
-        snapshot = self.repository.get_tracking(project_id, cycle_id, caller_id)
+        snapshot = self.backend.get_tracking(project_id, cycle_id, caller_id)
         reviewee = next((r for r in snapshot.reviewees if r.id == str(user_id)), None)
         if reviewee is None:
             raise PerformanceReviewError(404, "Reviewee not found in cycle.")

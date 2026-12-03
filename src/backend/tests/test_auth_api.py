@@ -18,11 +18,8 @@ from app.schemas.auth import (
 from app.services.auth.service import (
     AuthError,
     AuthService,
-    generate_avatar_color,
-    get_initials,
-    hash_password,
-    verify_password,
 )
+from app.services.auth.repository import AuthRepository
 
 
 class AuthApiTests(unittest.TestCase):
@@ -120,22 +117,26 @@ class AuthApiTests(unittest.TestCase):
 
 
 class AuthHelpersTests(unittest.TestCase):
+    def test_auth_service_owns_auth_repository_backend_by_default(self):
+        service = AuthService()
+        self.assertIsInstance(service.backend, AuthRepository)
+
     def test_password_hashing_and_verification(self):
         pw = "MySecurePassword123!"
-        hashed = hash_password(pw)
+        hashed = AuthService.hash_password(pw)
         self.assertTrue(hashed.startswith(("$2a$", "$2b$")))
-        self.assertTrue(verify_password(pw, hashed))
-        self.assertFalse(verify_password("wrong_password", hashed))
+        self.assertTrue(AuthService.verify_password(pw, hashed))
+        self.assertFalse(AuthService.verify_password("wrong_password", hashed))
 
     def test_initials_generation(self):
-        self.assertEqual(get_initials("Phan Minh Tam"), "PT")
-        self.assertEqual(get_initials("Minh Tam"), "MT")
-        self.assertEqual(get_initials("Tam"), "T")
-        self.assertEqual(get_initials(""), "?")
+        self.assertEqual(AuthService.get_initials("Phan Minh Tam"), "PT")
+        self.assertEqual(AuthService.get_initials("Minh Tam"), "MT")
+        self.assertEqual(AuthService.get_initials("Tam"), "T")
+        self.assertEqual(AuthService.get_initials(""), "?")
 
     def test_avatar_color(self):
-        color1 = generate_avatar_color("user1")
-        color2 = generate_avatar_color("user1")
+        color1 = AuthService.generate_avatar_color("user1")
+        color2 = AuthService.generate_avatar_color("user1")
         self.assertEqual(color1, color2)
         self.assertTrue(color1.startswith("#"))
 
@@ -153,10 +154,10 @@ class AuthServiceRulesTests(unittest.TestCase):
         row = MagicMock()
         row.id = 1
         row.user_name = "dtanh"
-        row.password = hash_password("Secret123!")
+        row.password = AuthService.hash_password("Secret123!")
         row.fullname = "Doan Tuan Anh"
         conn, cursor = self._make_conn(row)
-        svc = AuthService(db_factory=lambda: conn)
+        svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
 
         # Wrong casing must be rejected with 401
         with self.assertRaises(AuthError) as ctx:
@@ -174,9 +175,9 @@ class AuthServiceRulesTests(unittest.TestCase):
         from app.schemas.auth import ChangePasswordRequest
         from app.services.auth.service import AuthError
 
-        stored_hash = hash_password("OldPass123!")
+        stored_hash = AuthService.hash_password("OldPass123!")
         conn, _ = self._make_conn((1, stored_hash))
-        svc = AuthService(db_factory=lambda: conn)
+        svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
 
         # Even if new == current ("WrongPass1!"), wrong current password must raise 401 first
         with self.assertRaises(AuthError) as ctx:
@@ -203,9 +204,9 @@ class AuthServiceRulesTests(unittest.TestCase):
     def test_reset_password_rejects_same_as_old_password(self):
         from app.services.auth.service import AuthError
 
-        stored_hash = hash_password("OldPass123!")
+        stored_hash = AuthService.hash_password("OldPass123!")
         conn, _ = self._make_conn((1, stored_hash, "dtanh"))
-        svc = AuthService(db_factory=lambda: conn)
+        svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
 
         # Wrong username casing must raise 404
         with self.assertRaises(AuthError) as ctx_case:
@@ -225,7 +226,7 @@ class AuthServiceRulesTests(unittest.TestCase):
         from app.services.auth.service import AuthError
 
         conn, _ = self._make_conn((1, "dtanh"))
-        svc = AuthService(db_factory=lambda: conn)
+        svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
 
         with self.assertRaises(AuthError) as ctx:
             svc.check_username_exist("DTANH")
@@ -237,12 +238,12 @@ class AuthServiceRulesTests(unittest.TestCase):
         from app.schemas.auth import DeleteAccountRequest
         from app.services.auth.service import AuthError
 
-        stored_hash = hash_password("Pass1234!")
+        stored_hash = AuthService.hash_password("Pass1234!")
         conn = MagicMock()
         cursor = conn.cursor.return_value
         # First call: user exists; second call: task count = 1
         cursor.fetchone.side_effect = [(1, stored_hash), (1,)]
-        svc = AuthService(db_factory=lambda: conn)
+        svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
 
         with self.assertRaises(AuthError) as ctx:
             svc.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
@@ -252,7 +253,7 @@ class AuthServiceRulesTests(unittest.TestCase):
         conn2 = MagicMock()
         cursor2 = conn2.cursor.return_value
         cursor2.fetchone.side_effect = [(1, stored_hash), (0,)]
-        svc2 = AuthService(db_factory=lambda: conn2)
+        svc2 = AuthService(backend=AuthRepository(connection_factory=lambda: conn2))
         res = svc2.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
         self.assertTrue(res.success)
         executed_sql = " ".join(call_args[0][0] for call_args in cursor2.execute.call_args_list)

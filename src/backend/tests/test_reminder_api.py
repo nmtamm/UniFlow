@@ -106,7 +106,7 @@ class ReminderApiTests(unittest.TestCase):
         reminders = self.client.get("/api/7/reminders").json()
         self.assertEqual([item["task_id"] for item in reminders], [105])
 
-    def test_a_rework-requested_task_reminds_the_member(self):
+    def test_a_rework_requested_task_reminds_the_member(self):
         self.backend.tasks_awaiting.return_value = [task_row(status="rework-requested")]
         [reminder] = self.client.get("/api/7/reminders").json()
         self.assertEqual(reminder["audience"], "member")
@@ -169,10 +169,6 @@ class ReminderApiTests(unittest.TestCase):
 
     def test_an_unavailable_database_surfaces_as_503(self):
         self.backend.tasks_awaiting.side_effect = ReminderError(503, "Database is down.")
-        self.assertEqual(self.client.get("/api/7/reminders").status_code, 503)
-
-    def test_without_a_backend_every_route_answers_503(self):
-        self.app.dependency_overrides[get_reminder_service] = lambda: ReminderService()
         self.assertEqual(self.client.get("/api/7/reminders").status_code, 503)
 
     # ---------- answering ----------

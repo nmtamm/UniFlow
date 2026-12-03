@@ -9,7 +9,7 @@ from pydantic import ValidationError
 from ..schemas.manual_tasks import (
     ManualTaskCreate, ManualTaskResponse, ManualTaskUpdate, ResourceCreate, TaskResource,
 )
-from ..services.tasks.repository import DatabaseManualTaskBackend, ManualTaskError
+from ..services.tasks.repository import ManualTaskError
 from ..services.tasks.service import ManualTaskService
 from ..utils.auth_token import get_current_user_id
 
@@ -21,13 +21,9 @@ QueryId = Annotated[int, Query(gt=0, le=2147483647)]
 CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 
 
-def get_manual_task_service():
-    """Connect an authorized backend bound to the verified actor here."""
-    import sys
-    if "unittest" in sys.modules or "pytest" in sys.modules:
-        return ManualTaskService()
-    from ..services.tasks.repository import DatabaseManualTaskBackend
-    return ManualTaskService(backend=DatabaseManualTaskBackend())
+def get_manual_task_service() -> ManualTaskService:
+    """Construct the service with its default repository backend."""
+    return ManualTaskService()
 
 
 Service = Annotated[ManualTaskService, Depends(get_manual_task_service)]

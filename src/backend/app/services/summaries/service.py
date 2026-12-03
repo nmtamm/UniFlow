@@ -4,10 +4,10 @@ import math
 import os
 from dataclasses import dataclass
 from datetime import datetime, timezone
-from typing import Optional, Protocol, TypedDict
+from typing import Any, ContextManager, Optional, Protocol, TypedDict
 
 from ...schemas.summary import SummaryResponse
-from .repository import SummaryError, SummaryRepository, utc
+from .repository import ProjectSummary, SummaryError, SummaryRepository, utc
 
 
 class SummaryMessage(TypedDict):
@@ -36,15 +36,42 @@ class SummaryGenerator(Protocol):
         ...
 
 
+class SummaryBackend(Protocol):
+    """Persistence operations used by SummaryService."""
+
+    def connection(self) -> ContextManager[Any]: ...
+
+    def locked(self, conn: Any, project_id: int) -> ContextManager[None]: ...
+
+    def get_project(self, conn: Any, project_id: int) -> ProjectSummary: ...
+
+    def get_checkpoints(self, conn: Any, project_id: int) -> list[dict[str, Any]]: ...
+
+    def save(
+        self, conn: Any, project_id: int, summary: str, checkpoint: datetime
+    ) -> None: ...
+
+    def save_min_time(
+        self, conn: Any, project_id: int, min_time_minutes: int
+    ) -> None: ...
+
+
 # In-memory stores for background jobs and project settings across requests
 _job_status: dict[int, dict] = {}
 _project_settings: dict[int, dict] = {}
 
 
 class SummaryService:
-    def __init__(self, repository=None, source: Optional[SummaryMessageSource] = None,
-                 llm: Optional[SummaryGenerator] = None, clock=None):
-        self.repository = repository or SummaryRepository()
+    def __init__(
+        self,
+        backend: Optional[SummaryBackend] = None,
+        source: Optional[SummaryMessageSource] = None,
+        llm: Optional[SummaryGenerator] = None,
+        clock=None,
+    ):
+        self.backend: SummaryBackend = (
+            backend if backend is not None else SummaryRepository()
+        )
         self.source = source
         self.llm = llm
         self.clock = clock or (lambda: datetime.now(timezone.utc))
@@ -58,17 +85,17 @@ class SummaryService:
         )
 
     def get(self, project_id):
-        with self.repository.connection() as conn:
-            project = self.repository.get_project(conn, project_id)
+        with self.backend.connection() as conn:
+            project = self.backend.get_project(conn, project_id)
             return self.response(project, "cached")
 
     def get_checkpoints(self, project_id: int):
-        with self.repository.connection() as conn:
-            return self.repository.get_checkpoints(conn, project_id)
+        with self.backend.connection() as conn:
+            return self.backend.get_checkpoints(conn, project_id)
 
     def get_status(self, project_id: int):
-        with self.repository.connection() as conn:
-            self.repository.get_project(conn, project_id)
+        with self.backend.connection() as conn:
+            self.backend.get_project(conn, project_id)
         return _job_status.get(
             project_id,
             {
@@ -82,8 +109,8 @@ class SummaryService:
         )
 
     def get_settings(self, project_id: int):
-        with self.repository.connection() as conn:
-            project = self.repository.get_project(conn, project_id)
+        with self.backend.connection() as conn:
+            project = self.backend.get_project(conn, project_id)
         mem = _project_settings.get(project_id, {})
         db_min_time = (
             project.auto_summary_interval_minutes
@@ -101,10 +128,9 @@ class SummaryService:
 
     def update_settings(self, project_id: int, settings: dict):
         min_time = max(0, int(settings.get("min_time_minutes", 30)))
-        with self.repository.connection() as conn:
-            self.repository.get_project(conn, project_id)
-            if hasattr(self.repository, "save_min_time"):
-                self.repository.save_min_time(conn, project_id, min_time)
+        with self.backend.connection() as conn:
+            self.backend.get_project(conn, project_id)
+            self.backend.save_min_time(conn, project_id, min_time)
         data = {
             "project_id": project_id,
             "auto_summary_enabled": bool(settings.get("auto_summary_enabled", False)),
@@ -159,9 +185,9 @@ class SummaryService:
             }
 
     def summarize(self, project_id, request):
-        with self.repository.connection() as conn:
-            with self.repository.locked(conn, project_id):
-                project = self.repository.get_project(conn, project_id)
+        with self.backend.connection() as conn:
+            with self.backend.locked(conn, project_id):
+                project = self.backend.get_project(conn, project_id)
                 # A whole-second UTC cutoff is exactly representable by SQL DATETIME.
                 # Freeze it BEFORE fetching: messages arriving during inference remain
                 # eligible next time, rather than being lost behind completion time.
@@ -219,7 +245,7 @@ class SummaryService:
                         if idx < len(batches) - 1
                         else cutoff
                     )
-                    self.repository.save(conn, project.id, result.text, batch_cp)
+                    self.backend.save(conn, project.id, result.text, batch_cp)
                     if hasattr(conn, "commit"):
                         conn.commit()
                     project.summary = result.text

@@ -31,7 +31,6 @@ from ...schemas.performance_review import (
     UpsertReviewResponse,
 )
 
-
 WEIGHT_POINTS: dict[str, int] = {"light": 1, "normal": 2, "heavy": 3}
 
 
@@ -40,93 +39,6 @@ class PerformanceReviewError(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
-
-
-def _fmt_date(value: Any) -> str:
-    if isinstance(value, datetime):
-        return value.date().isoformat()
-    if isinstance(value, date):
-        return value.isoformat()
-    return str(value)[:10]
-
-
-def _fmt_span(start_str: str, end_str: str) -> str:
-    try:
-        s = date.fromisoformat(start_str)
-        e = date.fromisoformat(end_str)
-        return f"{s.strftime('%d/%m/%Y')} – {e.strftime('%d/%m/%Y')}"
-    except ValueError:
-        return f"{start_str} – {end_str}"
-
-
-def _fmt_dt(value: Optional[datetime]) -> str:
-    if value is None:
-        return ""
-    return value.strftime("%Y-%m-%d · %H:%M")
-
-
-def _fmt_delta(due: datetime, completed: datetime) -> str:
-    diff_minutes = int((due - completed).total_seconds() // 60)
-    if diff_minutes == 0:
-        return "on time"
-    abs_m = abs(diff_minutes)
-    hours, mins = divmod(abs_m, 60)
-    parts = []
-    if hours:
-        parts.append(f"{hours}h")
-    if mins or not parts:
-        parts.append(f"{mins}m")
-    suffix = "early" if diff_minutes > 0 else "late"
-    return f"{' '.join(parts)} {suffix}"
-
-
-def _parse_int_id(raw: str, label: str = "user_id") -> int:
-    try:
-        val = int(str(raw).strip())
-        if val <= 0:
-            raise ValueError
-        return val
-    except ValueError as exc:
-        raise PerformanceReviewError(400, f"Invalid {label}: {raw}") from exc
-
-
-def _update_rows(
-    cursor,
-    table: str,
-    allowed_columns: dict[str, str],
-    updates: dict[str, Any],
-    filters: dict[str, Any],
-    coalesce_fields: set[str] | None = None,
-) -> bool:
-    unknown_updates = updates.keys() - allowed_columns.keys()
-    unknown_filters = filters.keys() - allowed_columns.keys()
-    if unknown_updates or unknown_filters:
-        raise ValueError(
-            "Unsupported performance review update fields: "
-            f"{sorted(unknown_updates | unknown_filters)}"
-        )
-    if not updates or not filters:
-        raise ValueError("Performance review updates require fields and selectors.")
-
-    coalesce_fields = coalesce_fields or set()
-    assignments = []
-    params = []
-    for field, value in updates.items():
-        column = allowed_columns[field]
-        if field in coalesce_fields:
-            assignments.append(f"{column} = COALESCE({column}, ?)")
-        else:
-            assignments.append(f"{column} = ?")
-        params.append(value)
-    where_clause = " AND ".join(
-        f"{allowed_columns[field]} = ?" for field in filters
-    )
-    params.extend(filters.values())
-    cursor.execute(
-        f"UPDATE {table} SET {', '.join(assignments)} WHERE {where_clause}",
-        *params,
-    )
-    return cursor.rowcount != 0
 
 
 _REVIEWEE_COLUMNS = {
@@ -163,48 +75,6 @@ _TASK_WEIGHT_COLUMNS = {
 }
 
 
-def update_performance_reviewee_record(
-    cursor, updates: dict[str, Any], filters: dict[str, Any], coalesce_fields=None
-) -> bool:
-    return _update_rows(
-        cursor,
-        "[Performance_Reviewee]",
-        _REVIEWEE_COLUMNS,
-        updates,
-        filters,
-        coalesce_fields,
-    )
-
-
-def update_performance_peer_assignment_record(
-    cursor, updates: dict[str, Any], filters: dict[str, Any], coalesce_fields=None
-) -> bool:
-    return _update_rows(
-        cursor,
-        "[Performance_Peer_Assignment]",
-        _PEER_ASSIGNMENT_COLUMNS,
-        updates,
-        filters,
-        coalesce_fields,
-    )
-
-
-def update_performance_cycle_record(
-    cursor, updates: dict[str, Any], filters: dict[str, Any]
-) -> bool:
-    return _update_rows(
-        cursor, "[Performance_Cycle]", _CYCLE_COLUMNS, updates, filters
-    )
-
-
-def update_performance_task_weight_record(
-    cursor, updates: dict[str, Any], filters: dict[str, Any]
-) -> bool:
-    return _update_rows(
-        cursor, "[Performance_Task_Weight]", _TASK_WEIGHT_COLUMNS, updates, filters
-    )
-
-
 class PerformanceReviewRepository:
     def __init__(self, connection_factory=None):
         self.connection_factory = connection_factory
@@ -223,6 +93,145 @@ class PerformanceReviewRepository:
             yield conn
         finally:
             conn.close()
+
+    @staticmethod
+    def _fmt_date(value: Any) -> str:
+        if isinstance(value, datetime):
+            return value.date().isoformat()
+        if isinstance(value, date):
+            return value.isoformat()
+        return str(value)[:10]
+
+    @staticmethod
+    def _fmt_span(start_str: str, end_str: str) -> str:
+        try:
+            s = date.fromisoformat(start_str)
+            e = date.fromisoformat(end_str)
+            return f"{s.strftime('%d/%m/%Y')} – {e.strftime('%d/%m/%Y')}"
+        except ValueError:
+            return f"{start_str} – {end_str}"
+
+    @staticmethod
+    def _fmt_dt(value: Optional[datetime]) -> str:
+        if value is None:
+            return ""
+        return value.strftime("%Y-%m-%d · %H:%M")
+
+    @staticmethod
+    def _fmt_delta(due: datetime, completed: datetime) -> str:
+        diff_minutes = int((due - completed).total_seconds() // 60)
+        if diff_minutes == 0:
+            return "on time"
+        abs_m = abs(diff_minutes)
+        hours, mins = divmod(abs_m, 60)
+        parts = []
+        if hours:
+            parts.append(f"{hours}h")
+        if mins or not parts:
+            parts.append(f"{mins}m")
+        suffix = "early" if diff_minutes > 0 else "late"
+        return f"{' '.join(parts)} {suffix}"
+
+    @staticmethod
+    def _parse_int_id(raw: str, label: str = "user_id") -> int:
+        try:
+            val = int(str(raw).strip())
+            if val <= 0:
+                raise ValueError
+            return val
+        except ValueError as exc:
+            raise PerformanceReviewError(400, f"Invalid {label}: {raw}") from exc
+
+    @staticmethod
+    def _update_rows(
+        cursor,
+        table: str,
+        allowed_columns: dict[str, str],
+        updates: dict[str, Any],
+        filters: dict[str, Any],
+        coalesce_fields: set[str] | None = None,
+    ) -> bool:
+        unknown_updates = updates.keys() - allowed_columns.keys()
+        unknown_filters = filters.keys() - allowed_columns.keys()
+        if unknown_updates or unknown_filters:
+            raise ValueError(
+                "Unsupported performance review update fields: "
+                f"{sorted(unknown_updates | unknown_filters)}"
+            )
+        if not updates or not filters:
+            raise ValueError("Performance review updates require fields and selectors.")
+
+        coalesce_fields = coalesce_fields or set()
+        assignments = []
+        params = []
+        for field, value in updates.items():
+            column = allowed_columns[field]
+            if field in coalesce_fields:
+                assignments.append(f"{column} = COALESCE({column}, ?)")
+            else:
+                assignments.append(f"{column} = ?")
+            params.append(value)
+        where_clause = " AND ".join(
+            f"{allowed_columns[field]} = ?" for field in filters
+        )
+        params.extend(filters.values())
+        cursor.execute(
+            f"UPDATE {table} SET {', '.join(assignments)} WHERE {where_clause}",
+            *params,
+        )
+        return cursor.rowcount != 0
+
+    def update_performance_reviewee_record(
+        self,
+        cursor,
+        updates: dict[str, Any],
+        filters: dict[str, Any],
+        coalesce_fields=None,
+    ) -> bool:
+        return self._update_rows(
+            cursor,
+            "[Performance_Reviewee]",
+            _REVIEWEE_COLUMNS,
+            updates,
+            filters,
+            coalesce_fields,
+        )
+
+    def update_performance_peer_assignment_record(
+        self,
+        cursor,
+        updates: dict[str, Any],
+        filters: dict[str, Any],
+        coalesce_fields=None,
+    ) -> bool:
+        return self._update_rows(
+            cursor,
+            "[Performance_Peer_Assignment]",
+            _PEER_ASSIGNMENT_COLUMNS,
+            updates,
+            filters,
+            coalesce_fields,
+        )
+
+    def update_performance_cycle_record(
+        self,
+        cursor,
+        updates: dict[str, Any],
+        filters: dict[str, Any],
+    ) -> bool:
+        return self._update_rows(
+            cursor, "[Performance_Cycle]", _CYCLE_COLUMNS, updates, filters
+        )
+
+    def update_performance_task_weight_record(
+        self,
+        cursor,
+        updates: dict[str, Any],
+        filters: dict[str, Any],
+    ) -> bool:
+        return self._update_rows(
+            cursor, "[Performance_Task_Weight]", _TASK_WEIGHT_COLUMNS, updates, filters
+        )
 
     def _require_project_role(self, cursor, project_id: int, user_id: int) -> str:
         cursor.execute("SELECT 1 FROM [Project] WHERE [id] = ?", project_id)
@@ -275,9 +284,9 @@ class PerformanceReviewRepository:
         cycle_id = str(cycle_row[0])
         project_id = int(cycle_row[1])
         name = str(cycle_row[2])
-        start_str = _fmt_date(cycle_row[4])
-        end_str = _fmt_date(cycle_row[5])
-        deadline_str = _fmt_date(cycle_row[6])
+        start_str = self._fmt_date(cycle_row[4])
+        end_str = self._fmt_date(cycle_row[5])
+        deadline_str = self._fmt_date(cycle_row[6])
         status = str(cycle_row[7])
 
         cursor.execute(
@@ -321,7 +330,7 @@ class PerformanceReviewRepository:
             id=cycle_id,
             projectId=project_id,
             name=name,
-            timeSpan=_fmt_span(start_str, end_str),
+            timeSpan=self._fmt_span(start_str, end_str),
             startDate=start_str,
             endDate=end_str,
             deadline=deadline_str,
@@ -374,7 +383,7 @@ class PerformanceReviewRepository:
             )
 
             for assignment in body.assignments:
-                rev_id = _parse_int_id(assignment.revieweeId, "revieweeId")
+                rev_id = self._parse_int_id(assignment.revieweeId, "revieweeId")
                 cursor.execute(
                     """
                     INSERT INTO [Performance_Reviewee] ([cycle_id], [user_id], [excluded])
@@ -387,7 +396,7 @@ class PerformanceReviewRepository:
                 if not assignment.excluded:
                     seen_peers: set[int] = set()
                     for raw_peer_id in assignment.peerIds:
-                        peer_id = _parse_int_id(raw_peer_id, "peerId")
+                        peer_id = self._parse_int_id(raw_peer_id, "peerId")
                         if peer_id == rev_id or peer_id in seen_peers:
                             continue
                         seen_peers.add(peer_id)
@@ -408,8 +417,8 @@ class PerformanceReviewRepository:
     def _apply_skips(self, cursor, cycle_id: str, reviewer_ids: list[str]) -> None:
         for item_id in reviewer_ids:
             if item_id.startswith("self-"):
-                uid = _parse_int_id(item_id[5:], "reviewerId")
-                update_performance_reviewee_record(
+                uid = self._parse_int_id(item_id[5:], "reviewerId")
+                self.update_performance_reviewee_record(
                     cursor,
                     {"self_skipped": 1},
                     {"cycle_id": cycle_id, "user_id": uid, "self_submitted": 0},
@@ -417,9 +426,9 @@ class PerformanceReviewRepository:
             elif item_id.startswith("peer-"):
                 parts = item_id.split("-")
                 if len(parts) == 3:
-                    rev_id = _parse_int_id(parts[1], "revieweeId")
-                    peer_id = _parse_int_id(parts[2], "reviewerId")
-                    update_performance_peer_assignment_record(
+                    rev_id = self._parse_int_id(parts[1], "revieweeId")
+                    peer_id = self._parse_int_id(parts[2], "reviewerId")
+                    self.update_performance_peer_assignment_record(
                         cursor,
                         {"skipped": 1},
                         {
@@ -442,7 +451,7 @@ class PerformanceReviewRepository:
             self._require_manager(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
-            update_performance_cycle_record(
+            self.update_performance_cycle_record(
                 cursor,
                 {"deadline": body.extendedDeadline, "status": "deadline_extended"},
                 {"id": cycle_id, "project_id": project_id},
@@ -469,18 +478,18 @@ class PerformanceReviewRepository:
             if body.reviewerIds:
                 self._apply_skips(cursor, cycle_id, body.reviewerIds)
             else:
-                update_performance_reviewee_record(
+                self.update_performance_reviewee_record(
                     cursor,
                     {"self_skipped": 1},
                     {"cycle_id": cycle_id, "self_submitted": 0},
                 )
-                update_performance_peer_assignment_record(
+                self.update_performance_peer_assignment_record(
                     cursor,
                     {"skipped": 1},
                     {"cycle_id": cycle_id, "submitted": 0},
                 )
 
-            update_performance_cycle_record(
+            self.update_performance_cycle_record(
                 cursor,
                 {"status": "manager_reviewing"},
                 {"id": cycle_id, "project_id": project_id},
@@ -555,10 +564,10 @@ class PerformanceReviewRepository:
 
             if comp_dt is not None:
                 on_time = comp_dt <= due_dt
-                comp_str = f"{_fmt_dt(comp_dt)} ({_fmt_delta(due_dt, comp_dt)})"
+                comp_str = f"{self._fmt_dt(comp_dt)} ({self._fmt_delta(due_dt, comp_dt)})"
             else:
                 on_time = True if is_done else (now_utc <= due_dt)
-                comp_str = "On Going" if not is_done else _fmt_dt(due_dt)
+                comp_str = "On Going" if not is_done else self._fmt_dt(due_dt)
 
             if is_done and on_time:
                 on_time_count += 1
@@ -572,7 +581,7 @@ class PerformanceReviewRepository:
                     status=task_status,  # type: ignore[arg-type]
                     selfWeight=self_w,
                     managerWeight=mgr_w,
-                    deadline=_fmt_dt(due_dt),
+                    deadline=self._fmt_dt(due_dt),
                     completionTime=comp_str,
                     managerReview=review_note,
                 )
@@ -669,7 +678,7 @@ class PerformanceReviewRepository:
                         reviewerId=str(int(p[1])),
                         reviewerName=str(p[2]),
                         submitted=bool(p[3]),
-                        submittedAt=_fmt_date(p[4]) if p[4] is not None else None,
+                        submittedAt=self._fmt_date(p[4]) if p[4] is not None else None,
                         markdown=str(p[5] or ""),
                     )
                     for p in rev_peers
@@ -772,8 +781,8 @@ class PerformanceReviewRepository:
 
             sent_count = 0
             for target in body.targets:
-                rev_id = _parse_int_id(target.revieweeId, "revieweeId")
-                reviewer_id = _parse_int_id(target.reviewerId, "reviewerId")
+                rev_id = self._parse_int_id(target.revieweeId, "revieweeId")
+                reviewer_id = self._parse_int_id(target.reviewerId, "reviewerId")
                 cursor.execute(
                     """
                     INSERT INTO [Performance_Cycle_Reminder]
@@ -800,7 +809,7 @@ class PerformanceReviewRepository:
         caller_id: int,
         body: UpdateTaskWeightRequest,
     ) -> UpdateWeightResponse:
-        target_uid = _parse_int_id(user_id, "user_id")
+        target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             cursor = conn.cursor()
             role = self._require_project_role(cursor, project_id, caller_id)
@@ -851,7 +860,7 @@ class PerformanceReviewRepository:
                     mgr_w,
                 )
             else:
-                update_performance_task_weight_record(
+                self.update_performance_task_weight_record(
                     cursor,
                     {col: body.weight},
                     {"id": int(existing[0])},
@@ -863,8 +872,8 @@ class PerformanceReviewRepository:
                 project_id,
                 cycle_id,
                 target_uid,
-                _fmt_date(cycle_row[4]),
-                _fmt_date(cycle_row[5]),
+                self._fmt_date(cycle_row[4]),
+                self._fmt_date(cycle_row[5]),
             )
             field_attr = "selfWeight" if body.role == "self" else "managerWeight"
             points = sum(
@@ -882,7 +891,7 @@ class PerformanceReviewRepository:
         caller_id: int,
         body: UpsertReviewReportRequest,
     ) -> UpsertReviewResponse:
-        target_uid = _parse_int_id(body.targetUserId, "targetUserId")
+        target_uid = self._parse_int_id(body.targetUserId, "targetUserId")
         with self.connection() as conn:
             cursor = conn.cursor()
             self._require_project_role(cursor, project_id, caller_id)
@@ -899,7 +908,7 @@ class PerformanceReviewRepository:
                     updates.update(
                         {"self_submitted": 1, "self_submitted_at": now_utc}
                     )
-                updated = update_performance_reviewee_record(
+                updated = self.update_performance_reviewee_record(
                     cursor,
                     updates,
                     {"cycle_id": cycle_id, "user_id": target_uid},
@@ -911,7 +920,7 @@ class PerformanceReviewRepository:
                 updates = {"markdown": body.markdown}
                 if body.submit:
                     updates.update({"submitted": 1, "submitted_at": now_utc})
-                updated = update_performance_peer_assignment_record(
+                updated = self.update_performance_peer_assignment_record(
                     cursor,
                     updates,
                     {
@@ -943,14 +952,14 @@ class PerformanceReviewRepository:
         caller_id: int,
         body: PublishFinalReviewRequest,
     ) -> PublishReviewResponse:
-        target_uid = _parse_int_id(user_id, "user_id")
+        target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             cursor = conn.cursor()
             self._require_manager(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
-            updated = update_performance_reviewee_record(
+            updated = self.update_performance_reviewee_record(
                 cursor,
                 {
                     "final_rating": body.rating,
@@ -973,7 +982,7 @@ class PerformanceReviewRepository:
             )
             remaining = int(cursor.fetchone()[0])
             if remaining == 0:
-                update_performance_cycle_record(
+                self.update_performance_cycle_record(
                     cursor,
                     {"status": "completed"},
                     {"id": cycle_id, "project_id": project_id},

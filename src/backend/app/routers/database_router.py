@@ -1,25 +1,9 @@
-from ..services.auth.repository import query_username
-from ..services.projects.service import (
-    add_project,
-    get_roles,
-    get_projects,
-    get_role,
-    get_project_members,
-)
-from ..services.extraction.repository import edit_extracted_task
-from ..services.organization.service import (
-    get_project_sprints,
-    get_project_purposes,
-)
-from ..services.notifications.service import (
-    get_notifications,
-    mark_all_notifications_read,
-)
-from ..services.feedback.service import (
-    get_assignment_feedback,
-    get_assignment_feedback_by_id,
-    reply_to_assignment_feedback,
-)
+from ..services.auth.repository import AuthRepository
+from ..services.auth.service import AuthError, AuthService
+from ..services.projects.service import ProjectService
+from ..services.organization.service import OrganizationService
+from ..services.notifications.service import NotificationService
+from ..services.feedback.service import FeedbackService
 from ..schemas.project import ProjectMember, AddProjectRequest
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
 from ..schemas.notification import NotificationResponse
@@ -28,16 +12,41 @@ from ..schemas.assignment_feedback import (
     ReplyAssignmentFeedbackRequest,
 )
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 import logging
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
 
 
+def get_project_service() -> ProjectService:
+    return ProjectService()
+
+
+def get_auth_service() -> AuthService:
+    return AuthService(backend=AuthRepository())
+
+
+def get_organization_service() -> OrganizationService:
+    return OrganizationService()
+
+
+def get_notification_service() -> NotificationService:
+    return NotificationService()
+
+
+def get_feedback_service() -> FeedbackService:
+    return FeedbackService()
+
+
 @router.post("/query-username", summary="Query username by search string")
-def query_username_route(query: str):
-    return query_username(query)
+def query_username_route(
+    query: str, service: AuthService = Depends(get_auth_service)
+):
+    try:
+        return service.query_username(query)
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.post("/add-project", summary="Add a new project")
@@ -46,11 +55,12 @@ def add_project_router(
     server_id: str,
     platform: str,
     request: AddProjectRequest,
+    service: ProjectService = Depends(get_project_service),
 ):
     members = request.members
 
     try:
-        success = add_project(name, server_id, platform, members)
+        success = service.add_project(name, server_id, platform, members)
         if not success:
             raise HTTPException(
                 status_code=400, detail=f"Failed to add project '{name}'."
@@ -65,9 +75,9 @@ def add_project_router(
 
 
 @router.get("/roles", summary="Get all roles")
-def get_roles_router():
+def get_roles_router(service: ProjectService = Depends(get_project_service)):
     try:
-        roles = get_roles()
+        roles = service.get_roles()
         return {"roles": roles}
     except Exception as e:
         logger.error(f"Error retrieving roles: {e}")
@@ -75,9 +85,11 @@ def get_roles_router():
 
 
 @router.get("/{user_id}/notifications", summary="Get notifications for a user")
-def get_notifications_router(user_id: int):
+def get_notifications_router(
+    user_id: int, service: NotificationService = Depends(get_notification_service)
+):
     try:
-        result = get_notifications(user_id)
+        result = service.get_notifications(user_id)
         if result is None:
             raise HTTPException(status_code=404, detail="User not found.")
         return {"success": True, "notifications": result}
@@ -87,9 +99,11 @@ def get_notifications_router(user_id: int):
 
 
 @router.get("/{user_id}/feedbacks", summary="Get assignment feedbacks for a user")
-def get_feedbacks_router(user_id: int):
+def get_feedbacks_router(
+    user_id: int, service: FeedbackService = Depends(get_feedback_service)
+):
     try:
-        feedbacks = get_assignment_feedback()
+        feedbacks = service.get_assignment_feedback()
         return feedbacks
     except Exception as e:
         logger.error(f"Error retrieving feedbacks for user {user_id}: {e}")
@@ -100,9 +114,13 @@ def get_feedbacks_router(user_id: int):
     "/{user_id}/projects/{project_id}/notifications/mark-all-read",
     summary="Mark all notifications as read for a user in a project",
 )
-def mark_all_notifications_read_router(user_id: int, project_id: int):
+def mark_all_notifications_read_router(
+    user_id: int,
+    project_id: int,
+    service: NotificationService = Depends(get_notification_service),
+):
     try:
-        success = mark_all_notifications_read(user_id, project_id)
+        success = service.mark_all_notifications_read(user_id, project_id)
         if not success:
             raise HTTPException(
                 status_code=404,
@@ -123,10 +141,16 @@ def mark_all_notifications_read_router(user_id: int, project_id: int):
     summary="Get assignment feedback by ID for a user in a project and task",
 )
 def get_feedback_by_id_router(
-    user_id: int, project_id: int, task_id: int, assignment_feedback_id: int
+    user_id: int,
+    project_id: int,
+    task_id: int,
+    assignment_feedback_id: int,
+    service: FeedbackService = Depends(get_feedback_service),
 ):
     try:
-        feedback = get_assignment_feedback_by_id(project_id, assignment_feedback_id)
+        feedback = service.get_assignment_feedback_by_id(
+            project_id, assignment_feedback_id
+        )
         if feedback is None:
             raise HTTPException(status_code=404, detail="Feedback not found.")
         return feedback
