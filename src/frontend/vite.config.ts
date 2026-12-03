@@ -20,6 +20,8 @@ export default defineConfig(({ mode }) => ({
             ? {
                 'import.meta.env.VITE_ROUTER_MODE': JSON.stringify('hash'),
                 'import.meta.env.VITE_SUMMARY_API': JSON.stringify('false'),
+                // The standalone prototype has no server, so settings run on their mock.
+                'import.meta.env.VITE_PROJECT_SETTINGS_API': JSON.stringify('false'),
               }
             : {}),
         }

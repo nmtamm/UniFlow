@@ -5,6 +5,11 @@ export const queryKeys = {
   projects: ['projects'] as const,
   projectMembers: ['projects', 'members'] as const,
   projectRoles: ['projects', 'roles'] as const,
+  /** One project's settings screen: its config and its membership. */
+  projectSettings: (projectId: number) => ['projects', 'settings', projectId] as const,
+  projectSettingsMembers: (projectId: number) =>
+    ['projects', 'settings', 'members', projectId] as const,
+  usernameSearch: (query: string) => ['projects', 'settings', 'username', query] as const,
   tasks: ['tasks'] as const,
   /** One project's board tasks. Shared so the board and the calendar read the same rows. */
   projectTasks: (userId: number, projectId: number) =>

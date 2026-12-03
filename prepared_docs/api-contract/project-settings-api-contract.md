@@ -1,0 +1,104 @@
+# Project Settings API
+
+This contract defines the HTTP interface used by the frontend’s Project settings screen.
+The frontend uses an in-memory preview while `VITE_PROJECT_SETTINGS_API=false`.
+The live endpoints require a server that implements this contract.
+
+## Endpoints
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | `/api/projects/{project_id}/settings` | `200` with the current configuration |
+| PATCH | `/api/projects/{project_id}/settings` | `200` with the full saved configuration |
+| GET | `/api/projects/{project_id}/members` | `200` with a list of members |
+| POST | `/api/projects/{project_id}/members` | `201` with the member just added |
+| DELETE | `/api/projects/{project_id}/members/{user_id}` | `204` with an empty body |
+
+Path IDs must be positive integers. All endpoints require an
+`Authorization: Bearer <token>` header. The server derives the caller from the token.
+A missing or invalid token returns `401`. A caller who does not manage the project
+receives `403`. An unknown project returns `404`. Errors return a JSON object with a
+human-readable `detail` string and may include a machine-readable `code`.
+
+## Project settings
+
+GET and successful PATCH responses have the same shape.
+
+```json
+{
+  "project_id": 1,
+  "name": "UniFlow Release",
+  "platform": "Discord",
+  "channel": "#general",
+  "member_count": 5,
+  "auto_extract_enabled": false,
+  "extract_interval_minutes": 30,
+  "auto_summary_enabled": false,
+  "summary_interval_minutes": 60,
+  "summary_max_messages": 200,
+  "reminder_interval_minutes": 1440
+}
+```
+
+`project_id`, `platform`, `channel` and `member_count` are read-only. The platform is
+`Discord` or `Telegram`. The channel name is `null` when unavailable.
+
+PATCH accepts only the fields being changed. An empty object returns the current
+configuration. Validation is atomic. If any field fails validation, the server
+returns `422` and applies no changes. An existing name in another project the
+caller manages returns `409`.
+
+| Field | Type | Rule |
+| --- | --- | --- |
+| `name` | string | 1–60 characters after trimming |
+| `auto_extract_enabled` | boolean | Enables scheduled task suggestions |
+| `extract_interval_minutes` | integer | At least 30 |
+| `auto_summary_enabled` | boolean | Enables scheduled chat summaries |
+| `summary_interval_minutes` | integer | At least 31 |
+| `summary_max_messages` | integer | 1–200 new messages per automatic summary, default 200 |
+| `reminder_interval_minutes` | integer | At least 31, default 1440 (one day) |
+
+Intervals are stored in whole minutes up to 2,147,483,647. Turning an automation
+off preserves its configuration.
+
+```http
+PATCH /api/projects/1/settings
+Content-Type: application/json
+
+{ "auto_summary_enabled": false, "summary_max_messages": 100 }
+```
+
+Settings shared with the existing summary and reminder settings endpoints must
+have consistent values. The frontend invalidates those cached reads after a save.
+
+## Project members
+
+GET returns members ordered by role (managers first), then by username.
+
+```json
+[
+  { "user_id": 7, "username": "manager", "fullname": "Minh Tâm", "role": "manager" },
+  { "user_id": 8, "username": "member", "fullname": null, "role": "member" }
+]
+```
+
+POST accepts `{"username":"khang"}`. It trims whitespace and looks up the exact
+username case-insensitively. The response uses the same member shape with
+`role: "member"`. An unknown username returns `404`, existing membership returns
+`409`, and an invalid username returns `422`.
+
+DELETE returns `404` if the target is not in the project and `409` for a target
+with role `manager`. If the member still has open project tasks, it returns
+`409` with the following shape, and keeps the membership in place.
+
+```json
+{
+  "detail": "Transfer this member's open project tasks before removing them.",
+  "code": "open_tasks_require_transfer",
+  "open_task_count": 3
+}
+```
+
+After the manager transfers those tasks, DELETE can return `204`. Completed
+tasks, personal tasks and history remain intact. The frontend preview uses sample
+membership. The live transfer conflict is verified with simulated HTTP responses.

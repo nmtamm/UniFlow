@@ -3,6 +3,7 @@ import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
 import { resetMockDb } from '@/services/mock';
 import { resetCheckInPrompts } from '@/features/notifications';
+import { resetProjectSettingsMock } from '@/services/api/projectSettings.mock';
 import { resetRemindersMock } from '@/services/api/reminders.mock';
 import { resetSummaryMock } from '@/services/api/summary.mock';
 import {
@@ -34,6 +35,7 @@ afterEach(() => {
   resetMockDb();
   resetSummaryMock();
   resetRemindersMock();
+  resetProjectSettingsMock();
   // The prompt remembers what it interrupted for the life of the page, so each test needs
   // that memory cleared the way a reload clears it.
   resetCheckInPrompts();

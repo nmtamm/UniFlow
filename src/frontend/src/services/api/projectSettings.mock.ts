@@ -1,0 +1,188 @@
+// Supplies sample projects and membership for the frontend preview.
+import { AxiosError, AxiosHeaders } from 'axios';
+import type { Project } from '@/types';
+import { respond } from './client';
+import type {
+  ProjectMemberResponse,
+  ProjectSettingsResponse,
+  ProjectSettingsPatch,
+} from './dto/projectSettings.dto';
+
+/** Mirrors the demo accounts so the prototype's team card names the same people. */
+const DIRECTORY: ProjectMemberResponse[] = [
+  { user_id: 7, username: 'manager', fullname: 'Minh Tâm', role: 'manager' },
+  { user_id: 8, username: 'member', fullname: 'Thu Linh', role: 'member' },
+  { user_id: 9, username: 'khang', fullname: 'Minh Khang', role: 'member' },
+  { user_id: 10, username: 'ngoc', fullname: 'Ngọc Linh', role: 'member' },
+  { user_id: 11, username: 'phat', fullname: 'Hoàng Phát', role: 'member' },
+  { user_id: 12, username: 'duy', fullname: 'Quang Duy', role: 'member' },
+  { user_id: 13, username: 'an', fullname: null, role: 'member' },
+];
+
+function defaults(projectId: number, previewProject?: Project): ProjectSettingsResponse {
+  const telegram = projectId === 2;
+  return {
+    project_id: projectId,
+    name:
+      previewProject?.name ??
+      { 1: 'UniFlow Release', 2: 'Mobile Prototype', 3: 'Design Review' }[projectId] ??
+      `Project ${projectId}`,
+    platform: previewProject?.platform ?? (telegram ? 'Telegram' : 'Discord'),
+    channel: previewProject
+      ? previewProject.channel || null
+      : telegram
+        ? 'UniFlow Mobile'
+        : '#general',
+    member_count: 5,
+    auto_extract_enabled: true,
+    extract_interval_minutes: 30,
+    auto_summary_enabled: false,
+    summary_interval_minutes: 60,
+    summary_max_messages: 200,
+    reminder_interval_minutes: 1440,
+  };
+}
+
+interface MockProjectState {
+  settings: ProjectSettingsResponse;
+  members: ProjectMemberResponse[];
+}
+
+/** Kept per project for the life of the tab, so edits survive navigating away and back. */
+const states = new Map<number, MockProjectState>();
+
+/** Drops every edit, so each test starts from the seeded project. Called by test/setup.ts. */
+export function resetProjectSettingsMock() {
+  states.clear();
+}
+
+function stateFor(projectId: number, previewProject?: Project): MockProjectState {
+  let state = states.get(projectId);
+  if (!state) {
+    state = {
+      settings: defaults(projectId, previewProject),
+      members: DIRECTORY.slice(0, 5).map((m) => ({ ...m })),
+    };
+    state.settings.member_count = state.members.length;
+    states.set(projectId, state);
+  }
+  return state;
+}
+
+function httpError(status: number, detail: string): AxiosError {
+  const headers = new AxiosHeaders();
+  const config = { headers };
+  return new AxiosError(
+    detail,
+    status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST,
+    config,
+    {},
+    { data: { detail }, status, statusText: String(status), headers, config, request: {} },
+  );
+}
+
+function reject(status: number, detail: string): Promise<never> {
+  return Promise.reject(httpError(status, detail));
+}
+
+export function mockGetProjectSettings(
+  projectId: number,
+  previewProject?: Project,
+): Promise<ProjectSettingsResponse> {
+  if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
+  return respond(stateFor(projectId, previewProject).settings, 180);
+}
+
+/** Applies the same field rules the contract puts on the server. */
+export function mockPatchProjectSettings(
+  projectId: number,
+  patch: ProjectSettingsPatch,
+): Promise<ProjectSettingsResponse> {
+  if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
+  const state = stateFor(projectId);
+
+  if (patch.name !== undefined) {
+    const name = patch.name.trim();
+    if (!name || name.length > 60) return reject(422, 'name must be 1 to 60 characters.');
+  }
+  const floors = [
+    ['extract_interval_minutes', 30],
+    ['summary_interval_minutes', 31],
+    ['reminder_interval_minutes', 31],
+  ] as const;
+  for (const [field, floor] of floors) {
+    const value = patch[field];
+    if (value === undefined) continue;
+    if (!Number.isInteger(value) || value < floor) {
+      return reject(422, `${field} must be at least ${floor} minutes.`);
+    }
+  }
+  const maxMessages = patch.summary_max_messages;
+  if (
+    maxMessages !== undefined &&
+    (!Number.isInteger(maxMessages) || maxMessages < 1 || maxMessages > 200)
+  ) {
+    return reject(422, 'summary_max_messages must be between 1 and 200.');
+  }
+
+  state.settings = {
+    ...state.settings,
+    ...patch,
+    ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
+  };
+  return respond(state.settings, 320);
+}
+
+export function mockListProjectMembers(projectId: number): Promise<ProjectMemberResponse[]> {
+  if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
+  const members = [...stateFor(projectId).members].sort((a, b) =>
+    a.role === b.role ? a.username.localeCompare(b.username) : a.role === 'manager' ? -1 : 1,
+  );
+  return respond(members, 180);
+}
+
+export function mockAddProjectMember(
+  projectId: number,
+  username: string,
+): Promise<ProjectMemberResponse> {
+  if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
+  const wanted = username.trim().toLowerCase();
+  if (!wanted) return reject(422, 'username is required.');
+  const state = stateFor(projectId);
+  const found = DIRECTORY.find((m) => m.username.toLowerCase() === wanted);
+  if (!found) return reject(404, `No account is named ${username.trim()}.`);
+  if (state.members.some(({ user_id }) => user_id === found.user_id)) {
+    return reject(409, `${found.fullname ?? found.username} is already in this project.`);
+  }
+  const added: ProjectMemberResponse = { ...found, role: 'member' };
+  state.members.push(added);
+  state.settings = { ...state.settings, member_count: state.members.length };
+  return respond(added, 280);
+}
+
+export function mockRemoveProjectMember(projectId: number, userId: number): Promise<void> {
+  if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
+  const state = stateFor(projectId);
+  const index = state.members.findIndex(({ user_id }) => user_id === userId);
+  if (index === -1) return reject(404, 'That person is not in this project.');
+  const managers = state.members.filter(({ role }) => role === 'manager');
+  if (managers.length === 1 && managers[0].user_id === userId) {
+    return reject(409, 'A project needs at least one manager.');
+  }
+  state.members.splice(index, 1);
+  state.settings = { ...state.settings, member_count: state.members.length };
+  return respond(undefined, 240);
+}
+
+/** Names the add field can complete, so the prototype shows the directory it is matching. */
+export function mockSearchUsernames(query: string): Promise<string[]> {
+  const needle = query.trim().toLowerCase();
+  if (!needle) return respond([], 0);
+  return respond(
+    DIRECTORY.filter(
+      ({ username, fullname }) =>
+        username.toLowerCase().includes(needle) || (fullname ?? '').toLowerCase().includes(needle),
+    ).map(({ username }) => username),
+    140,
+  );
+}

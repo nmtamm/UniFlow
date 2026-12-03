@@ -7,6 +7,7 @@ import * as inbox from './inbox';
 import * as notifications from './notifications';
 import * as performanceReview from './performanceReview';
 import * as projects from './projects';
+import * as projectSettings from './projectSettings';
 import * as reminders from './reminders';
 import * as summary from './summary';
 import * as tasks from './tasks';
@@ -14,6 +15,7 @@ import * as tasks from './tasks';
 export const api = {
   auth,
   projects,
+  projectSettings,
   tasks,
   extraction,
   inbox,
