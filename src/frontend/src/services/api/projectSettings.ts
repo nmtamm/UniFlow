@@ -50,8 +50,11 @@ export function toSettingsPatch(draft: Partial<ProjectSettingsDraft>): ProjectSe
   if (draft.summaryIntervalMinutes !== undefined) {
     patch.summary_interval_minutes = draft.summaryIntervalMinutes;
   }
-  if (draft.summaryMaxMessages !== undefined) {
-    patch.summary_max_messages = draft.summaryMaxMessages;
+  if (draft.maxMessagesPerRun !== undefined) {
+    patch.max_messages_per_run = draft.maxMessagesPerRun;
+  }
+  if (draft.llmCooldownMinutes !== undefined) {
+    patch.llm_cooldown_minutes = draft.llmCooldownMinutes;
   }
   if (draft.reminderIntervalMinutes !== undefined) {
     patch.reminder_interval_minutes = draft.reminderIntervalMinutes;

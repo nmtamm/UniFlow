@@ -11,11 +11,12 @@ import {
 
 const draft = (overrides: Partial<EditableProjectSettings> = {}): EditableProjectSettings => ({
   name: 'UniFlow Release',
-  autoExtractEnabled: true,
+  autoExtractEnabled: false,
   extractIntervalMinutes: 30,
   autoSummaryEnabled: false,
   summaryIntervalMinutes: 60,
-  summaryMaxMessages: 200,
+  maxMessagesPerRun: 200,
+  llmCooldownMinutes: 45,
   reminderIntervalMinutes: 1440,
   ...overrides,
 });
@@ -44,7 +45,7 @@ describe('validateProjectSettings', () => {
     expect(validateProjectSettings(draft())).toEqual({});
   });
 
-  it('admits exactly 30 minutes for extraction but not for the others', () => {
+  it('admits exactly 30 minutes for extraction and summaries', () => {
     expect(validateProjectSettings(draft({ extractIntervalMinutes: 30 }))).not.toHaveProperty(
       'extractIntervalMinutes',
     );
@@ -52,25 +53,31 @@ describe('validateProjectSettings', () => {
       'extractIntervalMinutes',
     );
 
-    expect(validateProjectSettings(draft({ summaryIntervalMinutes: 30 }))).toHaveProperty(
+    expect(validateProjectSettings(draft({ summaryIntervalMinutes: 30 }))).not.toHaveProperty(
+      'summaryIntervalMinutes',
+    );
+    expect(validateProjectSettings(draft({ summaryIntervalMinutes: 29 }))).toHaveProperty(
       'summaryIntervalMinutes',
     );
     expect(validateProjectSettings(draft({ reminderIntervalMinutes: 30 }))).toHaveProperty(
       'reminderIntervalMinutes',
     );
+  });
 
-    expect(validateProjectSettings(draft({ summaryIntervalMinutes: 31 }))).not.toHaveProperty(
-      'summaryIntervalMinutes',
+  it('accepts a shared message limit from 1 to 200', () => {
+    expect(validateProjectSettings(draft({ maxMessagesPerRun: 200 }))).toEqual({});
+    expect(validateProjectSettings(draft({ maxMessagesPerRun: 201 }))).toHaveProperty(
+      'maxMessagesPerRun',
+    );
+    expect(validateProjectSettings(draft({ maxMessagesPerRun: 0 }))).toHaveProperty(
+      'maxMessagesPerRun',
     );
   });
 
-  it('accepts a summary message limit from 1 to 200', () => {
-    expect(validateProjectSettings(draft({ summaryMaxMessages: 200 }))).toEqual({});
-    expect(validateProjectSettings(draft({ summaryMaxMessages: 201 }))).toHaveProperty(
-      'summaryMaxMessages',
-    );
-    expect(validateProjectSettings(draft({ summaryMaxMessages: 0 }))).toHaveProperty(
-      'summaryMaxMessages',
+  it('accepts a shared cooldown starting at 30 minutes', () => {
+    expect(validateProjectSettings(draft({ llmCooldownMinutes: 30 }))).toEqual({});
+    expect(validateProjectSettings(draft({ llmCooldownMinutes: 29 })).llmCooldownMinutes).toBe(
+      'LLM cooldown must be at least 30 minutes.',
     );
   });
 

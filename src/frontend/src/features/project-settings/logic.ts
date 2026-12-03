@@ -5,9 +5,9 @@ import type { ProjectSettingsDraft } from '@/types';
 
 export const PROJECT_NAME_MAX = 60;
 
-/** Extraction allows exactly 30 minutes. Summaries and reminders start at 31. */
-export const MIN_EXTRACT_INTERVAL_MINUTES = 30;
-export const MIN_SUMMARY_INTERVAL_MINUTES = 31;
+/** Task suggestions and chat summaries share the same minimum interval. */
+export const MIN_AUTOMATION_INTERVAL_MINUTES = 30;
+export const MIN_LLM_COOLDOWN_MINUTES = 30;
 export const MIN_REMINDER_INTERVAL_MINUTES = 31;
 
 export const MAX_MESSAGES_PER_RUN = 200;
@@ -72,14 +72,14 @@ export function validateProjectSettings(draft: EditableProjectSettings): Project
 
   const extract = intervalProblem(
     draft.extractIntervalMinutes,
-    MIN_EXTRACT_INTERVAL_MINUTES,
+    MIN_AUTOMATION_INTERVAL_MINUTES,
     'Extraction runs',
   );
   if (extract) errors.extractIntervalMinutes = extract;
 
   const summary = intervalProblem(
     draft.summaryIntervalMinutes,
-    MIN_SUMMARY_INTERVAL_MINUTES,
+    MIN_AUTOMATION_INTERVAL_MINUTES,
     'Summaries',
   );
   if (summary) errors.summaryIntervalMinutes = summary;
@@ -91,10 +91,17 @@ export function validateProjectSettings(draft: EditableProjectSettings): Project
   );
   if (reminder) errors.reminderIntervalMinutes = reminder;
 
-  if (!Number.isInteger(draft.summaryMaxMessages) || draft.summaryMaxMessages < 1) {
-    errors.summaryMaxMessages = 'Enter at least 1 message.';
-  } else if (draft.summaryMaxMessages > MAX_MESSAGES_PER_RUN) {
-    errors.summaryMaxMessages = `Enter ${MAX_MESSAGES_PER_RUN} messages or fewer.`;
+  const cooldown = intervalProblem(
+    draft.llmCooldownMinutes,
+    MIN_LLM_COOLDOWN_MINUTES,
+    'LLM cooldown',
+  );
+  if (cooldown) errors.llmCooldownMinutes = cooldown;
+
+  if (!Number.isInteger(draft.maxMessagesPerRun) || draft.maxMessagesPerRun < 1) {
+    errors.maxMessagesPerRun = 'Enter at least 1 message.';
+  } else if (draft.maxMessagesPerRun > MAX_MESSAGES_PER_RUN) {
+    errors.maxMessagesPerRun = `Enter ${MAX_MESSAGES_PER_RUN} messages or fewer.`;
   }
 
   return errors;

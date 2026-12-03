@@ -27,7 +27,8 @@ const settings: ProjectSettingsResponse = {
   extract_interval_minutes: 30,
   auto_summary_enabled: true,
   summary_interval_minutes: 60,
-  summary_max_messages: 200,
+  max_messages_per_run: 200,
+  llm_cooldown_minutes: 30,
   reminder_interval_minutes: 1440,
 };
 const manager = {
@@ -86,7 +87,8 @@ describe('Project settings REST adapter', () => {
       extractIntervalMinutes: 30,
       autoSummaryEnabled: true,
       summaryIntervalMinutes: 60,
-      summaryMaxMessages: 200,
+      maxMessagesPerRun: 200,
+      llmCooldownMinutes: 30,
       reminderIntervalMinutes: 1440,
     });
     expect(get).toHaveBeenCalledWith(settingsUrl, auth);
@@ -94,19 +96,30 @@ describe('Project settings REST adapter', () => {
 
   it('sends a partial PATCH preserving false and maps the saved configuration', async () => {
     const patch = vi.spyOn(axios, 'patch').mockResolvedValue({
-      data: { ...settings, auto_summary_enabled: false, summary_max_messages: 80 },
+      data: {
+        ...settings,
+        auto_summary_enabled: false,
+        max_messages_per_run: 80,
+        llm_cooldown_minutes: 45,
+      },
     });
 
     expect(
       await updateProjectSettings(1, {
         autoSummaryEnabled: false,
-        summaryMaxMessages: 80,
+        maxMessagesPerRun: 80,
+        llmCooldownMinutes: 45,
         reminderIntervalMinutes: undefined,
       }),
-    ).toMatchObject({ autoSummaryEnabled: false, summaryMaxMessages: 80, memberCount: 2 });
+    ).toMatchObject({
+      autoSummaryEnabled: false,
+      maxMessagesPerRun: 80,
+      llmCooldownMinutes: 45,
+      memberCount: 2,
+    });
     expect(patch).toHaveBeenCalledWith(
       settingsUrl,
-      { auto_summary_enabled: false, summary_max_messages: 80 },
+      { auto_summary_enabled: false, max_messages_per_run: 80, llm_cooldown_minutes: 45 },
       auth,
     );
   });
@@ -154,7 +167,7 @@ describe('Project settings REST adapter', () => {
 
   it.each([
     [409, 'A project with that name already exists.', { name: 'Existing project' }],
-    [422, 'summary_max_messages must be between 1 and 200.', { summaryMaxMessages: 201 }],
+    [422, 'max_messages_per_run must be between 1 and 200.', { maxMessagesPerRun: 201 }],
   ])('preserves the PATCH error and message for HTTP %i', async (status, detail, draft) => {
     const error = responseError(status, { detail });
     vi.spyOn(axios, 'patch').mockRejectedValue(error);
@@ -197,8 +210,8 @@ it('uses sample data for all five operations while live API access is disabled',
   ];
 
   const before = await getProjectSettings(1);
-  const saved = await updateProjectSettings(1, { summaryMaxMessages: 80 });
-  expect(saved).toEqual({ ...before, summaryMaxMessages: 80 });
+  const saved = await updateProjectSettings(1, { maxMessagesPerRun: 80 });
+  expect(saved).toEqual({ ...before, maxMessagesPerRun: 80 });
 
   const initialTeam = await listSettingsMembers(1);
   const added = await addProjectMember(1, 'duy');

@@ -10,9 +10,9 @@ import { SettingCard } from './SettingCard';
 import { TeamSection } from './TeamSection';
 import {
   MAX_MESSAGES_PER_RUN,
-  MIN_EXTRACT_INTERVAL_MINUTES,
+  MIN_AUTOMATION_INTERVAL_MINUTES,
+  MIN_LLM_COOLDOWN_MINUTES,
   MIN_REMINDER_INTERVAL_MINUTES,
-  MIN_SUMMARY_INTERVAL_MINUTES,
   PROJECT_NAME_MAX,
   changedFields,
   validateProjectSettings,
@@ -26,7 +26,8 @@ const toDraft = (settings: ProjectSettings): EditableProjectSettings => ({
   extractIntervalMinutes: settings.extractIntervalMinutes,
   autoSummaryEnabled: settings.autoSummaryEnabled,
   summaryIntervalMinutes: settings.summaryIntervalMinutes,
-  summaryMaxMessages: settings.summaryMaxMessages,
+  maxMessagesPerRun: settings.maxMessagesPerRun,
+  llmCooldownMinutes: settings.llmCooldownMinutes,
   reminderIntervalMinutes: settings.reminderIntervalMinutes,
 });
 
@@ -113,41 +114,51 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
         </p>
       )}
       <SettingCard
-        title="Project details"
+        title="General settings"
         help={[
           `The project name appears in the project switcher. Use 1–${PROJECT_NAME_MAX} characters.`,
-          'Chat source shows the Discord or Telegram channel connected to this project.',
+        ]}
+      >
+        <SettingsField id="project-name" label="Project name" error={errors.name}>
+          <input
+            id="project-name"
+            type="text"
+            value={draft.name}
+            disabled={busy}
+            maxLength={PROJECT_NAME_MAX + 10}
+            aria-invalid={Boolean(errors.name) || undefined}
+            aria-describedby={errors.name ? 'project-name-error' : undefined}
+            onChange={(event) => update('name', event.target.value)}
+          />
+        </SettingsField>
+      </SettingCard>
+
+      <SettingCard
+        title="AI usage limits"
+        help={[
+          'Both AI limits apply to task suggestions and chat summaries.',
+          `LLM cooldown is the minimum time between AI requests. Enter at least ${MIN_LLM_COOLDOWN_MINUTES} minutes.`,
+          `Maximum messages per run caps how many messages AI processes in one run. Enter 1–${MAX_MESSAGES_PER_RUN}.`,
         ]}
       >
         <div className="settings-fields">
-          <SettingsField id="project-name" label="Project name" error={errors.name}>
-            <input
-              id="project-name"
-              type="text"
-              value={draft.name}
-              disabled={busy}
-              maxLength={PROJECT_NAME_MAX + 10}
-              aria-invalid={Boolean(errors.name) || undefined}
-              aria-describedby={errors.name ? 'project-name-error' : undefined}
-              onChange={(event) => update('name', event.target.value)}
-            />
-          </SettingsField>
-          <dl className="project-settings-source">
-            <dt className="setting-label">Chat source</dt>
-            <dd className="project-settings-channel">
-              {settings.channel ? (
-                <>
-                  <span className="project-platform">{settings.platform}</span>
-                  <span>{settings.channel}</span>
-                </>
-              ) : (
-                <span>
-                  {settings.platform}{' '}
-                  {preview ? 'channel details unavailable' : 'channel not connected'}
-                </span>
-              )}
-            </dd>
-          </dl>
+          <DurationField
+            id="llm-cooldown"
+            label="LLM cooldown"
+            minutes={draft.llmCooldownMinutes}
+            onChange={(value) => update('llmCooldownMinutes', value)}
+            disabled={busy}
+            error={errors.llmCooldownMinutes}
+          />
+          <CountField
+            id="max-messages-per-run"
+            label="Maximum messages per run"
+            value={draft.maxMessagesPerRun}
+            onChange={(value) => update('maxMessagesPerRun', value)}
+            max={MAX_MESSAGES_PER_RUN}
+            disabled={busy}
+            error={errors.maxMessagesPerRun}
+          />
         </div>
       </SettingCard>
 
@@ -163,7 +174,7 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
           title="Task suggestions"
           help={[
             'When on, UniFlow scans new messages from the connected chat and suggests tasks for review.',
-            `Set how often UniFlow checks for messages. The minimum is ${MIN_EXTRACT_INTERVAL_MINUTES} minutes.`,
+            `Set how often UniFlow checks for messages. The minimum is ${MIN_AUTOMATION_INTERVAL_MINUTES} minutes.`,
           ]}
           enabled={draft.autoExtractEnabled}
           onToggle={(value) => update('autoExtractEnabled', value)}
@@ -184,8 +195,7 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
           title="Chat summaries"
           help={[
             'When on, UniFlow checks for new messages to summarize.',
-            `Set the check interval to at least ${MIN_SUMMARY_INTERVAL_MINUTES} minutes.`,
-            `Choose how many new messages a summary can use per run. Enter 1–${MAX_MESSAGES_PER_RUN}.`,
+            `Set the check interval to at least ${MIN_AUTOMATION_INTERVAL_MINUTES} minutes.`,
           ]}
           enabled={draft.autoSummaryEnabled}
           onToggle={(value) => update('autoSummaryEnabled', value)}
@@ -198,15 +208,6 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
             onChange={(value) => update('summaryIntervalMinutes', value)}
             disabled={busy || !draft.autoSummaryEnabled}
             error={errors.summaryIntervalMinutes}
-          />
-          <CountField
-            id="summary-max-messages"
-            label="Maximum new messages"
-            value={draft.summaryMaxMessages}
-            onChange={(value) => update('summaryMaxMessages', value)}
-            max={MAX_MESSAGES_PER_RUN}
-            disabled={busy || !draft.autoSummaryEnabled}
-            error={errors.summaryMaxMessages}
           />
         </RuleCard>
 

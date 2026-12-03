@@ -15,10 +15,12 @@ export interface ProjectSettings {
   /** Minutes between two extraction runs. At least 30. */
   extractIntervalMinutes: number;
   autoSummaryEnabled: boolean;
-  /** Minutes between two summaries. Over 30. */
+  /** Minutes between two summaries. At least 30. */
   summaryIntervalMinutes: number;
-  /** Maximum new messages a summary can use per run. */
-  summaryMaxMessages: number;
+  /** Maximum messages used by extraction or summarization in one run. */
+  maxMessagesPerRun: number;
+  /** Minimum wait between extraction and summarization AI requests, in minutes. */
+  llmCooldownMinutes: number;
   /** Minutes between inactivity sweeps. Over 30; one day by default. */
   reminderIntervalMinutes: number;
 }

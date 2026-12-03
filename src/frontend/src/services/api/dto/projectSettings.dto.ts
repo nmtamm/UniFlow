@@ -11,7 +11,8 @@ export interface ProjectSettingsResponse {
   extract_interval_minutes: number;
   auto_summary_enabled: boolean;
   summary_interval_minutes: number;
-  summary_max_messages: number;
+  max_messages_per_run: number;
+  llm_cooldown_minutes: number;
   reminder_interval_minutes: number;
 }
 
@@ -22,7 +23,8 @@ export interface ProjectSettingsPatch {
   extract_interval_minutes?: number;
   auto_summary_enabled?: boolean;
   summary_interval_minutes?: number;
-  summary_max_messages?: number;
+  max_messages_per_run?: number;
+  llm_cooldown_minutes?: number;
   reminder_interval_minutes?: number;
 }
 
@@ -51,7 +53,8 @@ export function toProjectSettings(res: ProjectSettingsResponse): ProjectSettings
     extractIntervalMinutes: res.extract_interval_minutes,
     autoSummaryEnabled: Boolean(res.auto_summary_enabled),
     summaryIntervalMinutes: res.summary_interval_minutes,
-    summaryMaxMessages: res.summary_max_messages,
+    maxMessagesPerRun: res.max_messages_per_run,
+    llmCooldownMinutes: res.llm_cooldown_minutes,
     reminderIntervalMinutes: res.reminder_interval_minutes,
   };
 }

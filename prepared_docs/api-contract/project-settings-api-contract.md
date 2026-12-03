@@ -35,7 +35,8 @@ GET and successful PATCH responses have the same shape.
   "extract_interval_minutes": 30,
   "auto_summary_enabled": false,
   "summary_interval_minutes": 60,
-  "summary_max_messages": 200,
+  "max_messages_per_run": 200,
+  "llm_cooldown_minutes": 30,
   "reminder_interval_minutes": 1440
 }
 ```
@@ -51,11 +52,12 @@ caller manages returns `409`.
 | Field | Type | Rule |
 | --- | --- | --- |
 | `name` | string | 1–60 characters after trimming |
-| `auto_extract_enabled` | boolean | Enables scheduled task suggestions |
+| `auto_extract_enabled` | boolean | Enables scheduled task suggestions, default false |
 | `extract_interval_minutes` | integer | At least 30 |
-| `auto_summary_enabled` | boolean | Enables scheduled chat summaries |
-| `summary_interval_minutes` | integer | At least 31 |
-| `summary_max_messages` | integer | 1–200 new messages per automatic summary, default 200 |
+| `auto_summary_enabled` | boolean | Enables scheduled chat summaries, default false |
+| `summary_interval_minutes` | integer | At least 30 |
+| `max_messages_per_run` | integer | 1–200 messages per extraction or summary run, default 200 |
+| `llm_cooldown_minutes` | integer | At least 30 minutes between AI requests, shared by extraction and summarization |
 | `reminder_interval_minutes` | integer | At least 31, default 1440 (one day) |
 
 Intervals are stored in whole minutes up to 2,147,483,647. Turning an automation
@@ -65,7 +67,7 @@ off preserves its configuration.
 PATCH /api/projects/1/settings
 Content-Type: application/json
 
-{ "auto_summary_enabled": false, "summary_max_messages": 100 }
+{ "auto_summary_enabled": false, "max_messages_per_run": 100 }
 ```
 
 Settings shared with the existing summary and reminder settings endpoints must

@@ -1,6 +1,4 @@
-// Renders the settings screen against the contract mock (the flag is off in tests), so
-// these cover the wiring the pure logic tests cannot: the single save bar, the bounds,
-// and the membership actions that apply immediately.
+import axios from 'axios';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -8,7 +6,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { createQueryClient } from '@/app/queryClient';
 import { api } from '@/services/api';
-import { getProjectSettings } from '@/services/api/projectSettings';
+import { getProjectSettings, type ProjectSettingsResponse } from '@/services/api/projectSettings';
+import { useSessionStore } from '@/stores/sessionStore';
 import { renderApp } from '@/test/renderApp';
 import { ProjectSettingsScreen } from './index';
 
@@ -33,7 +32,7 @@ describe('project settings screen', () => {
         name: 'Research Lab',
         shortName: 'Lab',
         platform: 'Telegram',
-        channel: '',
+        channel: '123456789012345678',
         description: '',
         purposes: [],
         tone: 'purple',
@@ -65,9 +64,17 @@ describe('project settings screen', () => {
         'aria-current',
         'page',
       );
-      expect(screen.getByText('Telegram channel details unavailable')).toBeInTheDocument();
+      expect(screen.queryByText('123456789012345678')).not.toBeInTheDocument();
       expect(screen.getByText(/Preview mode uses a sample team/)).toBeInTheDocument();
-      expect(screen.getByLabelText('Maximum new messages')).toHaveValue(200);
+      const aiLimits = within(screen.getByRole('region', { name: 'AI usage limits' }));
+      expect(aiLimits.getByLabelText('LLM cooldown')).toHaveValue(45);
+      expect(aiLimits.getByLabelText('Maximum messages per run')).toHaveValue(200);
+
+      const user = userEvent.setup();
+      await user.hover(screen.getByRole('button', { name: 'Help for Chat summaries' }));
+      expect(await screen.findByRole('tooltip')).toHaveTextContent(
+        'Set the check interval to at least 30 minutes.',
+      );
     } finally {
       list.mockRestore();
       role.mockRestore();
@@ -81,7 +88,8 @@ describe('project settings screen', () => {
     expect(await screen.findByLabelText('Project name')).toHaveValue('UniFlow Release');
     // All settings sections and rules are visible.
     for (const heading of [
-      'Project details',
+      'General settings',
+      'AI usage limits',
       'Automation',
       'Task suggestions',
       'Chat summaries',
@@ -91,33 +99,122 @@ describe('project settings screen', () => {
       expect(screen.getByRole('heading', { name: heading })).toBeInTheDocument();
     }
     expect(screen.queryByRole('heading', { name: 'Shared AI limits' })).not.toBeInTheDocument();
-    expect(screen.getByText('#general')).toBeInTheDocument();
+    expect(screen.queryByText('#general')).not.toBeInTheDocument();
     expect(await screen.findByText('Minh Tâm')).toBeInTheDocument();
   });
 
-  it('lets managers set and save a message limit after enabling chat summaries', async () => {
+  it('starts with both automations off and still saves shared AI limits', async () => {
     renderSettings();
     await screen.findByLabelText('Project name');
+    const general = within(screen.getByRole('region', { name: 'General settings' }));
+    const aiLimits = within(screen.getByRole('region', { name: 'AI usage limits' }));
+    const automation = within(screen.getByRole('region', { name: 'Automation' }));
 
-    expect(screen.getByLabelText('Check for summaries every')).toBeDisabled();
-    const messageLimit = screen.getByLabelText('Maximum new messages');
+    expect(automation.getByRole('switch', { name: 'Task suggestions' })).not.toBeChecked();
+    expect(automation.getByRole('switch', { name: 'Chat summaries' })).not.toBeChecked();
+    expect(automation.getByLabelText('Check for new messages every')).toBeDisabled();
+    expect(automation.getByLabelText('Check for summaries every')).toBeDisabled();
+    expect(automation.queryByLabelText('Maximum messages per run')).not.toBeInTheDocument();
+    expect(general.queryByLabelText('LLM cooldown')).not.toBeInTheDocument();
+    expect(general.queryByLabelText('Maximum messages per run')).not.toBeInTheDocument();
+
+    const messageLimit = aiLimits.getByLabelText('Maximum messages per run');
+    const cooldown = aiLimits.getByLabelText('LLM cooldown');
     expect(messageLimit).toHaveValue(200);
-    expect(messageLimit).toBeDisabled();
-
-    await userEvent.click(screen.getByRole('switch', { name: 'Chat summaries' }));
-    expect(screen.getByLabelText('Check for summaries every')).toBeEnabled();
+    expect(cooldown).toHaveValue(45);
     await userEvent.clear(messageLimit);
     await userEvent.type(messageLimit, '80');
+    await userEvent.clear(cooldown);
+    await userEvent.type(cooldown, '50');
     await userEvent.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     await act(async () => {
-      expect(await getProjectSettings(1)).toHaveProperty('summaryMaxMessages', 80);
+      expect(await getProjectSettings(1)).toMatchObject({
+        autoExtractEnabled: false,
+        autoSummaryEnabled: false,
+        maxMessagesPerRun: 80,
+        llmCooldownMinutes: 50,
+      });
     });
+  });
+
+  it('loads and saves the AI usage limits through the REST adapter', async () => {
+    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'true');
+    useSessionStore.getState().setSession({
+      role: 'manager',
+      member: {
+        id: 7,
+        name: 'manager',
+        fullName: 'Minh Tâm',
+        initials: 'MT',
+        avatarColor: '#4361ee',
+      },
+      token: 'project-settings-test',
+    });
+    const channelId = '123456789012345678';
+    const response: ProjectSettingsResponse = {
+      project_id: 1,
+      name: 'Research Lab',
+      platform: 'Discord',
+      channel: channelId,
+      member_count: 0,
+      auto_extract_enabled: false,
+      extract_interval_minutes: 30,
+      auto_summary_enabled: false,
+      summary_interval_minutes: 60,
+      max_messages_per_run: 190,
+      llm_cooldown_minutes: 45,
+      reminder_interval_minutes: 1440,
+    };
+    const get = vi
+      .spyOn(axios, 'get')
+      .mockResolvedValueOnce({ data: response })
+      .mockResolvedValue({ data: [] });
+    const savedLimits = { max_messages_per_run: 80, llm_cooldown_minutes: 60 };
+    const patch = vi
+      .spyOn(axios, 'patch')
+      .mockResolvedValue({ data: { ...response, ...savedLimits } });
+
+    try {
+      const user = userEvent.setup();
+      renderSettings();
+      const aiLimits = await screen.findByRole('region', { name: 'AI usage limits' });
+      const messageLimit = within(aiLimits).getByLabelText('Maximum messages per run');
+      const cooldown = within(aiLimits).getByLabelText('LLM cooldown');
+      expect(messageLimit).toHaveValue(190);
+      expect(cooldown).toHaveValue(45);
+      expect(screen.queryByText(channelId)).not.toBeInTheDocument();
+
+      await user.clear(messageLimit);
+      await user.type(messageLimit, '80');
+      await user.clear(cooldown);
+      await user.type(cooldown, '60');
+      await user.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
+      expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+      expect(patch).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/projects\/1\/settings$/),
+        savedLimits,
+        { headers: { Authorization: 'Bearer project-settings-test' } },
+      );
+    } finally {
+      get.mockRestore();
+      patch.mockRestore();
+    }
   });
 
   it('shows rule details on hover, focus, and activation without changing the draft', async () => {
     const user = userEvent.setup();
     renderSettings();
+    const aiHelp = await screen.findByRole('button', { name: 'Help for AI usage limits' });
+    const sharedDescription = 'Both AI limits apply to task suggestions and chat summaries.';
+    expect(screen.queryByText(sharedDescription)).not.toBeInTheDocument();
+    await user.hover(aiHelp);
+    const aiTooltip = await screen.findByRole('tooltip');
+    expect(aiTooltip).toHaveTextContent(sharedDescription);
+    expect(aiTooltip).toHaveTextContent('Enter at least 30 minutes.');
+    expect(aiTooltip).toHaveTextContent('Enter 1–200.');
+    await user.keyboard('{Escape}');
+
     const help = await screen.findByRole('button', { name: 'Help for Task suggestions' });
 
     expect(screen.queryByRole('tooltip')).not.toBeInTheDocument();
@@ -151,19 +248,21 @@ describe('project settings screen', () => {
     expect(screen.getByLabelText('Project name')).toHaveValue('Release 2.0');
   });
 
-  it('counts a name and a cadence edit as two changes, and saves both at once', async () => {
+  it('saves a project name, an enabled automation, and its cadence together', async () => {
     renderSettings();
     const name = await screen.findByLabelText('Project name');
 
     await userEvent.clear(name);
     await userEvent.type(name, 'Release 2.0');
+    await userEvent.click(screen.getByRole('switch', { name: 'Task suggestions' }));
     const interval = screen.getByLabelText('Check for new messages every');
     await userEvent.clear(interval);
     await userEvent.type(interval, '90');
 
-    expect(within(savebar()).getByText('2 unsaved changes')).toBeInTheDocument();
+    expect(within(savebar()).getByText('3 unsaved changes')).toBeInTheDocument();
     await userEvent.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(screen.getByRole('switch', { name: 'Task suggestions' })).toBeChecked();
     expect(screen.getByLabelText('Check for new messages every')).toHaveValue(90);
   });
 
@@ -185,8 +284,28 @@ describe('project settings screen', () => {
     expect(within(savebar()).getByRole('button', { name: 'Save changes' })).toBeDisabled();
   });
 
+  it('saves a 30-minute summary interval and shows an error below 30 minutes', async () => {
+    const user = userEvent.setup();
+    renderSettings();
+    await user.click(await screen.findByRole('switch', { name: 'Chat summaries' }));
+    await user.click(screen.getByLabelText('Unit for check for summaries every'));
+    await user.click(screen.getByRole('option', { name: 'minutes' }));
+    const interval = screen.getByLabelText('Check for summaries every');
+    await user.clear(interval);
+    await user.type(interval, '29');
+    expect(screen.getByText('Summaries must be at least 30 minutes.')).toBeInTheDocument();
+    expect(within(savebar()).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+    await user.clear(interval);
+    await user.type(interval, '30');
+    await user.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
+    expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
+    expect(interval).toHaveValue(30);
+  });
+
   it('admits exactly 30 minutes for extraction but not for reminders', async () => {
     renderSettings();
+    await userEvent.click(await screen.findByRole('switch', { name: 'Task suggestions' }));
     const interval = await screen.findByLabelText('Check for new messages every');
 
     await userEvent.clear(interval);
@@ -204,16 +323,18 @@ describe('project settings screen', () => {
 
   it('discards every pending change at once', async () => {
     renderSettings();
+    await userEvent.click(await screen.findByRole('switch', { name: 'Task suggestions' }));
     const interval = await screen.findByLabelText('Check for new messages every');
 
     await userEvent.clear(interval);
     await userEvent.type(interval, '120');
     await userEvent.click(screen.getByRole('switch', { name: 'Chat summaries' }));
-    expect(within(savebar()).getByText('2 unsaved changes')).toBeInTheDocument();
+    expect(within(savebar()).getByText('3 unsaved changes')).toBeInTheDocument();
 
     await userEvent.click(within(savebar()).getByRole('button', { name: 'Discard' }));
     expect(noSavebar()).not.toBeInTheDocument();
     expect(screen.getByLabelText('Check for new messages every')).toHaveValue(30);
+    expect(screen.getByRole('switch', { name: 'Task suggestions' })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: 'Chat summaries' })).not.toBeChecked();
   });
 
