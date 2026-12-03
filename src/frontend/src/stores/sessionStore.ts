@@ -1,10 +1,15 @@
 import { create } from 'zustand';
 import type { Session } from '@/types';
+import { demoBackendEnabled } from '@/services/apiMode';
 import { useModalsStore } from './modalsStore';
 import { useProjectScopeStore } from './projectScopeStore';
 
 const STORAGE_KEY =
-  import.meta.env.MODE === 'prototype' ? 'uniflow.prototype.session' : 'uniflow.session';
+  import.meta.env.MODE === 'prototype'
+    ? 'uniflow.prototype.session'
+    : demoBackendEnabled()
+      ? 'uniflow.demo.session'
+      : 'uniflow.session';
 
 export function readStoredSession(): Session | null {
   try {

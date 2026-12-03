@@ -60,20 +60,19 @@ export function TaskAssignmentModal({
   onClose: () => void;
 }) {
   const [type, setType] = useState<AssignmentType>('sprint');
-  const [modes, setModes] = useState<Record<AssignmentType, Mode>>({
-    sprint: 'manual',
-    purpose: 'manual',
-  });
-  const mode = modes[type];
+  const [mode, setMode] = useState<Mode>('manual');
   const [setupView, setSetupView] = useState<AssignmentType>();
+  const [editTarget, setEditTarget] = useState<string>();
   const [projectId, setProjectId] = useState(isAll ? '' : String(projects[0].project.id));
   const [drafts, setDrafts] = useState({ sprint: EMPTY_DRAFT, purpose: EMPTY_DRAFT });
   const { destination, checked, search, targetSearch } = drafts[type];
   const updateDraft = (update: Partial<AssignmentDraft>) =>
     setDrafts((previous) => ({ ...previous, [type]: { ...previous[type], ...update } }));
   const manual = useBoardRequest('Could not assign the tasks. Try again.');
-  const sprintAuto = useSprintProposal(memberId, onClose);
-  const purposeAuto = usePurposeProposal(memberId, onClose);
+  const sprintTasks = tasks.filter((task) => isUnassigned(task, Number(projectId), 'sprint'));
+  const purposeTasks = tasks.filter((task) => isUnassigned(task, Number(projectId), 'purpose'));
+  const sprintAuto = useSprintProposal(memberId, Number(projectId), onClose);
+  const purposeAuto = usePurposeProposal(memberId, Number(projectId), onClose);
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
   const setupEnabled = sprintManagementEnabled();
@@ -106,7 +105,8 @@ export function TaskAssignmentModal({
   const destinations = targets.map((item) => ({ ...item, load: held(item.id) }));
   const targetTerm = targetSearch.trim().toLowerCase();
   const visibleTargets = targets.filter(({ label }) => label.toLowerCase().includes(targetTerm));
-  const unassigned = tasks.filter((task) => isUnassigned(task, selected?.project.id, type));
+  const unassigned = isPurpose ? purposeTasks : sprintTasks;
+  const aiTasks = unassigned.filter(({ id }) => !auto.simulatedAppliedTaskIds.has(id));
   const searchTerm = search.trim().toLowerCase();
   const visible = unassigned.filter(({ title }) => title.toLowerCase().includes(searchTerm));
   const checkedIds = new Set(checked);
@@ -130,12 +130,9 @@ export function TaskAssignmentModal({
           (!item.name.trim() ||
             !item.start_date ||
             !item.end_date ||
-            item.end_date < item.start_date),
+            item.end_date < item.start_date) &&
+          sprintAuto.proposal?.assignments.some(({ sprint_key }) => sprint_key === item.sprint_key),
       );
-
-  const canGenerate = (projectId: number, kind: AssignmentType) =>
-    (kind === 'purpose' ? purposeProposalEnabled() : sprintProposalEnabled()) &&
-    tasks.some((task) => isUnassigned(task, projectId, kind));
 
   const changeProject = (id: string) => {
     setProjectId(id);
@@ -143,27 +140,23 @@ export function TaskAssignmentModal({
     manual.clearError();
     sprintAuto.reset();
     purposeAuto.reset();
-    if (mode === 'auto' && canGenerate(Number(id), type)) auto.generate(Number(id));
-  };
-
-  const generateIfNeeded = (kind: AssignmentType) => {
-    const request = kind === 'purpose' ? purposeAuto : sprintAuto;
-    if (!request.proposal && !request.error && selected && canGenerate(selected.project.id, kind)) {
-      request.generate(selected.project.id);
-    }
+    if (mode === 'auto' && id && autoEnabled) auto.load(Number(id));
   };
 
   const changeType = (next: AssignmentType) => {
     if (next === type) return;
     setType(next);
     manual.clearError();
-    if (modes[next] === 'auto') generateIfNeeded(next);
+    if (mode === 'auto' && selected) {
+      if (next === 'purpose' && purposeProposalEnabled()) purposeAuto.load(selected.project.id);
+      if (next === 'sprint' && sprintProposalEnabled()) sprintAuto.load(selected.project.id);
+    }
   };
 
   const changeMode = (next: Mode) => {
     if (mode === next) return;
-    setModes((previous) => ({ ...previous, [type]: next }));
-    if (next === 'auto') generateIfNeeded(type);
+    setMode(next);
+    if (next === 'auto' && selected && autoEnabled) auto.load(selected.project.id);
   };
 
   const toggleVisible = () => {
@@ -217,43 +210,97 @@ export function TaskAssignmentModal({
     );
   }
 
+  if (selected && editTarget) {
+    const setup = {
+      project: selected.project,
+      memberId,
+      enabled: autoEnabled,
+      onClose: () => setEditTarget(undefined),
+    };
+    if (isPurpose) {
+      const purpose = purposeAuto.proposal?.purposes.find(
+        (item) => item.purpose_key === editTarget && item.purpose_id === null,
+      );
+      if (purpose) {
+        return (
+          <NewPurposeModal
+            {...setup}
+            edit={{
+              initial: purpose.description,
+              onUpdate: (value) => {
+                purposeAuto.editPurpose(editTarget, value);
+                setup.onClose();
+              },
+            }}
+          />
+        );
+      }
+    } else {
+      const sprint = sprintAuto.proposal?.sprints.find(
+        (item) => item.sprint_key === editTarget && item.sprint_id === null,
+      );
+      if (sprint) {
+        return (
+          <NewSprintModal
+            {...setup}
+            edit={{
+              initial: sprint,
+              onUpdate: (value) => {
+                sprintAuto.editSprint(editTarget, value);
+                setup.onClose();
+              },
+            }}
+          />
+        );
+      }
+    }
+  }
+
   const isAuto = mode === 'auto';
-  const action = !isAuto
-    ? isPurpose
+  const action = isAuto
+    ? `Apply ${type} suggestions`
+    : isPurpose
       ? 'Tag with purpose'
-      : 'Move to sprint'
-    : auto.proposal
-      ? `Apply ${type} suggestions`
-      : 'Get suggestions';
+      : 'Move to sprint';
   const disabled = isAuto
-    ? !selected ||
-      !autoEnabled ||
-      (auto.proposal
-        ? !proposedCount || Boolean(invalidProposal)
-        : !canGenerate(selected.project.id, type))
+    ? !selected || !autoEnabled || !auto.loaded || !proposedCount || Boolean(invalidProposal)
     : !manualEnabled || !selected || !target || !taskIds.length;
 
   const submit = () => {
     if (!isAuto) {
       assignManually();
-    } else if (selected) {
-      if (auto.proposal) auto.apply(selected.project.id);
-      else auto.generate(selected.project.id);
-    }
+    } else if (selected) auto.apply(selected.project.id);
+  };
+
+  const queue = {
+    enabled: autoEnabled,
+    loading: auto.busy && !auto.loaded,
+    loadFailed: !auto.loaded && Boolean(auto.error),
+    pendingTaskIds: auto.pendingTaskIds,
+    newTaskIds: auto.newTaskIds,
+    remainingCount: auto.remainingCount,
+    applyAction: (
+      <Button type="submit" size="sm" variant="primary" disabled={disabled}>
+        {action}
+      </Button>
+    ),
+    onGenerate: () => {
+      if (selected && autoEnabled && auto.remainingCount) auto.generate(selected.project.id);
+    },
+    onReload: () => {
+      if (selected && autoEnabled) auto.load(selected.project.id);
+    },
   };
 
   const waiting = {
-    sprint: tasks.filter((task) => isUnassigned(task, selected?.project.id, 'sprint')).length,
-    purpose: tasks.filter((task) => isUnassigned(task, selected?.project.id, 'purpose')).length,
+    sprint: sprintTasks.length,
+    purpose: purposeTasks.length,
   };
 
   /** One sentence saying what the action button will do, or what is still missing. */
   const footerLine = () => {
     if (!selected) return 'Pick a project to see what still needs sorting.';
-    if (isAuto) {
-      if (!auto.proposal) return `UniFlow reads the tasks and drafts the ${type}s for you.`;
-      return `${proposedCount} of ${auto.proposal.assignments.length} tasks placed. Edit anything before you apply.`;
-    }
+    if (isAuto) return '';
     if (!targets.length) return `This project has no ${type} yet. Create the first one.`;
     if (!taskIds.length) return 'Tick the tasks you want to sort.';
     const count = `${taskIds.length} ${taskIds.length === 1 ? 'task' : 'tasks'}`;
@@ -273,6 +320,7 @@ export function TaskAssignmentModal({
       </button>
     </div>
   );
+  const note = footerLine();
 
   return (
     <BoardRequestForm
@@ -281,16 +329,18 @@ export function TaskAssignmentModal({
       icon="layers"
       className="sprint-management sprint-planning"
       maxWidth={880}
-      action={action}
+      action={isAuto ? undefined : action}
       busy={manual.busy || auto.busy}
       error={isAuto ? auto.error : manual.error}
       disabled={disabled}
       onClose={onClose}
       onSubmit={submit}
       footerNote={
-        <p className="sprint-planning-footer-note" aria-live="polite">
-          {footerLine()}
-        </p>
+        note ? (
+          <p className="sprint-planning-footer-note" aria-live="polite">
+            {note}
+          </p>
+        ) : undefined
       }
     >
       <div className="organize-head">
@@ -356,24 +406,25 @@ export function TaskAssignmentModal({
           isPurpose ? (
             <PurposeProposalPanel
               proposal={purposeAuto.proposal}
-              enabled={autoEnabled}
-              busy={purposeAuto.busy}
-              tasks={unassigned}
+              queue={queue}
+              tasks={aiTasks}
               members={selected.members}
               destinations={destinations}
-              editPurpose={purposeAuto.editPurpose}
+              projectPurposes={selected.purposes}
+              editPurpose={setEditTarget}
+              removePurpose={purposeAuto.removePurpose}
               onChange={purposeAuto.changeAssignment}
             />
           ) : (
             <SprintProposalPanel
               proposal={sprintAuto.proposal}
-              enabled={autoEnabled}
-              busy={sprintAuto.busy}
-              hasTasks={unassigned.length > 0}
-              tasks={unassigned}
+              queue={queue}
+              tasks={aiTasks}
               members={selected.members}
               destinations={destinations}
-              editSprint={sprintAuto.editSprint}
+              projectSprints={selected.sprints}
+              editSprint={setEditTarget}
+              removeSprint={sprintAuto.removeSprint}
               changeAssignment={sprintAuto.changeAssignment}
             />
           )

@@ -173,10 +173,28 @@ class OrganizationRepository:
         finally:
             conn.close()
 
+    def _assign_unassigned_tasks(
+        self, cursor, project_id: int, task_ids: list[int], field: str, destination_id: int,
+    ) -> None:
+        unique_ids = self._require_valid_project_tasks(cursor, project_id, task_ids)
+        for task_id in sorted(unique_ids):
+            updated = ManualTaskRepository().update_task_record(
+                cursor,
+                None,
+                {field: destination_id},
+                filters={"id": task_id, "project_id": project_id, "personal": False, field: None},
+                capture_updated_id=True,
+            )
+            if not updated:
+                raise HTTPException(
+                    409, f"Task {task_id} is no longer available for assignment."
+                )
+
     def assign_tasks_to_sprint(self, project_id: int, sprint_id: int, task_ids: list[int]) -> None:
         """Assign official tasks in `project_id` to `sprint_id`."""
         conn = self.connection_factory()
         try:
+            conn.autocommit = False
             cursor = conn.cursor()
             self._require_project_exists(cursor, project_id)
             cursor.execute(
@@ -188,18 +206,9 @@ class OrganizationRepository:
                     status_code=404,
                     detail=f"Sprint {sprint_id} not found in project {project_id}.",
                 )
-            unique_ids = self._require_valid_project_tasks(cursor, project_id, task_ids)
-            if unique_ids:
-                ManualTaskRepository().update_task_record(
-                    cursor,
-                    None,
-                    {"sprint_id": sprint_id},
-                    filters={
-                        "project_id": project_id,
-                        "personal": False,
-                        "id": unique_ids,
-                    },
-                )
+            self._assign_unassigned_tasks(cursor, project_id, task_ids, "sprint_id", sprint_id)
+            # SQL draft wiring:
+            # remove_tasks_from_pending_proposal(cursor, project_id, "sprint", task_ids)
             conn.commit()
         except HTTPException:
             conn.rollback()
@@ -214,6 +223,7 @@ class OrganizationRepository:
         """Assign official tasks in `project_id` to `purpose_id`."""
         conn = self.connection_factory()
         try:
+            conn.autocommit = False
             cursor = conn.cursor()
             self._require_project_exists(cursor, project_id)
             cursor.execute(
@@ -225,18 +235,9 @@ class OrganizationRepository:
                     status_code=404,
                     detail=f"Purpose {purpose_id} not found in project {project_id}.",
                 )
-            unique_ids = self._require_valid_project_tasks(cursor, project_id, task_ids)
-            if unique_ids:
-                ManualTaskRepository().update_task_record(
-                    cursor,
-                    None,
-                    {"purpose_id": purpose_id},
-                    filters={
-                        "project_id": project_id,
-                        "personal": False,
-                        "id": unique_ids,
-                    },
-                )
+            self._assign_unassigned_tasks(cursor, project_id, task_ids, "purpose_id", purpose_id)
+            # SQL draft wiring:
+            # remove_tasks_from_pending_proposal(cursor, project_id, "purpose", task_ids)
             conn.commit()
         except HTTPException:
             conn.rollback()
@@ -317,6 +318,7 @@ class OrganizationRepository:
             conn.autocommit = False
             cursor = conn.cursor()
             self._require_project_exists(cursor, project_id)
+            used_keys = {key for item in assignments if (key := item.get("sprint_key"))}
             key_to_id: dict[str, int] = {}
             for sprint in sprints:
                 if sprint.get("sprint_id") is not None:
@@ -331,7 +333,7 @@ class OrganizationRepository:
                             detail=f"Sprint {sid} not found in project {project_id}.",
                         )
                     key_to_id[sprint["sprint_key"]] = sid
-                else:
+                elif sprint["sprint_key"] in used_keys:
                     self._validate_sprint_date_order(sprint["start_date"], sprint["end_date"])
                     cursor.execute(
                         """
@@ -393,6 +395,7 @@ class OrganizationRepository:
             conn.autocommit = False
             cursor = conn.cursor()
             self._require_project_exists(cursor, project_id)
+            used_keys = {key for item in assignments if (key := item.get("purpose_key"))}
             key_to_id: dict[str, int] = {}
             for purpose in purposes:
                 if purpose.get("purpose_id") is not None:
@@ -407,7 +410,7 @@ class OrganizationRepository:
                             detail=f"Purpose {pid} not found in project {project_id}.",
                         )
                     key_to_id[purpose["purpose_key"]] = pid
-                else:
+                elif purpose["purpose_key"] in used_keys:
                     cursor.execute(
                         """
                         SET NOCOUNT ON;

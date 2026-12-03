@@ -266,7 +266,6 @@ beforeEach(() => {
 async function loadClient() {
   vi.resetModules();
   vi.stubEnv('VITE_API_BASE_URL', baseUrl);
-  vi.stubEnv('VITE_TASK_BOARD_API', '');
   // jsdom's XMLHttpRequest cannot reach a local socket, so the client talks over node http.
   const axios = (await import('axios')).default;
   axios.defaults.adapter = 'http';

@@ -120,8 +120,8 @@ describe('Interactive Task Board', () => {
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
   });
 
-  it('shows existing tasks on a deployment that only has the legacy task list', async () => {
-    const { get } = renderBoard({ scope: 'ALL', legacyTaskApi: true });
+  it('lists existing tasks through the user-scoped endpoint', async () => {
+    const { get } = renderBoard({ scope: 'ALL' });
     expect(await screen.findByText('Build project board')).toBeVisible();
     expect(screen.getByText('My review in second project')).toBeVisible();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
@@ -133,11 +133,11 @@ describe('Interactive Task Board', () => {
   });
 
   it('writes one status update when a card button and a drop are triggered during the same request', async () => {
-    const { rows, post, patch } = renderBoard({ legacyTaskApi: true });
+    const { rows, post, patch } = renderBoard();
     const before = { ...rows.find(({ id }) => id === 2)! };
-    const save = post.getMockImplementation()!;
+    const save = patch.getMockImplementation()!;
     let finishSave!: () => void;
-    post.mockImplementationOnce(
+    patch.mockImplementationOnce(
       (...args) =>
         new Promise((resolve) => {
           finishSave = () => resolve(save(...args));
@@ -147,19 +147,19 @@ describe('Interactive Task Board', () => {
     const card = (await screen.findByText(before.title)).closest('article')!;
     await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
     await confirmStatusMove('On Going');
-    await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(patch).toHaveBeenCalledTimes(1));
     dropTask(2, 'to-do', 'on-going');
     expect(
       screen.queryByText('Moved "Build project board" to On Going.'),
     ).not.toBeInTheDocument();
     act(finishSave);
     expect(await screen.findByText('Moved "Build project board" to On Going.')).toBeVisible();
-    expect(post).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/2$/),
-      { task: { ...before, status: 'on-going' } },
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/2\/status$/),
+      { expected_status: before.status, status: 'on-going' },
       expect.anything(),
     );
-    expect(patch).not.toHaveBeenCalled();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('asks for confirmation before moving to On Going or In Review and does nothing on cancel', async () => {
@@ -177,14 +177,14 @@ describe('Interactive Task Board', () => {
   });
 
   it('uses the existing REST API when a task is dropped into the next column', async () => {
-    const { post } = renderBoard({ legacyTaskApi: true });
+    const { patch } = renderBoard();
     await screen.findByText('Connect APIs');
     dropTask(3, 'on-going', 'in-review');
     await confirmStatusMove('In Review');
     expect(await screen.findByText('Moved "Connect APIs" to In Review.')).toBeVisible();
-    expect(post).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3$/),
-      { task: expect.objectContaining({ id: 3, status: 'in-review' }) },
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3\/status$/),
+      { expected_status: 'on-going', status: 'in-review' },
       expect.anything(),
     );
     expect(
@@ -291,8 +291,8 @@ describe('Interactive Task Board', () => {
       'Could not update the task. Try again.',
     ],
   ])('restores and reloads the board when the %s', async (_, result, message) => {
-    const { get, post } = renderBoard({ legacyTaskApi: true });
-    post.mockImplementationOnce(result);
+    const { get, patch } = renderBoard();
+    patch.mockImplementationOnce(result);
     const card = (await screen.findByText('Build project board')).closest('article')!;
     await userEvent.click(within(card).getByRole('button', { name: 'Start task' }));
     await confirmStatusMove('On Going');
@@ -307,7 +307,7 @@ describe('Interactive Task Board', () => {
         get.mock.calls.filter(([url]) => new URL(url).pathname === '/api/7/projects/1/tasks'),
       ).toHaveLength(2),
     );
-    expect(post).toHaveBeenCalledTimes(1);
+    expect(patch).toHaveBeenCalledTimes(1);
   });
 
   it('moves a card immediately, then restores and refetches it after a 409', async () => {

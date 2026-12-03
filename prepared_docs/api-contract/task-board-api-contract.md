@@ -188,17 +188,89 @@ Task organization routes do:
 | --- | --- | --- |
 | `POST` | `/api/projects/{project_id}/sprints` | `201`, created sprint. |
 | `POST` | `/api/projects/{project_id}/purposes` | `201`, created purpose. |
-| `POST` | `/api/projects/{project_id}/sprint-assignments` | `204`. |
-| `POST` | `/api/projects/{project_id}/purpose-assignments` | `204`. |
-| `POST` | `/api/projects/{project_id}/sprint-proposals` | `200`, AI proposal. |
+| `POST` | `/api/projects/{project_id}/sprint-assignments` | `204`, assigned to an existing sprint. |
+| `POST` | `/api/projects/{project_id}/purpose-assignments` | `204`, assigned to an existing purpose. |
+| `GET` | `/api/projects/{project_id}/sprint-proposals` | `200`, pending sprint draft and remaining task count. |
+| `PUT` | `/api/projects/{project_id}/sprint-proposals` | `200`, saved sprint draft. |
+| `POST` | `/api/projects/{project_id}/sprint-proposals` | `200`, sprint draft after adding AI suggestions. |
 | `POST` | `/api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | `204`. |
-| `POST` | `/api/projects/{project_id}/purpose-proposals` | `200`, AI proposal. |
+| `GET` | `/api/projects/{project_id}/purpose-proposals` | `200`, pending purpose draft and remaining task count. |
+| `PUT` | `/api/projects/{project_id}/purpose-proposals` | `200`, saved purpose draft. |
+| `POST` | `/api/projects/{project_id}/purpose-proposals` | `200`, purpose draft after adding AI suggestions. |
 | `POST` | `/api/projects/{project_id}/purpose-proposals/{proposal_id}/apply` | `204`. |
 
-All organization routes require a verified caller who is a Manager of the
-project. Proposal IDs are cached in process memory with their project IDs. The
-apply handlers reject a project mismatch if a cached entry exists, but do not
-require a cached entry to exist before accepting the submitted draft.
+All organization routes require an authenticated Manager of the project.
+
+### Assign directly from Choose manually
+
+The sprint route accepts `{ "sprint_id": 11, "task_ids": [10, 12] }`. The
+purpose route replaces `sprint_id` with `purpose_id`. The destination must
+belong to the project. The tasks must be official project tasks, with the
+corresponding `sprint_id` or `purpose_id` still `NULL`. If a task was already
+assigned, return `409` and roll back the batch. A missing destination or task
+outside the project returns `404`.
+
+After the SQL batch commits, remove these task IDs from the pending draft of the
+same project and kind. Keep its `proposal_id`, keep the other assignments, and
+increase `revision` once if any entries were removed. An empty draft can be
+edited or extended later. A failed write leaves the draft unchanged. A sprint
+assignment has no effect on the purpose draft.
+
+### Read, save, and generate pending proposals
+
+Each project can have one Sprint draft and one Purpose draft. GET, PUT, and POST
+return `{ "proposal": null, "remaining_task_count": 3 }` when there is no draft,
+or return the draft object in `proposal`. Each draft has a `proposal_id` and a
+positive integer `revision`. A Sprint draft has `sprints` and `assignments`,
+where each assignment has `task_id` and `sprint_key`. A Purpose draft uses
+`purposes` and `purpose_key`. A destination with a null database ID is proposed
+for creation. `remaining_task_count` is an integer and excludes tasks that are
+already represented in the eligible part of the draft.
+
+- **GET** reads the eligible tasks and returns a filtered view of the draft.
+  It does not change the stored draft or call Gemini.
+- **PUT** accepts `expected_proposal` and the complete destinations and
+  assignments. Use `expected_proposal: null` to create the first draft or
+  `{ "proposal_id": "...", "revision": 5 }` to edit the current one. Null
+  assignment keys are omitted from the saved draft. A successful save returns
+  the new revision and does not update official task assignments.
+- **POST** accepts `expected_proposal` in the same format. It calls Gemini only
+  when eligible task IDs are still missing from the draft, then merges the new
+  suggestions. An outdated draft version returns `409`.
+
+### Apply a pending proposal
+
+Manual choices made inside **Suggest with AI** and Gemini suggestions share the
+same Apply route. Send `{ "expected_revision": 5 }` with the `proposal_id` in
+the URL. The route uses the stored draft for that project and validates its ID,
+revision, task eligibility and referenced destinations. An empty draft returns
+`422`. An ID or revision mismatch returns `409` without changing the draft.
+If selected tasks or referenced destinations have become unavailable, Apply
+returns `409`, keeps the valid assignments in the same draft and increments
+its revision so the Manager can review the new version. It does not write task
+assignments in that case.
+
+Currently, a successful Apply creates referenced new destinations and assigns
+tasks in the process simulation, removes the pending draft and returns `204`.
+The proposal response may include `simulated_applied_task_ids` so the frontend
+can exclude simulated assignments while Task Board reads still come from SQL.
+Drafts and simulated results are lost on a backend restart.
+
+### Database handoff
+
+The [Organize tasks database handoff](organize-tasks-database-handoff.md) defines
+the storage operations and gives a full example from draft creation through direct
+assignment, revision conflict and Apply. The Python boundary is
+`PendingProposalRepository` in
+[`pending_repository.py`](../../src/backend/app/services/organization/pending_repository.py).
+
+| Operation | Input | Output and effects |
+| --- | --- | --- |
+| Read eligible tasks for GET, PUT, POST, and Apply | `project_id` and kind | List of official task IDs and metadata for that project where the matching assignment field is `NULL`. A read does not write any records. |
+| Read existing destinations for PUT, POST, and Apply | `project_id` and kind | Sprint or Purpose records owned by the project. Apply checks each existing destination referenced by the draft. |
+| Read or save a pending draft | `project_id`, kind, and for writes the expected proposal ID/revision, destinations and assignments | Read returns a draft or null. Save compares the expected version, replaces or merges the draft, increments the revision and returns the saved state. A version conflict leaves the current draft intact. |
+| `remove_tasks_from_pending_proposal` from a direct assignment | The open transaction, `project_id`, kind and committed task IDs | Remove only the matching draft assignment rows. Increment its revision once when any rows are removed. The SQL hook belongs before the direct assignment commits so both updates succeed or roll back together. The hook is currently commented and draft cleanup runs in process after SQL commits. |
+| `apply_pending_proposal` | `project_id`, kind, `proposal_id`, expected revision, referenced destination definitions and task assignments | Recheck the revision and task eligibility inside the transaction. Create only referenced new destinations, assign tasks using conditional updates and delete the pending draft on success. On conflict, roll back all destination and task writes and return `409`. The SQL call is currently commented. |
 
 ## Feedback and notifications
 

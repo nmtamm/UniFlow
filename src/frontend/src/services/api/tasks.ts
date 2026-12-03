@@ -7,6 +7,8 @@ import type {
   CreatedTaskReceipt,
   CreateTaskInput,
   UpdateTaskMetadataInput,
+  PendingProposal,
+  ProposalVersion,
   ProjectTaskScope,
   PurposeProposal,
   PurposeProposalDraft,
@@ -37,11 +39,6 @@ function toTask(task: TaskResponse): Task {
     sprint_id: task.sprint_id,
     purpose_id: task.purpose_id,
   };
-}
-
-/** Enable only on a backend that implements the new Task Board contract. */
-export function taskBoardContractEnabled(): boolean {
-  return import.meta.env.VITE_TASK_BOARD_API === 'contract';
 }
 
 export const taskReworkEnabled = () => true;
@@ -219,35 +216,88 @@ export async function requestRework(
   return toTask(data);
 }
 
-export async function createSprintProposal(projectId: number): Promise<SprintProposal> {
-  if (!sprintProposalEnabled())
-    throw new ApiError('Automatic sprint assignment is currently unavailable.');
-  const { data } = await axios.post<SprintProposal>(
-    `${API_URL}/projects/${projectId}/sprint-proposals`,
-    undefined,
-    sessionConfig(),
-  );
+function readPendingProposal<T>(data: PendingProposal<T>): PendingProposal<T> {
+  const proposal = data?.proposal;
   if (
-    typeof data?.proposal_id !== 'string' ||
-    !data.proposal_id ||
-    !Array.isArray(data.sprints) ||
-    !Array.isArray(data.assignments)
+    !data ||
+    !Number.isSafeInteger(data.remaining_task_count) ||
+    data.remaining_task_count < 0 ||
+    (data.simulated_applied_task_ids !== undefined &&
+      (!Array.isArray(data.simulated_applied_task_ids) ||
+        data.simulated_applied_task_ids.some((id) => !Number.isSafeInteger(id) || id <= 0))) ||
+    (proposal !== null &&
+      (typeof proposal?.proposal_id !== 'string' ||
+        !proposal.proposal_id.trim() ||
+        !Number.isSafeInteger(proposal.revision) ||
+        proposal.revision < 1))
   ) {
-    throw new ApiError('The server did not return a sprint proposal.');
+    throw new ApiError('The server did not return valid pending suggestions.');
   }
   return data;
+}
+
+function readSprintProposal(data: PendingProposal<SprintProposal>) {
+  const pending = readPendingProposal(data);
+  const proposal = pending.proposal;
+  if (proposal && (!Array.isArray(proposal.sprints) || !Array.isArray(proposal.assignments))) {
+    throw new ApiError('The server did not return a sprint proposal.');
+  }
+  return pending;
+}
+
+async function getPendingProposal<T>(projectId: number, type: 'sprint' | 'purpose') {
+  try {
+    const { data } = await axios.get<PendingProposal<T>>(
+      `${API_URL}/projects/${projectId}/${type}-proposals`,
+      sessionConfig(),
+    );
+    return data;
+  } catch (error) {
+    if (axios.isAxiosError(error) && error.response?.status === 405) {
+      throw new ApiError('Pending suggestions are not available on this server.', 405);
+    }
+    throw error;
+  }
+}
+
+export async function getSprintProposal(projectId: number) {
+  return readSprintProposal(await getPendingProposal<SprintProposal>(projectId, 'sprint'));
+}
+
+export async function createSprintProposal(projectId: number, expected: ProposalVersion | null) {
+  if (!sprintProposalEnabled())
+    throw new ApiError('Automatic sprint assignment is currently unavailable.');
+  const { data } = await axios.post<PendingProposal<SprintProposal>>(
+    `${API_URL}/projects/${projectId}/sprint-proposals`,
+    { expected_proposal: expected },
+    sessionConfig(),
+  );
+  return readSprintProposal(data);
+}
+
+export async function saveSprintProposal(
+  projectId: number,
+  expected: ProposalVersion | null,
+  draft: SprintProposalDraft,
+) {
+  const { data } = await axios.put<PendingProposal<SprintProposal>>(
+    `${API_URL}/projects/${projectId}/sprint-proposals`,
+    { ...draft, expected_proposal: expected },
+    sessionConfig(),
+  );
+  return readSprintProposal(data);
 }
 
 export async function applySprintProposal(
   projectId: number,
   proposalId: string,
-  draft: SprintProposalDraft,
+  revision: number,
 ): Promise<void> {
   if (!sprintProposalEnabled())
     throw new ApiError('Automatic sprint assignment is currently unavailable.');
   const response = await axios.post(
     `${API_URL}/projects/${projectId}/sprint-proposals/${encodeURIComponent(proposalId)}/apply`,
-    draft,
+    { expected_revision: revision },
     sessionConfig(),
   );
   if (response.status !== 204) {
@@ -257,18 +307,12 @@ export async function applySprintProposal(
   }
 }
 
-export async function createPurposeProposal(projectId: number): Promise<PurposeProposal> {
-  if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
-  const { data, status } = await axios.post<PurposeProposal>(
-    `${API_URL}/projects/${projectId}/purpose-proposals`,
-    undefined,
-    sessionConfig(),
-  );
+function readPurposeProposal(response: PendingProposal<PurposeProposal>) {
+  const pending = readPendingProposal(response);
+  const data = pending.proposal;
+  if (!data) return pending;
   const keys = new Set<string>();
   if (
-    status !== 200 ||
-    typeof data?.proposal_id !== 'string' ||
-    !data.proposal_id.trim() ||
     !Array.isArray(data.purposes) ||
     !data.purposes.every(
       (item) =>
@@ -297,18 +341,45 @@ export async function createPurposeProposal(projectId: number): Promise<PurposeP
   ) {
     throw new ApiError('The server did not return a valid purpose proposal.');
   }
-  return data;
+  return pending;
+}
+
+export async function getPurposeProposal(projectId: number) {
+  return readPurposeProposal(await getPendingProposal<PurposeProposal>(projectId, 'purpose'));
+}
+
+export async function createPurposeProposal(projectId: number, expected: ProposalVersion | null) {
+  if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
+  const { data } = await axios.post<PendingProposal<PurposeProposal>>(
+    `${API_URL}/projects/${projectId}/purpose-proposals`,
+    { expected_proposal: expected },
+    sessionConfig(),
+  );
+  return readPurposeProposal(data);
+}
+
+export async function savePurposeProposal(
+  projectId: number,
+  expected: ProposalVersion | null,
+  draft: PurposeProposalDraft,
+) {
+  const { data } = await axios.put<PendingProposal<PurposeProposal>>(
+    `${API_URL}/projects/${projectId}/purpose-proposals`,
+    { ...draft, expected_proposal: expected },
+    sessionConfig(),
+  );
+  return readPurposeProposal(data);
 }
 
 export async function applyPurposeProposal(
   projectId: number,
   proposalId: string,
-  draft: PurposeProposalDraft,
+  revision: number,
 ): Promise<void> {
   if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
   const { status } = await axios.post(
     `${API_URL}/projects/${projectId}/purpose-proposals/${encodeURIComponent(proposalId)}/apply`,
-    draft,
+    { expected_revision: revision },
     sessionConfig(),
   );
   if (status !== 204) {
@@ -324,19 +395,14 @@ function projectTaskPath({ userId, projectId }: ProjectTaskScope): string {
 }
 
 export async function listTasks(userId: number, projectId: number): Promise<Task[]> {
-  const path = taskBoardContractEnabled()
-    ? `/projects/${projectId}/tasks`
-    : projectTaskPath({ userId, projectId });
+  const path = projectTaskPath({ userId, projectId });
   const { data } = await axios.get<TaskResponse[]>(`${API_URL}${path}`, sessionConfig());
   return data.map(toTask);
 }
 
 export async function getBoardTask(taskId: number, scope?: ProjectTaskScope): Promise<Task> {
-  let path = `/tasks/${taskId}`;
-  if (!taskBoardContractEnabled()) {
-    if (!scope) throw new ApiError('Select the task’s project to load its details.');
-    path = `${projectTaskPath(scope)}/${taskId}`;
-  }
+  if (!scope) throw new ApiError('Select the task’s project to load its details.');
+  const path = `${projectTaskPath(scope)}/${taskId}`;
   const { data } = await axios.get<TaskResponse>(`${API_URL}${path}`, sessionConfig());
   return toTask(data);
 }
@@ -347,61 +413,20 @@ export async function updateTaskStatus(
   userId: number,
   review?: string,
 ): Promise<Task> {
-  const config = sessionConfig();
   const trimmedReview = review?.trim();
-  if (taskBoardContractEnabled()) {
-    const { data } = await axios.patch<TaskResponse>(
-      `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}/status`,
-      {
-        expected_status: task.status,
-        status,
-        ...(trimmedReview ? { review: trimmedReview } : {}),
-      },
-      config,
-    );
-    return toTask(data);
-  }
-
-  const url = `${API_URL}${projectTaskPath({ userId, projectId: task.projectId })}/${task.id}`;
-  const readTask = async () => {
-    const { data } = await axios.get<TaskResponse>(url, config);
-    if (data?.id !== task.id || data.project_id !== task.projectId) {
-      throw new ApiError('The server did not return the requested task.');
-    }
-    return data;
-  };
-  const current = await readTask();
-  if (current.status === status) return toTask(current);
-  if (
-    current.status !== task.status ||
-    current.user_id !== task.assigneeId ||
-    (current.personal === true) !== task.isPersonal
-  ) {
-    throw new ApiError('This task changed. The board will reload its latest state.', 409);
-  }
-
-  // Send the raw server record so fields omitted or normalized by the board stay intact.
-  const { data } = await axios.post<{ success: boolean; message?: string }>(
-    url,
+  const { data } = await axios.patch<TaskResponse>(
+    `${API_URL}${projectTaskPath({ userId, projectId: task.projectId })}/${task.id}/status`,
     {
-      task: {
-        ...current,
-        status,
-        ...(trimmedReview ? { review: trimmedReview } : {}),
-      },
+      expected_status: task.status,
+      status,
+      ...(trimmedReview ? { review: trimmedReview } : {}),
     },
-    config,
+    sessionConfig(),
   );
-  if (data?.success !== true) {
-    throw new ApiError(data?.message || 'The server did not acknowledge the task update.');
-  }
-
-  // The edit endpoint returns an acknowledgement even when persistence can fail.
-  const saved = await readTask();
-  if (saved.status !== status) {
+  if (data?.id !== task.id || data.project_id !== task.projectId || data.status !== status) {
     throw new ApiError('The server did not save the requested status. Try again.');
   }
-  return toTask(saved);
+  return toTask(data);
 }
 
 export async function acceptBoardTask(taskId: number, scope?: ProjectTaskScope): Promise<Task> {
@@ -414,19 +439,11 @@ export async function acceptBoardTask(taskId: number, scope?: ProjectTaskScope):
   }
 
   const url = `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/accept`;
-  const config = sessionConfig();
-  if (taskBoardContractEnabled()) {
-    const { data } = await axios.post<TaskResponse>(url, undefined, config);
-    return toTask(data);
-  }
-  const { data } = await axios.post<{ task_id: number; status: string }>(url, undefined, {
-    ...config,
-    params: { user_id: userId },
-  });
-  if (data.task_id !== taskId || data.status !== 'to-do') {
+  const { data } = await axios.post<TaskResponse>(url, undefined, sessionConfig());
+  if (data?.id !== taskId || data.project_id !== projectId || data.status !== 'to-do') {
     throw new ApiError('The server did not confirm task acceptance.');
   }
-  return getBoardTask(taskId, scope);
+  return toTask(data);
 }
 
 export async function listPurposes(userId: number, projectId: number): Promise<Purpose[]> {

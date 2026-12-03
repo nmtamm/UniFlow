@@ -64,7 +64,6 @@ export function renderBoard(
     sprints = [{ id: 11, name: 'Sprint 1' }],
     purposes = [{ id: 21, description: 'Backend' }],
   } = options;
-  vi.stubEnv('VITE_TASK_BOARD_API', legacyTaskApi ? '' : 'contract');
   useSessionStore.getState().setSession({
     role,
     token: 'board-test-session',
@@ -167,9 +166,7 @@ export function renderBoard(
     if (path === `/api/${memberId}/feedbacks`) {
       return response(feedbackRows.map(serializeFeedback));
     }
-    const taskPath = legacyTaskApi
-      ? path.match(/^\/api\/7\/projects\/(\d+)\/tasks(?:\/(\d+))?$/)
-      : path.match(/^\/api\/projects\/(\d+)\/tasks$/);
+    const taskPath = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks(?:\/(\d+))?$/);
     if (taskPath) {
       const tasks = rows.filter((row) => row.project_id === Number(taskPath[1]));
       return response(taskPath[2] ? tasks.find((row) => row.id === Number(taskPath[2])) : tasks);
@@ -179,8 +176,6 @@ export function renderBoard(
       const taskId = Number(resourceList[1]);
       return response(resourceRows.filter((row) => row.task_id === taskId));
     }
-    const detail = path.match(/^\/api\/tasks\/(\d+)$/);
-    if (!legacyTaskApi && detail) return response(rows.find((row) => row.id === Number(detail[1])));
     return Promise.reject(new Error(`Unexpected GET ${url}`));
   });
   const post = vi.spyOn(axios, 'post').mockImplementation((url, data) => {
@@ -238,7 +233,7 @@ export function renderBoard(
     if (accept) {
       const task = rows.find(({ id }) => id === Number(accept[1]))!;
       task.status = 'to-do';
-      return response(legacyTaskApi ? { task_id: task.id, status: task.status } : task);
+      return response(task);
     }
     const feedbackMatch = path.match(/\/projects\/(\d+)\/tasks\/(\d+)\/feedbacks$/);
     if (feedbackMatch && body?.reason && body.member_feedback) {

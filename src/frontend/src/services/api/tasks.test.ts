@@ -36,8 +36,7 @@ afterEach(() => {
 });
 
 describe('task board API', () => {
-  it('uses the project list URL and preserves task metadata', async () => {
-    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
+  it('uses the user-scoped project list URL and preserves task metadata', async () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: [source] });
     expect(await listTasks(2, 3)).toEqual([
       expect.objectContaining({
@@ -53,18 +52,17 @@ describe('task board API', () => {
       }),
     ]);
     expect(get).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/projects\/3\/tasks$/),
+      expect.stringMatching(/\/api\/2\/projects\/3\/tasks$/),
       expect.anything(),
     );
   });
 
   it('sends the expected status and updates the card with the saved task', async () => {
-    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
     vi.spyOn(axios, 'get').mockResolvedValue({ data: source });
     const patch = vi.spyOn(axios, 'patch').mockResolvedValue({
       data: { ...source, status: 'on-going', title: 'Saved title' },
     });
-    const task = await getBoardTask(7);
+    const task = await getBoardTask(7, { userId: 2, projectId: 3 });
     expect(await updateTaskStatus(task, 'on-going', 2)).toMatchObject({
       id: 7,
       title: 'Saved title',
@@ -77,63 +75,11 @@ describe('task board API', () => {
     );
   });
 
-  it('reads, updates only the status in the latest record, then verifies the saved task', async () => {
-    vi.stubEnv('VITE_TASK_BOARD_API', '');
-    const latest = { ...source, title: 'Renamed task', due_date: '2026-11-27T17:00:00+07:00' };
-    const saved = { ...latest, status: 'on-going' };
-    const get = vi
-      .spyOn(axios, 'get')
-      .mockResolvedValueOnce({ data: source })
-      .mockResolvedValueOnce({ data: latest })
-      .mockResolvedValueOnce({ data: saved });
-    const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: { success: true } });
-    const task = await getBoardTask(7, { userId: 2, projectId: 3 });
-    const url = expect.stringMatching(/\/api\/2\/projects\/3\/tasks\/7$/);
-    await expect(updateTaskStatus(task, 'on-going', 2)).resolves.toMatchObject({
-      id: 7,
-      status: 'on-going',
-      title: latest.title,
-      dueDate: latest.due_date,
-    });
-    expect(post).toHaveBeenCalledExactlyOnceWith(url, { task: saved }, expect.anything());
-    expect(get).toHaveBeenCalledTimes(3);
-    expect(get.mock.invocationCallOrder[1]).toBeLessThan(post.mock.invocationCallOrder[0]);
-    expect(get.mock.invocationCallOrder[2]).toBeGreaterThan(post.mock.invocationCallOrder[0]);
-  });
-
-  it.each([{ user_id: 4 }, { personal: true }, { status: 'in-review' }])(
-    'stops before writing when the task changed by %j',
-    async (changes) => {
-      vi.stubEnv('VITE_TASK_BOARD_API', '');
-      vi.spyOn(axios, 'get')
-        .mockResolvedValueOnce({ data: source })
-        .mockResolvedValueOnce({ data: { ...source, ...changes } });
-      const post = vi.spyOn(axios, 'post');
-      const task = await getBoardTask(7, { userId: 2, projectId: 3 });
-      await expect(updateTaskStatus(task, 'on-going', 2)).rejects.toMatchObject({ status: 409 });
-      expect(post).not.toHaveBeenCalled();
-    },
-  );
-
-  it('skips writing when the server already has the requested status', async () => {
-    vi.stubEnv('VITE_TASK_BOARD_API', '');
-    vi.spyOn(axios, 'get')
-      .mockResolvedValueOnce({ data: source })
-      .mockResolvedValueOnce({ data: { ...source, status: 'on-going' } });
-    const post = vi.spyOn(axios, 'post');
-    const task = await getBoardTask(7, { userId: 2, projectId: 3 });
-    await expect(updateTaskStatus(task, 'on-going', 2)).resolves.toMatchObject({
-      status: 'on-going',
-    });
-    expect(post).not.toHaveBeenCalled();
-  });
-
   it.each([
     [401, 'Not authenticated'],
     [403, 'Forbidden'],
     [404, 'Not Found'],
   ])('does not fall back on HTTP %s from the task list', async (status, detail) => {
-    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
     const error = new AxiosError(detail);
     error.response = { status, data: { detail } } as typeof error.response;
     const get = vi.spyOn(axios, 'get').mockRejectedValue(error);
@@ -141,29 +87,7 @@ describe('task board API', () => {
     expect(get).toHaveBeenCalledTimes(1);
   });
 
-  it('accepts using the current backend response and reads back the saved task', async () => {
-    vi.stubEnv('VITE_TASK_BOARD_API', '');
-    const post = vi
-      .spyOn(axios, 'post')
-      .mockResolvedValue({ data: { task_id: 7, status: 'to-do' } });
-    const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: source });
-    expect(await acceptBoardTask(7, { userId: 2, projectId: 3 })).toMatchObject({
-      id: 7,
-      status: 'to-do',
-    });
-    expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/tasks\/7\/accept$/),
-      undefined,
-      expect.objectContaining({ params: { user_id: 2 } }),
-    );
-    expect(get).toHaveBeenCalledWith(
-      expect.stringMatching(/\/2\/projects\/3\/tasks\/7$/),
-      expect.anything(),
-    );
-  });
-
   it('uses the authenticated acceptance endpoint and returns the saved task', async () => {
-    vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
     useSessionStore.getState().setSession({
       role: 'member',
       token: 'test-session',
