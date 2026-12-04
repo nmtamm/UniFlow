@@ -3,7 +3,8 @@
 -- Updated with Summary table, Project reminder/auto-summary/cooldown fields,
 -- Task rework-requested status, and removal of Reminder table & legacy summary/extraction fields
 -- ==========================================================
-CREATE DATABASE UniFlowDB;
+IF DB_ID(N'UniFlowDB') IS NULL
+    CREATE DATABASE UniFlowDB;
 GO
 
 USE UniFlowDB;
@@ -65,7 +66,7 @@ BEGIN
         [checkpoint] DATETIME NOT NULL,
         [summary] NVARCHAR(MAX) NOT NULL,
         [project_id] INT NOT NULL,
-        CONSTRAINT [FK_Summary_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [FK_Summary_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -80,9 +81,9 @@ BEGIN
         [role_id] INT NOT NULL,
         [is_read_remind] BIT NOT NULL DEFAULT 1,
         CONSTRAINT [PK_Project_Member] PRIMARY KEY ([project_id], [user_id]),
-        CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        CONSTRAINT [FK_Project_Member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
-        CONSTRAINT [FK_Project_Member_Role] FOREIGN KEY ([role_id]) REFERENCES [Role]([id])
+        CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_Project_Member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_Project_Member_Role] FOREIGN KEY ([role_id]) REFERENCES [Role]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -98,7 +99,7 @@ BEGIN
         [end_date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
         CONSTRAINT [CK_Sprint_Dates] CHECK ([end_date] >= [start_date]),
-        CONSTRAINT [FK_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [FK_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -110,7 +111,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [description] NVARCHAR(MAX) NULL,
         [project_id] INT NOT NULL,
-        CONSTRAINT [FK_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [FK_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -136,11 +137,11 @@ BEGIN
         CONSTRAINT [CK_Task_Status] CHECK ([status] IN ('pending-accept', 'to-do', 'on-going', 'in-review', 'rework-requested', 'done')),
         CONSTRAINT [CK_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
         CONSTRAINT [CK_Task_CompleteDate] CHECK ([complete_time] IS NULL OR [complete_time] >= [assigned_time]),
-        CONSTRAINT [FK_Task_Parent] FOREIGN KEY ([parent_task_id]) REFERENCES [Task]([id]),
-        CONSTRAINT [FK_Task_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
-        CONSTRAINT [FK_Task_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        CONSTRAINT [FK_Task_Sprint] FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]),
-        CONSTRAINT [FK_Task_Purpose] FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id])
+        CONSTRAINT [FK_Task_Parent] FOREIGN KEY ([parent_task_id]) REFERENCES [Task]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Task_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_Task_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_Task_Sprint] FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Task_Purpose] FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id]) ON DELETE NO ACTION
     );
 END;
 GO
@@ -152,7 +153,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [url] NVARCHAR(MAX) NOT NULL,
         [task_id] INT NOT NULL,
-        CONSTRAINT [FK_Resource_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
+        CONSTRAINT [FK_Resource_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -179,8 +180,8 @@ BEGIN
             'summary_created',
             'reply'
         )),
-        CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
+        CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE NO ACTION
     );
 END;
 GO
@@ -194,8 +195,8 @@ BEGIN
         [status] NVARCHAR(20) NOT NULL DEFAULT 'unread',
         CONSTRAINT [PK_Notification_User] PRIMARY KEY ([notification_id], [user_id]),
         CONSTRAINT [CK_Notification_User_Status] CHECK ([status] IN ('unread', 'read')),
-        CONSTRAINT [FK_Notification_User_Notification] FOREIGN KEY ([notification_id]) REFERENCES [Notification]([id]),
-        CONSTRAINT [FK_Notification_User_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id])
+        CONSTRAINT [FK_Notification_User_Notification] FOREIGN KEY ([notification_id]) REFERENCES [Notification]([id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_Notification_User_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -213,7 +214,7 @@ BEGIN
         [status] NVARCHAR(20) NOT NULL DEFAULT 'open',
         CHECK ([reason] IN ('deadline', 'scope', 'assignee', 'other')),
         CONSTRAINT [CK_Feedback_Status] CHECK ([status] IN ('open', 'resent', 'feedback_rejected', 'closed')),
-        CONSTRAINT [FK_Feedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
+        CONSTRAINT [FK_Feedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -254,7 +255,7 @@ BEGIN
         [user_id] INT,
         [server_id] NVARCHAR(30) NOT NULL,
         [server_name] NVARCHAR(30) NOT NULL,
-        FOREIGN KEY ([user_id]) REFERENCES [User]([id])
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -266,7 +267,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [message_id] BIGINT NOT NULL,
         [url] NVARCHAR(255),
-        FOREIGN KEY ([message_id]) REFERENCES [Telegram_Message]([id])
+        FOREIGN KEY ([message_id]) REFERENCES [Telegram_Message]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -285,10 +286,10 @@ BEGIN
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,
         CONSTRAINT [CK_Temp_Extracted_Task_DueDate] CHECK ([assigned_time] IS NULL OR [due_date] >= [assigned_time]),
-        FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
-        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]),
-        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id])
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id]) ON DELETE NO ACTION
     );
 END;
 GO
@@ -300,7 +301,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [extracted_task_id] INT NOT NULL,
         [url] NVARCHAR(255) NOT NULL,
-        FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id])
+        FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -316,7 +317,7 @@ BEGIN
         [end_date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
         CONSTRAINT [CK_Temp_Sprint_Dates] CHECK ([end_date] >= [start_date]),
-        CONSTRAINT [FK_Temp_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [FK_Temp_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -328,13 +329,16 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [description] NVARCHAR(MAX) NULL,
         [project_id] INT NOT NULL,
-        CONSTRAINT [FK_Temp_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [FK_Temp_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE
     );
 END;
 GO
 
-INSERT INTO [Role] ([name])
-VALUES ('Manager'), ('Member');
+IF NOT EXISTS (SELECT 1 FROM [Role] WHERE [name] = 'Manager')
+    INSERT INTO [Role] ([name]) VALUES ('Manager');
+
+IF NOT EXISTS (SELECT 1 FROM [Role] WHERE [name] = 'Member')
+    INSERT INTO [Role] ([name]) VALUES ('Member');
 GO
 
 -- =============================================================================
@@ -356,7 +360,7 @@ BEGIN
         [created_by] INT NULL,
         [created_at] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE CASCADE,
-        FOREIGN KEY ([created_by]) REFERENCES [User]([id])
+        FOREIGN KEY ([created_by]) REFERENCES [User]([id]) ON DELETE NO ACTION
     );
 END;
 GO
@@ -379,7 +383,7 @@ BEGIN
         CONSTRAINT [CK_Perf_Reviewee_Rating] CHECK ([final_rating] IS NULL OR ([final_rating] >= 1 AND [final_rating] <= 5)),
         CONSTRAINT [UQ_Perf_Reviewee_Cycle_User] UNIQUE ([cycle_id], [user_id]),
         FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
-        FOREIGN KEY ([user_id]) REFERENCES [User]([id])
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE CASCADE
     );
 END;
 GO
@@ -397,8 +401,8 @@ BEGIN
         [skipped] BIT NOT NULL DEFAULT 0,
         CONSTRAINT [UQ_Perf_Peer_Cycle_Pair] UNIQUE ([cycle_id], [reviewee_id], [reviewer_id]),
         FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
-        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]),
-        FOREIGN KEY ([reviewer_id]) REFERENCES [User]([id])
+        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([reviewer_id]) REFERENCES [User]([id]) ON DELETE NO ACTION
     );
 END;
 GO
@@ -414,8 +418,8 @@ BEGIN
         [manager_weight] VARCHAR(16) NOT NULL DEFAULT 'normal',
         CONSTRAINT [UQ_Perf_Task_Weight] UNIQUE ([cycle_id], [reviewee_id], [task_id]),
         FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
-        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]),
-        FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
+        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE NO ACTION
     );
 END;
 GO

@@ -84,26 +84,28 @@ BEGIN
         END;
 
         ;WITH AncestorChain AS (
-            SELECT id, parent_task_id
-            FROM inserted
-            WHERE status = 'done'
+            -- Start with tasks just marked 'done'
+            SELECT
+                i.id,
+                i.parent_task_id,
+                i.complete_time AS propagated_complete_time
+            FROM inserted i
+            WHERE i.status = 'done'
 
             UNION ALL
 
-            SELECT p.id, p.parent_task_id
+            -- Walk up to parent, grandparent, and higher ancestors
+            SELECT
+                p.id,
+                p.parent_task_id,
+                ac.propagated_complete_time
             FROM [Task] p
             INNER JOIN AncestorChain ac ON ac.parent_task_id = p.id
             WHERE p.status <> 'done'
-              AND NOT EXISTS (
-                  SELECT 1
-                  FROM [Task] sib
-                  WHERE sib.parent_task_id = p.id
-                    AND sib.status <> 'done'
-              )
         )
         UPDATE t
         SET t.status = 'done',
-            t.complete_time = ISNULL(t.complete_time, GETDATE())
+            t.complete_time = ac.propagated_complete_time
         FROM [Task] t
         INNER JOIN AncestorChain ac ON t.id = ac.id;
     END;
@@ -418,3 +420,22 @@ BEGIN
     WHERE cn.[event] IN (N'resent', N'feedback_rejected', N'reply');
 END;
 GO
+
+-- BR: Khi latest_reminder_time của Project được cập nhật -> Set is_read_remind của Project_Member thành 0
+CREATE OR ALTER TRIGGER trg_Project_ResetReminderRead
+ON [Project]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF UPDATE([latest_reminder_time])
+    BEGIN
+        UPDATE pm
+        SET pm.[is_read_remind] = 0
+        FROM [Project_Member] AS pm
+        INNER JOIN inserted AS i ON i.[id] = pm.[project_id]
+        INNER JOIN deleted AS d ON d.[id] = i.[id]
+        WHERE i.[latest_reminder_time] <> d.[latest_reminder_time];
+    END;
+END;
