@@ -354,7 +354,7 @@ export function createOrganizeProposalDemo({
       if (key) task[`${kind}_id`] = ids.get(key)!;
     }
     pending.delete(scope(projectId, kind));
-    return { status: 204 };
+    return { status: 200, body: { status: 'not_persisted' } };
   }
 
   return { handle, removeAssignments };

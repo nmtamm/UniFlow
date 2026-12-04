@@ -652,7 +652,7 @@ describe('Sprint proposals', () => {
             rows.find(({ id }) => id === assignment.task_id)!.sprint_id = 12;
         }
         pending = { proposal: null, remaining_task_count: 0 };
-        return { status: 204 };
+        return { status: 200, data: { status: 'persisted' } };
       }
       throw new Error(`Unexpected POST ${url}`);
     });
@@ -768,7 +768,7 @@ describe('Sprint proposals', () => {
         };
         throw new ApiError('Proposal expired.', 409);
       })
-      .mockResolvedValueOnce({ status: 204 });
+      .mockResolvedValueOnce({ status: 200, data: { status: 'persisted' } });
     await card('Build project board');
     const name = 'Organize tasks';
     await user.click(button(name));
@@ -837,7 +837,7 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
     .mockImplementationOnce(async () => {
       purposes.push({ id: 22, description: 'Release QA' });
       rows.find(({ id }) => id === 7)!.purpose_id = 22;
-      return { status: 204 };
+      return { status: 200, data: { status: 'persisted' } };
     });
 
   await card('Uncategorized task');

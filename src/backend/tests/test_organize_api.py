@@ -249,7 +249,6 @@ class OrganizeApiTests(unittest.TestCase):
                 headers=self.headers,
             )
             self.assertEqual(conflict.status_code, 409)
-            self.assertFalse(sprint_repository.simulated_assignments)
             reviewed = sprint_store.read(1, {10})["proposal"]
             self.assertEqual(reviewed["proposal_id"], sprint["proposal_id"])
             self.assertEqual(reviewed["revision"], sprint["revision"] + 1)
@@ -259,12 +258,10 @@ class OrganizeApiTests(unittest.TestCase):
                 json={"expected_revision": reviewed["revision"]},
                 headers=self.headers,
             )
-        self.assertEqual(apply_res.status_code, 204)
+        self.assertEqual(apply_res.status_code, 200)
+        self.assertEqual(apply_res.json(), {"status": "not_persisted"})
         sql_apply.assert_not_called()
-        self.assertIn(
-            sprint_repository.simulated_assignments[1][10],
-            sprint_repository.simulated_targets[1],
-        )
+        self.assertEqual(sprint_store.read(1, {10})["proposal"], reviewed)
 
         purpose_proposal = PurposeProposal(
             proposal_id="pp-1",
@@ -310,9 +307,7 @@ class OrganizeApiTests(unittest.TestCase):
                 json={"expected_revision": purpose["revision"]},
                 headers=self.headers,
             )
-        self.assertEqual(apply_res.status_code, 204)
+        self.assertEqual(apply_res.status_code, 200)
+        self.assertEqual(apply_res.json(), {"status": "not_persisted"})
         sql_apply.assert_not_called()
-        self.assertIn(
-            purpose_repository.simulated_assignments[1][10],
-            purpose_repository.simulated_targets[1],
-        )
+        self.assertEqual(purpose_store.read(1, {10})["proposal"], purpose)

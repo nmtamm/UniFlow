@@ -193,11 +193,11 @@ Task organization routes do:
 | `GET` | `/api/projects/{project_id}/sprint-proposals` | `200`, pending sprint draft and remaining task count. |
 | `PUT` | `/api/projects/{project_id}/sprint-proposals` | `200`, saved sprint draft. |
 | `POST` | `/api/projects/{project_id}/sprint-proposals` | `200`, sprint draft after adding AI suggestions. |
-| `POST` | `/api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | `204`. |
+| `POST` | `/api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | `200`, with an Apply status. |
 | `GET` | `/api/projects/{project_id}/purpose-proposals` | `200`, pending purpose draft and remaining task count. |
 | `PUT` | `/api/projects/{project_id}/purpose-proposals` | `200`, saved purpose draft. |
 | `POST` | `/api/projects/{project_id}/purpose-proposals` | `200`, purpose draft after adding AI suggestions. |
-| `POST` | `/api/projects/{project_id}/purpose-proposals/{proposal_id}/apply` | `204`. |
+| `POST` | `/api/projects/{project_id}/purpose-proposals/{proposal_id}/apply` | `200`, with an Apply status. |
 
 All organization routes require an authenticated Manager of the project.
 
@@ -250,11 +250,13 @@ returns `409`, keeps the valid assignments in the same draft and increments
 its revision so the Manager can review the new version. It does not write task
 assignments in that case.
 
-Currently, a successful Apply creates referenced new destinations and assigns
-tasks in the process simulation, removes the pending draft and returns `204`.
-The proposal response may include `simulated_applied_task_ids` so the frontend
-can exclude simulated assignments while Task Board reads still come from SQL.
-Drafts and simulated results are lost on a backend restart.
+The current backend validates Apply and returns `200` with
+`{"status": "not_persisted"}`. It keeps the pending draft and its revision in
+memory for review. The tasks remain unassigned in SQL. A backend restart
+clears the draft. Gemini still generates suggestions when requested.
+Once SQL persistence is enabled, commit the assignments and draft deletion in
+one transaction, then return `200` with `{"status": "persisted"}`. Errors
+continue to use their HTTP error status.
 
 ### Database handoff
 

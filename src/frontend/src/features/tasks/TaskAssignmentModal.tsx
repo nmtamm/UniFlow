@@ -2,12 +2,11 @@ import { useState } from 'react';
 import { Button, Icon, Select } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api } from '@/services/api';
+import { purposeProposalEnabled, sprintProposalEnabled } from '@/services/api/autoDivision';
 import {
   isTaskConflict,
   purposeAssignmentEnabled,
-  purposeProposalEnabled,
   sprintManagementEnabled,
-  sprintProposalEnabled,
 } from '@/services/api/tasks';
 import type { Task } from '@/types';
 import { BoardRequestForm } from './BoardRequestForm';
@@ -106,7 +105,6 @@ export function TaskAssignmentModal({
   const targetTerm = targetSearch.trim().toLowerCase();
   const visibleTargets = targets.filter(({ label }) => label.toLowerCase().includes(targetTerm));
   const unassigned = isPurpose ? purposeTasks : sprintTasks;
-  const aiTasks = unassigned.filter(({ id }) => !auto.simulatedAppliedTaskIds.has(id));
   const searchTerm = search.trim().toLowerCase();
   const visible = unassigned.filter(({ title }) => title.toLowerCase().includes(searchTerm));
   const checkedIds = new Set(checked);
@@ -399,6 +397,14 @@ export function TaskAssignmentModal({
       {!manualEnabled && !isAuto && selected && (
         <SprintManagementPreview message="Task assignments can’t be saved yet." />
       )}
+      {isAuto && auto.applyNotPersisted && (
+        <p
+          role="status"
+          className="rounded-lg border border-amber-border bg-amber-light px-3 py-2 text-sm text-amber-ink"
+        >
+          Assignments were not saved to the database. Your draft is still available for review.
+        </p>
+      )}
       <BenchFrame modes={modePill}>
         {!selected ? (
           <p className="organize-blank">Select a project to start.</p>
@@ -407,7 +413,7 @@ export function TaskAssignmentModal({
             <PurposeProposalPanel
               proposal={purposeAuto.proposal}
               queue={queue}
-              tasks={aiTasks}
+              tasks={unassigned}
               members={selected.members}
               destinations={destinations}
               projectPurposes={selected.purposes}
@@ -419,7 +425,7 @@ export function TaskAssignmentModal({
             <SprintProposalPanel
               proposal={sprintAuto.proposal}
               queue={queue}
-              tasks={aiTasks}
+              tasks={unassigned}
               members={selected.members}
               destinations={destinations}
               projectSprints={selected.sprints}

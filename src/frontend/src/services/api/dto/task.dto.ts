@@ -70,7 +70,6 @@ export type ProposalVersion = { proposal_id: string; revision: number };
 export interface PendingProposal<T> {
   proposal: (T & ProposalVersion) | null;
   remaining_task_count: number;
-  simulated_applied_task_ids?: number[];
 }
 
 export interface ProjectTaskScope {

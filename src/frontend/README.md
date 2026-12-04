@@ -27,16 +27,9 @@ npm run dev          # http://localhost:5173
 
 ### Task Board and Organize tasks
 
-Set `VITE_AUTO_DIVISION` in `.env.local` and run `npm run dev` in either mode.
+The standalone UI prototypes use an in-memory demo backend. The regular frontend does not switch into a global mock mode; API requests use the backend configured by `VITE_API_BASE_URL` (or the `/api` Vite proxy when the base URL is empty).
 
-| Value | API source | How to sign in |
-| --- | --- | --- |
-| `false` (default when unset in development) | Mock data in the browser. Changes reset when the page reloads. | Use `manager` or `member` with password `demo-password`. |
-| `true` | FastAPI at `VITE_API_BASE_URL`. | Start the backend and use an account that belongs to a project. |
-
-Restart Vite after changing `.env.local`. Open `http://localhost:5173/tasks` and use **Organize tasks** as a project manager. In the mock, **UniFlow Release** has existing Sprint and Purpose suggestions to review.
-
-In backend mode, **Get suggestions** uses the Gemini configuration on the server. The current backend still simulates applying AI proposals in memory while its SQL write is pending. See the [Task Board API contract](../../prepared_docs/api-contract/task-board-api-contract.md#project-data-and-task-organization) for the backend routes.
+**Organize tasks** uses the Sprint and Purpose proposal APIs configured for the app. **Get suggestions** uses Gemini on the backend. Until SQL persistence is available, Apply validates the proposal and leaves the draft available for review. Drafts are kept in memory until the backend restarts. See the [Task Board API contract](../../prepared_docs/api-contract/task-board-api-contract.md#project-data-and-task-organization).
 
 ## Folder structure
 

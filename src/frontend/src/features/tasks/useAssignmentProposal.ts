@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { useToast } from '@/hooks/useToast';
 import { api, ApiError } from '@/services/api';
+import type { ProposalApplyStatus } from '@/services/api/autoDivision';
 import {
   isTaskConflict,
   type PendingProposal,
@@ -36,8 +37,13 @@ function useAssignmentProposal<T extends AssignmentProposal>(
     version: ProposalVersion | null,
     draft: T,
   ) => Promise<PendingProposal<T>>,
-  applyProposal: (projectId: number, proposalId: string, revision: number) => Promise<void>,
+  applyProposal: (
+    projectId: number,
+    proposalId: string,
+    revision: number,
+  ) => Promise<ProposalApplyStatus>,
 ) {
+  const [applyNotPersisted, setApplyNotPersisted] = useState(false);
   const [pending, setPending] = useState<PendingProposal<T>>();
   const [newTaskIds, setNewTaskIds] = useState<number[]>([]);
   const { run, busy, error, clearError } = useBoardRequest(
@@ -51,10 +57,10 @@ function useAssignmentProposal<T extends AssignmentProposal>(
     ? { proposal_id: proposal.proposal_id, revision: proposal.revision }
     : null;
   const pendingTaskIds = new Set(proposal?.assignments.map(({ task_id }) => task_id));
-  const simulatedAppliedTaskIds = new Set(pending?.simulated_applied_task_ids);
   const remainingCount = pending?.remaining_task_count;
 
   const reset = () => {
+    setApplyNotPersisted(false);
     setPending(undefined);
     setNewTaskIds([]);
     clearError();
@@ -101,12 +107,18 @@ function useAssignmentProposal<T extends AssignmentProposal>(
   const apply = (id: number) =>
     runWithReconciliation(id, async () => {
       if (!proposal || !version) return;
-      await applyProposal(id, version.proposal_id, version.revision);
+      setApplyNotPersisted(false);
+      const status = await applyProposal(id, version.proposal_id, version.revision);
+      if (status === 'not_persisted' && import.meta.env.MODE !== 'prototype') {
+        setApplyNotPersisted(true);
+        return;
+      }
+      if (status === 'persisted') {
+        showToast('Assignments applied and saved.', 'success');
+      } else {
+        showToast('Assignments not saved to the database.', 'warn');
+      }
       await refresh(id, { ...metadata, taskIds: [...pendingTaskIds] });
-      showToast(
-        kind === 'sprint' ? 'Sprint assignments applied.' : 'Purpose assignments applied.',
-        'success',
-      );
       onApplied();
     });
 
@@ -119,10 +131,10 @@ function useAssignmentProposal<T extends AssignmentProposal>(
     load: (id: number) => void run(() => read(id)),
     generate,
     apply,
+    applyNotPersisted,
     newTaskIds,
     loaded: pending !== undefined,
     remainingCount,
-    simulatedAppliedTaskIds,
     pendingTaskIds,
   };
 }
@@ -137,10 +149,10 @@ export function useSprintProposal(
     projectId,
     onApplied,
     'sprint',
-    api.tasks.getSprintProposal,
-    api.tasks.createSprintProposal,
-    api.tasks.saveSprintProposal,
-    api.tasks.applySprintProposal,
+    api.autoDivision.getSprintProposal,
+    api.autoDivision.createSprintProposal,
+    api.autoDivision.saveSprintProposal,
+    api.autoDivision.applySprintProposal,
   );
 
   const editSprint = (key: string, values: SprintSetupValues) =>
@@ -198,10 +210,10 @@ export function usePurposeProposal(
     projectId,
     onApplied,
     'purpose',
-    api.tasks.getPurposeProposal,
-    api.tasks.createPurposeProposal,
-    api.tasks.savePurposeProposal,
-    api.tasks.applyPurposeProposal,
+    api.autoDivision.getPurposeProposal,
+    api.autoDivision.createPurposeProposal,
+    api.autoDivision.savePurposeProposal,
+    api.autoDivision.applyPurposeProposal,
   );
 
   const editPurpose = (key: string, description: string) =>

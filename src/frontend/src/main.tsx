@@ -7,10 +7,9 @@ import { App } from './app/App';
 import { useSessionStore } from './stores/sessionStore';
 import { demoAccounts, demoToken } from './services/demo/backend';
 import { installDemoBackend } from './services/demo/install';
-import { demoBackendEnabled } from './services/apiMode';
 
-if (demoBackendEnabled()) installDemoBackend();
 if (import.meta.env.MODE === 'prototype') {
+  installDemoBackend();
   const state = useSessionStore.getState();
   if (
     !state.session &&

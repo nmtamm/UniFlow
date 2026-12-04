@@ -1,4 +1,4 @@
-"""Persistence boundary for organization drafts and their in-process simulation."""
+"""Persistence boundary for organization drafts."""
 
 from collections.abc import Callable, Iterator, Set
 from contextlib import AbstractContextManager, contextmanager
@@ -33,7 +33,6 @@ class PendingProposalRepository(Protocol):
 
     def serialized(self) -> AbstractContextManager[None]: ...
     def load_pending_proposal(self, project_id: int) -> Draft | None: ...
-    def simulated_task_ids(self, project_id: int) -> set[int]: ...
     def save_pending_proposal(
         self,
         project_id: int,
@@ -57,8 +56,6 @@ class InMemoryPendingProposalRepository:
     def __init__(self, kind: ProposalKind):
         self.kind = kind
         self._drafts: dict[int, Draft] = {}
-        self.simulated_targets: dict[int, dict[str, dict[str, Any]]] = {}
-        self.simulated_assignments: dict[int, dict[int, int | str]] = {}
         self._lock = RLock()
 
     @contextmanager
@@ -71,11 +68,6 @@ class InMemoryPendingProposalRepository:
         # Read the complete persisted draft, including ID and revision.
         with self.serialized():
             return deepcopy(self._drafts.get(project_id))
-
-    def simulated_task_ids(self, project_id: int) -> set[int]:
-        # The SQL adapter can return an empty set once Apply updates Task.
-        with self.serialized():
-            return set(self.simulated_assignments.get(project_id, {}))
 
     def _require_current(
         self, project_id: int, expected: ProposalVersion | None
@@ -147,18 +139,4 @@ class InMemoryPendingProposalRepository:
         # and delete the draft in one transaction.
         with self.serialized():
             self._require_current(project_id, expected)
-            key_field = f"{self.kind}_key"
-            id_field = f"{self.kind}_id"
-            created = {}
-            target_ids = {}
-            for target in targets:
-                target_id = target[id_field]
-                if target_id is None:
-                    target_id = f"sim-{uuid4().hex}"
-                    created[target_id] = {**target, id_field: target_id}
-                target_ids[target[key_field]] = target_id
-
-            assigned = {item["task_id"]: target_ids[item[key_field]] for item in assignments}
-            self.simulated_targets.setdefault(project_id, {}).update(created)
-            self.simulated_assignments.setdefault(project_id, {}).update(assigned)
-            del self._drafts[project_id]
+            # Keep the draft editable until a SQL transaction can save the assignments.

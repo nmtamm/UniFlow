@@ -34,19 +34,13 @@ class PendingProposals:
     def serialized(self):
         return self._repository.serialized()
 
-    def unapplied_tasks(self, project_id, tasks):
-        applied = self._repository.simulated_task_ids(project_id)
-        return [task for task in tasks if task["id"] not in applied]
-
     def _current(self, project_id, expected):
         draft = self._repository.load_pending_proposal(project_id)
         if draft_version(draft) != expected:
             raise HTTPException(409, "Pending suggestions have changed. Review the latest draft.")
         return draft
 
-    def response(self, project_id, draft, eligible_ids: set[int]):
-        simulated = self._repository.simulated_task_ids(project_id)
-        eligible_ids = eligible_ids - simulated
+    def response(self, draft, eligible_ids: set[int]):
         assignments = [
             item for item in (draft["assignments"] if draft else [])
             if item["task_id"] in eligible_ids
@@ -57,13 +51,12 @@ class PendingProposals:
         return {
             "proposal": draft,
             "remaining_task_count": len(remaining),
-            "simulated_applied_task_ids": sorted(simulated),
         }
 
     def read(self, project_id, eligible_ids: set[int]):
         with self.serialized():
             draft = self._repository.load_pending_proposal(project_id)
-            return self.response(project_id, draft, eligible_ids)
+            return self.response(draft, eligible_ids)
 
     def pending_task_ids(self, project_id, expected):
         with self.serialized():
@@ -77,7 +70,7 @@ class PendingProposals:
 
     def _save(self, project_id, expected, targets, assignments, eligible_ids):
         draft = self._repository.save_pending_proposal(project_id, expected, targets, assignments)
-        return self.response(project_id, draft, eligible_ids)
+        return self.response(draft, eligible_ids)
 
     def replace(self, project_id, expected, payload, eligible_ids, existing_ids):
         with self.serialized():
@@ -121,7 +114,7 @@ class PendingProposals:
                 if item["task_id"] in eligible_ids and item["task_id"] not in assigned_ids
             ]
             if not added:
-                return self.response(project_id, current, eligible_ids)
+                return self.response(current, eligible_ids)
 
             used_keys = {item[self.key] for item in added}
             taken_keys = {target[self.key] for target in targets}
@@ -167,7 +160,7 @@ class PendingProposals:
             if any(not key or key not in targets for key in keys):
                 raise HTTPException(422, "Every assignment must refer to a valid destination.")
 
-            eligible_ids = load_eligible_ids() - self._repository.simulated_task_ids(project_id)
+            eligible_ids = load_eligible_ids()
             existing_ids = (
                 load_existing_ids()
                 if any(targets[key][self.target_id] is not None for key in keys)

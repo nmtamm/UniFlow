@@ -65,12 +65,12 @@ Hai route cùng dùng hàm lưu này. `PUT` lưu bản manager đã sửa. `POST
 ### `apply_pending_proposal(project_id, kind, expected, targets, assignments)`
 
 - **Đầu vào:** Project, loại, cặp ID và phiên bản dự kiến, các đích được tham chiếu và các lựa chọn đã được dịch vụ chuẩn bị từ bản nháp. HTTP Apply chỉ nhận `proposal_id` trên URL và `expected_revision` trong body. Backend lấy nội dung đã lưu để truyền cho database.
-- **Đầu ra:** Thành công trả `204` không body. Sai ID hoặc phiên bản, hoặc task/đích vừa thay đổi, trả `409`. Bản nháp không có lựa chọn trả `422`.
+- **Đầu ra:** Thành công trả `200` với `{"status": "persisted"}` sau khi SQL commit. Hiện tại Apply kiểm tra bản nháp, giữ bản nháp trong RAM và trả `200` với `{"status": "not_persisted"}`. Sai ID hoặc phiên bản, hoặc task/đích vừa thay đổi, trả `409`. Bản nháp không có lựa chọn trả `422`.
 - **Tác động:** Trong một transaction, so phiên bản hiện tại, kiểm tra toàn bộ task vẫn đủ điều kiện và các đích đã tồn tại vẫn thuộc project. Tạo các đích mới được dùng, ánh xạ khóa đích sang ID thật, cập nhật các task, rồi xóa bản nháp. Mỗi cập nhật task phải có điều kiện project, task chính thức và trường gán vẫn `NULL`. Nếu một cập nhật không thực hiện được, rollback cả đợt, kể cả đích mới vừa tạo. Không xóa bản chờ khi ghi thất bại.
 
 Dịch vụ hiện đã kiểm tra trước khi gọi hàm Apply. Nếu phát hiện task hoặc đích không còn hợp lệ, nó lưu lại các lựa chọn còn hợp lệ ở phiên bản mới rồi trả `409` để manager duyệt lại. Nếu xung đột chỉ vì gửi phiên bản cũ, nó giữ nguyên bản mới nhất. SQL vẫn phải kiểm tra lại trong transaction, vì dữ liệu có thể đổi giữa lần kiểm tra của dịch vụ và lần ghi. Khóa RAM hiện tại chỉ điều phối trong một tiến trình, không thay thế kiểm tra phiên bản và transaction trong SQL.
 
-Nếu task đổi đúng giữa bước kiểm tra và bước ghi SQL, transaction Apply rollback và trả `409`. Bản nháp vẫn còn để dịch vụ có thể đối chiếu lại ở lần gọi sau. Không trả `204` khi chỉ gán được một phần.
+Nếu task đổi đúng giữa bước kiểm tra và bước ghi SQL, transaction Apply rollback và trả `409`. Bản nháp vẫn còn để dịch vụ có thể đối chiếu lại ở lần gọi sau. Chỉ trả `persisted` sau khi toàn bộ transaction commit.
 
 Hai hàm hiện có `apply_sprint_proposal_to_db` và `apply_purpose_proposal_to_db` chứa logic ghi đích và cập nhật task chính thức. Chúng tự mở kết nối và commit. Khi dùng lại, cần đưa phần ghi đó vào transaction chung của Apply để việc xóa bản nháp nằm trước cùng một commit.
 
@@ -100,11 +100,11 @@ Project `7` có task `41`, `42`, `43` đều chưa có Sprint. Sprint `11` và `
 3. Manager bấm **Get suggestions**. `POST /api/projects/7/sprint-proposals` gửi `{ "expected_proposal": { "proposal_id": "sp-example", "revision": 1 } }`. Backend chỉ đưa 41 và 43 vào AI. Giả sử AI chọn Sprint 11 cho 41 và đưa 43 vào Sprint mới có khóa `new-1`, tên **Sprint 3**, từ ngày 14 đến ngày 20 tháng 12. Bản lưu sau khi gộp có phiên bản 2, chứa `41 → sprint-11`, `42 → sprint-11`, `43 → new-1`. Số task cần đề xuất là 0.
 4. Manager chuyển sang **Choose manually**. `POST /api/projects/7/sprint-assignments` gửi `{ "sprint_id": 19, "task_ids": [41] }`. SQL gán 41 vào Sprint 19. Bản nháp vẫn là `sp-example`, tăng lên phiên bản 3 và chỉ còn lựa chọn của 42, 43.
 5. Nếu modal cũ gửi Apply với `{ "expected_revision": 2 }`, backend trả `409` và giữ phiên bản 3. GET lại sẽ hiện 42 và 43. Manager duyệt phiên bản 3 bằng `POST /api/projects/7/sprint-proposals/sp-example/apply` với `{ "expected_revision": 3 }`.
-6. **Khi nối SQL đầy đủ**, Apply tạo Sprint 3, ví dụ nhận ID 27. Trong cùng transaction, gán 42 vào Sprint 11, gán 43 vào Sprint 27, rồi xóa bản nháp. Task 41 vẫn ở Sprint 19. API trả `204`. GET kế tiếp trả `proposal: null` và `remaining_task_count: 0`.
+6. **Khi nối SQL đầy đủ**, Apply tạo Sprint 3, ví dụ nhận ID 27. Trong cùng transaction, gán 42 vào Sprint 11, gán 43 vào Sprint 27, rồi xóa bản nháp. Task 41 vẫn ở Sprint 19. API trả `200` với `{"status": "persisted"}`. GET kế tiếp trả `proposal: null` và `remaining_task_count: 0`.
 
 **Trường hợp task đổi ngoài luồng Organize tasks:** Nếu 43 được gán qua một luồng khác sau bước 4, GET có thể chỉ hiện 42 trong khi bản lưu vẫn chứa 43. Apply phiên bản 3 phải phát hiện thay đổi đó, giữ lựa chọn của 42 ở phiên bản 4 và trả `409` để manager duyệt lại. Không ghi một phần task ở request này.
 
-**Trong backend hiện tại**, bước 6 tạo đích và ghi nhận kết quả Apply trong RAM. SQL vẫn lưu thay đổi gán tay của bước 4. Các task chỉ được Apply mô phỏng xuất hiện trong `simulated_applied_task_ids` để UI tránh đề xuất lại. Khi khởi động lại backend, bản nháp và kết quả mô phỏng trong RAM mất đi.
+**Trong backend hiện tại**, bước 6 chỉ kiểm tra bản nháp rồi trả `not_persisted`. Bản nháp giữ nguyên phiên bản để người dùng có thể xem lại hoặc chỉnh sửa. SQL vẫn lưu thay đổi gán tay của bước 4. Khi khởi động lại backend, bản nháp trong RAM mất đi.
 
 ## 5. Quy đổi cho Purpose
 

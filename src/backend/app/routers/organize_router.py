@@ -1,5 +1,5 @@
 import logging
-from typing import Annotated
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from google import genai
@@ -43,6 +43,10 @@ class PurposeDraftUpdate(PurposeProposalDraft, GenerateProposal):
 class ProposalApply(BaseModel):
     model_config = ConfigDict(extra="forbid")
     expected_revision: int = Field(gt=0)
+
+
+class ProposalApplyResult(BaseModel):
+    status: Literal["not_persisted", "persisted"]
 
 
 def _require_manager(user_id: int, project_id: int) -> None:
@@ -208,7 +212,7 @@ def _apply_draft(
 
 def _save_draft(project_id, payload, store, load_tasks, load_targets):
     with store.serialized():
-        tasks = store.unapplied_tasks(project_id, load_tasks(project_id))
+        tasks = load_tasks(project_id)
         return store.replace(
             project_id,
             payload.expected_proposal,
@@ -220,7 +224,7 @@ def _save_draft(project_id, payload, store, load_tasks, load_targets):
 
 def _generate_draft(project_id, expected, store, load_tasks, generate):
     pending_ids = store.pending_task_ids(project_id, expected)
-    tasks = store.unapplied_tasks(project_id, load_tasks(project_id))
+    tasks = load_tasks(project_id)
     candidates = [task for task in tasks if task["id"] not in pending_ids]
     if not candidates:
         return store.read(project_id, {task["id"] for task in tasks})
@@ -230,7 +234,7 @@ def _generate_draft(project_id, expected, store, load_tasks, generate):
     if proposal is None:
         raise HTTPException(502, f"AI could not generate {store.kind} proposals.")
     with store.serialized():
-        eligible_ids = {task["id"] for task in store.unapplied_tasks(project_id, load_tasks(project_id))}
+        eligible_ids = {task["id"] for task in load_tasks(project_id)}
         return store.merge(project_id, expected, proposal.model_dump(), eligible_ids)
 
 
@@ -278,7 +282,7 @@ def create_sprint_proposal_endpoint(
 
 @router.post(
     "/projects/{project_id}/sprint-proposals/{proposal_id}/apply",
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=ProposalApplyResult,
     summary="Apply an AI sprint proposal to the project",
 )
 def apply_sprint_proposal_endpoint(
@@ -288,7 +292,7 @@ def apply_sprint_proposal_endpoint(
     current_user_id: CurrentUserId,
 ):
     _require_manager(current_user_id, project_id)
-    _run_db_call(
+    apply_status = _run_db_call(
         lambda: _apply_draft(
             project_id,
             proposal_id,
@@ -299,7 +303,9 @@ def apply_sprint_proposal_endpoint(
             _validate_new_sprint,
         )
     )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    # Switch returns once _apply_draft propagates the repository status after SQL commit.
+    # return ProposalApplyResult(status=apply_status)
+    return ProposalApplyResult(status="not_persisted")
 
 
 @router.get("/projects/{project_id}/purpose-proposals")
@@ -345,7 +351,7 @@ def create_purpose_proposal_endpoint(
 
 @router.post(
     "/projects/{project_id}/purpose-proposals/{proposal_id}/apply",
-    status_code=status.HTTP_204_NO_CONTENT,
+    response_model=ProposalApplyResult,
     summary="Apply an AI purpose proposal to the project",
 )
 def apply_purpose_proposal_endpoint(
@@ -355,7 +361,7 @@ def apply_purpose_proposal_endpoint(
     current_user_id: CurrentUserId,
 ):
     _require_manager(current_user_id, project_id)
-    _run_db_call(
+    apply_status = _run_db_call(
         lambda: _apply_draft(
             project_id,
             proposal_id,
@@ -366,4 +372,6 @@ def apply_purpose_proposal_endpoint(
             _validate_new_purpose,
         )
     )
-    return Response(status_code=status.HTTP_204_NO_CONTENT)
+    # Switch returns once _apply_draft propagates the repository status after SQL commit.
+    # return ProposalApplyResult(status=apply_status)
+    return ProposalApplyResult(status="not_persisted")
