@@ -146,16 +146,12 @@ export async function changePassword(input: ChangePasswordInput): Promise<{ chan
 
 /** Delete account for logged in user */
 export async function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
-  try {
-    await request<{ success: boolean }>(`/api/auth/users/${input.userId}`, {
-      method: 'DELETE',
-      body: JSON.stringify({ password: input.password }),
-    });
-    return { deleted: true };
-  } catch (err) {
-    if (err instanceof ApiError && err.status === 404) {
-      throw new ApiError('Account deletion is not supported by the backend yet.', 404);
-    }
-    throw err;
+  const result = await request<{ success: boolean } | null>(`/api/auth/users/${input.userId}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ password: input.password }),
+  });
+  if (result?.success !== true) {
+    throw new ApiError('The server could not confirm that your account was deleted.');
   }
+  return { deleted: true };
 }

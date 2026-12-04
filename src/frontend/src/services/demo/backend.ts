@@ -26,13 +26,22 @@ export const demoAccounts = [
   { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: avatarColorFor('manager') },
   { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: avatarColorFor('member') },
 ];
-const accounts = demoAccounts;
+
+export const DEMO_ACCOUNT_DELETION_USERNAME = 'account_demo';
+const accountDeletionDemoUser = {
+  id: 12,
+  name: DEMO_ACCOUNT_DELETION_USERNAME,
+  fullName: 'Account Demo',
+  initials: 'AD',
+  avatarColor: avatarColorFor(DEMO_ACCOUNT_DELETION_USERNAME),
+};
+const accounts = [...demoAccounts, accountDeletionDemoUser];
 
 /** The password every demo account signs in with. */
 export const DEMO_BACKEND_PASSWORD = 'demo-password';
-/** Everyone on the demo boards. Only the `accounts` above can sign in. */
+/** Everyone on the demo boards. The account deletion demo starts outside the projects. */
 const teammates = [
-  ...accounts,
+  ...demoAccounts,
   { id: 9, name: 'khang', fullName: 'Minh Khang' },
   { id: 10, name: 'ngoc', fullName: 'Ngọc Linh' },
   { id: 11, name: 'phat', fullName: 'Hoàng Phát' },
@@ -114,7 +123,7 @@ function sprintDates(body: Json): SprintDates | undefined {
 }
 
 /**
- * An in-memory UniFlow backend for demos: two sign-in accounts, three projects
+ * An in-memory UniFlow backend for demos: sample accounts, three projects
  * with sprints, purposes and tasks, and the write routes the board calls. State
  * lives in the closure, so each instance starts from the same sample data.
  */
@@ -535,9 +544,23 @@ export function createDemoBackend() {
       const input = await req.json();
       const user = accounts.find(({ name }) => input.username === name);
       if (!user || input.password !== DEMO_BACKEND_PASSWORD) {
-        return problem(401, 'Use manager or member with the demo password.');
+        return problem(401, 'Username or password is incorrect.');
       }
       return reply(200, { user, token: token(user.id) });
+    }
+
+    const deleteAccount = /^\/api\/auth\/users\/(\d+)$/.exec(path);
+    if (deleteAccount && req.method === 'DELETE') {
+      const user = accounts.find(({ id }) => id === Number(deleteAccount[1]));
+      if (!user) return problem(404, 'User not found.');
+      const { password } = await req.json();
+      if (typeof password !== 'string') return problem(422, 'Password is required.');
+      if (password.trim() !== DEMO_BACKEND_PASSWORD) return problem(401, 'Password is incorrect.');
+      if (tasks.some(({ user_id }) => user_id === user.id)) {
+        return problem(409, 'Cannot delete account while tasks are still assigned to this user.');
+      }
+      // A successful demo lets the frontend sign out while keeping the account available.
+      return reply(200, { success: true });
     }
 
     const actor =
@@ -677,7 +700,10 @@ export function createDemoBackend() {
     }
 
     if (req.method === 'GET') {
-      if (/^\/api\/(\d+)\/projects$/.test(path)) return reply(200, projects);
+      const userProjects = /^\/api\/(\d+)\/projects$/.exec(path);
+      if (userProjects) {
+        return reply(200, Number(userProjects[1]) === accountDeletionDemoUser.id ? [] : projects);
+      }
       if (actor && path === `/api/${actor.id}/notifications`) {
         return reply(200, notifications.filter(({ user_id }) => user_id === actor.id));
       }
