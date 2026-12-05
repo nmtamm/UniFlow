@@ -8,10 +8,6 @@ import type {
   CreateTaskInput,
   UpdateTaskMetadataInput,
   ProjectTaskScope,
-  PurposeProposal,
-  PurposeProposalDraft,
-  SprintProposal,
-  SprintProposalDraft,
   TaskResource,
   TaskResponse,
 } from './dto/task.dto';
@@ -39,17 +35,10 @@ function toTask(task: TaskResponse): Task {
   };
 }
 
-/** Enable only on a backend that implements the new Task Board contract. */
-export function taskBoardContractEnabled(): boolean {
-  return import.meta.env.VITE_TASK_BOARD_API === 'contract';
-}
-
 export const taskReworkEnabled = () => true;
 export const personalTaskEnabled = () => true;
-export const sprintProposalEnabled = () => true;
 export const sprintManagementEnabled = () => true;
 export const purposeAssignmentEnabled = () => true;
-export const purposeProposalEnabled = () => true;
 /** Editing an existing task's sprint, purpose and links (manual-task-api-contract.md). */
 export const taskEditEnabled = () => true;
 
@@ -219,124 +208,19 @@ export async function requestRework(
   return toTask(data);
 }
 
-export async function createSprintProposal(projectId: number): Promise<SprintProposal> {
-  if (!sprintProposalEnabled())
-    throw new ApiError('Automatic sprint assignment is currently unavailable.');
-  const { data } = await axios.post<SprintProposal>(
-    `${API_URL}/projects/${projectId}/sprint-proposals`,
-    undefined,
-    sessionConfig(),
-  );
-  if (
-    typeof data?.proposal_id !== 'string' ||
-    !data.proposal_id ||
-    !Array.isArray(data.sprints) ||
-    !Array.isArray(data.assignments)
-  ) {
-    throw new ApiError('The server did not return a sprint proposal.');
-  }
-  return data;
-}
-
-export async function applySprintProposal(
-  projectId: number,
-  proposalId: string,
-  draft: SprintProposalDraft,
-): Promise<void> {
-  if (!sprintProposalEnabled())
-    throw new ApiError('Automatic sprint assignment is currently unavailable.');
-  const response = await axios.post(
-    `${API_URL}/projects/${projectId}/sprint-proposals/${encodeURIComponent(proposalId)}/apply`,
-    draft,
-    sessionConfig(),
-  );
-  if (response.status !== 204) {
-    throw new ApiError(
-      'The server did not confirm the assignments. Check the board before retrying.',
-    );
-  }
-}
-
-export async function createPurposeProposal(projectId: number): Promise<PurposeProposal> {
-  if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
-  const { data, status } = await axios.post<PurposeProposal>(
-    `${API_URL}/projects/${projectId}/purpose-proposals`,
-    undefined,
-    sessionConfig(),
-  );
-  const keys = new Set<string>();
-  if (
-    status !== 200 ||
-    typeof data?.proposal_id !== 'string' ||
-    !data.proposal_id.trim() ||
-    !Array.isArray(data.purposes) ||
-    !data.purposes.every(
-      (item) =>
-        item &&
-        typeof item.purpose_key === 'string' &&
-        Boolean(item.purpose_key.trim()) &&
-        typeof item.description === 'string' &&
-        (item.purpose_id === null || (Number.isInteger(item.purpose_id) && item.purpose_id > 0)),
-    ) ||
-    !Array.isArray(data.assignments) ||
-    !data.assignments.every(
-      (item) =>
-        item &&
-        Number.isInteger(item.task_id) &&
-        item.task_id > 0 &&
-        (item.purpose_key === null || typeof item.purpose_key === 'string'),
-    ) ||
-    new Set(data.assignments.map(({ task_id }) => task_id)).size !== data.assignments.length
-  ) {
-    throw new ApiError('The server did not return a valid purpose proposal.');
-  }
-  for (const { purpose_key } of data.purposes) keys.add(purpose_key);
-  if (
-    keys.size !== data.purposes.length ||
-    data.assignments.some(({ purpose_key }) => purpose_key !== null && !keys.has(purpose_key))
-  ) {
-    throw new ApiError('The server did not return a valid purpose proposal.');
-  }
-  return data;
-}
-
-export async function applyPurposeProposal(
-  projectId: number,
-  proposalId: string,
-  draft: PurposeProposalDraft,
-): Promise<void> {
-  if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
-  const { status } = await axios.post(
-    `${API_URL}/projects/${projectId}/purpose-proposals/${encodeURIComponent(proposalId)}/apply`,
-    draft,
-    sessionConfig(),
-  );
-  if (status !== 204) {
-    throw new ApiError(
-      'The server did not confirm the purpose assignments. Check the board before retrying.',
-      409,
-    );
-  }
-}
-
 function projectTaskPath({ userId, projectId }: ProjectTaskScope): string {
   return `/${userId}/projects/${projectId}/tasks`;
 }
 
 export async function listTasks(userId: number, projectId: number): Promise<Task[]> {
-  const path = taskBoardContractEnabled()
-    ? `/projects/${projectId}/tasks`
-    : projectTaskPath({ userId, projectId });
+  const path = projectTaskPath({ userId, projectId });
   const { data } = await axios.get<TaskResponse[]>(`${API_URL}${path}`, sessionConfig());
   return data.map(toTask);
 }
 
 export async function getBoardTask(taskId: number, scope?: ProjectTaskScope): Promise<Task> {
-  let path = `/tasks/${taskId}`;
-  if (!taskBoardContractEnabled()) {
-    if (!scope) throw new ApiError('Select the task’s project to load its details.');
-    path = `${projectTaskPath(scope)}/${taskId}`;
-  }
+  if (!scope) throw new ApiError('Select the task’s project to load its details.');
+  const path = `${projectTaskPath(scope)}/${taskId}`;
   const { data } = await axios.get<TaskResponse>(`${API_URL}${path}`, sessionConfig());
   return toTask(data);
 }
@@ -347,61 +231,20 @@ export async function updateTaskStatus(
   userId: number,
   review?: string,
 ): Promise<Task> {
-  const config = sessionConfig();
   const trimmedReview = review?.trim();
-  if (taskBoardContractEnabled()) {
-    const { data } = await axios.patch<TaskResponse>(
-      `${API_URL}/${userId}/projects/${task.projectId}/tasks/${task.id}/status`,
-      {
-        expected_status: task.status,
-        status,
-        ...(trimmedReview ? { review: trimmedReview } : {}),
-      },
-      config,
-    );
-    return toTask(data);
-  }
-
-  const url = `${API_URL}${projectTaskPath({ userId, projectId: task.projectId })}/${task.id}`;
-  const readTask = async () => {
-    const { data } = await axios.get<TaskResponse>(url, config);
-    if (data?.id !== task.id || data.project_id !== task.projectId) {
-      throw new ApiError('The server did not return the requested task.');
-    }
-    return data;
-  };
-  const current = await readTask();
-  if (current.status === status) return toTask(current);
-  if (
-    current.status !== task.status ||
-    current.user_id !== task.assigneeId ||
-    (current.personal === true) !== task.isPersonal
-  ) {
-    throw new ApiError('This task changed. The board will reload its latest state.', 409);
-  }
-
-  // Send the raw server record so fields omitted or normalized by the board stay intact.
-  const { data } = await axios.post<{ success: boolean; message?: string }>(
-    url,
+  const { data } = await axios.patch<TaskResponse>(
+    `${API_URL}${projectTaskPath({ userId, projectId: task.projectId })}/${task.id}/status`,
     {
-      task: {
-        ...current,
-        status,
-        ...(trimmedReview ? { review: trimmedReview } : {}),
-      },
+      expected_status: task.status,
+      status,
+      ...(trimmedReview ? { review: trimmedReview } : {}),
     },
-    config,
+    sessionConfig(),
   );
-  if (data?.success !== true) {
-    throw new ApiError(data?.message || 'The server did not acknowledge the task update.');
-  }
-
-  // The edit endpoint returns an acknowledgement even when persistence can fail.
-  const saved = await readTask();
-  if (saved.status !== status) {
+  if (data?.id !== task.id || data.project_id !== task.projectId || data.status !== status) {
     throw new ApiError('The server did not save the requested status. Try again.');
   }
-  return toTask(saved);
+  return toTask(data);
 }
 
 export async function acceptBoardTask(taskId: number, scope?: ProjectTaskScope): Promise<Task> {
@@ -414,19 +257,11 @@ export async function acceptBoardTask(taskId: number, scope?: ProjectTaskScope):
   }
 
   const url = `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/accept`;
-  const config = sessionConfig();
-  if (taskBoardContractEnabled()) {
-    const { data } = await axios.post<TaskResponse>(url, undefined, config);
-    return toTask(data);
-  }
-  const { data } = await axios.post<{ task_id: number; status: string }>(url, undefined, {
-    ...config,
-    params: { user_id: userId },
-  });
-  if (data.task_id !== taskId || data.status !== 'to-do') {
+  const { data } = await axios.post<TaskResponse>(url, undefined, sessionConfig());
+  if (data?.id !== taskId || data.project_id !== projectId || data.status !== 'to-do') {
     throw new ApiError('The server did not confirm task acceptance.');
   }
-  return getBoardTask(taskId, scope);
+  return toTask(data);
 }
 
 export async function listPurposes(userId: number, projectId: number): Promise<Purpose[]> {

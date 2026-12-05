@@ -27,7 +27,7 @@ export function BoardRequestForm({
   onClose: () => void;
   busy: boolean;
   error: string;
-  action: string;
+  action?: string;
   cancelLabel?: string;
   disabled?: boolean;
   onSubmit: () => void;
@@ -46,17 +46,21 @@ export function BoardRequestForm({
       closeDisabled={busy}
       footerAlign={footerNote ? 'between' : 'end'}
       footer={
-        <>
-          {footerNote}
-          <div className="flex flex-wrap items-center justify-end gap-2.5">
-            <Button variant="ghost" disabled={busy} onClick={onClose}>
-              {cancelLabel}
-            </Button>
-            <Button type="submit" form={formId} variant="primary" disabled={busy || disabled}>
-              {action}
-            </Button>
-          </div>
-        </>
+        action ? (
+          <>
+            {footerNote}
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <Button variant="ghost" disabled={busy} onClick={onClose}>
+                {cancelLabel}
+              </Button>
+              <Button type="submit" form={formId} variant="primary" disabled={busy || disabled}>
+                {action}
+              </Button>
+            </div>
+          </>
+        ) : (
+          footerNote
+        )
       }
     >
       <form

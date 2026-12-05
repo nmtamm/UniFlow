@@ -1,3 +1,4 @@
+import { createOrganizeProposalDemo } from './organizeProposals';
 import { avatarColorFor } from '@/utils/account';
 import type { ReviewCycle, CycleTrackingSnapshot } from '@/types';
 
@@ -25,13 +26,22 @@ export const demoAccounts = [
   { id: 7, name: 'manager', fullName: 'Minh Tâm', initials: 'MT', avatarColor: avatarColorFor('manager') },
   { id: 8, name: 'member', fullName: 'Thu Linh', initials: 'TL', avatarColor: avatarColorFor('member') },
 ];
-const accounts = demoAccounts;
+
+export const DEMO_ACCOUNT_DELETION_USERNAME = 'account_demo';
+const accountDeletionDemoUser = {
+  id: 12,
+  name: DEMO_ACCOUNT_DELETION_USERNAME,
+  fullName: 'Account Demo',
+  initials: 'AD',
+  avatarColor: avatarColorFor(DEMO_ACCOUNT_DELETION_USERNAME),
+};
+const accounts = [...demoAccounts, accountDeletionDemoUser];
 
 /** The password every demo account signs in with. */
 export const DEMO_BACKEND_PASSWORD = 'demo-password';
-/** Everyone on the demo boards. Only the `accounts` above can sign in. */
+/** Everyone on the demo boards. The account deletion demo starts outside the projects. */
 const teammates = [
-  ...accounts,
+  ...demoAccounts,
   { id: 9, name: 'khang', fullName: 'Minh Khang' },
   { id: 10, name: 'ngoc', fullName: 'Ngọc Linh' },
   { id: 11, name: 'phat', fullName: 'Hoàng Phát' },
@@ -113,7 +123,7 @@ function sprintDates(body: Json): SprintDates | undefined {
 }
 
 /**
- * An in-memory UniFlow backend for demos: two sign-in accounts, three projects
+ * An in-memory UniFlow backend for demos: sample accounts, three projects
  * with sprints, purposes and tasks, and the write routes the board calls. State
  * lives in the closure, so each instance starts from the same sample data.
  */
@@ -296,7 +306,6 @@ export function createDemoBackend() {
     { id: 24, project_id: 1, description: 'UI/UX' },
     { id: 25, project_id: 1, description: 'Documentation & handover' },
   ];
-  const revisions = new Map<number, number>();
   const candidates = new Map<number, Task[]>();
   const notifications = [
     {
@@ -310,23 +319,18 @@ export function createDemoBackend() {
       due_date: addDays(today, 4), actor_id: 7, note: 'This task is ready to start.', feedback_id: null,
     },
   ];
-  const proposals = new Map<string, { projectId: number; revision: number; taskIds: number[] }>();
-  const purposeProposals = new Map<
-    string,
-    {
-      projectId: number;
-      actorId: number;
-      taskIds: number[];
-      purposeIds: number[];
-      targets: Map<string, number | null>;
-    }
-  >();
   let nextSprintId = 48;
   let nextPurposeId = 26;
-  let nextProposalId = 1;
+  const organizeProposals = createOrganizeProposalDemo({
+    tasks,
+    sprints,
+    purposes,
+    today,
+    addDays,
+    nextSprintId: () => nextSprintId++,
+    nextPurposeId: () => nextPurposeId++,
+  });
   let nextTaskId = 400;
-  const revision = (id: number) => revisions.get(id) ?? 0;
-  const markChanged = (id: number) => revisions.set(id, revision(id) + 1);
   const unsprinted = (id: number) =>
     tasks.filter((task) => task.project_id === id && !task.personal && task.sprint_id === null);
   const taskResponse = (item: Task) => ({
@@ -540,9 +544,23 @@ export function createDemoBackend() {
       const input = await req.json();
       const user = accounts.find(({ name }) => input.username === name);
       if (!user || input.password !== DEMO_BACKEND_PASSWORD) {
-        return problem(401, 'Use manager or member with the demo password.');
+        return problem(401, 'Username or password is incorrect.');
       }
       return reply(200, { user, token: token(user.id) });
+    }
+
+    const deleteAccount = /^\/api\/auth\/users\/(\d+)$/.exec(path);
+    if (deleteAccount && req.method === 'DELETE') {
+      const user = accounts.find(({ id }) => id === Number(deleteAccount[1]));
+      if (!user) return problem(404, 'User not found.');
+      const { password } = await req.json();
+      if (typeof password !== 'string') return problem(422, 'Password is required.');
+      if (password.trim() !== DEMO_BACKEND_PASSWORD) return problem(401, 'Password is incorrect.');
+      if (tasks.some(({ user_id }) => user_id === user.id)) {
+        return problem(409, 'Cannot delete account while tasks are still assigned to this user.');
+      }
+      // A successful demo lets the frontend sign out while keeping the account available.
+      return reply(200, { success: true });
     }
 
     const actor =
@@ -584,7 +602,6 @@ export function createDemoBackend() {
         if (!candidate.user_id) return problem(422, 'Select an assignee.');
         tasks.push({ ...candidate, status: 'pending-accept' });
         queue.splice(index, 1);
-        if (candidate.sprint_id === null) markChanged(projectId);
         return reply(200, { success: true, task_id: candidate.id });
       }
       if (req.method === 'POST') {
@@ -679,12 +696,14 @@ export function createDemoBackend() {
           break;
         }
       }
-      if (!item.personal && item.sprint_id === null) markChanged(item.project_id);
       return reply(204);
     }
 
     if (req.method === 'GET') {
-      if (/^\/api\/(\d+)\/projects$/.test(path)) return reply(200, projects);
+      const userProjects = /^\/api\/(\d+)\/projects$/.exec(path);
+      if (userProjects) {
+        return reply(200, Number(userProjects[1]) === accountDeletionDemoUser.id ? [] : projects);
+      }
       if (actor && path === `/api/${actor.id}/notifications`) {
         return reply(200, notifications.filter(({ user_id }) => user_id === actor.id));
       }
@@ -709,7 +728,21 @@ export function createDemoBackend() {
         };
         return reply(200, data[metadata[3] as keyof typeof data]);
       }
-      // Calendar and reports can request tasks before a single-project scope is selected.
+      const projectBoard = /^\/api\/(\d+)\/projects\/(\d+)\/tasks$/.exec(path);
+      if (projectBoard || (scopedTask && !scopedTask[4])) {
+        const [, userId, projectId, taskId] = (projectBoard ?? scopedTask)!;
+        if (Number(userId) !== actor.id)
+          return problem(403, 'user_id must match the authenticated user.');
+        const visible = tasks.filter(
+          (item) =>
+            item.project_id === Number(projectId) && (!item.personal || item.user_id === actor.id),
+        );
+        if (!taskId) return reply(200, visible.map(taskResponse));
+        const item = visible.find(({ id }) => id === Number(taskId));
+        return item ? reply(200, taskResponse(item)) : problem(404, 'Task not found.');
+      }
+
+      // Older prototype calls can request tasks before a single-project scope is selected.
       const board = /^\/api\/projects\/(\d+|NaN)\/tasks$/.exec(path);
       if (board && actor) {
         return reply(
@@ -813,7 +846,6 @@ export function createDemoBackend() {
         status: isPersonal || is_rework === true ? 'to-do' : 'pending-accept',
       };
       tasks.push(item);
-      if (!isPersonal && item.sprint_id === null) markChanged(projectId);
       return reply(201, taskResponse(item));
     }
 
@@ -912,16 +944,19 @@ export function createDemoBackend() {
     }
 
     const operation =
-      /^\/api\/projects\/(\d+)\/(sprints|purposes|sprint-assignments|purpose-assignments|sprint-proposals|purpose-proposals)(?:\/([\w-]+)\/apply)?$/.exec(
+      /^\/api\/projects\/(\d+)\/(sprints|purposes|sprint-assignments|purpose-assignments|sprint-proposals|purpose-proposals)(?:\/([\w-]+)\/(apply))?$/.exec(
         path,
       );
-    if (!operation || req.method !== 'POST')
+    const isProposal = operation?.[2] === 'sprint-proposals' || operation?.[2] === 'purpose-proposals';
+    const applyProposal = operation?.[4] === 'apply';
+    const proposalDraft = (req.method === 'GET' || req.method === 'PUT') && isProposal && !applyProposal;
+    if (!operation || (applyProposal && !isProposal) || (req.method !== 'POST' && !proposalDraft))
       return problem(404, 'This route is outside the sprint demo.');
     const projectId = Number(operation[1]);
     if (!actor) return problem(401, 'Sign in with a sprint demo account.');
     if (!canManage(actor.id, projectId))
       return problem(403, 'Only a project manager can make assignments.');
-    const input = await req.json();
+    const input = req.method === 'GET' ? {} : await req.json();
     const proposalId = operation[3];
 
     switch (operation[2]) {
@@ -931,7 +966,6 @@ export function createDemoBackend() {
         const description = typeof input.description === 'string' ? input.description.trim() : '';
         const sprint = { ...dates, id: nextSprintId++, project_id: projectId, description };
         sprints.push(sprint);
-        markChanged(projectId);
         return reply(201, sprint);
       }
       case 'purposes': {
@@ -969,6 +1003,7 @@ export function createDemoBackend() {
         if (eligible.length !== picked.size)
           return problem(409, 'One or more tasks are no longer available for assignment.');
         for (const item of eligible) item.purpose_id = purpose.id;
+        organizeProposals.removeAssignments(projectId, 'purpose', picked);
         return reply(204);
       }
       case 'sprint-assignments': {
@@ -984,226 +1019,14 @@ export function createDemoBackend() {
           return problem(409, 'One or more tasks are no longer available for assignment.');
         }
         for (const item of eligible) item.sprint_id = sprint.id;
-        markChanged(projectId);
+        organizeProposals.removeAssignments(projectId, 'sprint', picked);
         return reply(204);
       }
-      case 'purpose-proposals': {
-        const eligible = tasks.filter(
-          (item) => item.project_id === projectId && !item.personal && item.purpose_id === null,
-        );
-        const labels = purposes.filter((purpose) => purpose.project_id === projectId);
-        if (proposalId) {
-          const saved = purposeProposals.get(proposalId);
-          const taskIds = new Set(eligible.map(({ id }) => id));
-          const labelIds = new Set(labels.map(({ id }) => id));
-          if (
-            saved?.projectId !== projectId ||
-            saved.actorId !== actor.id ||
-            saved.taskIds.length !== taskIds.size ||
-            saved.taskIds.some((id) => !taskIds.has(id)) ||
-            saved.purposeIds.length !== labelIds.size ||
-            saved.purposeIds.some((id) => !labelIds.has(id))
-          ) {
-            return problem(409, 'The purpose proposal is out of date.');
-          }
-          if (!Array.isArray(input.purposes) || !Array.isArray(input.assignments))
-            return problem(422, 'A proposal needs purposes and assignments.');
-          const definitions = new Map<string, { id: number | null; description: string }>();
-          for (const item of input.purposes) {
-            if (
-              !isObject(item) ||
-              typeof item.purpose_key !== 'string' ||
-              typeof item.description !== 'string' ||
-              item.purpose_id !== saved.targets.get(item.purpose_key) ||
-              !saved.targets.has(item.purpose_key) ||
-              definitions.has(item.purpose_key)
-            ) {
-              return problem(422, 'Invalid purpose in proposal.');
-            }
-            const id = saved.targets.get(item.purpose_key) ?? null;
-            definitions.set(item.purpose_key, { id, description: item.description.trim() });
-          }
-          if (definitions.size !== saved.targets.size)
-            return problem(422, 'The proposal is missing purposes.');
-
-          const remaining = new Set(saved.taskIds);
-          const changes = new Map<number, string>();
-          for (const item of input.assignments) {
-            if (
-              !isObject(item) ||
-              typeof item.task_id !== 'number' ||
-              !remaining.delete(item.task_id) ||
-              (item.purpose_key !== null &&
-                (typeof item.purpose_key !== 'string' || !definitions.has(item.purpose_key)))
-            ) {
-              return problem(422, 'Invalid task or purpose in proposal.');
-            }
-            if (typeof item.purpose_key === 'string') changes.set(item.task_id, item.purpose_key);
-          }
-          if (remaining.size || changes.size === 0)
-            return problem(422, 'Include every proposed task and choose at least one purpose.');
-
-          const names = new Set(labels.map(({ description }) => description.trim().toLowerCase()));
-          const ids = new Map<string, number>();
-          const newPurposes: typeof purposes = [];
-          for (const key of new Set(changes.values())) {
-            const target = definitions.get(key)!;
-            if (target.id !== null) {
-              ids.set(key, target.id);
-              continue;
-            }
-            const name = target.description.toLowerCase();
-            if (!name || names.has(name))
-              return problem(422, 'Choose a unique name for each new purpose.');
-            names.add(name);
-            const id = nextPurposeId + newPurposes.length;
-            ids.set(key, id);
-            newPurposes.push({ id, project_id: projectId, description: target.description });
-          }
-          nextPurposeId += newPurposes.length;
-          purposes.push(...newPurposes);
-          for (const item of eligible) {
-            const key = changes.get(item.id);
-            if (key) item.purpose_id = ids.get(key)!;
-          }
-          purposeProposals.delete(proposalId);
-          return reply(204);
-        }
-
-        const options = new Map<string, { purpose_id: number | null; description: string }>(
-          labels.map(({ id, description }) => [`existing-${id}`, { purpose_id: id, description }]),
-        );
-        const assignments = eligible.map((item) => {
-          const text = `${item.title} ${item.description ?? ''}`.toLowerCase();
-          const suggestedName = /permissions|access control/.test(text)
-            ? 'Access & permissions'
-            : /onboarding/.test(text)
-              ? 'Onboarding'
-              : undefined;
-          const match = [...options].find(
-            ([, { description }]) =>
-              (suggestedName && description.toLowerCase() === suggestedName.toLowerCase()) ||
-              (!suggestedName && text.includes(description.toLowerCase())),
-          );
-          if (match) return { task_id: item.id, purpose_key: match[0] };
-          const description = suggestedName ?? (labels.length ? null : 'General work');
-          if (!description) return { task_id: item.id, purpose_key: null };
-          const existing = [...options].find(([, option]) => option.description === description);
-          const key = existing?.[0] ?? `new-${options.size + 1}`;
-          if (!existing) options.set(key, { purpose_id: null, description });
-          return { task_id: item.id, purpose_key: key };
-        });
-        const id = `purpose-demo-${nextProposalId++}`;
-        purposeProposals.set(id, {
-          projectId,
-          actorId: actor.id,
-          taskIds: eligible.map(({ id }) => id),
-          purposeIds: labels.map(({ id }) => id),
-          targets: new Map([...options].map(([key, item]) => [key, item.purpose_id])),
-        });
-        return reply(200, {
-          proposal_id: id,
-          purposes: [...options].map(([purpose_key, item]) => ({ purpose_key, ...item })),
-          assignments,
-        });
-      }
+      case 'purpose-proposals':
       case 'sprint-proposals': {
-        if (proposalId) {
-          const saved = proposals.get(proposalId);
-          if (saved?.projectId !== projectId || saved.revision !== revision(projectId)) {
-            return problem(409, 'The sprint proposal is out of date.');
-          }
-          if (!Array.isArray(input.sprints) || !Array.isArray(input.assignments)) {
-            return problem(422, 'A proposal needs sprints and assignments.');
-          }
-          const ids = new Map<string, number>();
-          const newSprints: Sprint[] = [];
-          for (const item of input.sprints) {
-            if (
-              !isObject(item) ||
-              typeof item.sprint_key !== 'string' ||
-              ids.has(item.sprint_key)
-            ) {
-              return problem(422, 'Invalid sprint in proposal.');
-            }
-            if (item.sprint_id === null) {
-              const dates = sprintDates(item);
-              if (!dates) return problem(422, 'Enter valid dates for the proposed sprint.');
-              const id = nextSprintId + newSprints.length;
-              ids.set(item.sprint_key, id);
-              newSprints.push({ ...dates, id, project_id: projectId, description: '' });
-            } else {
-              const current = sprints.find(
-                ({ id, project_id }) => id === item.sprint_id && project_id === projectId,
-              );
-              if (!current) return problem(422, 'Sprint must belong to this project.');
-              ids.set(item.sprint_key, current.id);
-            }
-          }
-          const remaining = new Set(saved.taskIds);
-          const changes = new Map<number, number | null>();
-          for (const item of input.assignments) {
-            if (
-              !isObject(item) ||
-              typeof item.task_id !== 'number' ||
-              !remaining.delete(item.task_id)
-            ) {
-              return problem(422, 'Invalid task in proposal.');
-            }
-            const sprintId = typeof item.sprint_key === 'string' ? ids.get(item.sprint_key) : null;
-            if (sprintId === undefined) return problem(422, 'Invalid target sprint in proposal.');
-            changes.set(item.task_id, sprintId);
-          }
-          if (remaining.size) return problem(422, 'The proposal is missing tasks.');
-          nextSprintId += newSprints.length;
-          sprints.push(...newSprints);
-          for (const item of unsprinted(projectId)) item.sprint_id = changes.get(item.id) ?? null;
-          proposals.delete(proposalId);
-          markChanged(projectId);
-          return reply(204);
-        }
-
-        const eligible = unsprinted(projectId);
-        const existing = sprints.filter(({ project_id }) => project_id === projectId);
-        const current = existing.at(-1);
-        const start = current ? addDays(current.end_date, 1) : today;
-        const proposed = {
-          sprint_key: 'suggested',
-          sprint_id: null,
-          name: `Sprint ${existing.length + 1}`,
-          start_date: start,
-          end_date: addDays(start, 6),
-        };
-        const currentKey = current ? `existing-${current.id}` : null;
-        const preview = current
-          ? [
-            {
-              sprint_key: currentKey,
-              sprint_id: current.id,
-              name: current.name,
-              start_date: current.start_date,
-              end_date: current.end_date,
-            },
-            proposed,
-          ]
-          : [proposed];
-        const id = `demo-${nextProposalId++}`;
-        proposals.set(id, {
-          projectId,
-          revision: revision(projectId),
-          taskIds: eligible.map(({ id }) => id),
-        });
-        return reply(200, {
-          proposal_id: id,
-          sprints: eligible.length ? preview : [],
-          assignments: eligible.map((item, index) => ({
-            task_id: item.id,
-            sprint_key:
-              currentKey && index < Math.floor(eligible.length / 2)
-                ? currentKey
-                : proposed.sprint_key,
-          })),
-        });
+        const kind = operation[2] === 'sprint-proposals' ? 'sprint' : 'purpose';
+        const result = organizeProposals.handle(projectId, kind, req.method ?? '', input, proposalId);
+        return reply(result.status, result.body);
       }
     }
   }

@@ -1,9 +1,9 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { useSessionStore } from '@/stores/sessionStore';
 import { ApiError } from '@/services/api';
-import type { SprintProposalDraft } from '@/services/api/tasks';
+import type { PurposeProposalDraft } from '@/services/api/tasks';
 import { renderBoard } from './boardTestUtils';
 
 afterEach(() => vi.restoreAllMocks());
@@ -54,7 +54,7 @@ describe('Request rework', () => {
       }
       const detail = modal('Review prototype');
       await waitFor(() =>
-        expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/tasks\/4$/), auth),
+        expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/), auth),
       );
       await user.click(detail.getByRole('button', { name: 'Rework' }));
       expect(
@@ -285,7 +285,7 @@ describe('New personal task', () => {
         auth,
       );
       expect(
-        get.mock.calls.filter(([url]) => url.endsWith(`/api/projects/${project}/tasks`)).length,
+        get.mock.calls.filter(([url]) => url.endsWith(`/api/7/projects/${project}/tasks`)).length,
       ).toBeGreaterThanOrEqual(2);
       unmount();
       vi.restoreAllMocks();
@@ -607,27 +607,52 @@ describe('Sprint proposals', () => {
   };
   const draft = { sprints: [sprint], assignments: [{ task_id: 7, sprint_key: sprint.sprint_key }] };
 
-  it('previews, cancels, edits and applies, then previews only the remaining unsprinted tasks', async () => {
+  it('loads saved suggestions, adds remaining tasks on request and preserves preview edits', async () => {
     vi.stubEnv('VITE_TASK_SPRINT_API', 'true');
     const user = userEvent.setup();
     const sprints: Array<{ id: number; name: string }> = [];
     const { get, post, rows } = renderBoard({ scope: 'ALL', sprints });
-    post.mockImplementation(async (url, data) => {
+    rows.find(({ id }) => id === 3)!.sprint_id = null;
+    rows.find(({ id }) => id === 5)!.sprint_id = null;
+    const originalGet = get.getMockImplementation()!;
+    const saved = { ...draft, proposal_id: 'proposal-1', revision: 1 };
+    let pending = { proposal: saved as typeof saved | null, remaining_task_count: 2 };
+    vi.spyOn(axios, 'put').mockImplementation(async (_url, data) => {
+      const changes = data as typeof draft;
+      pending = {
+        proposal: { ...pending.proposal!, ...changes, revision: pending.proposal!.revision + 1 },
+        remaining_task_count: 3 - changes.assignments.length,
+      };
+      return { data: pending };
+    });
+    get.mockImplementation((url, ...args) =>
+      new URL(url).pathname === proposalPath
+        ? Promise.resolve({ data: pending })
+        : originalGet(url, ...args),
+    );
+    post.mockImplementation(async (url) => {
       const path = new URL(url).pathname;
       if (path === proposalPath) {
-        const assignments = rows
-          .filter((row) => row.project_id === 1 && row.sprint_id == null && !row.personal)
-          .map(({ id }) => ({ task_id: id, sprint_key: sprint.sprint_key }));
-        return { data: { ...draft, proposal_id: 'proposal-1', assignments } };
+        const current = pending.proposal!;
+        pending = {
+          proposal: {
+            ...current,
+            assignments: [...current.assignments, { task_id: 3, sprint_key: sprint.sprint_key }],
+            revision: current.revision + 1,
+          },
+          remaining_task_count: 0,
+        };
+        return { data: pending };
       }
       if (path === `${proposalPath}/proposal-1/apply`) {
-        const changes = data as SprintProposalDraft;
+        const changes = pending.proposal!;
         sprints.push({ id: 12, name: changes.sprints[0].name });
         for (const assignment of changes.assignments) {
           if (assignment.sprint_key)
             rows.find(({ id }) => id === assignment.task_id)!.sprint_id = 12;
         }
-        return { status: 204 };
+        pending = { proposal: null, remaining_task_count: 0 };
+        return { status: 200, data: { status: 'persisted' } };
       }
       throw new Error(`Unexpected POST ${url}`);
     });
@@ -642,28 +667,32 @@ describe('Sprint proposals', () => {
         }),
       ).not.toBeInTheDocument();
       await user.click(management.getByRole('button', { name: 'Suggest with AI' }));
-      expect(management.getByRole('button', { name: 'Get suggestions' })).toBeDisabled();
+      expect(management.queryByRole('button', { name: 'Get suggestions' })).not.toBeInTheDocument();
       await user.click(management.getByLabelText('Project'));
       await user.click(await screen.findByRole('option', { name: 'First Project' }));
-      await management.findByRole('button', { name: 'Apply sprint suggestions' });
+      await management.findByLabelText('Uncategorized task');
       return management;
     };
 
     const cancelled = await openPreview();
-    await user.click(cancelled.getByRole('button', { name: 'Cancel' }));
-    expect(post).toHaveBeenCalledExactlyOnceWith(
-      expect.stringContaining(proposalPath),
-      undefined,
-      auth,
-    );
+    expect(cancelled.queryByRole('button', { name: 'Cancel' })).not.toBeInTheDocument();
+    await user.click(cancelled.getByRole('button', { name: 'Close' }));
+    expect(post).not.toHaveBeenCalled();
     expect(
       get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/sprints')),
     ).toHaveLength(1);
-    const form = await openPreview();
+    let form = await openPreview();
     expect(form.queryByLabelText('Build project board')).not.toBeInTheDocument();
-    await user.clear(form.getByLabelText('New sprint 1 name'));
-    await user.type(form.getByLabelText('New sprint 1 name'), 'Release Sprint');
-    fireEvent.change(form.getByLabelText('End date'), { target: { value: '2026-12-10' } });
+    await user.click(form.getByRole('button', { name: 'Edit Sprint Draft' }));
+    const editor = modal('Edit sprint');
+    expect(editor.getByLabelText('Sprint name')).toHaveValue('Sprint Draft');
+    await user.clear(editor.getByLabelText('Sprint name'));
+    await user.type(editor.getByLabelText('Sprint name'), 'Release Sprint');
+    await user.type(editor.getByLabelText('Description (optional)'), 'Release coordination');
+    fireEvent.change(editor.getByLabelText('End date'), { target: { value: '2026-12-10' } });
+    await user.click(editor.getByRole('button', { name: 'Update sprint' }));
+    form = modal(name);
+    await waitFor(() => expect(form.getByRole('button', { name: 'Edit Release Sprint' })).toBeEnabled());
     const assignment = form.getByLabelText('Uncategorized task');
     // A proposed row reads title first and the destination last, the same order a
     // manual row reads, so the two modes line up column for column.
@@ -671,18 +700,30 @@ describe('Sprint proposals', () => {
     expect(proposedRow.firstElementChild).toHaveClass('organize-row-body');
     expect(proposedRow.lastElementChild).toHaveClass('organize-row-pick');
     expect(assignment).toHaveValue(sprint.sprint_key);
-    await user.selectOptions(assignment, '');
-    expect(form.getByRole('button', { name: 'Apply sprint suggestions' })).toBeDisabled();
+    expect(
+      within(form.getByRole('region', { name: 'Needs a suggestion' })).getByText('Connect APIs'),
+    ).toBeVisible();
+    await user.selectOptions(form.getByLabelText('Choose sprint for Set up repository'), sprint.sprint_key);
+    expect(await within(form.getByRole('region', { name: 'Pending review' })).findByLabelText('Set up repository'))
+      .toHaveValue(sprint.sprint_key);
+    expect(post).not.toHaveBeenCalled();
+    await user.click(form.getByRole('button', { name: 'Get suggestions' }));
+    expect(await form.findByLabelText('Connect APIs')).toHaveValue(sprint.sprint_key);
+    expect(post).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining(proposalPath),
+      { expected_proposal: { proposal_id: 'proposal-1', revision: 3 } },
+      auth,
+    );
     await user.click(form.getByRole('button', { name: 'Choose manually' }));
     await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
-    expect(post).toHaveBeenCalledTimes(2);
-    expect(form.getByLabelText('New sprint 1 name')).toHaveValue('Release Sprint');
-    expect(form.getByLabelText('Uncategorized task')).toHaveValue('');
-    await user.selectOptions(form.getByLabelText('Uncategorized task'), sprint.sprint_key);
-    await user.click(form.getByRole('button', { name: 'Apply sprint suggestions' }));
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(await form.findByRole('button', { name: 'Edit Release Sprint' })).toBeVisible();
+    expect(form.getByLabelText('Uncategorized task')).toHaveValue(sprint.sprint_key);
+    await user.click(within(form.getByRole('region', { name: 'Pending review' }))
+      .getByRole('button', { name: 'Apply sprint suggestions' }));
     expect(post).toHaveBeenLastCalledWith(
       expect.stringContaining(`${proposalPath}/proposal-1/apply`),
-      { ...draft, sprints: [{ ...sprint, name: 'Release Sprint', end_date: '2026-12-10' }] },
+      { expected_revision: 4 },
       auth,
     );
     expect(
@@ -699,10 +740,8 @@ describe('Sprint proposals', () => {
     await user.click(await screen.findByRole('option', { name: 'First Project' }));
     await user.click(next.getByRole('button', { name: 'Suggest with AI' }));
     const empty = modal(assign);
-    expect(await empty.findByText('There are no tasks to assign to a sprint.')).toBeVisible();
-    // Suggest with AI keeps the same two-column bench as Choose manually, so the
-    // dialog never collapses to a bare sentence.
-    expect(empty.getByRole('heading', { name: 'Suggestions' })).toBeVisible();
+    expect(await empty.findByText('No tasks need a suggestion.')).toBeVisible();
+    expect(empty.getByRole('heading', { name: /^Pending review/ })).toBeVisible();
     expect(empty.getByRole('heading', { name: /^Sprints in this/ })).toBeVisible();
     expect(empty.queryByLabelText('Uncategorized task')).not.toBeInTheDocument();
     expect(empty.getByRole('button', { name: 'Get suggestions' })).toBeDisabled();
@@ -712,13 +751,24 @@ describe('Sprint proposals', () => {
     vi.stubEnv('VITE_TASK_SPRINT_API', 'true');
     const user = userEvent.setup();
     const { post, get } = renderBoard();
+    const originalGet = get.getMockImplementation()!;
+    let proposal = { ...draft, proposal_id: 'old', revision: 1 };
+    get.mockImplementation((url, ...args) =>
+      new URL(url).pathname === proposalPath
+        ? Promise.resolve({ data: { proposal, remaining_task_count: 0 } })
+        : originalGet(url, ...args),
+    );
     post
-      .mockResolvedValueOnce({ data: { ...draft, proposal_id: 'old' } })
-      .mockRejectedValueOnce(new ApiError('Proposal expired.', 409))
-      .mockResolvedValueOnce({
-        data: { ...draft, proposal_id: 'fresh', sprints: [{ ...sprint, name: 'Fresh Sprint' }] },
+      .mockImplementationOnce(async () => {
+        proposal = {
+          ...draft,
+          proposal_id: 'fresh',
+          revision: 2,
+          sprints: [{ ...sprint, name: 'Fresh Sprint' }],
+        };
+        throw new ApiError('Proposal expired.', 409);
       })
-      .mockResolvedValueOnce({ status: 204 });
+      .mockResolvedValueOnce({ status: 200, data: { status: 'persisted' } });
     await card('Build project board');
     const name = 'Organize tasks';
     await user.click(button(name));
@@ -727,19 +777,20 @@ describe('Sprint proposals', () => {
     expect(management.getByText('First Project')).toBeVisible();
     await user.click(management.getByRole('button', { name: 'Suggest with AI' }));
     const form = modal(name);
-    await user.click(await form.findByRole('button', { name: 'Apply sprint suggestions' }));
+    await form.findByLabelText('Uncategorized task');
+    await user.click(form.getByRole('button', { name: 'Apply sprint suggestions' }));
     expect(await form.findByRole('alert')).toHaveTextContent(
-      'Review the new preview before applying.',
+      'Review the latest draft.',
     );
-    expect(form.getByLabelText('New sprint 1 name')).toHaveValue('Fresh Sprint');
-    expect(get.mock.calls.filter(([url]) => url.endsWith('/api/projects/1/tasks'))).toHaveLength(2);
-    expect(post).toHaveBeenCalledTimes(3);
-    expect(post).toHaveBeenLastCalledWith(expect.stringContaining(proposalPath), undefined, auth);
+    expect(form.getByRole('button', { name: 'Edit Fresh Sprint' })).toBeVisible();
+    expect(get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/tasks'))).toHaveLength(2);
+    expect(post).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenLastCalledWith(expect.stringContaining(proposalPath), auth);
     await user.click(form.getByRole('button', { name: 'Apply sprint suggestions' }));
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
     expect(post).toHaveBeenLastCalledWith(
       expect.stringContaining(`${proposalPath}/fresh/apply`),
-      { ...draft, sprints: [{ ...sprint, name: 'Fresh Sprint' }] },
+      { expected_revision: 2 },
       auth,
     );
   });
@@ -750,75 +801,96 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
   const user = userEvent.setup();
   const proposalPath = '/api/projects/1/purpose-proposals';
   const purposes = [{ id: 21, description: 'Backend' }];
-  const { post, rows } = renderBoard({ purposes });
+  const { get, post, rows } = renderBoard({ purposes });
   const definitions = [
     { purpose_key: 'existing-21', purpose_id: 21, description: 'Backend' },
     { purpose_key: 'new-1', purpose_id: null, description: 'QA' },
   ];
   const initial = [{ task_id: 7, purpose_key: 'new-1' }];
+  let proposal: PurposeProposalDraft & { proposal_id: string; revision: number } = {
+    proposal_id: 'original',
+    revision: 1,
+    purposes: definitions,
+    assignments: initial,
+  };
+  const originalGet = get.getMockImplementation()!;
+  const readDraft = () => ({ proposal, remaining_task_count: proposal.assignments.length ? 0 : 1 });
+  vi.spyOn(axios, 'put').mockImplementation(async (_url, data) => {
+    const changes = data as PurposeProposalDraft;
+    proposal = { ...proposal, ...changes, revision: proposal.revision + 1 };
+    return { data: readDraft() };
+  });
+  get.mockImplementation((url, ...args) => {
+    const path = new URL(url).pathname;
+    if (path === proposalPath)
+      return Promise.resolve({ data: readDraft() });
+    if (path.endsWith('/sprint-proposals')) {
+      return Promise.resolve({ data: { proposal: null, remaining_task_count: 1 } });
+    }
+    return originalGet(url, ...args);
+  });
   post
-    .mockResolvedValueOnce({
-      status: 200,
-      data: { proposal_id: 'original', purposes: definitions, assignments: initial },
-    })
-    .mockRejectedValueOnce(new ApiError('The proposal expired.', 409))
-    .mockResolvedValueOnce({
-      status: 200,
-      data: { proposal_id: 'fresh', purposes: definitions, assignments: initial },
+    .mockImplementationOnce(async () => {
+      proposal = { ...proposal, proposal_id: 'fresh', revision: proposal.revision + 1, purposes: definitions, assignments: initial };
+      throw new ApiError('The proposal expired.', 409);
     })
     .mockImplementationOnce(async () => {
       purposes.push({ id: 22, description: 'Release QA' });
       rows.find(({ id }) => id === 7)!.purpose_id = 22;
-      return { status: 204 };
+      return { status: 200, data: { status: 'persisted' } };
     });
 
   await card('Uncategorized task');
   await user.click(button('Organize tasks'));
-  const form = modal('Organize tasks');
+  let form = modal('Organize tasks');
   await user.click(form.getByRole('button', { name: /^Purposes/ }));
   await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
   const taskSelect = await form.findByLabelText('Uncategorized task');
   expect(taskSelect).toHaveValue('new-1');
   expect(rows.find(({ id }) => id === 7)?.purpose_id).toBeNull();
-  expect(post).toHaveBeenCalledExactlyOnceWith(
-    expect.stringContaining(proposalPath),
-    undefined,
-    auth,
-  );
+  expect(post).not.toHaveBeenCalled();
 
   await user.selectOptions(taskSelect, '');
-  expect(form.getByRole('button', { name: 'Apply purpose suggestions' })).toBeDisabled();
-  await user.selectOptions(taskSelect, 'new-1');
-  const name = form.getByLabelText('New purpose 1 name');
-  await user.clear(name);
-  expect(form.getByRole('button', { name: 'Apply purpose suggestions' })).toBeDisabled();
-  await user.type(name, 'Release QA');
+  const waiting = within(form.getByRole('region', { name: 'Needs a suggestion' }));
+  const review = within(form.getByRole('region', { name: 'Pending review' }));
+  await user.selectOptions(await waiting.findByLabelText('Choose purpose for Uncategorized task'), 'new-1');
+  expect(await review.findByLabelText('Uncategorized task')).toHaveValue('new-1');
+  await user.click(form.getByRole('button', { name: 'Edit QA' }));
+  let editor = modal('Edit purpose');
+  expect(editor.getByLabelText('Purpose name')).toHaveValue('QA');
+  await user.clear(editor.getByLabelText('Purpose name'));
+  expect(editor.getByRole('button', { name: 'Update purpose' })).toBeDisabled();
+  await user.type(editor.getByLabelText('Purpose name'), 'Release QA');
+  await user.click(editor.getByRole('button', { name: 'Update purpose' }));
+  form = modal('Organize tasks');
+  await waitFor(() => expect(form.getByRole('button', { name: 'Edit Release QA' })).toBeEnabled());
   await user.click(form.getByRole('button', { name: /^Sprints/ }));
-  expect(form.getByRole('button', { name: 'Choose manually' })).toHaveAttribute(
+  expect(form.getByRole('button', { name: 'Suggest with AI' })).toHaveAttribute(
     'aria-pressed',
     'true',
   );
   await user.click(form.getByRole('button', { name: /^Purposes/ }));
-  expect(form.getByLabelText('New purpose 1 name')).toHaveValue('Release QA');
+  expect(await form.findByRole('button', { name: 'Edit Release QA' })).toBeVisible();
   await user.click(form.getByRole('button', { name: 'Apply purpose suggestions' }));
 
   expect(await form.findByRole('alert')).toHaveTextContent(
-    'Review the new preview before applying.',
+    'Review the latest draft.',
   );
   expect(form.getByLabelText('Uncategorized task')).toHaveValue('new-1');
   expect(rows.find(({ id }) => id === 7)?.purpose_id).toBeNull();
-  expect(form.getByLabelText('New purpose 1 name')).toHaveValue('QA');
-  await user.clear(form.getByLabelText('New purpose 1 name'));
-  await user.type(form.getByLabelText('New purpose 1 name'), '  Release QA  ');
+  await user.click(form.getByRole('button', { name: 'Edit QA' }));
+  editor = modal('Edit purpose');
+  await user.clear(editor.getByLabelText('Purpose name'));
+  await user.type(editor.getByLabelText('Purpose name'), '  Release QA  ');
+  await user.click(editor.getByRole('button', { name: 'Update purpose' }));
+  form = modal('Organize tasks');
+  await waitFor(() => expect(form.getByRole('button', { name: 'Apply purpose suggestions' })).toBeEnabled());
   await user.click(form.getByRole('button', { name: 'Apply purpose suggestions' }));
   await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  expect(post).toHaveBeenCalledTimes(4);
+  expect(post).toHaveBeenCalledTimes(2);
   expect(post).toHaveBeenLastCalledWith(
     expect.stringContaining(`${proposalPath}/fresh/apply`),
-    {
-      purposes: [definitions[0], { ...definitions[1], description: 'Release QA' }],
-      assignments: [{ task_id: 7, purpose_key: 'new-1' }],
-    },
+    { expected_revision: 6 },
     auth,
   );
   await user.click(button('Purpose'));
@@ -829,16 +901,32 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
   ).toBeVisible();
 });
 
-it('generates new purpose suggestions when the project does not have a label yet', async () => {
+it('can remove the only proposed purpose and leave its tasks unassigned', async () => {
   vi.stubEnv('VITE_TASK_PURPOSE_PROPOSAL_API', 'true');
   const user = userEvent.setup();
-  const { post } = renderBoard({ purposes: [] });
+  const { get, post } = renderBoard({ purposes: [] });
+  const originalGet = get.getMockImplementation()!;
+  get.mockImplementation((url, ...args) =>
+    url.endsWith('/purpose-proposals')
+      ? Promise.resolve({ data: { proposal: null, remaining_task_count: 1 } })
+      : originalGet(url, ...args),
+  );
   post.mockResolvedValueOnce({
     status: 200,
     data: {
-      proposal_id: 'first-purpose',
-      purposes: [{ purpose_key: 'new-1', purpose_id: null, description: 'Documentation' }],
-      assignments: [{ task_id: 7, purpose_key: 'new-1' }],
+      proposal: {
+        proposal_id: 'first-purpose',
+        revision: 1,
+        purposes: [{ purpose_key: 'new-1', purpose_id: null, description: 'Documentation' }],
+        assignments: [{ task_id: 7, purpose_key: 'new-1' }],
+      },
+      remaining_task_count: 0,
+    },
+  });
+  const put = vi.spyOn(axios, 'put').mockResolvedValue({
+    data: {
+      proposal: { proposal_id: 'first-purpose', revision: 2, purposes: [], assignments: [] },
+      remaining_task_count: 1,
     },
   });
   await card('Uncategorized task');
@@ -846,8 +934,15 @@ it('generates new purpose suggestions when the project does not have a label yet
   const form = modal('Organize tasks');
   await user.click(form.getByRole('button', { name: /^Purposes/ }));
   await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
-  expect(await form.findByLabelText('New purpose 1 name')).toHaveValue('Documentation');
-  expect(form.getByRole('button', { name: 'Apply purpose suggestions' })).toBeEnabled();
-  await user.click(form.getByRole('button', { name: 'Cancel' }));
-  expect(post).toHaveBeenCalledTimes(1);
+  await waitFor(() => expect(form.getByRole('button', { name: 'Get suggestions' })).toBeEnabled());
+  await user.click(form.getByRole('button', { name: 'Get suggestions' }));
+  await user.click(await form.findByRole('button', { name: 'Remove Documentation' }));
+  const waiting = within(form.getByRole('region', { name: 'Needs a suggestion' }));
+  expect(await waiting.findByText('Uncategorized task')).toBeVisible();
+  expect(form.queryByRole('button', { name: 'Edit Documentation' })).not.toBeInTheDocument();
+  expect(put).toHaveBeenLastCalledWith(
+    expect.stringContaining('/purpose-proposals'),
+    { expected_proposal: { proposal_id: 'first-purpose', revision: 1 }, purposes: [], assignments: [] },
+    auth,
+  );
 });

@@ -2,7 +2,6 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { api, queryKeys, type SendFeedbackInput } from '@/services/api';
-import { taskBoardContractEnabled } from '@/services/api/tasks';
 import { isManagerRole, visibleInbox, type InboxFilter } from './logic';
 
 function useSignedInId(): number {
@@ -63,14 +62,12 @@ export function useInboxUnreadCount(): number {
 export function useTaskDetail(taskId: number, projectId?: number) {
   const memberId = useSignedInId();
   const { activeProject, projects, isLoading } = useProjectScope(memberId);
-  const resolvedProjectId =
-    projectId ?? (taskBoardContractEnabled() ? undefined : activeProject?.id);
+  const resolvedProjectId = projectId ?? activeProject?.id;
 
   return useQuery({
     queryKey: [...queryKeys.taskDetail(taskId), memberId, resolvedProjectId],
     queryFn: async () => {
       if (
-        !taskBoardContractEnabled() &&
         resolvedProjectId !== undefined &&
         !projects.some(({ id }) => id === resolvedProjectId)
       ) {
@@ -86,8 +83,7 @@ export function useTaskDetail(taskId: number, projectId?: number) {
       }
       return detail;
     },
-    enabled:
-      Number.isSafeInteger(taskId) && taskId > 0 && (taskBoardContractEnabled() || !isLoading),
+    enabled: Number.isSafeInteger(taskId) && taskId > 0 && !isLoading,
     retry: false,
   });
 }

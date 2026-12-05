@@ -1,6 +1,7 @@
 // The only module the UI uses to read or change data. It serves sample data for now; swap the
 // implementations for HTTP calls when the backend exists, keeping the same signatures.
 
+import * as autoDivision from './autoDivision';
 import * as auth from './auth';
 import * as extraction from './extraction';
 import * as inbox from './inbox';
@@ -14,6 +15,7 @@ import * as tasks from './tasks';
 
 export const api = {
   auth,
+  autoDivision,
   projects,
   projectSettings,
   tasks,

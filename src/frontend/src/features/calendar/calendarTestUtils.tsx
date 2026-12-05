@@ -50,7 +50,6 @@ export function renderCalendar(
   } = {},
 ) {
   const { role = 'manager', scope = 1, rows = [] } = options;
-  vi.stubEnv('VITE_TASK_BOARD_API', 'contract');
   useSessionStore.getState().setSession({
     role,
     token: 'calendar-test-session',
@@ -78,7 +77,7 @@ export function renderCalendar(
         { user_id: 7, username: 'Alex', fullname: 'Alex Nguyen' },
         { user_id: 8, username: 'Robin', fullname: 'Robin Tran' },
       ]);
-    const tasks = path.match(/^\/api\/projects\/(\d+)\/tasks$/);
+    const tasks = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks$/);
     if (tasks) return response(rows.filter((item) => item.project_id === Number(tasks[1])));
     return Promise.reject(new Error(`Unexpected GET ${url}`));
   });

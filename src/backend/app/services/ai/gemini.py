@@ -1,18 +1,43 @@
 import json
 import logging
-from typing import Type, TypeVar
+from collections.abc import Callable
+from typing import Annotated, Type, TypeVar
 from uuid import uuid4
 
 from dotenv import load_dotenv
 from google import genai
-from pydantic import BaseModel
+from pydantic import BaseModel, Field, StringConstraints
 
-from ...schemas.purpose import PurposeProposal, PurposeProposalDraft
-from ...schemas.sprint import SprintProposal, SprintProposalDraft
+from ...schemas.purpose import (
+    PurposeProposal,
+    PurposeProposalAssignment,
+    PurposeProposalItem,
+)
+from ...schemas.sprint import SprintProposal, SprintProposalAssignment, SprintProposalItem
 from ...schemas.task import GeminiResponse, Message
 from ...utils.config import GEMINI_MODELS, TASK_EXTRACTION_INS_FILE_PATH
 
 TModel = TypeVar("TModel", bound=BaseModel)
+_NonBlankKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+
+
+class _GeminiSprintAssignment(SprintProposalAssignment):
+    sprint_key: _NonBlankKey = Field(...)
+
+
+class _GeminiPurposeAssignment(PurposeProposalAssignment):
+    purpose_key: _NonBlankKey = Field(...)
+
+
+class _GeminiSprintDraft(BaseModel):
+    sprints: list[SprintProposalItem]
+    assignments: list[_GeminiSprintAssignment]
+
+
+class _GeminiPurposeDraft(BaseModel):
+    purposes: list[PurposeProposalItem]
+    assignments: list[_GeminiPurposeAssignment]
+
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -93,6 +118,7 @@ class GeminiService:
         prompt: str,
         schema: Type[TModel],
         task_label: str,
+        validate_draft: Callable[[TModel], None] | None = None,
     ) -> TModel | None:
         """Try each configured Gemini model until structured JSON validates."""
         for model in self.models:
@@ -107,11 +133,36 @@ class GeminiService:
                 )
                 if not response.text:
                     raise ValueError("Empty response from model")
-                return schema.model_validate_json(response.text)
+                draft = schema.model_validate_json(response.text)
+                if validate_draft is not None:
+                    validate_draft(draft)
+                return draft
             except Exception as exc:
                 logger.warning("Model %s failed for %s: %s", model, task_label, exc)
         logger.error("All models failed for %s.", task_label)
         return None
+
+    @staticmethod
+    def _validate_proposal_assignments(
+        expected_task_ids: set[int],
+        existing_target_ids: set[int],
+        assignments: list[tuple[int, str]],
+        targets: list[tuple[str, int | None]],
+    ) -> None:
+        task_ids = {task_id for task_id, _ in assignments}
+        if len(task_ids) != len(assignments) or task_ids != expected_task_ids:
+            raise ValueError("The proposal must assign every input task exactly once.")
+
+        target_keys: set[str] = set()
+        for key, target_id in targets:
+            if not key.strip() or key in target_keys:
+                raise ValueError("Proposal target keys must be nonblank and unique.")
+            if target_id is not None and target_id not in existing_target_ids:
+                raise ValueError("The proposal refers to a target outside the supplied project data.")
+            target_keys.add(key)
+
+        if any(key not in target_keys for _, key in assignments):
+            raise ValueError("Every assignment must refer to a defined proposal target.")
 
     def propose_sprints_with_ai(
         self,
@@ -119,7 +170,7 @@ class GeminiService:
         existing_sprints: list[dict],
         unsprinted_tasks: list[dict],
     ) -> SprintProposal | None:
-        """Assign unsprinted tasks to existing or newly proposed sprints."""
+        """Use Gemini to assign unsprinted tasks to existing or newly proposed sprints."""
         payload = {
             "existing_sprints": existing_sprints,
             "unsprinted_tasks": unsprinted_tasks,
@@ -128,12 +179,23 @@ class GeminiService:
             "You are a project planning assistant. Assign each unsprinted task to either an "
             "existing sprint (keep its sprint_id and sprint_key='sprint-<id>') or propose new "
             "sprints (sprint_id=null, sprint_key='new-1', 'new-2', ...) with valid YYYY-MM-DD "
-            "start_date and end_date (end_date >= start_date). Include every task_id from "
-            "unsprinted_tasks in assignments, with a concise reason.\n\n"
+            "start_date and end_date (end_date >= start_date). Return exactly one assignment "
+            "per task_id in unsprinted_tasks, and no other task IDs. Each assignment must "
+            "have a nonblank sprint_key that matches a sprint in the response. If no "
+            "existing sprint fits, propose a new one. Include a concise reason.\n\n"
             f"# Input\n{json.dumps(payload, indent=2, ensure_ascii=False)}\n"
         )
+
+        def validate_draft(draft: _GeminiSprintDraft) -> None:
+            self._validate_proposal_assignments(
+                {task["id"] for task in unsprinted_tasks},
+                {sprint["id"] for sprint in existing_sprints},
+                [(item.task_id, item.sprint_key) for item in draft.assignments],
+                [(item.sprint_key, item.sprint_id) for item in draft.sprints],
+            )
+
         draft = self._generate_structured_json(
-            client, prompt, SprintProposalDraft, "sprint proposal"
+            client, prompt, _GeminiSprintDraft, "sprint proposal", validate_draft
         )
         if draft is None:
             return None
@@ -149,7 +211,7 @@ class GeminiService:
         existing_purposes: list[dict],
         unpurposed_tasks: list[dict],
     ) -> PurposeProposal | None:
-        """Assign unpurposed tasks to existing or newly proposed purposes."""
+        """Use Gemini to assign unpurposed tasks to existing or newly proposed purposes."""
         payload = {
             "existing_purposes": existing_purposes,
             "unpurposed_tasks": unpurposed_tasks,
@@ -158,11 +220,23 @@ class GeminiService:
             "You are a project planning assistant. Categorize each unpurposed task into either "
             "an existing purpose (keep its purpose_id and purpose_key='purpose-<id>') or propose "
             "new purposes (purpose_id=null, purpose_key='new-1', 'new-2', ...) with a concise "
-            "description. Include every task_id from unpurposed_tasks in assignments, with a concise reason.\n\n"
+            "description. Return exactly one assignment per task_id in unpurposed_tasks, "
+            "and no other task IDs. Each assignment must have a nonblank purpose_key that "
+            "matches a purpose in the response. If no existing purpose fits, propose a new "
+            "one. Include a concise reason.\n\n"
             f"# Input\n{json.dumps(payload, indent=2, ensure_ascii=False)}\n"
         )
+
+        def validate_draft(draft: _GeminiPurposeDraft) -> None:
+            self._validate_proposal_assignments(
+                {task["id"] for task in unpurposed_tasks},
+                {purpose["id"] for purpose in existing_purposes},
+                [(item.task_id, item.purpose_key) for item in draft.assignments],
+                [(item.purpose_key, item.purpose_id) for item in draft.purposes],
+            )
+
         draft = self._generate_structured_json(
-            client, prompt, PurposeProposalDraft, "purpose proposal"
+            client, prompt, _GeminiPurposeDraft, "purpose proposal", validate_draft
         )
         if draft is None:
             return None

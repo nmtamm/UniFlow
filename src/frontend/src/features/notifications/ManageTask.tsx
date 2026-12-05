@@ -1,4 +1,4 @@
-import { taskApiError, taskBoardContractEnabled } from '@/services/api/tasks';
+import { taskApiError } from '@/services/api/tasks';
 import type { Task } from '@/types';
 import { formatResourceLabel } from '@/utils/task';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
@@ -290,9 +290,7 @@ export function TaskFeedbackSection({
         <div style={{ marginTop: 10 }}>
           {unavailable && (
             <p role="status" className="text-muted">
-              {taskBoardContractEnabled()
-                ? 'Task feedback could not be loaded.'
-                : 'Task feedback requires the Task Board API.'}
+              Task feedback could not be loaded.
             </p>
           )}
           {primaryFeedback ? (

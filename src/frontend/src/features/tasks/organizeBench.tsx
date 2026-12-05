@@ -1,5 +1,5 @@
 import type { ReactNode } from 'react';
-import { Avatar, Icon, Tag } from '@/components/ui';
+import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import type { Member, Task } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
 import { benchLoad, day } from './logic';
@@ -154,6 +154,7 @@ export function BenchTaskRow({
   trail,
   selected,
   describedBy,
+  newSuggestion,
 }: {
   task: Task;
   members: Member[];
@@ -161,6 +162,7 @@ export function BenchTaskRow({
   trail?: ReactNode;
   selected?: boolean;
   describedBy: string;
+  newSuggestion?: boolean;
 }) {
   const assignee = members.find((member) => member.id === task.assigneeId);
   const body = (
@@ -169,6 +171,7 @@ export function BenchTaskRow({
       <span className="organize-row-body">
         <span className="organize-row-title">{task.title}</span>
         <span className="organize-row-meta" id={describedBy} aria-hidden="true">
+          {newSuggestion && <span className="organize-target-new">New</span>}
           <Tag tone={TASK_STATUS_TONE[task.status]} dot>
             {TASK_STATUS_LABEL[task.status]}
           </Tag>
@@ -244,12 +247,162 @@ export function BenchTargetRow({
   );
 }
 
+export function ProposalTargetActions({
+  name,
+  onEdit,
+  onRemove,
+}: {
+  name: string;
+  onEdit: () => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className="organize-target-actions">
+      <Button aria-label={`Edit ${name}`} size="xs" icon="edit" onClick={onEdit}>
+        Edit
+      </Button>
+      <Button
+        aria-label={`Remove ${name}`}
+        variant="destructive"
+        size="xs"
+        icon="trash"
+        onClick={onRemove}
+      >
+        Remove
+      </Button>
+    </div>
+  );
+}
+
 /** A destination that already exists on the project, shown read-only. */
 export interface BenchDestination {
   id: number;
   label: string;
   window: string;
   load: number;
+}
+
+export interface ProposalQueue {
+  enabled: boolean;
+  loading: boolean;
+  loadFailed: boolean;
+  pendingTaskIds: ReadonlySet<number>;
+  newTaskIds: number[];
+  remainingCount?: number;
+  applyAction: ReactNode;
+  onGenerate: () => void;
+  onReload: () => void;
+}
+
+export function ProposalTaskQueues({
+  queue,
+  tasks,
+  members,
+  waitingPicker,
+  children,
+}: {
+  queue: ProposalQueue;
+  tasks: Task[];
+  members: Member[];
+  waitingPicker: (task: Task) => ReactNode;
+  children: ReactNode;
+}) {
+  const remaining = tasks.filter(({ id }) => !queue.pendingTaskIds.has(id));
+  return (
+    <div className="organize-ai-queues">
+      <BenchPile
+        label="Pending review"
+        heading="Pending review"
+        count={queue.pendingTaskIds.size}
+        tools={queue.applyAction}
+      >
+        {queue.loading ? (
+          <BenchSkeletonRows rows={2} />
+        ) : !queue.enabled ? (
+          <p className="organize-blank">Automatic assignment is unavailable.</p>
+        ) : queue.loadFailed ? (
+          <div className="organize-blank">
+            <Button size="sm" onClick={queue.onReload}>
+              Reload suggestions
+            </Button>
+          </div>
+        ) : queue.pendingTaskIds.size ? (
+          children
+        ) : (
+          <p className="organize-blank">No suggestions awaiting review.</p>
+        )}
+      </BenchPile>
+      <BenchPile
+        label="Needs a suggestion"
+        heading="Needs a suggestion"
+        count={queue.remainingCount}
+        tools={
+          <Button
+            size="sm"
+            variant="primary"
+            icon="sparkles"
+            disabled={!queue.enabled || !queue.remainingCount}
+            onClick={queue.onGenerate}
+          >
+            Get suggestions
+          </Button>
+        }
+      >
+        {queue.loading ? (
+          <BenchSkeletonRows rows={2} />
+        ) : queue.loadFailed ? (
+          <p className="organize-blank">
+            Reload pending suggestions to see which tasks still need one.
+          </p>
+        ) : remaining.length ? (
+          remaining.map((task) => (
+            <BenchTaskRow
+              key={task.id}
+              task={task}
+              members={members}
+              trail={queue.enabled ? waitingPicker(task) : undefined}
+              describedBy={`waiting-suggestion-task-${task.id}`}
+            />
+          ))
+        ) : (
+          <p className="organize-blank">No tasks need a suggestion.</p>
+        )}
+      </BenchPile>
+    </div>
+  );
+}
+
+export function WaitingAssignmentPicker({
+  task,
+  type,
+  options,
+  onChange,
+}: {
+  task: Task;
+  type: 'sprint' | 'purpose';
+  options: { key: string; label: string }[];
+  onChange: (key: string) => void;
+}) {
+  return (
+    <select
+      className="organize-row-pick"
+      aria-label={`Choose ${type} for ${task.title}`}
+      value=""
+      disabled={!options.length}
+      onChange={(event) => {
+        if (event.target.value) onChange(event.target.value);
+      }}
+    >
+      <option value="" disabled>
+        Choose {type}
+      </option>
+      {options.map(({ key, label }) => (
+        <option key={key} value={key}>
+          {label}
+        </option>
+      ))}
+    </select>
+  );
 }
 
 /**

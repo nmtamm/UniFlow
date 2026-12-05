@@ -108,8 +108,3 @@ export function installDemoBackend(): DemoBackend {
   if (typeof window !== 'undefined') installFetch(installed);
   return installed;
 }
-
-/** True when this build should run on the demo backend rather than a server. */
-export function demoBackendEnabled(): boolean {
-  return import.meta.env.VITE_DEMO_BACKEND === 'true';
-}

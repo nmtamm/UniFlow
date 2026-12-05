@@ -1,7 +1,7 @@
 import { useId, useState } from 'react';
 import { Select } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
-import { api } from '@/services/api';
+import { api, type SprintProposalDraft } from '@/services/api';
 import type { Project } from '@/types';
 import { BoardRequestForm } from './BoardRequestForm';
 import { useBoardRefresh } from './useBoard';
@@ -13,6 +13,15 @@ type SetupProps = {
   enabled: boolean;
   onClose: () => void;
 };
+
+export type SprintSetupValues = Pick<
+  SprintProposalDraft['sprints'][number],
+  'name' | 'description' | 'start_date' | 'end_date'
+>;
+
+type SetupAction<T> =
+  | { onCreated: (id: number) => void; edit?: never }
+  | { onCreated?: never; edit: { initial: T; onUpdate: (value: T) => void } };
 
 function SetupNameField({
   label,
@@ -57,41 +66,48 @@ export function NewSprintModal({
   enabled,
   onClose,
   onCreated,
-}: SetupProps & { projects?: Project[]; onCreated: (id: number) => void }) {
+  edit,
+}: SetupProps & { projects?: Project[] } & SetupAction<SprintSetupValues>) {
   const fieldId = useId();
   const projectChoices = projects && projects.length > 0 ? projects : [project];
   const [selectedProjectId, setSelectedProjectId] = useState(project.id);
   const targetProject =
     projectChoices.find(({ id }) => id === selectedProjectId) ?? projectChoices[0];
-  const [name, setName] = useState('');
-  const [description, setDescription] = useState('');
-  const [start, setStart] = useState('');
-  const [end, setEnd] = useState('');
+  const [name, setName] = useState(edit?.initial.name ?? '');
+  const [description, setDescription] = useState(edit?.initial.description ?? '');
+  const [start, setStart] = useState(edit?.initial.start_date.slice(0, 10) ?? '');
+  const [end, setEnd] = useState(edit?.initial.end_date.slice(0, 10) ?? '');
   const { run, busy, error } = useBoardRequest('Could not create the sprint. Try again.');
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
   const invalidRange = Boolean(start && end && end < start);
 
-  const submit = () =>
+  const submit = () => {
+    const values = {
+      name: name.trim(),
+      description: description.trim(),
+      start_date: start,
+      end_date: end,
+    };
+    if (edit) {
+      edit.onUpdate(values);
+      return;
+    }
     void run(async () => {
-      const id = await api.tasks.createSprint(targetProject.id, {
-        name: name.trim(),
-        description: description.trim(),
-        start_date: start,
-        end_date: end,
-      });
+      const id = await api.tasks.createSprint(targetProject.id, values);
       await refresh(targetProject.id, { sprints: true });
       showToast('Sprint created.', 'success');
       onCreated(id);
     });
+  };
 
   return (
     <BoardRequestForm
-      title="New sprint"
+      title={edit ? 'Edit sprint' : 'New sprint'}
       subtitle={projectChoices.length > 1 ? undefined : targetProject.name}
       icon="layers"
       className="sprint-management"
-      action="Create sprint"
+      action={edit ? 'Update sprint' : 'Create sprint'}
       cancelLabel="Back"
       busy={busy}
       error={error}
@@ -149,27 +165,33 @@ export function NewPurposeModal({
   enabled,
   onClose,
   onCreated,
-}: SetupProps & { onCreated: (id: number) => void }) {
-  const [name, setName] = useState('');
+  edit,
+}: SetupProps & SetupAction<string>) {
+  const [name, setName] = useState(edit?.initial ?? '');
   const { run, busy, error } = useBoardRequest('Could not create the purpose. Try again.');
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
 
-  const submit = () =>
+  const submit = () => {
+    if (edit) {
+      edit.onUpdate(name.trim());
+      return;
+    }
     void run(async () => {
       const id = await api.tasks.createPurpose(project.id, { description: name.trim() });
       await refresh(project.id, { purposes: true });
       showToast('Purpose created and selected for assignment.', 'success');
       onCreated(id);
     });
+  };
 
   return (
     <BoardRequestForm
-      title="New purpose"
+      title={edit ? 'Edit purpose' : 'New purpose'}
       subtitle={project.name}
       icon="tag"
       className="sprint-management"
-      action="Create purpose"
+      action={edit ? 'Update purpose' : 'Create purpose'}
       cancelLabel="Back"
       busy={busy}
       error={error}

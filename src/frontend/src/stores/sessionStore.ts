@@ -4,7 +4,9 @@ import { useModalsStore } from './modalsStore';
 import { useProjectScopeStore } from './projectScopeStore';
 
 const STORAGE_KEY =
-  import.meta.env.MODE === 'prototype' ? 'uniflow.prototype.session' : 'uniflow.session';
+  import.meta.env.MODE === 'prototype'
+    ? 'uniflow.prototype.session'
+    : 'uniflow.session';
 
 export function readStoredSession(): Session | null {
   try {

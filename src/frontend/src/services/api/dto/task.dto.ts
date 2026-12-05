@@ -45,6 +45,7 @@ export interface SprintProposalDraft {
     sprint_key: string;
     sprint_id: number | null;
     name: string;
+    description?: string;
     start_date: string;
     end_date: string;
   }>;
@@ -62,6 +63,13 @@ export interface PurposeProposalDraft {
 
 export interface PurposeProposal extends PurposeProposalDraft {
   proposal_id: string;
+}
+
+export type ProposalVersion = { proposal_id: string; revision: number };
+
+export interface PendingProposal<T> {
+  proposal: (T & ProposalVersion) | null;
+  remaining_task_count: number;
 }
 
 export interface ProjectTaskScope {

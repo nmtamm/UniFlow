@@ -8,7 +8,6 @@ import type {
 } from '@/types';
 import { apiRoot as API_URL, fail, respond, sessionConfig } from './client';
 import { deadlineWithOffset } from './inbox';
-import { taskBoardContractEnabled } from './tasks';
 import axios from 'axios';
 
 export async function listExtractedTasks(
@@ -80,7 +79,7 @@ export async function setExtractedConfirmed(
   );
   if (data.success === false) return fail(data.message ?? 'Could not approve this candidate.');
   if (typeof data.task_id !== 'number' || !Number.isInteger(data.task_id) || data.task_id < 1) {
-    if (!taskBoardContractEnabled() && data.success === true) return null;
+    if (data.success === true) return null;
     return fail('The server did not return the approved task ID.');
   }
   return data.task_id;
