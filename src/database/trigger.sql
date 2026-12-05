@@ -56,8 +56,7 @@ BEGIN
             ROLLBACK TRANSACTION;
         END
     END
-END;
-GO
+END;GO
 
 
 -- BR: Manager chỉ có thể cập nhật trực tiếp status của children task sâu nhất từ in-review -> done.
@@ -439,3 +438,174 @@ BEGIN
         WHERE i.[latest_reminder_time] <> d.[latest_reminder_time];
     END;
 END;
+
+
+-- BR: Xoá record Project -> xoá tất cả record của các bảng reference đến Project
+CREATE OR ALTER TRIGGER trg_Project_DeleteDependents
+ON [Project]
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @ProjectIds TABLE ([id] INT PRIMARY KEY);
+    INSERT INTO @ProjectIds ([id])
+    SELECT [id] FROM deleted;
+
+    IF NOT EXISTS (SELECT 1 FROM @ProjectIds)
+        RETURN;
+
+    DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
+
+    ;WITH TaskTree ([id], [path]) AS (
+        SELECT
+            t.[id],
+            CAST('/' + CONVERT(VARCHAR(20), t.[id]) + '/' AS VARCHAR(MAX))
+        FROM [Task] AS t
+        WHERE t.[project_id] IN (SELECT [id] FROM @ProjectIds)
+           OR t.[sprint_id] IN (
+                SELECT [id] FROM [Sprint] WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
+           )
+           OR t.[purpose_id] IN (
+                SELECT [id] FROM [Purpose] WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
+           )
+
+        UNION ALL
+
+        SELECT
+            child.[id],
+            CAST(parent.[path] + CONVERT(VARCHAR(20), child.[id]) + '/' AS VARCHAR(MAX))
+        FROM [Task] AS child
+        INNER JOIN TaskTree AS parent
+            ON child.[parent_task_id] = parent.[id]
+        WHERE CHARINDEX(
+            '/' + CONVERT(VARCHAR(20), child.[id]) + '/',
+            parent.[path]
+        ) = 0
+    )
+    INSERT INTO @TaskIds ([id])
+    SELECT DISTINCT [id]
+    FROM TaskTree
+    OPTION (MAXRECURSION 32767);
+
+    DELETE FROM [Performance_Task_Weight]
+    WHERE [task_id] IN (SELECT [id] FROM @TaskIds);
+
+    DELETE FROM [Notification]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Temp_Extracted_Task]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
+       OR [sprint_id] IN (
+            SELECT [id] FROM [Sprint] WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
+       )
+       OR [purpose_id] IN (
+            SELECT [id] FROM [Purpose] WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
+       );
+
+    DELETE FROM [Summary]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Project_Member]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Temp_Sprint]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Temp_Purpose]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Performance_Cycle]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Task]
+    WHERE [id] IN (SELECT [id] FROM @TaskIds);
+
+    DELETE FROM [Sprint]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Purpose]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+
+    DELETE FROM [Project]
+    WHERE [id] IN (SELECT [id] FROM @ProjectIds);
+END;
+GO
+
+
+-- BR: Xoá record User -> xoá tất cả record của các bảng reference đến User
+CREATE OR ALTER TRIGGER trg_User_DeleteDependents
+ON [User]
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @UserIds TABLE ([id] INT PRIMARY KEY);
+    INSERT INTO @UserIds ([id])
+    SELECT [id] FROM deleted;
+
+    IF NOT EXISTS (SELECT 1 FROM @UserIds)
+        RETURN;
+
+    DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
+
+    ;WITH TaskTree ([id], [path]) AS (
+        SELECT
+            t.[id],
+            CAST('/' + CONVERT(VARCHAR(20), t.[id]) + '/' AS VARCHAR(MAX))
+        FROM [Task] AS t
+        WHERE t.[user_id] IN (SELECT [id] FROM @UserIds)
+
+        UNION ALL
+
+        SELECT
+            child.[id],
+            CAST(parent.[path] + CONVERT(VARCHAR(20), child.[id]) + '/' AS VARCHAR(MAX))
+        FROM [Task] AS child
+        INNER JOIN TaskTree AS parent
+            ON child.[parent_task_id] = parent.[id]
+        WHERE CHARINDEX(
+            '/' + CONVERT(VARCHAR(20), child.[id]) + '/',
+            parent.[path]
+        ) = 0
+    )
+    INSERT INTO @TaskIds ([id])
+    SELECT DISTINCT [id]
+    FROM TaskTree
+    OPTION (MAXRECURSION 32767);
+
+    DELETE FROM [Notification_User]
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+
+    UPDATE [Performance_Cycle]
+    SET [created_by] = NULL
+    WHERE [created_by] IN (SELECT [id] FROM @UserIds);
+
+    DELETE FROM [Performance_Peer_Assignment]
+    WHERE [reviewee_id] IN (SELECT [id] FROM @UserIds)
+       OR [reviewer_id] IN (SELECT [id] FROM @UserIds);
+
+    DELETE FROM [Performance_Reviewee]
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+
+    DELETE FROM [Performance_Task_Weight]
+    WHERE [reviewee_id] IN (SELECT [id] FROM @UserIds)
+       OR [task_id] IN (SELECT [id] FROM @TaskIds);
+
+    DELETE FROM [Temp_Extracted_Task]
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+
+    DELETE FROM [Temp_Discord_Server]
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+
+    DELETE FROM [Project_Member]
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+
+    DELETE FROM [Task]
+    WHERE [id] IN (SELECT [id] FROM @TaskIds);
+
+    DELETE FROM [User]
+    WHERE [id] IN (SELECT [id] FROM @UserIds);
+END;
+GO
