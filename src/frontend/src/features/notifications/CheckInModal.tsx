@@ -47,7 +47,7 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
     setMarkingRead(true);
     setMarkReadError(null);
     try {
-      await api.reminders.markRemindersRead(user_id);
+      await api.reminders.markRemindersRead(user_id, Number(scope));
       queryClient.setQueryData([...queryKeys.checkIn, role, user_id, scope], []);
       onClose();
       navigate(
@@ -61,6 +61,7 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
         error instanceof Error ? error.message : 'Could not mark reminders as read.',
       );
     } finally {
+      console.log('Marking read complete');
       setMarkingRead(false);
     }
   };
@@ -100,8 +101,8 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
         <div className="checkin-list">
           {reminders.map((item: PendingCheckIn) => {
             const project = projects.find((p) => p.id === item.task.projectId);
-            const delivered = deliveryLabel(item.deliveredTo);
-            const nextAt = nextReminderLabel(item.nextReminderAt);
+            // const delivered = deliveryLabel(item.deliveredTo);
+            // const nextAt = nextReminderLabel(item.nextReminderAt);
 
             return (
               <div key={`${item.audience}-${item.taskId}`} className="checkin-task" style={{ marginBottom: 10 }}>

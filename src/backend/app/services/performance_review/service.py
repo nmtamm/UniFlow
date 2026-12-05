@@ -8,7 +8,7 @@ import os
 import zipfile
 from typing import Any, ContextManager, Optional, Protocol
 from xml.sax.saxutils import escape as xml_escape
-
+from fastapi import status
 from ...schemas.performance_review import (
     AiReportRequest,
     AiReportResponse,
@@ -30,8 +30,8 @@ from ...schemas.performance_review import (
 from .repository import (
     WEIGHT_POINTS,
     PerformanceReviewError,
-    PerformanceReviewRepository,
 )
+from ..database_services import DatabaseServices
 
 logger = logging.getLogger(__name__)
 
@@ -113,8 +113,8 @@ def _build_docx_bytes(title: str, lines: list[str]) -> bytes:
     """Build a minimal, standards-compliant .docx (OOXML) archive using stdlib zipfile."""
     paragraphs_xml = []
     paragraphs_xml.append(
-        "<w:p><w:pPr><w:pStyle w:val=\"Heading1\"/></w:pPr>"
-        f"<w:r><w:rPr><w:b/><w:sz w:val=\"32\"/></w:rPr><w:t>{xml_escape(title)}</w:t></w:r></w:p>"
+        '<w:p><w:pPr><w:pStyle w:val="Heading1"/></w:pPr>'
+        f'<w:r><w:rPr><w:b/><w:sz w:val="32"/></w:rPr><w:t>{xml_escape(title)}</w:t></w:r></w:p>'
     )
     for line in lines:
         stripped = line.rstrip()
@@ -125,13 +125,13 @@ def _build_docx_bytes(title: str, lines: list[str]) -> bytes:
         text = stripped.lstrip("#").strip() if is_heading else stripped
         if is_heading:
             paragraphs_xml.append(
-                "<w:p><w:r><w:rPr><w:b/><w:sz w:val=\"24\"/></w:rPr>"
-                f"<w:t xml:space=\"preserve\">{xml_escape(text)}</w:t></w:r></w:p>"
+                '<w:p><w:r><w:rPr><w:b/><w:sz w:val="24"/></w:rPr>'
+                f'<w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r></w:p>'
             )
         else:
             paragraphs_xml.append(
                 "<w:p><w:r>"
-                f"<w:t xml:space=\"preserve\">{xml_escape(text)}</w:t></w:r></w:p>"
+                f'<w:t xml:space="preserve">{xml_escape(text)}</w:t></w:r></w:p>'
             )
 
     document_xml = (
@@ -168,7 +168,11 @@ def _build_docx_bytes(title: str, lines: list[str]) -> bytes:
 def _build_pdf_bytes(lines: list[str]) -> bytes:
     """Build a minimal valid single-page PDF 1.4 document with plain text lines."""
     safe_lines = [
-        line.encode("latin-1", "replace").decode("latin-1").replace("\\", "\\\\").replace("(", "\\(").replace(")", "\\)")
+        line.encode("latin-1", "replace")
+        .decode("latin-1")
+        .replace("\\", "\\\\")
+        .replace("(", "\\(")
+        .replace(")", "\\)")
         for line in lines[:48]
     ]
     stream_ops = ["BT", "/F1 10 Tf", "50 760 Td", "14 TL"]
@@ -181,7 +185,9 @@ def _build_pdf_bytes(lines: list[str]) -> bytes:
         b"1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n",
         b"2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n",
         b"3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n",
-        f"4 0 obj << /Length {len(stream_data)} >> stream\n".encode("ascii") + stream_data + b"\nendstream endobj\n",
+        f"4 0 obj << /Length {len(stream_data)} >> stream\n".encode("ascii")
+        + stream_data
+        + b"\nendstream endobj\n",
         b"5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n",
     ]
 
@@ -196,7 +202,9 @@ def _build_pdf_bytes(lines: list[str]) -> bytes:
     for off in offsets:
         pdf.write(f"{off:010d} 00000 n \n".encode("ascii"))
     pdf.write(
-        f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode("ascii")
+        f"trailer << /Size {len(objects) + 1} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n".encode(
+            "ascii"
+        )
     )
     return pdf.getvalue()
 
@@ -209,7 +217,9 @@ def _fallback_ai_markdown(
     draft_text: str,
 ) -> str:
     if mode == "polish" and draft_text.strip():
-        lines = [line.strip() for line in draft_text.strip().splitlines() if line.strip()]
+        lines = [
+            line.strip() for line in draft_text.strip().splitlines() if line.strip()
+        ]
         polished = "\n\n".join(lines)
         if not polished.startswith("#"):
             header = {
@@ -228,11 +238,14 @@ def _fallback_ai_markdown(
     on_time = [t for t in reviewee.tasks if t.status == "On-Time"]
     late = [t for t in reviewee.tasks if t.status == "Late"]
 
-    task_bullets = "\n".join(
-        f"- **{t.title}** ({t.status}, weight: `{t.managerWeight if kind == 'manager' else t.selfWeight}`)"
-        + (f" — _{t.managerReview}_" if t.managerReview else "")
-        for t in reviewee.tasks
-    ) or "- No project tasks recorded in this cycle window."
+    task_bullets = (
+        "\n".join(
+            f"- **{t.title}** ({t.status}, weight: `{t.managerWeight if kind == 'manager' else t.selfWeight}`)"
+            + (f" — _{t.managerReview}_" if t.managerReview else "")
+            for t in reviewee.tasks
+        )
+        or "- No project tasks recorded in this cycle window."
+    )
 
     if kind == "self":
         return (
@@ -256,10 +269,13 @@ def _fallback_ai_markdown(
             f"- Strengths: Consistent ownership of assigned deliverables.\n"
             f"- Growth area: Continue proactive handoffs and early risk flagging."
         )
-    peer_notes = "\n".join(
-        f"- **{p.reviewerName}**: {'Submitted' if p.submitted else 'Pending'}"
-        for p in reviewee.peerReports
-    ) or "- No peer reviews assigned."
+    peer_notes = (
+        "\n".join(
+            f"- **{p.reviewerName}**: {'Submitted' if p.submitted else 'Pending'}"
+            for p in reviewee.peerReports
+        )
+        or "- No peer reviews assigned."
+    )
     return (
         f"# Final Performance Evaluation — {reviewee.name}\n"
         f"**Cycle:** {cycle_name}\n\n"
@@ -280,17 +296,46 @@ class PerformanceReviewService:
         backend: Optional[PerformanceReviewBackend] = None,
         ai_client=None,
     ):
+        self.database_services = DatabaseServices()
         self.backend = (
-            backend if backend is not None else PerformanceReviewRepository()
+            backend
+            if backend is not None
+            else self.database_services.performance_review
         )
         self.ai_client = ai_client
 
+    def require_manager(self, user_id: int, project_id: int) -> None:
+        role = self.database_services.projects.get_role(user_id, project_id)
+        if role.lower() != "manager":
+            raise PerformanceReviewError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"User {user_id} is not a manager of project {project_id}.",
+            )
+
     def list_cycles(self, project_id: int, caller_id: int) -> list[ReviewCycleResponse]:
+        # Step 1: Check if the caller associated with the project
+        try:
+            role = self.database_services.projects.get_role(caller_id, project_id)
+            if not role:
+                raise PerformanceReviewError(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"User {caller_id} is not associated with project {project_id}.",
+                )
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
+        # Step 2: Delegate to backend to list cycles
         return self.backend.list_cycles(project_id, caller_id)
 
     def create_cycle(
         self, project_id: int, caller_id: int, body: CreateCycleRequest
     ) -> ReviewCycleResponse:
+        # Step 1: Check if the caller is a manager of the project
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
         return self.backend.create_cycle(project_id, caller_id, body)
 
     def resolve_deadline(
@@ -300,6 +345,12 @@ class PerformanceReviewService:
         caller_id: int,
         body: ResolveDeadlineRequest,
     ) -> ReviewCycleResponse:
+        # Step 1: Check if the caller is a manager of the project
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
         return self.backend.resolve_deadline(project_id, cycle_id, caller_id, body)
 
     def skip_pending(
@@ -309,11 +360,29 @@ class PerformanceReviewService:
         caller_id: int,
         body: SkipPendingRequest,
     ) -> ReviewCycleResponse:
+        # Step 1: Check if the caller is a manager of the project
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
         return self.backend.skip_pending(project_id, cycle_id, caller_id, body)
 
     def get_tracking(
         self, project_id: int, cycle_id: str, caller_id: int
     ) -> CycleTrackingSnapshotResponse:
+        # Step 1: Check if the caller is associated with the project
+        try:
+            role = self.database_services.projects.get_role(caller_id, project_id)
+            if not role:
+                raise PerformanceReviewError(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"User {caller_id} is not associated with project {project_id}.",
+                )
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
+        # Step 2: Delegate to backend to get tracking snapshot
         return self.backend.get_tracking(project_id, cycle_id, caller_id)
 
     def send_reminders(
@@ -323,6 +392,12 @@ class PerformanceReviewService:
         caller_id: int,
         body: SendCycleReminderRequest,
     ) -> SendReminderResponse:
+        # Step 1: Check if the caller is a manager of the project
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
         return self.backend.send_reminders(project_id, cycle_id, caller_id, body)
 
     def update_task_weight(
@@ -333,6 +408,21 @@ class PerformanceReviewService:
         caller_id: int,
         body: UpdateTaskWeightRequest,
     ) -> UpdateWeightResponse:
+        # Step 1: Check if the caller is associated with the project
+        try:
+            role = self.database_services.projects.get_role(caller_id, project_id)
+            if not role:
+                raise PerformanceReviewError(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"User {caller_id} is not associated with project {project_id}.",
+                )
+            if role.lowercase() != "manager" and body.role == "manager":
+                raise PerformanceReviewError(
+                    403, "Only managers can update calibrated manager weights."
+                )
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
         return self.backend.update_task_weight(
             project_id, cycle_id, user_id, caller_id, body
         )
@@ -345,6 +435,18 @@ class PerformanceReviewService:
         caller_id: int,
         body: UpsertReviewReportRequest,
     ) -> UpsertReviewResponse:
+        # Step 1: Check if the caller is associated with the project
+        try:
+            role = self.database_services.projects.get_role(caller_id, project_id)
+            if not role:
+                raise PerformanceReviewError(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"User {caller_id} is not associated with project {project_id}.",
+                )
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
+        # Step 2: Delegate to backend to upsert review
         return self.backend.upsert_review(project_id, cycle_id, kind, caller_id, body)
 
     def publish_final_review(
@@ -355,6 +457,12 @@ class PerformanceReviewService:
         caller_id: int,
         body: PublishFinalReviewRequest,
     ) -> PublishReviewResponse:
+        # Step 1: Check if the caller is a manager of the project
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
         return self.backend.publish_final_review(
             project_id, cycle_id, user_id, caller_id, body
         )
@@ -381,10 +489,13 @@ class PerformanceReviewService:
                     from google import genai
 
                     client = genai.Client(api_key=api_key)
-                evidence = "\n".join(
-                    f"- {t.title} | {t.status} | weight={t.managerWeight} | note={t.managerReview}"
-                    for t in reviewee.tasks
-                ) or "No tasks recorded."
+                evidence = (
+                    "\n".join(
+                        f"- {t.title} | {t.status} | weight={t.managerWeight} | note={t.managerReview}"
+                        for t in reviewee.tasks
+                    )
+                    or "No tasks recorded."
+                )
                 if body.mode == "polish":
                     prompt = (
                         f"Polish and structure this {body.kind} performance review draft in concise Markdown. "
@@ -421,20 +532,22 @@ class PerformanceReviewService:
         caller_id: int,
         fmt: str,
     ) -> tuple[bytes, str, str]:
-        with self.backend.connection() as conn:
-            cursor = conn.cursor()
-            role = self.backend._require_project_role(cursor, project_id, caller_id)
-        if role != "manager" and str(caller_id) != str(user_id):
-            raise PerformanceReviewError(
-                403, "Members can only export their own performance report."
-            )
+        # Step 1: Check if the caller is a manager of the project
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
         snapshot = self.backend.get_tracking(project_id, cycle_id, caller_id)
         reviewee = next((r for r in snapshot.reviewees if r.id == str(user_id)), None)
         if reviewee is None:
             raise PerformanceReviewError(404, "Reviewee not found in cycle.")
 
-        rating_str = f"{reviewee.finalRating}/5" if reviewee.finalRating else "Draft (Unpublished)"
+        rating_str = (
+            f"{reviewee.finalRating}/5"
+            if reviewee.finalRating
+            else "Draft (Unpublished)"
+        )
         lines = [
             f"# Performance Review Report — {reviewee.name}",
             f"Cycle: {snapshot.cycle.name} ({snapshot.cycle.timeSpan})",
@@ -452,11 +565,21 @@ class PerformanceReviewService:
         if not reviewee.tasks:
             lines.append("- No tasks recorded in this cycle.")
 
-        lines.extend(["", "## Manager Evaluation", reviewee.managerReportMarkdown or "_Not yet written._"])
-        lines.extend(["", "## Self Review", reviewee.selfReportMarkdown or "_Not submitted._"])
+        lines.extend(
+            [
+                "",
+                "## Manager Evaluation",
+                reviewee.managerReportMarkdown or "_Not yet written._",
+            ]
+        )
+        lines.extend(
+            ["", "## Self Review", reviewee.selfReportMarkdown or "_Not submitted._"]
+        )
         lines.extend(["", "## Peer Reviews"])
         for peer in reviewee.peerReports:
-            lines.append(f"### {peer.reviewerName} ({'Submitted' if peer.submitted else 'Pending'})")
+            lines.append(
+                f"### {peer.reviewerName} ({'Submitted' if peer.submitted else 'Pending'})"
+            )
             lines.append(peer.markdown or "_No content._")
 
         safe_name = f"performance-review-{cycle_id}-{user_id}"

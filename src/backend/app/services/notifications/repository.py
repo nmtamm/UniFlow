@@ -4,7 +4,6 @@ import logging
 
 from ...database.database_connection import get_db_connection
 from ...schemas.notification import Notification
-from ..projects.repository import ProjectRepository
 
 logger = logging.getLogger(__name__)
 
@@ -31,8 +30,7 @@ class NotificationRepository:
 
         fields = list(updates)
         set_clause = ", ".join(
-            f"{self._NOTIFICATION_USER_UPDATE_COLUMNS[field]} = ?"
-            for field in fields
+            f"{self._NOTIFICATION_USER_UPDATE_COLUMNS[field]} = ?" for field in fields
         )
         cursor.execute(
             f"""
@@ -48,8 +46,9 @@ class NotificationRepository:
         )
         return cursor.rowcount != 0
 
-    def get_notifications(self, user_id: int):
+    def get_notifications(self, user_id: int, projects: list[dict]):
         conn = self.connection_factory()
+        projects_by_id = {project["id"]: project for project in projects}
 
         if conn:
             try:
@@ -95,7 +94,11 @@ class NotificationRepository:
                         else None
                     )
                     kind = "feedback" if row[5] == "feedback" else "task"
-                    manager_id = ProjectRepository().get_manager_id(user_id, row[3])
+                    manager_id = (
+                        projects_by_id[row[3]]["manager_id"]
+                        if row[3] in projects_by_id
+                        else None
+                    )
 
                     notification = Notification(
                         id=row[0],
@@ -116,7 +119,9 @@ class NotificationRepository:
                     notifications.append(notification)
                 return notifications
             except Exception as e:
-                logger.error(f"Error retrieving notifications for user_id {user_id}: {e}")
+                logger.error(
+                    f"Error retrieving notifications for user_id {user_id}: {e}"
+                )
                 raise
             finally:
                 conn.close()

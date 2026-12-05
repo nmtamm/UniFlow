@@ -67,4 +67,4 @@ class BackblazeStorageBackend:
             Key=object_key,
             ExtraArgs=extra_args,
         )
-        return self.get_backblaze_url(object_key)
+        return object_key

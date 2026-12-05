@@ -263,6 +263,7 @@ export async function answerFeedback(input: {
         attachments: task.resources ?? [],
         status: nextStatus,
         review: task.review,
+        is_rework: false,
       },
       feedback: {
         id: feedback.id,

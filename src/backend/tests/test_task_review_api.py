@@ -6,7 +6,7 @@ from fastapi.testclient import TestClient
 
 from app.routers.task_router import router as task_router
 from app.schemas.task import TaskResponse, TaskStatusUpdateRequest
-from app.services.tasks.repository import ManualTaskRepository
+from app.services.tasks.repository import TaskRepository
 from app.services.tasks.service import ManualTaskService
 from app.utils.auth_token import get_current_user_id
 
@@ -32,13 +32,9 @@ def task_payload(*, personal=False, status="in-review", owner=2):
 
 class TaskReviewServiceTests(unittest.TestCase):
     def setUp(self):
-        self.service = ManualTaskService(backend=ManualTaskRepository())
+        self.service = ManualTaskService(backend=TaskRepository())
 
-    @patch(
-        "app.services.tasks.repository.ManualTaskRepository.update_task_status_to_todo",
-        return_value=True,
-    )
-    @patch("app.services.tasks.repository.ManualTaskRepository.get_task_by_id")
+    @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_accept_task_promotes_pending_task(self, get_task, update_status):
         get_task.return_value = task_payload(status="pending-accept")
 
@@ -48,14 +44,14 @@ class TaskReviewServiceTests(unittest.TestCase):
         update_status.assert_called_once_with(10)
 
     @patch(
-        "app.services.tasks.repository.ManualTaskRepository.update_task_status_atomic",
+        "app.services.tasks.repository.TaskRepository.update_task_status_atomic",
         return_value=True,
     )
     @patch(
         "app.services.projects.repository.ProjectRepository.get_role",
         return_value="Manager",
     )
-    @patch("app.services.tasks.repository.ManualTaskRepository.get_task_by_id")
+    @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_manager_accept_saves_trimmed_review(self, get_task, get_role, atomic):
         get_task.return_value = task_payload()
         request = TaskStatusUpdateRequest(
@@ -70,13 +66,13 @@ class TaskReviewServiceTests(unittest.TestCase):
         atomic.assert_called_once_with(10, "in-review", "done", "Looks complete.")
 
     @patch(
-        "app.services.tasks.repository.ManualTaskRepository.update_task_status_atomic"
+        "app.services.tasks.repository.TaskRepository.update_task_status_atomic"
     )
     @patch(
         "app.services.projects.repository.ProjectRepository.get_role",
         return_value="Member",
     )
-    @patch("app.services.tasks.repository.ManualTaskRepository.get_task_by_id")
+    @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_non_manager_cannot_accept_project_task(self, get_task, get_role, atomic):
         get_task.return_value = task_payload()
         request = TaskStatusUpdateRequest(
@@ -90,13 +86,13 @@ class TaskReviewServiceTests(unittest.TestCase):
         atomic.assert_not_called()
 
     @patch(
-        "app.services.tasks.repository.ManualTaskRepository.update_task_status_atomic"
+        "app.services.tasks.repository.TaskRepository.update_task_status_atomic"
     )
     @patch(
         "app.services.projects.repository.ProjectRepository.get_role",
         return_value="Manager",
     )
-    @patch("app.services.tasks.repository.ManualTaskRepository.get_task_by_id")
+    @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_manager_accept_requires_nonempty_review(self, get_task, get_role, atomic):
         get_task.return_value = task_payload()
         request = TaskStatusUpdateRequest(
@@ -110,10 +106,10 @@ class TaskReviewServiceTests(unittest.TestCase):
         atomic.assert_not_called()
 
     @patch(
-        "app.services.tasks.repository.ManualTaskRepository.update_task_status_atomic",
+        "app.services.tasks.repository.TaskRepository.update_task_status_atomic",
         return_value=True,
     )
-    @patch("app.services.tasks.repository.ManualTaskRepository.get_task_by_id")
+    @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_personal_owner_can_complete_without_review(self, get_task, atomic):
         get_task.return_value = task_payload(personal=True)
         request = TaskStatusUpdateRequest(
@@ -126,9 +122,9 @@ class TaskReviewServiceTests(unittest.TestCase):
         atomic.assert_called_once_with(10, "in-review", "done", None)
 
     @patch(
-        "app.services.tasks.repository.ManualTaskRepository.update_task_status_atomic"
+        "app.services.tasks.repository.TaskRepository.update_task_status_atomic"
     )
-    @patch("app.services.tasks.repository.ManualTaskRepository.get_task_by_id")
+    @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_other_user_cannot_complete_personal_task(self, get_task, atomic):
         get_task.return_value = task_payload(personal=True)
         request = TaskStatusUpdateRequest(
@@ -190,7 +186,7 @@ class TaskReviewRouterTests(unittest.TestCase):
         app.dependency_overrides[get_current_user_id] = lambda: 1
 
         with patch(
-            "app.services.tasks.repository.ManualTaskRepository.get_project_tasks"
+            "app.services.tasks.repository.TaskRepository.get_project_tasks"
         ) as get_project_tasks:
             with TestClient(app) as client:
                 for path in (

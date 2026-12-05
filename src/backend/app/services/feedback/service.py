@@ -3,7 +3,7 @@
 from typing import Any, Optional, Protocol
 
 from ...schemas.assignment_feedback import AssignmentFeedbackResponse
-from .repository import FeedbackRepository
+from ..database_services import DatabaseServices
 
 
 class FeedbackBackend(Protocol):
@@ -28,7 +28,10 @@ class FeedbackService:
     """Coordinates assignment-feedback use cases through a persistence backend."""
 
     def __init__(self, backend: Optional[FeedbackBackend] = None):
-        self.backend = backend if backend is not None else FeedbackRepository()
+        self.database_services = DatabaseServices()
+        self.backend = (
+            backend if backend is not None else self.database_services.feedback
+        )
 
     def get_assignment_feedback(self):
         return self.backend.get_assignment_feedback()

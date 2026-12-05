@@ -147,51 +147,62 @@ function confirmCreatedTask(
  * Unified API to create any task (Official or Personal).
  * Both use the same backend endpoint POST /projects/{projectId}/tasks with required project_id.
  */
-export async function createTask(input: CreateTaskInput): Promise<Task> {
+export async function createTask(
+  input: CreateTaskInput,
+  userId: number
+): Promise<Task> {
   const config = sessionConfig();
-  const hasFiles = Boolean(input.files && input.files.length > 0);
 
-  let body: unknown;
-  let headers = config.headers || {};
+  const formData = new FormData();
 
-  if (hasFiles) {
-    const formData = new FormData();
-    formData.append('title', input.title);
-    if (input.description) formData.append('description', input.description);
-    formData.append('due_date', input.dueDate);
-    formData.append('user_id', String(input.assigneeId));
-    formData.append('personal', String(Boolean(input.personal)));
-    if (input.parentId) formData.append('parent_task_id', String(input.parentId));
-    if (input.isRework) formData.append('is_rework', 'true');
-    if (input.sprintId) formData.append('sprint_id', String(input.sprintId));
-    if (input.purposeId) formData.append('purpose_id', String(input.purposeId));
+  const task = {
+    id: null,
+    title: input.title,
+    description:
+      input.description?.trim() || (input.isRework ? '' : input.title),
+    assigned_time: null,
+    due_date: input.dueDate,
+    personal: Boolean(input.personal),
+    user_id: input.assigneeId,
+    project_id: input.projectId,
+    sprint_id: input.sprintId || null,
+    purpose_id: input.purposeId || null,
+    attachments: input.resources ?? [],
+    status: null,
+    parent_task_id: input.parentId || null,
+    task_id: null,
+    review: null,
+    is_rework: Boolean(input.isRework),
+  };
 
-    (input.resources ?? []).forEach((link) => formData.append('resources', link));
-    (input.files ?? []).forEach((file) => formData.append('files', file));
+  // Append task data as JSON
+  formData.append('task', JSON.stringify(task));
 
-    body = formData;
-    headers = { ...headers, 'Content-Type': 'multipart/form-data' };
-  } else {
-    body = {
-      title: input.title,
-      description: input.description?.trim() || (input.isRework ? '' : input.title),
-      due_date: input.dueDate,
-      user_id: input.assigneeId,
-      personal: Boolean(input.personal),
-      parent_task_id: input.parentId || null,
-      sprint_id: input.sprintId || null,
-      purpose_id: input.purposeId || null,
-      resources: input.resources ?? [],
-      ...(input.isRework ? { is_rework: true } : {}),
-    };
-  }
+  // Append binary files
+  (input.files ?? []).forEach((file) => {
+    formData.append('files', file);
+  });
 
   const response = await axios.post<TaskResponse>(
-    `${API_URL}/projects/${input.projectId}/tasks`,
-    body,
-    { ...config, headers },
+    `${API_URL}/${userId}/projects/${input.projectId}/tasks`,
+    formData,
+    {
+      ...config,
+      headers: {
+        ...config.headers,
+        // Let Axios/browser generate the multipart boundary.
+        'Content-Type': undefined,
+      },
+    }
   );
-  confirmCreatedTask(response, input.projectId, Boolean(input.personal), input.assigneeId);
+
+  confirmCreatedTask(
+    response,
+    input.projectId,
+    Boolean(input.personal),
+    input.assigneeId
+  );
+
   return toTask(response.data);
 }
 
@@ -299,12 +310,13 @@ export async function updateTaskMetadata(
   taskId: number,
   patch: UpdateTaskMetadataInput,
   userId: number,
+  projectId: number,
 ): Promise<Task> {
   requireTaskEdit();
   const { data } = await axios.patch<TaskResponse>(
-    `${API_URL}/tasks/${taskId}`,
+    `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}`,
     patch,
-    { ...sessionConfig(), params: { user_id: userId } },
+    { ...sessionConfig() },
   );
   return toTask(data);
 }
@@ -317,11 +329,11 @@ export async function updateTaskMetadata(
 export async function listTaskResources(
   taskId: number,
   userId: number,
+  projectId: number,
 ): Promise<TaskResource[]> {
   requireTaskEdit();
-  const { data } = await axios.get<TaskResource[]>(`${API_URL}/tasks/${taskId}/resources`, {
-    ...sessionConfig(),
-    params: { user_id: userId },
+  const { data } = await axios.get<TaskResource[]>(`${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources`, {
+    ...sessionConfig()
   });
   return data ?? [];
 }
@@ -334,12 +346,13 @@ export async function addTaskResource(
   taskId: number,
   link: string,
   userId: number,
+  projectId: number,
 ): Promise<TaskResource> {
   requireTaskEdit();
   const { data } = await axios.post<TaskResource>(
-    `${API_URL}/tasks/${taskId}/resources`,
+    `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources`,
     { link },
-    { ...sessionConfig(), params: { user_id: userId } },
+    { ...sessionConfig() },
   );
   return data;
 }
@@ -352,11 +365,11 @@ export async function removeTaskResource(
   taskId: number,
   resourceId: number,
   userId: number,
+  projectId: number,
 ): Promise<void> {
   requireTaskEdit();
-  await axios.delete(`${API_URL}/tasks/${taskId}/resources/${resourceId}`, {
-    ...sessionConfig(),
-    params: { user_id: userId },
+  await axios.delete(`${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources/${resourceId}`, {
+    ...sessionConfig()
   });
 }
 

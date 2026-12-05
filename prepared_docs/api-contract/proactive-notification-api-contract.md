@@ -21,8 +21,6 @@ issued; cadence is per project and uses `reminder_interval_minutes`.
 | --- | --- | --- |
 | GET | `/api/{user_id}/reminders` | Sweep due projects and return unread reminders for this user. |
 | POST | `/api/{user_id}/reminders/read` | Mark this user's reminders as read, optionally for one project. |
-| GET | `/api/{user_id}/projects/{project_id}/reminder-settings` | Read project cadence. Managers only. |
-| PATCH | `/api/{user_id}/projects/{project_id}/reminder-settings` | Update project cadence. Managers only. |
 
 `user_id` and `project_id` are positive integer IDs. The reminder list accepts an
 optional positive integer `project_id` query parameter and `scope=self|team` (default
@@ -83,11 +81,11 @@ board. Merely fetching or displaying the reminder modal does not mark reminders 
   "task_id": 104,
   "audience": "member",
   "content": "\"Review prototype\" is assigned to you and waiting for your acceptance.",
-  "reason": "Activity check-in",
+  // "reason": "Activity check-in",
   "date": "2026-11-28T09:00:00Z",
-  "attempt": 1,
-  "next_reminder_at": "2026-11-29T09:00:00Z",
-  "delivered_to": ["app"],
+  // "attempt": 1,
+  // "next_reminder_at": "2026-11-29T09:00:00Z",
+  // "delivered_to": ["app"],
   "task": {
     "id": 104,
     "title": "Review prototype",
@@ -105,47 +103,11 @@ board. Merely fetching or displaying the reminder modal does not mark reminders 
 | `audience` | `member` or `manager`, determined by `scope`. |
 | `content`, `reason` | Server-composed reminder message and reason. |
 | `date` | The project's latest reminder time, falling back to task/project baseline data when unavailable. |
-| `attempt` | Currently defaults to `1`; reminder-send history is not persisted by this API. |
-| `next_reminder_at` | Project's `latest_reminder_time` plus its interval; baseline data is used if no latest time is available. |
-| `delivered_to` | Currently defaults to `["app"]`; external delivery is not performed by this API. |
 | `task` | Task fields needed by the web UI. `due_date` does not affect reminder eligibility. |
 
 The current member message for `pending-accept` says that the task is assigned and
 waiting for acceptance. `to-do` and `on-going` have their own activity messages;
 manager reminders say that the task is waiting for review.
-
-## Reminder settings
-
-### GET / PATCH `/api/{user_id}/projects/{project_id}/reminder-settings`
-
-GET returns the project settings, including the optional `baseline_time` used to
-calculate reminder dates:
-
-```json
-{
-  "interval_minutes": 1440,
-  "latest_reminder_time": "2026-11-28T09:00:00Z",
-  "baseline_time": "2026-11-27T08:00:00Z"
-}
-```
-
-PATCH accepts and returns the settings:
-
-```http
-PATCH /api/7/projects/12/reminder-settings
-Content-Type: application/json
-
-{"interval_minutes": 90}
-```
-
-| Field | Meaning |
-| --- | --- |
-| `interval_minutes` | Whole minutes between project sweeps. Minimum `30`, maximum `43200` (30 days), default `1440` (one day). |
-| `latest_reminder_time` | UTC time of the last due-project sweep; read-only. |
-| `baseline_time` | Optional oldest task assignment time used as a fallback baseline; read-only. |
-
-Only a manager of the project may read or update settings. A non-manager gets `403`;
-out-of-range intervals get `422`.
 
 ## Errors
 

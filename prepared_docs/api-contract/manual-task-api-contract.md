@@ -10,20 +10,28 @@ management, following the
 Both task types use the same routes. Personal tasks remain private to their owner;
 project task listing filters personal tasks to that owner.
 
+
 ## Endpoints
 
 All paths below include the `/api` prefix.
 
-| Method | Path | Success |
-| --- | --- | --- |
-| POST | `/projects/{project_id}/tasks` | `201` with the created official, personal, or rework task. |
-| PATCH | `/tasks/{task_id}?user_id={user_id}` | `200` with updated core metadata. |
-| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}` | `204` for an owner-owned personal task or a Manager's pending official task. |
-| GET | `/tasks/{task_id}/resources?user_id={user_id}` | `200` with `[{id, task_id, link}]`, or `[]`. |
-| POST | `/tasks/{task_id}/resources?user_id={user_id}` | `201` with the added resource association. |
-| DELETE | `/tasks/{task_id}/resources/{resource_id}?user_id={user_id}` | `204`, empty body. |
-| POST | `/projects/{project_id}/purposes` | `201` with the created project purpose (Manager only). |
-| POST | `/projects/{project_id}/sprints` | `201` with the created project sprint (Manager only). |
+| Method | Path                                                                       | Success                                              |
+| ------ | -------------------------------------------------------------------------- | ---------------------------------------------------- |
+| POST   | `/projects/{project_id}/tasks`                                             | 201 with the created task.                           |
+| PATCH  | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 200 with the updated task.                           |
+| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 204, empty body.                                     |
+| GET    | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 200 with a list of resource associations.            |
+| POST   | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 201 with the created resource association.           |
+| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}` | 204, empty body.                                     |
+| POST   | `/projects/{project_id}/purposes`                                          | 201 with the created project purpose (Manager only). |
+| POST   | `/projects/{project_id}/sprints`                                           | 201 with the created project sprint (Manager only).  |
+
+Task-related endpoints use numeric path IDs representing positive SQL Server `INT` values (1–2147483647).
+
+The authenticated user comes from the Bearer token. For endpoints containing `{user_id}`, the supplied ID must match the authenticated identity. A mismatch returns `403 Forbidden`.
+
+Project and task authorization is enforced by the service layer.
+
 
 The authenticated user comes from the Bearer token. Any `user_id` path or query parameter
 must match that identity; a mismatch is rejected. Personal tasks can be created only for
@@ -35,71 +43,72 @@ Task Board uses numeric IDs obtained from project and task APIs.
 
 ## Create and assign
 
-`POST /api/projects/{project_id}/tasks`
+`POST /api/{user_id}/projects/{project_id}/tasks`
 
-The frontend sends **`application/json`** without binary files and
-**`multipart/form-data`** when files are attached. Both formats support official
-and personal tasks.
+The endpoint accepts `multipart/form-data`. Task metadata is provided as a JSON-serialized string in the `task` field. Binary attachments are provided through the optional `files` field.
 
-### 1. JSON Request (No binary files attached)
-`Content-Type: application/json`
+### Request format
+
+`Content-Type: multipart/form-data`
+
+**1. `task` (text, required)**
+
+A JSON-serialized task object validated against `TaskResponse`.
+
+Example task JSON:
 
 ```json
 {
   "title": "Compile SAD",
-  "description": "Compile SAD\n\nDetermine architecture patterns and draw C1/C2 diagrams.",
+  "description": "Determine architecture patterns and draw C1/C2 diagrams.",
   "due_date": "2026-11-25T23:59:00+07:00",
   "user_id": 2,
+  "status": "pending-accept",
   "personal": false,
   "parent_task_id": null,
   "sprint_id": 8,
   "purpose_id": 5,
-  "resources": ["https://files.example.com/spec.pdf"]
+  "resources": [
+    {
+      "link": "https://files.example.com/spec.pdf"
+    }
+  ]
 }
 ```
 
-JSON requires `due_date` and `user_id`. Personal tasks require `title` and allow
-an omitted `description`; official tasks require a non-empty `description`.
-`title` is optional for official tasks and, if omitted, is derived from the first
-description line. Omitted relationship IDs and explicit `null` both mean no
-relationship. `resources` and `is_rework` default to an empty array and `false`.
-Each resource URL must be HTTP(S) and contain no whitespace. A rework task also
-requires `parent_task_id`, must be a project task, and requires a non-empty
-description.
+The example illustrates the task metadata structure; the accepted fields and validation rules must follow the actual `TaskResponse` schema.
 
-### 2. Multipart Form-Data Request (With binary files attached)
-`Content-Type: multipart/form-data`
+**2. `files` (file, optional, repeated)**
 
-* **`title`** (text): Task title, required for personal tasks; official tasks may derive it from `description`.
-* **`description`** (text, optional for personal tasks; required for official tasks): Task description without a title prefix.
-* **`due_date`** (text, required): Datetime with explicit UTC offset (`due_date >= assigned_time`).
-* **`user_id`** (integer, required): Assignee ID. For personal tasks (`personal=true`), must be the authenticated user.
-* **`personal`** (boolean, optional, default `false`): Differentiates between official project tasks (`false`) and personal tasks (`true`).
-* **`is_rework`** (boolean, optional, default `false`): Creates a rework child when `true`; requires `parent_task_id`.
-* **`parent_task_id`** (integer, optional): Parent task ID in the same project.
-* **`sprint_id`** (integer, optional): Sprint ID in the same project.
-* **`purpose_id`** (integer, optional): Purpose ID in the same project.
-* **`resources`** (repeated text fields): List of external web URLs (`https://...`).
-* **`files`** (repeated file fields): Binary files uploaded to Backblaze during task creation.
+Binary files attached to the task. Multiple files can be submitted using repeated `files` form fields.
 
-For multipart requests, when an official task omits `description`, the router
-uses `title` as its description. This fallback is specific to multipart input;
-JSON official-task requests must include a nonblank description.
+### Example multipart request
 
-The caller must be a project Manager to create an official or rework task, and the assignee must belong to the project. A member or manager can create a personal task for themselves. The service compares the personal task's `user_id` with the verified caller and rejects a mismatch with `403`. Validate all relationship IDs against the project before writing.
+| Field   | Type | Value                       |
+| ------- | ---- | --------------------------- |
+| `task`  | Text | JSON-serialized task object |
+| `files` | File | `architecture.pdf`          |
+| `files` | File | `diagram.png`               |
+
+The router performs the following operations:
+
+1. Parses the `task` string using `TaskResponse.model_validate_json()`.
+2. Returns `422 Unprocessable Entity` if the JSON does not satisfy the schema.
+3. Calls `service.create()` with the project ID, validated task object, uploaded files, and `user_id` as `actor_user_id`.
+4. Returns the created task using `TaskResponse` with HTTP `201 Created`.
 
 ### Persistence and response
-1. **Task Insertion**: Inserts into `[Task]` table with `title`, `description`, `assigned_time = GETDATE()`, `due_date`, `user_id`, `project_id`, `personal`, `parent_task_id`, `sprint_id`, `purpose_id`.
-   * For personal tasks and rework tasks, initial status is `'to-do'`.
-   * For official project tasks (`personal = false`), initial status is `'pending-accept'` (which fires the database notification trigger to notify the assignee).
-2. **Web Links**: Iterates through `resources` and inserts into `[Resource] ([url], [task_id])`.
-3. **Binary Files**: Iterates through `files`, streams each file to the configured Backblaze B2 bucket, generates the object download URL, and inserts the URL into `[Resource] ([url], [task_id])`.
-4. Database writes use a transaction. Backblaze uploads are not part of that
-   transaction and cannot be rolled back, so a later database rollback may
-   leave an unreferenced object in storage.
 
-Example response (`201`); task creation returns resource objects under `resources`.
-It does not return the Task Board's `attachments` URL array:
+The service is responsible for:
+- Creating the task in the database.
+- Handling personal and official task assignment rules.
+- Processing the task's resource associations.
+- Uploading binary files to the configured file-storage service.
+- Maintaining database transaction consistency.
+
+The endpoint returns a `TaskResponse` object rather than the previous `ManualTaskResponse` contract.
+
+Example response (`201`):
 
 ```json
 {
@@ -114,96 +123,136 @@ It does not return the Task Board's `attachments` URL array:
   "personal": false,
   "parent_task_id": null,
   "sprint_id": 8,
-  "purpose_id": 5,
-  "resources": [
-    {"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"},
-    {"id": 21, "task_id": 10, "link": "https://f000.backblazeb2.com/file/uniflow-bucket/tasks/10/arch_spec.pdf"}
-  ]
+  "purpose_id": 5
 }
 ```
 
+The exact response fields depend on the current `TaskResponse` schema.
+
+
 ## Core metadata edits
 
-`PATCH /api/tasks/10?user_id=2`
+`PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}`
+
+The endpoint updates task metadata using a `ManualTaskUpdate` JSON request body.
+
+Example request:
 
 ```json
-{"description": "Updated assignment", "purpose_id": null}
+{
+  "description": "Updated assignment",
+  "purpose_id": null
+}
 ```
 
-Only task metadata may be patched; resources use their dedicated endpoints. At
-least one field is required. Omitted fields remain unchanged. Explicit null may
-clear `description` on a personal task, or clear `parent_task_id`, `sprint_id`,
-or `purpose_id`; `title`, `due_date`, and `user_id` cannot be cleared. The
-authenticated owner may edit a personal task. Project-task metadata remains
-Manager-only and is locked once the task reaches `in-review` or `done`. Status
-changes use the task status workflow.
+### Request rules
 
-The `user_id` query parameter is required and must match the verified caller.
-The backend applies `request.model_dump(exclude_unset=True)` to preserve this
-distinction. For official tasks, require the target project's Manager role. A
-non-manager official-task edit must return `403`, with the Scenario 7 message:
+- `user_id` is a required path parameter and must match the authenticated user.
+- `project_id` is a required path parameter identifying the project containing the task.
+- `task_id` is a required path parameter identifying the task.
+- The request body must satisfy the `ManualTaskUpdate` schema.
+- At least one field should be supplied for an update.
+- Omitted fields remain unchanged.
+- Explicit `null` can clear fields when permitted by the schema and service.
+- Resource modifications must use their dedicated endpoints.
+- Task status changes must use the existing task status workflow.
+
+### Authorization
+
+The router verifies that `user_id` matches the authenticated identity. A mismatch returns:
 
 ```json
-{"detail": "Only managers can modify core task details"}
+{
+  "detail": "user_id must match the authenticated user."
+}
 ```
 
-A project task that has reached `in-review` or `done` can no longer have its core
-metadata edited. Resource additions/removals are also locked for tasks in those
-statuses. For core metadata the checks run in this order: schema validation
-(`422`), task exists (`404`), caller role (`403`), then task status (`409`). A
-member editing a project task therefore gets `403` before the status check:
+The service handles task ownership, project membership, Manager permissions, and task editability.
 
-```json
-{"detail": "A task in review or done can no longer be edited."}
-```
+Personal tasks can be edited by their owner. Official project-task metadata modifications remain subject to Manager authorization.
 
-`rework-requested` stays editable, since it precedes a fresh review. To change a
-finished official task, request rework first. The personal-task owner may edit
-their own task metadata through this same endpoint, including after completion.
-Reading resources stays open at every status.
+### Response
 
-A successful PATCH returns the task response above, preserving its current state.
-The response supports `pending-accept`, `to-do`, `on-going`, `in-review`,
-`rework-requested`, and `done`. Status is not editable through this metadata route.
+A successful PATCH returns HTTP `200 OK` with the updated `TaskResponse`.
+
+The response preserves the current task status. This endpoint is for metadata updates, not status transitions.
+
 
 ## Resource links
 
-`POST /api/tasks/10/resources?user_id=2`
+Resource associations are managed through dedicated endpoints. All resource endpoints require the authenticated user's ID and the associated project ID in their paths.
+
+### List task resources
+
+`GET /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources`
+
+Returns HTTP `200 OK` with a list of resource associations.
+
+Example response:
 
 ```json
-{"link": "https://files.example.com/spec.pdf"}
+[
+  {
+    "id": 20,
+    "task_id": 10,
+    "link": "https://files.example.com/spec.pdf"
+  }
+]
 ```
 
-Response (`201`):
+Returns `[]` when the task has no resources.
+
+### Add a resource link
+
+`POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources`
+
+Request body:
 
 ```json
-{"id": 20, "task_id": 10, "link": "https://files.example.com/spec.pdf"}
+{
+  "link": "https://files.example.com/spec.pdf"
+}
 ```
 
-`DELETE /api/tasks/10/resources/20?user_id=2` returns `204` with no content. The backend
-must check that resource 20 belongs to task 10 before deleting the association.
-The endpoint removes the resource link, not the underlying hosted file.
+The request body must satisfy the `ResourceCreate` schema.
 
-`GET /api/tasks/10/resources?user_id=2` returns `200` with `[{"id": 20, "task_id": 10, "link": "..."}]`,
-or `[]` when the task has none. A client needs it because the board's task endpoints return
-only `attachments` as bare URL strings, and removing a link requires its `id`. Reading follows
-reading the task: any member of the task's project, and the assignee, may list them; anyone
-else gets `403`.
+Returns HTTP `201 Created`:
 
-A personal task is private to its owner, so these routes refuse everyone else, a project
-manager included: reads and writes return `403`. Project membership grants nothing
-over someone's personal task. The authenticated identity must match the supplied
-`user_id`.
+```json
+{
+  "id": 20,
+  "task_id": 10,
+  "link": "https://files.example.com/spec.pdf"
+}
+```
 
-For resource changes the service authorizes the assigned member or the project
-manager. Resource reads are allowed to project members and the assignee; a
-personal task's resources are private to its owner. Links are never fetched by
-the REST layer. Binary upload is supported only during task creation; there are
-no dedicated attachment upload, download, or delete routes.
+This endpoint creates a resource association. Binary file uploads are handled during task creation.
 
-Note the stored column is `[Resource].[url]` while this contract's field is `link`; the
-repository maps between them. A stored URL may be a Backblaze presigned link that expires
-after seven days, and no route re-signs one, so an old attachment can stop resolving.
+### Remove a resource association
+
+`DELETE /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}`
+
+Returns HTTP `204 No Content` with an empty response body.
+
+The backend must verify that the resource association belongs to the specified task before deleting it.
+
+Removing an association does not necessarily delete the underlying hosted file.
+
+### Authorization and validation
+
+For all resource endpoints:
+
+- `user_id` must match the authenticated user.
+- The task must belong to the specified project.
+- Resource ownership and project permissions are checked by the service.
+- Personal task resources are private to their owner.
+- Resource reads are permitted according to the task's access permissions.
+- Resource modifications are subject to the assigned-member or Manager authorization rules implemented by the service.
+- Resource changes must respect task editability restrictions.
+
+The database stores resource URLs in `[Resource].[url]`, while the API exposes them as `link`.
+
+A stored URL may be a Backblaze presigned URL that expires after seven days. The API does not automatically regenerate expired URLs.
 
 ## Purposes and sprints (Manager setup)
 
@@ -258,38 +307,54 @@ Project Managers may create a new purpose or sprint inline from the task creatio
 }
 ```
 
+
 ## Delete a task
 
 ### `DELETE /api/{user_id}/projects/{project_id}/tasks/{task_id}`
 
-This is the single delete route for official and personal tasks:
+This endpoint handles deletion of both personal and official tasks.
 
-- **Personal task**: The authenticated owner may delete their personal task in any status.
-- **Official task**: A project Manager may delete an official task created by mistake while it is still waiting for assignee acceptance (`pending-accept`).
-- **Authorization**: Requires an authenticated user matching `{user_id}`. Project membership alone grants no access to another member's personal task.
-- **Preconditions**:
-  - Task `{task_id}` must exist in `project_id` (`404` otherwise).
-  - Official task must be in `pending-accept`; return `409` if it has already been accepted or has children.
-  - Personal task must belong to the authenticated user; return `409` if it has child tasks.
-- **Persistence / FK deletion order**: Because `[Task]` foreign keys (`FK_Resource_Task`, `FK_Notification_Task`, `FK_Feedback_Task`, and `[Notification_User]`) do not define `ON DELETE CASCADE`, execute inside one database transaction:
-  1. Delete `[Notification_User]` rows joined to `[Notification]` where `task_id = {task_id}`.
-  2. Delete `[Notification]` rows where `task_id = {task_id}`.
-  3. Delete `[Feedback]` rows where `task_id = {task_id}`. (The schema names this table
-     `[Feedback]`; there is no `[Assignment_Feedback]` table.)
-  4. Delete `[Resource]` rows where `task_id = {task_id}`.
-  5. Delete `[Task]` where `id = {task_id}` AND `project_id = {project_id}` AND `personal = 0` AND `status = 'pending-accept'`.
-- For a personal task, apply the same dependent-row cleanup, then delete only where
-  `id = {task_id}`, `project_id = {project_id}`, `personal = 1`, and `user_id = {user_id}`.
-- **Response**: `204 No Content` with an empty body.
+### Authorization
 
-The former `/api/projects/{project_id}/personal-tasks` and
-`/api/personal-tasks/{task_id}` routes have been removed. Create personal tasks through
-`POST /api/projects/{project_id}/tasks` with `personal: true`; list them through the
-project-task endpoint, which returns only personal tasks owned by the requested user.
+- **Personal task:** The authenticated owner may delete their personal task, subject to service-level restrictions.
+- **Official task:** A project Manager may delete an eligible official task.
+- `user_id` must match the authenticated user.
+- Project membership alone does not grant permission to delete another member's personal task.
 
-When metadata changes `user_id`, the current persistence code verifies that the
-user exists but does not check project membership. Creation does check that the
-assignee belongs to the project.
+A mismatch returns HTTP `403 Forbidden`:
+
+```json
+{
+  "detail": "user_id must match the authenticated user."
+}
+```
+
+### Processing
+
+The router calls:
+
+```python
+service.delete_task(user_id, project_id, task_id)
+```
+
+The service is responsible for:
+1. Checking that the task exists and belongs to the specified project.
+2. Checking personal-task ownership or official-task Manager permissions.
+3. Validating deletion preconditions.
+4. Removing dependent records in the correct foreign-key order.
+5. Deleting the task within a database transaction.
+
+### Response
+
+Returns `204 No Content` with an empty response body.
+
+Errors are returned as JSON:
+
+```json
+{
+  "detail": "Error description"
+}
+```
 
 ## Integration gaps
 
@@ -305,24 +370,29 @@ assignee IDs, the initial task state, valid timestamps, resource/task associatio
 and update task identity. Invalid integration output returns `502`; validation
 does not undo an integration's writes, so the backend owns transaction correctness.
 
-## Errors and tests
 
-| Status | Meaning |
-| --- | --- |
-| 400 | Invalid assignment, deadline, or related project entity. |
-| 401 | Authentication required. |
-| 403 | Insufficient core-edit or resource permissions. |
-| 404 | Project, task, or matching resource association not found. |
-| 409 | Conflicting task update. |
-| 422 | Invalid request body or path IDs. |
-| 502 | Assignment integration returned an invalid result. |
-| 503 | Integration/database unavailable or not connected. |
-| 500 | Unexpected error; internal details are hidden. |
+## Errors
 
-Raise `ManualTaskError(status_code, detail)` for known integration failures, with
-a safe message. Errors use `{"detail": "..."}`, except FastAPI's `422` validation
-arrays. DELETE errors return error JSON rather than a misleading empty `204`.
+| Status | Meaning                                                  |
+| ------ | -------------------------------------------------------- |
+| 400    | Invalid assignment, deadline, or related project entity. |
+| 401    | Authentication required.                                 |
+| 403    | Authenticated user mismatch or insufficient permissions. |
+| 404    | Project, task, or resource not found.                    |
+| 409    | Conflicting task update or deletion.                     |
+| 422    | Invalid path parameters, request body, or task JSON.     |
+| 500    | Unexpected internal error.                               |
+| 502    | Invalid assignment integration result.                   |
+| 503    | Assignment integration unavailable or not connected.     |
 
-From `src/backend`, run `python -m unittest discover -s tests -v` after installing
-`requirements-dev.txt`. Tests use backend doubles; no live database,
-authentication provider, notification service, or file store is contacted.
+Known service failures are raised as `ManualTaskError(status_code, detail)` and converted into HTTP errors.
+
+Unexpected exceptions are logged internally and return:
+
+```json
+{
+  "detail": "Unable to process manual task assignment."
+}
+```
+
+DELETE endpoints return an empty body only on successful `204 No Content` responses. Errors return their corresponding JSON response.

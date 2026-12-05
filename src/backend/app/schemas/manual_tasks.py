@@ -3,10 +3,16 @@
 from typing import Annotated, Literal, Optional
 
 from pydantic import (
-    AnyHttpUrl, AwareDatetime, BaseModel, ConfigDict, Field, StrictStr,
-    TypeAdapter, field_validator, model_validator,
+    AnyHttpUrl,
+    AwareDatetime,
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictStr,
+    TypeAdapter,
+    field_validator,
+    model_validator,
 )
-
 
 DatabaseId = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 HTTP_LINK = TypeAdapter(AnyHttpUrl)
@@ -15,7 +21,9 @@ HTTP_LINK = TypeAdapter(AnyHttpUrl)
 def validate_link(value):
     if value != value.strip() or any(char.isspace() for char in value):
         raise ValueError("Resource link must not contain whitespace")
-    HTTP_LINK.validate_python(value)
+    # Resource does not need to be a HTTP/HTTPS link, but if it is, validate it as a URL
+    if value.startswith("http://") or value.startswith("https://"):
+        HTTP_LINK.validate_python(value)
     return value
 
 

@@ -8,6 +8,7 @@ import { taskApiError } from '@/services/api/tasks';
 import type { Member, Project, Purpose, Role, Sprint, Task, TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL } from '@/utils/task';
 import { canMoveTask, type BoardViewer } from './logic';
+import { useRole } from '@/hooks/useRole';
 
 export interface BoardProject {
   project: Project;
@@ -213,8 +214,11 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
 
 export function useCreateTask() {
   const queryClient = useQueryClient();
+  const { member } = useRole();
+  const user_id = member.id;
+  if (!user_id) throw new Error('The task board requires a signed-in session.');
   return useMutation({
-    mutationFn: (input: CreateTaskInput) => api.tasks.createTask(input),
+    mutationFn: (input: CreateTaskInput) => api.tasks.createTask(input, user_id),
     onSuccess: async () => {
       await Promise.all([
         queryClient.invalidateQueries({ queryKey: queryKeys.tasks }),

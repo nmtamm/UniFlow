@@ -8,10 +8,10 @@ import { useBoardRefresh } from './useBoard';
  * A task's links with the id each one needs to be removed. The board's task endpoints only
  * carry the URLs, so an edit view has to read this separately.
  */
-export function useTaskResources(taskId: number, userId: number, enabled: boolean) {
+export function useTaskResources(taskId: number, userId: number, enabled: boolean, projectId: number) {
   return useQuery<TaskResource[]>({
     queryKey: queryKeys.taskResources(taskId),
-    queryFn: () => api.tasks.listTaskResources(taskId, userId),
+    queryFn: () => api.tasks.listTaskResources(taskId, userId, projectId),
     enabled: enabled && taskEditEnabled(),
   });
 }
@@ -39,7 +39,7 @@ export interface TaskEditOutcome {
  * this stops at the first refusal and reports how far it got; the panel keeps whatever is
  * left so the person can retry it instead of retyping.
  */
-export function useSaveTaskEdits(task: { id: number; projectId: number }, userId: number) {
+export function useSaveTaskEdits(task: { id: number; projectId: number }, userId: number, projectId: number) {
   const refresh = useBoardRefresh(userId);
   const queryClient = useQueryClient();
   const showToast = useToast();
@@ -49,15 +49,15 @@ export function useSaveTaskEdits(task: { id: number; projectId: number }, userId
       const outcome: TaskEditOutcome = { savedFields: 0, added: [], removed: [] };
       try {
         if (metadata) {
-          await api.tasks.updateTaskMetadata(task.id, metadata, userId);
+          await api.tasks.updateTaskMetadata(task.id, metadata, userId, projectId);
           outcome.savedFields = Object.keys(metadata).length;
         }
         for (const link of adds) {
-          await api.tasks.addTaskResource(task.id, link, userId);
+          await api.tasks.addTaskResource(task.id, link, userId, projectId);
           outcome.added.push(link);
         }
         for (const resourceId of removals) {
-          await api.tasks.removeTaskResource(task.id, resourceId, userId);
+          await api.tasks.removeTaskResource(task.id, resourceId, userId, projectId);
           outcome.removed.push(resourceId);
         }
       } catch (error) {

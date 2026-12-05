@@ -49,15 +49,15 @@ export interface ProjectSummary {
     /** Markdown produced by the model. Null before the first summary exists. */
     markdown: string | null;
     /** True only when this response generated fresh content (`reason: 'generated'`). */
-    isNew: boolean;
+    // isNew: boolean;
     /** UTC ISO timestamp of the checkpoint, or null before the first summary. */
-    latestSummarizationTime: string | null;
+    // latestSummarizationTime: string | null;
     /** Eligible new messages the backend scanned for this request. Always 0 for GET. */
-    newMessagesCount: number;
+    // newMessagesCount: number;
     /** Describes the current generation only; null when nothing was generated. */
     model: string | null;
     /** Describes the current generation only; 0 when nothing was generated. */
-    tokensUsed: number;
+    // tokensUsed: number;
     reason: SummaryReason;
 }
 

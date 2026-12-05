@@ -90,8 +90,8 @@ class DemoReminderBackend:
         assigned_hours_ago: int,
         due_in_hours: int,
         parent_task_id: Optional[int] = None,
-        attempt: Optional[int] = None,
-        delivered_to: Optional[list] = None,
+        # attempt: Optional[int] = None,
+        # delivered_to: Optional[list] = None,
         last_reminded_hours_ago: Optional[int] = None,
     ) -> int:
         task_id = self.next_task_id
@@ -107,8 +107,8 @@ class DemoReminderBackend:
             "assigned_time": now - timedelta(hours=assigned_hours_ago),
             "due_date": now + timedelta(hours=due_in_hours),
             "parent_task_id": parent_task_id,
-            "attempt": attempt,
-            "delivered_to": delivered_to,
+            # "attempt": attempt,
+            # "delivered_to": delivered_to,
             "last_reminded_at": (
                 None
                 if last_reminded_hours_ago is None
@@ -134,7 +134,7 @@ class DemoReminderBackend:
             "to-do",
             assigned_hours_ago=26,
             due_in_hours=26,
-            delivered_to=["app", "discord"],
+            # delivered_to=["app", "discord"],
         )
         # Asked four times already, and the bots carried every one of them.
         self.task(
@@ -146,7 +146,7 @@ class DemoReminderBackend:
             assigned_hours_ago=120,
             due_in_hours=4,
             attempt=4,
-            delivered_to=["app", "discord", "telegram"],
+            # delivered_to=["app", "discord", "telegram"],
             last_reminded_hours_ago=3,
         )
         # Already moving, but still the member's to finish.
@@ -267,63 +267,6 @@ class DemoReminderBackend:
         if not DEMO_MANAGES_EVERYTHING:
             return None
         return [project_id] if project_id is not None else [DEFAULT_PROJECT_ID]
-
-    def sweep_due_project_reminders(
-        self,
-        user_id: int,
-        invoked_at: datetime,
-        project_id: Optional[int] = None,
-    ) -> list[int]:
-        project_ids = [project_id] if project_id is not None else [1, 2]
-        due_project_ids: list[int] = []
-        for pid in project_ids:
-            interval = self.intervals.get(
-                pid,
-                DEMO_INTERVALS.get(pid, FALLBACK_INTERVAL),
-            )
-            latest = self.latest_reminders.get(pid)
-            due = latest is None or invoked_at - latest >= timedelta(minutes=interval)
-            if due:
-                self.latest_reminders[pid] = invoked_at
-                self.due_unread_projects.add(pid)
-                self.unread_reminders.setdefault(user_id, set()).add(pid)
-                for read_project_ids in self.read_reminders.values():
-                    read_project_ids.discard(pid)
-                due_project_ids.append(pid)
-            elif pid in self.due_unread_projects:
-                if pid not in self.read_reminders.setdefault(user_id, set()):
-                    self.unread_reminders.setdefault(user_id, set()).add(pid)
-        return due_project_ids
-
-    def unread_project_ids(
-        self,
-        user_id: int,
-        project_id: Optional[int] = None,
-    ) -> list[int]:
-        project_ids = self.unread_reminders.setdefault(user_id, set()).copy()
-        project_ids.update(
-            pid
-            for pid in self.due_unread_projects
-            if pid not in self.read_reminders.setdefault(user_id, set())
-        )
-        if project_id is not None:
-            project_ids = {pid for pid in project_ids if pid == project_id}
-        return sorted(project_ids)
-
-    def mark_project_reminders_read(
-        self,
-        user_id: int,
-        project_id: Optional[int] = None,
-    ) -> None:
-        unread = self.unread_reminders.setdefault(user_id, set())
-        if project_id is None:
-            unread.clear()
-            self.read_reminders.setdefault(user_id, set()).update(
-                self.due_unread_projects
-            )
-        else:
-            unread.discard(project_id)
-            self.read_reminders.setdefault(user_id, set()).add(project_id)
 
     def promote_task(self, task_id: int) -> str:
         row = self.tasks.get(task_id)

@@ -51,43 +51,11 @@ class ReminderRead(BaseModel):
     task_id: DatabaseId
     audience: ReminderAudience
     content: StrictStr
-    reason: Optional[StrictStr] = None
+    # reason: Optional[StrictStr] = None
     #: Baseline / last-reminded timestamp used to track elapsed reminder time.
-    date: datetime
+    # date: datetime
     #: 1 is the first prompt; higher means it was re-sent.
-    attempt: int = Field(default=1, ge=1)
-    next_reminder_at: Optional[datetime] = None
-    delivered_to: list[ReminderChannel] = Field(default_factory=lambda: ["app"])
+    # attempt: int = Field(default=1, ge=1)
+    # next_reminder_at: Optional[datetime] = None
+    # delivered_to: list[ReminderChannel] = Field(default_factory=lambda: ["app"])
     task: ReminderTask
-
-
-class ReminderSettings(BaseModel):
-    """A project's reminder cadence, read and written by its managers.
-
-    Whole minutes, at least MIN_INTERVAL_MINUTES apart. Maps onto the [Project]
-    columns once the repository/database task ships them; until then ReminderService
-    keeps it in process.
-    """
-
-    model_config = ConfigDict(extra="forbid")
-
-    interval_minutes: int = Field(
-        default=DEFAULT_INTERVAL_MINUTES,
-        ge=MIN_INTERVAL_MINUTES,
-        le=MAX_INTERVAL_MINUTES,
-    )
-    #: UTC moment of the project's last sweep; read-only, null until one happens.
-    latest_reminder_time: Optional[datetime] = None
-    #: Optional project / oldest-task baseline timestamp when provided by backend.
-    baseline_time: Optional[datetime] = None
-
-
-class ReminderSettingsUpdate(BaseModel):
-    """Body of PATCH /{user_id}/projects/{project_id}/reminder-settings."""
-
-    model_config = ConfigDict(extra="forbid")
-
-    interval_minutes: int = Field(
-        ge=MIN_INTERVAL_MINUTES,
-        le=MAX_INTERVAL_MINUTES,
-    )

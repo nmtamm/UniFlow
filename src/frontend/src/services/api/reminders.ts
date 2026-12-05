@@ -57,50 +57,16 @@ export async function listPendingCheckIns(
 /** Marks reminders in the selected project scope as read for this user. */
 export async function markRemindersRead(
   userId: number,
-  projectId?: number,
+  projectId: number,
 ): Promise<void> {
   // if (!proactiveApiEnabled()) return;
   await axios.post(
-    `${API_URL}/${userId}/reminders/read`,
+    `${API_URL}/${userId}/projects/${projectId}/reminders/read`,
     undefined,
     {
       ...sessionConfig(),
-      params: projectId !== undefined ? { project_id: projectId } : undefined,
     },
   );
-}
-
-/** The project's reminder cadence. Managers only; the backend answers 403 otherwise. */
-export async function getReminderSettings(
-  userId: number,
-  projectId: number,
-): Promise<ReminderSettings> {
-  // if (!proactiveApiEnabled()) {
-  //   return toReminderSettings(await mockReminderSettings(projectId));
-  // }
-  const { data } = await axios.get<ReminderSettingsResponse>(
-    `${API_URL}/${userId}/projects/${projectId}/reminder-settings`,
-    sessionConfig(),
-  );
-  return toReminderSettings(data);
-}
-
-/** Changes the cadence. Minute-accurate, and never below MIN_INTERVAL_MINUTES. */
-export async function updateReminderSettings(
-  userId: number,
-  projectId: number,
-  intervalMinutes: number,
-): Promise<ReminderSettings> {
-  const body = { interval_minutes: intervalMinutes };
-  // if (!proactiveApiEnabled()) {
-  //   return toReminderSettings(await mockUpdateReminderSettings(projectId, intervalMinutes));
-  // }
-  const { data } = await axios.patch<ReminderSettingsResponse>(
-    `${API_URL}/${userId}/projects/${projectId}/reminder-settings`,
-    body,
-    sessionConfig(),
-  );
-  return toReminderSettings(data);
 }
 
 export function reminderError(error: unknown, fallback: string): string {

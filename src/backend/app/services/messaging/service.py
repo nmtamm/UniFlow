@@ -23,8 +23,8 @@ from ...utils.config import (
     DISCORD_USER_GUILDS_ENDPOINT,
     TELEGRAM_BOT_URL,
 )
-from ..storage.backblaze import BackblazeStorageBackend
-from .repository import MessagingRepository
+from ..database_services import DatabaseServices
+from ..external_services import ExternalServices
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -43,9 +43,7 @@ class MessagingBackend(Protocol):
         self, user_id: int
     ) -> Optional[list[dict[str, str]]]: ...
 
-    def get_telegram_message(
-        self, chat_id: int
-    ) -> Optional[list[dict[str, Any]]]: ...
+    def get_telegram_message(self, chat_id: int) -> Optional[list[dict[str, Any]]]: ...
 
     def get_telegram_attachment(self, message_id: int) -> Optional[list[str]]: ...
 
@@ -53,11 +51,9 @@ class MessagingBackend(Protocol):
 
     def delete_temp_telegram_groups(self, chat_id: str) -> Optional[bool]: ...
 
-    def get_latest_extraction_time(self, server_id: str) -> Optional[str]: ...
+    def get_latestTimestamp(self, server_id: str) -> Optional[str]: ...
 
-    def get_user_id(
-        self, social_account_id: str, server_id: str
-    ) -> Optional[int]: ...
+    def get_user_id(self, social_account_id: str, server_id: str) -> Optional[int]: ...
 
 
 class MessagingService:
@@ -67,8 +63,11 @@ class MessagingService:
         self,
         backend: Optional[MessagingBackend] = None,
     ):
-        self.backend = backend if backend is not None else MessagingRepository()
-        
+        self.database_services = DatabaseServices()
+        self.backend = (
+            backend if backend is not None else self.database_services.messaging
+        )
+        self.external_services = ExternalServices()
 
     def discord_login(self, user_id: str):
         params = {
@@ -236,7 +235,9 @@ class MessagingService:
         except Exception as e:
             raise HTTPException(status_code=400, detail=str(e))
 
-    async def get_discord_messages(self, server_id: str):
+    async def get_discord_messages(
+        self, server_id: str, latestTimestamp: Optional[str] = None
+    ):
         try:
             if not client.is_ready():
                 raise Exception("Discord client is not ready. Please try again later.")
@@ -245,8 +246,7 @@ class MessagingService:
             if guild is None:
                 raise Exception("Guild not found or not cached.")
 
-            latest_extraction_time = self.backend.get_latest_extraction_time(server_id)
-            if not latest_extraction_time:
+            if not latestTimestamp:
                 logging.info(
                     f"No previous extraction time found for server {server_id}. Fetching all messages."
                 )
@@ -256,17 +256,15 @@ class MessagingService:
                 logging.info(f"Channel: {channel.name}, ID: {channel.id}")
                 refined_channel = client.get_channel(channel.id)
                 if refined_channel is None:
-                    logging.warning(
-                        f"Channel {channel.name} not found or not cached."
-                    )
+                    logging.warning(f"Channel {channel.name} not found or not cached.")
                     continue
                 try:
                     async for message in refined_channel.history(
                         limit=None, oldest_first=True
                     ):
-                        if latest_extraction_time:
+                        if latestTimestamp:
                             message_time = message.created_at.isoformat()
-                            if message_time <= latest_extraction_time:
+                            if message_time <= latestTimestamp:
                                 continue
 
                         os.makedirs("attachments", exist_ok=True)
@@ -279,13 +277,13 @@ class MessagingService:
                             if response.status_code == 200:
                                 filename = os.path.basename(attachment).split("?")[0]
                                 extension = os.path.splitext(filename)[1]
-                                refined_filename = (
-                                    f"attachments/{channel.id}_{message.id}_{index}{extension}"
-                                )
+                                refined_filename = f"attachments/{channel.id}_{message.id}_{index}{extension}"
                                 with open(refined_filename, "wb") as f:
                                     f.write(response.content)
                                 attachments.append(
-                                    BackblazeStorageBackend().backblaze_upload(refined_filename)
+                                    self.external_services.backblaze.backblaze_upload(
+                                        refined_filename
+                                    )
                                 )
 
                         messages_data.append(
@@ -314,18 +312,19 @@ class MessagingService:
             logger.error(f"Error generating Telegram bot URL: {e}")
             raise HTTPException(status_code=500, detail="Internal Server Error")
 
-    def get_telegram_messages(self, chat_id: int):
+    def get_telegram_messages(
+        self, chat_id: int, latestTimestamp: Optional[str] = None
+    ):
         try:
-            latest_extraction_time = self.backend.get_latest_extraction_time(chat_id)
-            if not latest_extraction_time:
+            if not latestTimestamp:
                 logger.info(f"No extraction time found for chat_id: {chat_id}")
 
             messages = self.backend.get_telegram_message(chat_id)
-            if latest_extraction_time and messages:
+            if latestTimestamp and messages:
                 messages = [
                     message
                     for message in messages
-                    if message["timestamp"] > latest_extraction_time
+                    if message["timestamp"] > latestTimestamp
                 ]
 
             if messages is None:
@@ -334,7 +333,7 @@ class MessagingService:
                 attachments = self.backend.get_telegram_attachment(message["id"])
                 if attachments:
                     message["attachments"] = [
-                        BackblazeStorageBackend().get_backblaze_url(attachment)
+                        self.external_services.backblaze.get_backblaze_url(attachment)
                         for attachment in attachments
                     ]
                 else:

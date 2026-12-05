@@ -40,9 +40,7 @@ def get_feedback_service() -> FeedbackService:
 
 
 @router.post("/query-username", summary="Query username by search string")
-def query_username_route(
-    query: str, service: AuthService = Depends(get_auth_service)
-):
+def query_username_route(query: str, service: AuthService = Depends(get_auth_service)):
     try:
         return service.query_username(query)
     except AuthError as exc:
@@ -60,18 +58,11 @@ def add_project_router(
     members = request.members
 
     try:
-        success = service.add_project(name, server_id, platform, members)
-        if not success:
-            raise HTTPException(
-                status_code=400, detail=f"Failed to add project '{name}'."
-            )
+        service.add_project(name, server_id, platform, members)
         return {"success": True, "message": f"Project '{name}' added successfully."}
 
-    except ValueError as e:
-        raise HTTPException(status_code=400, detail=str(e))
-
     except Exception as e:
-        raise HTTPException(status_code=500, detail="Failed to create project.")
+        raise HTTPException(status_code=e.status_code, detail=e.detail)
 
 
 @router.get("/roles", summary="Get all roles")

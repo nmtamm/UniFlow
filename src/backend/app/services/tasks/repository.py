@@ -2,12 +2,17 @@
 
 import logging
 from contextlib import contextmanager
+from ...database.database_connection import get_db_connection
 from datetime import timezone
 from datetime import datetime
 from typing import Any, Dict, Optional, Union
 from ..storage.backblaze import BackblazeStorageBackend
 from ...schemas.manual_tasks import (
-    ManualTaskCreate, ManualTaskResponse, ManualTaskUpdate, ResourceCreate, TaskResource,
+    ManualTaskCreate,
+    ManualTaskResponse,
+    ManualTaskUpdate,
+    ResourceCreate,
+    TaskResource,
 )
 from ...schemas.task import (
     TaskResponse,
@@ -16,6 +21,7 @@ from ..projects.repository import ProjectRepository
 
 logger = logging.getLogger(__name__)
 
+
 class ManualTaskError(Exception):
     """Known integration failure containing a safe client-facing message."""
 
@@ -23,6 +29,7 @@ class ManualTaskError(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
 
 _TASK_UPDATE_COLUMNS = {
     "title": "[title]",
@@ -36,6 +43,7 @@ _TASK_UPDATE_COLUMNS = {
     "purpose_id": "[purpose_id]",
     "status": "[status]",
     "review": "[review]",
+    "parent_task_id": "[parent_task_id]",
 }
 _TASK_FILTER_COLUMNS = {
     **_TASK_UPDATE_COLUMNS,
@@ -45,12 +53,11 @@ _TASK_FILTER_COLUMNS = {
 }
 
 
-class ManualTaskRepository:
+class TaskRepository:
     """Database persistence for manual task operations and task workflows."""
 
     def __init__(self, connection_factory=None):
-        self.connection_factory = connection_factory
-
+        self.connection_factory = connection_factory or get_db_connection
 
     def _open_connection(self):
         factory = self.connection_factory
@@ -83,111 +90,49 @@ class ManualTaskRepository:
     def create(
         self,
         project_id: int,
-        request: ManualTaskCreate,
+        request: TaskResponse,
         files: Optional[list] = None,
         actor_user_id: Optional[int] = None,
-    ) -> Union[ManualTaskResponse, dict]:
-        with self.connection(transactional=True) as conn:
+    ) -> int:
+        resources = []
+        # Upload files to Backblaze B2 and store their URLs as resources
+        for upload in files or []:
+            if not getattr(upload, "filename", None):
+                continue
+            try:
+                download_url = BackblazeStorageBackend().upload_stream_to_backblaze(
+                    upload.file,
+                    upload.filename,
+                    getattr(upload, "content_type", None),
+                )
+            except Exception as exc:
+                raise ManualTaskError(
+                    502, f"Failed to upload file '{upload.filename}' to storage."
+                ) from exc
+            resources.append(ResourceCreate(link=download_url))
+
+        conn = self.connection_factory()
+        if conn:
             cursor = conn.cursor()
 
-            # 1. Verify project exists
-            cursor.execute("SELECT [id] FROM [Project] WHERE [id] = ?", project_id)
-            if not cursor.fetchone():
-                raise ManualTaskError(404, f"Project with ID {project_id} not found.")
-
-            # 2. Verify assignee user exists
-            cursor.execute("SELECT [id] FROM [User] WHERE [id] = ?", request.user_id)
-            if not cursor.fetchone():
-                raise ManualTaskError(400, f"User with ID {request.user_id} not found.")
-
-            cursor.execute(
-                "SELECT 1 FROM [Project_Member] WHERE [project_id] = ? AND [user_id] = ?",
-                project_id,
-                request.user_id,
-            )
-            if not cursor.fetchone():
-                raise ManualTaskError(400, "Assignee must belong to the project.")
-
-            # 3. Verify parent task if provided
-            if request.parent_task_id is not None:
-                cursor.execute(
-                    """
-                    SELECT [id], [project_id], [status], [personal]
-                    FROM [Task] WITH (UPDLOCK, HOLDLOCK)
-                    WHERE [id] = ?
-                    """,
-                    request.parent_task_id,
-                )
-                parent_row = cursor.fetchone()
-                if not parent_row or parent_row[1] != project_id:
+            # Convert string due date to UTC datetime for database storage
+            if isinstance(request.due_date, str):
+                try:
+                    request.due_date = datetime.fromisoformat(request.due_date)
+                except ValueError as exc:
                     raise ManualTaskError(
-                        400, "Parent task not found or belongs to another project."
-                    )
-                if request.is_rework:
-                    if bool(parent_row[3]):
-                        raise ManualTaskError(409, "A rework task must have a project parent task.")
-                    if actor_user_id is None:
-                        raise ManualTaskError(403, "Only project managers can create rework tasks.")
-                    cursor.execute(
-                        """
-                        SELECT r.[name]
-                        FROM [Project_Member] pm
-                        JOIN [Role] r ON r.[id] = pm.[role_id]
-                        WHERE pm.[project_id] = ? AND pm.[user_id] = ?
-                        """,
-                        project_id,
-                        actor_user_id,
-                    )
-                    role_row = cursor.fetchone()
-                    if not role_row or str(role_row[0]).lower() != "manager":
-                        raise ManualTaskError(403, "Only project managers can create rework tasks.")
-                    if parent_row[2] != "in-review":
-                        raise ManualTaskError(
-                            409, "Parent task must be in review to request rework."
-                        )
-                    cursor.execute(
-                        """
-                        SELECT 1
-                        FROM [Task] WITH (UPDLOCK, HOLDLOCK)
-                        WHERE [parent_task_id] = ? AND [status] <> 'done'
-                        """,
-                        request.parent_task_id,
-                    )
-                    if cursor.fetchone():
-                        raise ManualTaskError(
-                            409, "Parent task already has an open rework task."
-                        )
-
-            # 4. Verify sprint if provided
-            if request.sprint_id is not None:
-                cursor.execute(
-                    "SELECT [id], [project_id] FROM [Sprint] WHERE [id] = ?",
-                    request.sprint_id,
-                )
-                sprint_row = cursor.fetchone()
-                if not sprint_row or sprint_row[1] != project_id:
-                    raise ManualTaskError(
-                        400, "Sprint not found or belongs to another project."
-                    )
-
-            # 5. Verify purpose if provided
-            if request.purpose_id is not None:
-                cursor.execute(
-                    "SELECT [id], [project_id] FROM [Purpose] WHERE [id] = ?",
-                    request.purpose_id,
-                )
-                purpose_row = cursor.fetchone()
-                if not purpose_row or purpose_row[1] != project_id:
-                    raise ManualTaskError(
-                        400, "Purpose not found or belongs to another project."
-                    )
-
+                        422, "Invalid due_date format. Must be ISO 8601."
+                    ) from exc
             due_utc = request.due_date.astimezone(timezone.utc).replace(tzinfo=None)
-            task_title = (request.title or request.description.strip().splitlines()[0])[:100]
+            task_title = (request.title or request.description.strip().splitlines()[0])[
+                :100
+            ]
             personal_bit = 1 if request.personal else 0
             # An assigned task waits for the member to accept it (UC 2.7); that status is also
             # what the notification trigger watches for. A personal task or rework task starts directly in to-do.
-            task_status = "to-do" if (request.personal or request.is_rework) else "pending-accept"
+            task_status = (
+                "to-do" if (request.personal or request.is_rework) else "pending-accept"
+            )
 
             cursor.execute(
                 "SELECT GETUTCDATE(), CAST(? AS DATETIME)",
@@ -247,162 +192,60 @@ class ManualTaskRepository:
                     capture_updated_id=True,
                 )
                 if not parent_updated:
-                    raise ManualTaskError(
-                        409, "Parent task is no longer in review."
-                    )
+                    raise ManualTaskError(409, "Parent task is no longer in review.")
+
+            conn.commit()  # Commit before uploading resources to avoid holding locks during potentially long uploads
 
             # Insert web links if provided
             task_resources = []
-            for link in request.resources:
+            for link in request.attachments or []:
                 if link and link.strip():
-                    cursor.execute(
-                        """
-                        SET NOCOUNT ON;
-                        DECLARE @r TABLE (id INT);
-                        INSERT INTO [Resource] ([url], [task_id])
-                        OUTPUT INSERTED.id INTO @r
-                        VALUES (?, ?);
-                        SELECT id FROM @r;
-                        """,
-                        link.strip(),
-                        task_id,
+                    resource = self.add_resource(
+                        task_id, ResourceCreate(link=link.strip())
                     )
-                    r_row = cursor.fetchone()
-                    if r_row:
-                        task_resources.append(
-                            {
-                                "id": int(r_row[0]),
-                                "task_id": task_id,
-                                "link": link.strip(),
-                            }
-                        )
+                    if resource:
+                        task_resources.append(resource)
 
             # Stream binary files to Backblaze B2 if provided
-            for upload in files or []:
-                if not getattr(upload, "filename", None):
-                    continue
-                try:
-                    download_url = BackblazeStorageBackend().upload_stream_to_backblaze(
-                        upload.file, upload.filename, getattr(upload, "content_type", None)
-                    )
-                except Exception as exc:
-                    raise ManualTaskError(
-                        502, f"Failed to upload file '{upload.filename}' to storage."
-                    ) from exc
-                cursor.execute(
-                    """
-                    SET NOCOUNT ON;
-                    DECLARE @r TABLE (id INT);
-                    INSERT INTO [Resource] ([url], [task_id])
-                    OUTPUT INSERTED.id INTO @r
-                    VALUES (?, ?);
-                    SELECT id FROM @r;
-                    """,
-                    download_url,
-                    task_id,
-                )
-                r_row = cursor.fetchone()
-                if r_row:
-                    task_resources.append(
-                        {
-                            "id": int(r_row[0]),
-                            "task_id": task_id,
-                            "link": download_url,
-                        }
-                    )
+            for resource in resources:
+                if resource and resource.link:
+                    res = self.add_resource(task_id, resource)
+                    if res:
+                        task_resources.append(res)
 
-            return {
-                "id": task_id,
-                "project_id": project_id,
-                "title": task_title,
-                "description": request.description,
-                "assigned_time": assigned_time.isoformat() if assigned_time else None,
-                "due_date": request.due_date.isoformat(),
-                "user_id": request.user_id,
-                "status": task_status,
-                "personal": bool(personal_bit),
-                "parent_task_id": request.parent_task_id,
-                "sprint_id": request.sprint_id,
-                "purpose_id": request.purpose_id,
-                "resources": task_resources,
-                "review": None,
-            }
+            return task_id
 
-    def update(
-        self, task_id: int, request: ManualTaskUpdate
-    ) -> Union[ManualTaskResponse, dict]:
-        with self.connection(transactional=True) as conn:
+    def update(self, task_id: int, request: TaskResponse) -> None:
+        conn = self.connection_factory()
+        if conn:
             cursor = conn.cursor()
 
-            cursor.execute(
-                """SELECT [id], [project_id], [title], [description], [assigned_time],
-                          [due_date], [user_id], [status], [personal], [parent_task_id],
-                          [sprint_id], [purpose_id], [review]
-                   FROM [Task] WITH (UPDLOCK, HOLDLOCK) WHERE [id] = ?""",
-                task_id,
-            )
-            row = cursor.fetchone()
-            if not row:
-                raise ManualTaskError(404, f"Task with ID {task_id} not found.")
-
-            project_id = row[1]
             updates = request.model_dump(exclude_unset=True)
             if not updates:
                 raise ManualTaskError(
                     400, "At least one field must be provided to update."
                 )
 
-            # Validate relationships
-            if "user_id" in updates and updates["user_id"] is not None:
-                cursor.execute(
-                    "SELECT [id] FROM [User] WHERE [id] = ?", updates["user_id"]
-                )
-                if not cursor.fetchone():
-                    raise ManualTaskError(
-                        400, f"User with ID {updates['user_id']} not found."
-                    )
-
-            if "parent_task_id" in updates and updates["parent_task_id"] is not None:
-                if updates["parent_task_id"] == task_id:
-                    raise ManualTaskError(400, "A task cannot be its own parent.")
-                cursor.execute(
-                    "SELECT [id], [project_id] FROM [Task] WHERE [id] = ?",
-                    updates["parent_task_id"],
-                )
-                p_row = cursor.fetchone()
-                if not p_row or p_row[1] != project_id:
-                    raise ManualTaskError(
-                        400, "Parent task not found or belongs to another project."
-                    )
-
-            if "sprint_id" in updates and updates["sprint_id"] is not None:
-                cursor.execute(
-                    "SELECT [id], [project_id] FROM [Sprint] WHERE [id] = ?",
-                    updates["sprint_id"],
-                )
-                s_row = cursor.fetchone()
-                if not s_row or s_row[1] != project_id:
-                    raise ManualTaskError(
-                        400, "Sprint not found or belongs to another project."
-                    )
-
-            if "purpose_id" in updates and updates["purpose_id"] is not None:
-                cursor.execute(
-                    "SELECT [id], [project_id] FROM [Purpose] WHERE [id] = ?",
-                    updates["purpose_id"],
-                )
-                pur_row = cursor.fetchone()
-                if not pur_row or pur_row[1] != project_id:
-                    raise ManualTaskError(
-                        400, "Purpose not found or belongs to another project."
-                    )
-
             for field, value in updates.items():
                 if field == "due_date":
-                    updates[field] = value.astimezone(timezone.utc).replace(
-                        tzinfo=None
-                    )
+                    # Convert string due date to UTC datetime for database storage
+                    if isinstance(value, str):
+                        try:
+                            value = datetime.fromisoformat(value)
+                        except ValueError as exc:
+                            raise ManualTaskError(
+                                422, "Invalid due_date format. Must be ISO 8601."
+                            ) from exc
+                    updates[field] = value.astimezone(timezone.utc).replace(tzinfo=None)
 
+            # Remove not supported fields from updates
+            for field in list(updates.keys()):
+                if field not in _TASK_UPDATE_COLUMNS:
+                    del updates[field]
+                if field == "assigned_time" and updates[field] is None:
+                    del updates[field]  # assigned_time cannot be updated to None
+
+            # Real update
             self.update_task_record(cursor, task_id, updates)
 
             # Re-read updated row
@@ -416,44 +259,14 @@ class ManualTaskRepository:
             updated = cursor.fetchone()
             if not updated:
                 raise ManualTaskError(409, "Task changed while being updated.")
-            assigned_time = self.to_utc_datetime(updated[4])
-            due_date = self.to_utc_datetime(updated[5])
-
-            cursor.execute(
-                """SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?""",
-                task_id,
-            )
-            task_resources = [
-                {"id": int(r[0]), "link": r[1], "task_id": int(r[2])}
-                for r in cursor.fetchall()
-            ]
-
-            return {
-                "id": updated[0],
-                "project_id": updated[1],
-                "title": updated[2],
-                "description": updated[3],
-                "assigned_time": assigned_time.isoformat() if assigned_time else None,
-                "due_date": due_date.isoformat() if due_date else None,
-                "user_id": updated[6],
-                "status": updated[7],
-                "personal": bool(updated[8]),
-                "parent_task_id": updated[9],
-                "sprint_id": updated[10],
-                "purpose_id": updated[11],
-                "resources": task_resources,
-                "review": updated[12],
-            }
 
     def add_resource(
         self, task_id: int, request: ResourceCreate
     ) -> Union[TaskResource, dict]:
-        with self.connection() as conn:
-            cursor = conn.cursor()
+        conn = self.connection_factory()
 
-            cursor.execute("SELECT [id] FROM [Task] WHERE [id] = ?", task_id)
-            if not cursor.fetchone():
-                raise ManualTaskError(404, f"Task with ID {task_id} not found.")
+        if conn:
+            cursor = conn.cursor()
 
             cursor.execute(
                 """
@@ -471,24 +284,21 @@ class ManualTaskRepository:
             if not res_row:
                 raise ManualTaskError(500, "Failed to insert resource.")
 
-            return {
-                "id": int(res_row[0]),
-                "task_id": task_id,
-                "link": request.link,
-            }
+            return TaskResource(id=int(res_row[0]), task_id=task_id, link=request.link)
 
     def remove_resource(self, task_id: int, resource_id: int) -> None:
-        with self.connection() as conn:
+        conn = self.connection_factory()
+        if conn:
             cursor = conn.cursor()
 
-            cursor.execute(
-                "SELECT [id], [task_id] FROM [Resource] WHERE [id] = ?", resource_id
-            )
-            row = cursor.fetchone()
-            if not row:
-                raise ManualTaskError(404, f"Resource with ID {resource_id} not found.")
-            if row[1] != task_id:
-                raise ManualTaskError(404, "Resource does not belong to this task.")
+            # cursor.execute(
+            #     "SELECT [id], [task_id] FROM [Resource] WHERE [id] = ?", resource_id
+            # )
+            # row = cursor.fetchone()
+            # if not row:
+            #     raise ManualTaskError(404, f"Resource with ID {resource_id} not found.")
+            # if row[1] != task_id:
+            #     raise ManualTaskError(404, "Resource does not belong to this task.")
 
             cursor.execute(
                 "DELETE FROM [Resource] WHERE [id] = ? AND [task_id] = ?",
@@ -496,14 +306,16 @@ class ManualTaskRepository:
                 task_id,
             )
 
-    def list_resources(self, task_id: int) -> list:
-        with self.connection() as conn:
+    def list_resources(self, task_id: int) -> list[TaskResource]:
+        conn = self.connection_factory()
+        if conn:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?", task_id
+                "SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?",
+                task_id,
             )
             return [
-                {"id": int(row[0]), "link": row[1], "task_id": int(row[2])}
+                TaskResource(id=int(row[0]), link=row[1], task_id=int(row[2]))
                 for row in cursor.fetchall()
             ]
 
@@ -530,10 +342,6 @@ class ManualTaskRepository:
                 "has_children": bool(row[4]),
             }
 
-    def role_of(self, user_id: int, project_id: int) -> Optional[str]:
-        """Reuse the project membership lookup the status workflow already relies on."""
-        return ProjectRepository().get_role(user_id, project_id)
-
     def delete_task(self, task_id: int, project_id: int) -> None:
         """Delete a project Manager's unaccepted official task."""
         self._delete_task(task_id, project_id, personal_owner_id=None)
@@ -547,46 +355,9 @@ class ManualTaskRepository:
     def _delete_task(
         self, task_id: int, project_id: int, personal_owner_id: Optional[int]
     ) -> None:
-        with self.connection(transactional=True) as conn:
+        conn = self.connection_factory()
+        if conn:
             cursor = conn.cursor()
-            cursor.execute(
-                """SELECT [status], [personal], [user_id]
-                   FROM [Task] WITH (UPDLOCK, HOLDLOCK)
-                   WHERE [id] = ? AND [project_id] = ?""",
-                task_id,
-                project_id,
-            )
-            row = cursor.fetchone()
-            if not row:
-                raise ManualTaskError(404, f"Task with ID {task_id} not found.")
-
-            if personal_owner_id is None:
-                if bool(row[1]):
-                    raise ManualTaskError(409, "Personal tasks must be deleted by their owner.")
-                if row[0] != "pending-accept":
-                    raise ManualTaskError(
-                        409, "This task is no longer waiting for acceptance."
-                    )
-            else:
-                if not bool(row[1]) or int(row[2]) != personal_owner_id:
-                    raise ManualTaskError(403, "You do not own this personal task.")
-
-            cursor.execute(
-                "SELECT 1 FROM [Task] WHERE [parent_task_id] = ?", task_id
-            )
-            if cursor.fetchone():
-                raise ManualTaskError(409, "A task with child tasks cannot be deleted.")
-
-            cursor.execute(
-                """DELETE nu FROM [Notification_User] AS nu
-                   INNER JOIN [Notification] AS n ON n.[id] = nu.[notification_id]
-                   WHERE n.[task_id] = ?""",
-                task_id,
-            )
-            cursor.execute("DELETE FROM [Notification] WHERE [task_id] = ?", task_id)
-            cursor.execute("DELETE FROM [Feedback] WHERE [task_id] = ?", task_id)
-            cursor.execute("DELETE FROM [Resource] WHERE [task_id] = ?", task_id)
-
             if personal_owner_id is None:
                 delete_sql = """
                     DELETE FROM [Task]
@@ -627,9 +398,12 @@ class ManualTaskRepository:
         capture_updated_id: bool = False,
     ) -> bool:
         """Apply allowlisted Task updates and filters using an existing cursor."""
+        logger.info(f"Updating Task record with updates={updates}, filters={filters}")
         unknown_fields = updates.keys() - _TASK_UPDATE_COLUMNS.keys()
         if unknown_fields:
-            raise ValueError(f"Unsupported Task update fields: {sorted(unknown_fields)}")
+            raise ValueError(
+                f"Unsupported Task update fields: {sorted(unknown_fields)}"
+            )
         if filters is None:
             if task_id is None:
                 raise ValueError("A Task ID or explicit Task filters are required.")
@@ -638,13 +412,13 @@ class ManualTaskRepository:
             raise ValueError("Use either task_id or filters, not both.")
         unknown_filters = filters.keys() - _TASK_FILTER_COLUMNS.keys()
         if unknown_filters:
-            raise ValueError(f"Unsupported Task filter fields: {sorted(unknown_filters)}")
+            raise ValueError(
+                f"Unsupported Task filter fields: {sorted(unknown_filters)}"
+            )
         if not updates and not set_completion_time:
             return False
 
-        assignments = [
-            f"{_TASK_UPDATE_COLUMNS[field]} = ?" for field in updates
-        ]
+        assignments = [f"{_TASK_UPDATE_COLUMNS[field]} = ?" for field in updates]
         if set_completion_time:
             assignments.append("[complete_time] = GETDATE()")
 
@@ -715,7 +489,9 @@ class ManualTaskRepository:
                 first[10].isoformat() if hasattr(first[10], "isoformat") else first[10]
             )
             due_date = (
-                first[3].isoformat() if hasattr(first[3], "isoformat") else str(first[3])
+                first[3].isoformat()
+                if hasattr(first[3], "isoformat")
+                else str(first[3])
             )
             return TaskResponse(
                 id=int(first[0]),
@@ -736,32 +512,6 @@ class ManualTaskRepository:
         except Exception as e:
             logger.error(f"Error retrieving task {task_id}: {e}")
             return None
-        finally:
-            conn.close()
-
-    def update_task_status_to_todo(self, task_id: int) -> bool:
-        """Update task status from 'pending-accept' to 'to-do'."""
-        conn = self._open_connection()
-        if not conn:
-            return False
-        conn.autocommit = False
-        try:
-            cursor = conn.cursor()
-            updated = self.update_task_record(
-                cursor,
-                None,
-                {"status": "to-do"},
-                filters={"id": task_id, "status": "pending-accept"},
-            )
-            if updated:
-                conn.commit()
-                return True
-            conn.rollback()
-            return False
-        except Exception as e:
-            conn.rollback()
-            logger.error(f"Error updating task {task_id} to to-do: {e}")
-            return False
         finally:
             conn.close()
 
@@ -825,7 +575,7 @@ class ManualTaskRepository:
         finally:
             conn.close()
 
-    def get_project_tasks(self, project_id: int):
+    def get_project_tasks(self, project_id: int) -> list[TaskResponse]:
         conn = self._open_connection()
 
         if conn:
@@ -956,7 +706,10 @@ class ManualTaskRepository:
         if conn:
             try:
                 # If task.review is not None and task.status is not 'done' or not 'rework-requested', raise an error
-                if task.review is not None and task.status not in ['done', 'rework-requested']:
+                if task.review is not None and task.status not in [
+                    "done",
+                    "rework-requested",
+                ]:
                     logger.warning(
                         f"Cannot set review for task_id {task.id} with status '{task.status}'. No changes made."
                     )
@@ -1026,10 +779,13 @@ class ManualTaskRepository:
                 assigned_time = row[0]
                 return assigned_time
             except Exception as e:
-                logger.error(f"Error retrieving assigned_time for task_id {task_id}: {e}")
+                logger.error(
+                    f"Error retrieving assigned_time for task_id {task_id}: {e}"
+                )
             finally:
                 conn.close()
 
+    # Summary: Get tasks for bots command, return only id, title, description, due_date, status
     def get_tasks(self, user_id: int, project_id: int):
         conn = self._open_connection()
 
@@ -1058,6 +814,126 @@ class ManualTaskRepository:
                 return tasks
             except Exception as e:
                 logger.error(f"Error retrieving tasks for user_id {user_id}: {e}")
+            finally:
+                conn.close()
+
+    def assign_tasks_to_sprint(self, sprint_id: int, task_ids: list[int]) -> None:
+        """Assign multiple tasks to a sprint in a single operation."""
+        if not task_ids:
+            return  # No tasks to assign
+
+        with self.connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            try:
+                for id in task_ids:
+                    # Call update task record to set sprint_id for each task
+                    updated = self.update_task_record(
+                        cursor,
+                        id,
+                        {"sprint_id": sprint_id},
+                        filters={"id": id},
+                    )
+                    if not updated:
+                        logger.warning(
+                            f"Task with ID {id} not found or could not be updated. Rolling back."
+                        )
+                        return False
+                return True
+            except Exception as e:
+                conn.rollback()
+                logger.error(f"Error assigning tasks to sprint {sprint_id}: {e}")
+                return False
+
+    def assign_tasks_to_purpose(self, purpose_id: int, task_ids: list[int]) -> None:
+        """Assign multiple tasks to a purpose in a single operation."""
+        if not task_ids:
+            return  # No tasks to assign
+
+        with self.connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            try:
+                for id in task_ids:
+                    # Call update task record to set purpose_id for each task
+                    updated = self.update_task_record(
+                        cursor,
+                        id,
+                        {"purpose_id": purpose_id},
+                        filters={"id": id},
+                    )
+                    if not updated:
+                        logger.warning(
+                            f"Task with ID {id} not found or could not be updated. Rolling back."
+                        )
+                        return False
+                return True
+            except Exception as e:
+                conn.rollback()
+                logger.error(f"Error assigning tasks to purpose {purpose_id}: {e}")
+                return False
+
+    def get_unsprinted_tasks(self, project_id: int) -> list[dict[str, Any]]:
+        """Fetch all official tasks (`personal = 0`) in `project_id` where `sprint_id IS NULL`."""
+        conn = self._open_connection()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT [id], [title], [description], [due_date], [status], [purpose_id]
+                    FROM [Task]
+                    WHERE [project_id] = ? AND [personal] = 0 AND [sprint_id] IS NULL
+                    ORDER BY [due_date] ASC, [id] ASC
+                    """,
+                    (project_id,),
+                )
+                return [
+                    {
+                        "id": int(row[0]),
+                        "title": row[1],
+                        "description": row[2],
+                        "due_date": (
+                            row[3].isoformat()
+                            if hasattr(row[3], "isoformat")
+                            else row[3]
+                        ),
+                        "status": row[4],
+                        "purpose_id": row[5],
+                    }
+                    for row in cursor.fetchall()
+                ]
+            finally:
+                conn.close()
+
+    def get_unpurposed_tasks(self, project_id: int) -> list[dict[str, Any]]:
+        """Fetch all official tasks (`personal = 0`) in `project_id` where `purpose_id IS NULL`."""
+        conn = self._open_connection()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT [id], [title], [description], [due_date], [status], [sprint_id]
+                    FROM [Task]
+                    WHERE [project_id] = ? AND [personal] = 0 AND [purpose_id] IS NULL
+                    ORDER BY [id] ASC
+                    """,
+                    (project_id,),
+                )
+                return [
+                    {
+                        "id": int(row[0]),
+                        "title": row[1],
+                        "description": row[2],
+                        "due_date": (
+                            row[3].isoformat()
+                            if hasattr(row[3], "isoformat")
+                            else row[3]
+                        ),
+                        "status": row[4],
+                        "sprint_id": row[5],
+                    }
+                    for row in cursor.fetchall()
+                ]
             finally:
                 conn.close()
 

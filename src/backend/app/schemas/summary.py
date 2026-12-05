@@ -15,11 +15,11 @@ class SummaryRequest(BaseModel):
 class SummaryResponse(BaseModel):
     project_id: int
     summary: Optional[str]
-    is_new: bool
-    latest_summarization_time: Optional[datetime]
-    new_messages_count: int = 0
+    # is_new: bool
+    # latest_summarization_time: Optional[datetime]
+    # new_messages_count: int = 0
     model: Optional[str] = None
-    tokens_used: int = 0
+    # tokens_used: int = 0
     reason: Literal["generated", "up_to_date", "insufficient_messages", "cached"]
 
 
@@ -51,3 +51,9 @@ class SummarySettingsSchema(BaseModel):
     auto_summary_enabled: bool = False
     min_time_minutes: int = 30
     min_messages: int = 10
+
+
+class GeneratedSummary(BaseModel):
+    text: str
+    model: str
+    tokens_used: int

@@ -21,11 +21,8 @@ from ...schemas.auth import (
     UpdateProfileRequest,
 )
 from ...utils.auth_token import create_access_token
-from .repository import (
-    AuthRepository,
-    AuthRepositoryUnavailable,
-    DuplicateUsernameError,
-)
+
+from ..database_services import DatabaseServices
 
 logger = logging.getLogger(__name__)
 
@@ -64,6 +61,8 @@ class AuthBackend(Protocol):
         self, user_id: int, password_matches: Callable[[str], bool]
     ) -> str: ...
 
+    def get_user_by_username(self, username: str) -> Any: ...
+
 
 class AuthService:
     """Authentication use cases and policy, delegated to an auth backend."""
@@ -80,14 +79,13 @@ class AuthService:
     ]
 
     def __init__(self, backend: Optional[AuthBackend] = None):
-        self.backend = backend if backend is not None else AuthRepository()
+        self.database_services = DatabaseServices()
+        self.backend = backend if backend is not None else self.database_services.auth
 
-    def _translate_backend_errors(
-        self, operation: Callable, *args, **kwargs
-    ):
+    def _translate_backend_errors(self, operation: Callable, *args, **kwargs):
         try:
             return operation(*args, **kwargs)
-        except AuthRepositoryUnavailable as exc:
+        except self.database_services.auth_unavailable.__class__ as exc:
             raise AuthError(503, "Unable to connect to the database.") from exc
 
     @staticmethod
@@ -111,8 +109,7 @@ class AuthService:
                 except Exception:
                     return False
             return hashed_or_plain == (
-                "$2b$12$"
-                + hashlib.sha256(plain_password.encode("utf-8")).hexdigest()
+                "$2b$12$" + hashlib.sha256(plain_password.encode("utf-8")).hexdigest()
             )
         return plain_password == hashed_or_plain
 
@@ -151,9 +148,7 @@ class AuthService:
     def login(self, data: LoginRequest) -> LoginResponse:
         username = data.username.strip()
         password = data.password.strip()
-        user = self._translate_backend_errors(
-            self.backend.get_login_user, username
-        )
+        user = self._translate_backend_errors(self.backend.get_login_user, username)
 
         if not user or user.user_name != username:
             raise AuthError(401, "Account does not exist.")
@@ -185,9 +180,7 @@ class AuthService:
             raise AuthError(400, "Full name cannot be empty.")
         if len(password) < 8:
             raise AuthError(400, "Password must be at least 8 characters long.")
-        if self._translate_backend_errors(
-            self.backend.username_exists, username
-        ):
+        if self._translate_backend_errors(self.backend.username_exists, username):
             raise AuthError(400, "This username is already taken.")
 
         try:
@@ -197,7 +190,7 @@ class AuthService:
                 self.hash_password(password),
                 full_name,
             )
-        except DuplicateUsernameError as exc:
+        except self.database_services.duplicate_username_error.__class__ as exc:
             raise AuthError(400, "This username is already taken.") from exc
 
         member = self.create_member_response(user_id, username, full_name)
@@ -211,9 +204,7 @@ class AuthService:
             raise AuthError(400, "Full name cannot be empty.")
 
         db_user_id = self._parse_user_id(user_id)
-        user = self._translate_backend_errors(
-            self.backend.get_profile_user, db_user_id
-        )
+        user = self._translate_backend_errors(self.backend.get_profile_user, db_user_id)
         if not user:
             raise AuthError(404, "User not found.")
 
@@ -229,14 +220,14 @@ class AuthService:
     def reset_password(self, data: ResetPasswordRequest) -> ResetPasswordResponse:
         username = data.username.strip()
         new_password = data.new_password.strip()
-        user = self._translate_backend_errors(
-            self.backend.get_username_user, username
-        )
+        user = self._translate_backend_errors(self.backend.get_username_user, username)
 
         if not user or user[2] != username:
             raise AuthError(404, "Account not found.")
         if self.verify_password(new_password, user[1]):
-            raise AuthError(400, "New password must be different from current password.")
+            raise AuthError(
+                400, "New password must be different from current password."
+            )
         if len(new_password) < 8:
             raise AuthError(400, "New password must be at least 8 characters long.")
 
@@ -263,9 +254,14 @@ class AuthService:
         return exists
 
     def query_username(self, query: str) -> list[str]:
-        return self._translate_backend_errors(
-            self.backend.query_username, query
+        return self._translate_backend_errors(self.backend.query_username, query)
+
+    def get_user_by_username(self, username: str) -> Any:
+        user = self._translate_backend_errors(
+            self.backend.get_user_by_username, username
         )
+        if not user:
+            raise AuthError(404, "Account not found.")
 
     @staticmethod
     def _parse_user_id(user_id: int | str) -> int:
@@ -285,9 +281,7 @@ class AuthService:
         user_id = self._parse_user_id(data.user_id)
         current_password = data.current_password.strip()
         new_password = data.new_password.strip()
-        user = self._translate_backend_errors(
-            self.backend.get_user_password, user_id
-        )
+        user = self._translate_backend_errors(self.backend.get_user_password, user_id)
 
         if not user:
             raise AuthError(404, "User not found.")
@@ -296,7 +290,9 @@ class AuthService:
         if new_password == current_password or self.verify_password(
             new_password, user[1]
         ):
-            raise AuthError(400, "New password must be different from current password.")
+            raise AuthError(
+                400, "New password must be different from current password."
+            )
         if len(new_password) < 8:
             raise AuthError(400, "New password must be at least 8 characters long.")
 
@@ -313,26 +309,29 @@ class AuthService:
         db_user_id = self._parse_user_id(user_id)
         password = data.password.strip()
         try:
-            result = self._translate_backend_errors(
-                self.backend.delete_account,
-                db_user_id,
-                password_matches=lambda stored_hash: self.verify_password(
-                    password, stored_hash
-                ),
+            # Step 1: Verify user exists and password is correct
+            user = self._translate_backend_errors(
+                self.backend.get_user_password, db_user_id
             )
+            if not user or not self.verify_password(password, user[1]):
+                raise AuthError(401, "Incorrect password.")
+
+            # Step 2: Get all projects associated with the user
+            projects = self.database_services.projects.get_projects(db_user_id)
+
+            if projects:
+                raise AuthError(
+                    409,
+                    "Cannot delete account while projects are still associated with this user.",
+                )
+
+            # Step 3: Delete account
+            result = self.database_services.auth.delete_account(db_user_id)
+            if not result:
+                raise AuthError(401, "Incorrect password.")
         except AuthError:
             raise
         except Exception as exc:
             logger.exception("Error deleting user account")
             raise AuthError(500, "Unable to delete user account.") from exc
-
-        if result == "user_not_found":
-            raise AuthError(404, "User not found.")
-        if result == "incorrect_password":
-            raise AuthError(401, "Password is incorrect.")
-        if result == "tasks_assigned":
-            raise AuthError(
-                409,
-                "Cannot delete account while tasks are still assigned to this user.",
-            )
         return AuthSuccessResponse(success=True)

@@ -14,7 +14,9 @@ def get_messaging_service() -> MessagingService:
 
 
 @router.post("/login", summary="Login with Discord")
-def login(request: LoginRequest, service: MessagingService = Depends(get_messaging_service)):
+def login(
+    request: LoginRequest, service: MessagingService = Depends(get_messaging_service)
+):
     return service.discord_login(request.user_id)
 
 
@@ -26,9 +28,7 @@ def callback(
 
 
 @router.post("/servers/{server_id}", summary="Add bot to a Discord server")
-def add_bot(
-    server_id: str, service: MessagingService = Depends(get_messaging_service)
-):
+def add_bot(server_id: str, service: MessagingService = Depends(get_messaging_service)):
     return service.add_bot_to_server(server_id)
 
 
@@ -76,15 +76,3 @@ def delete_temp_servers(
         raise HTTPException(
             status_code=500, detail="Failed to delete temporary Discord servers."
         )
-
-
-@router.get("/messages/{server_id}", summary="Get messages from a Discord server")
-async def get_server_messages(
-    server_id: str, service: MessagingService = Depends(get_messaging_service)
-):
-    try:
-        messages = await service.get_discord_messages(server_id)
-        return {"messages": messages}
-    except Exception as e:
-        logging.error(f"Error fetching messages for server {server_id}: {e}")
-        raise HTTPException(status_code=400, detail=str(e))

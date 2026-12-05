@@ -8,6 +8,7 @@ import type { UpdateTaskMetadataInput } from '@/services/api';
 import { canEditTaskMetadata, canEditTaskResources, type BoardViewer } from './logic';
 import type { BoardProject } from './useBoard';
 import { useSaveTaskEdits, useTaskResources, type TaskEditCommit } from './useTaskEdit';
+import { useProjectScope } from "@/hooks/useProjectScope"
 
 /** Mirrors the backend rule: a task under review keeps the shape the reviewer saw. */
 const LOCKED_NOTE = 'A task in review or done can no longer be edited.';
@@ -71,7 +72,7 @@ export function TaskEditPanel({
   // Only tell someone the task is frozen when they would otherwise have been able to edit it.
   const wouldEdit = project.role === 'manager' || task.assigneeId === viewer.memberId;
   const locked = enabled && wouldEdit && ['in-review', 'done'].includes(task.status);
-
+  const { scope } = useProjectScope(userId)
   const [editing, setEditing] = useState(false);
   const [confirmingCancel, setConfirmingCancel] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(task));
@@ -83,8 +84,9 @@ export function TaskEditPanel({
     task.id,
     userId,
     canEditLinks,
+    Number(scope),
   );
-  const save = useSaveTaskEdits(task, userId);
+  const save = useSaveTaskEdits(task, userId, Number(scope));
 
   useEffect(() => {
     if (editing) firstField.current?.focus();

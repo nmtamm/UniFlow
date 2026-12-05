@@ -233,34 +233,6 @@ class PerformanceReviewRepository:
             cursor, "[Performance_Task_Weight]", _TASK_WEIGHT_COLUMNS, updates, filters
         )
 
-    def _require_project_role(self, cursor, project_id: int, user_id: int) -> str:
-        cursor.execute("SELECT 1 FROM [Project] WHERE [id] = ?", project_id)
-        if cursor.fetchone() is None:
-            raise PerformanceReviewError(404, f"Project {project_id} not found.")
-        cursor.execute(
-            """
-            SELECT r.[name]
-            FROM [Project_Member] pm
-            JOIN [Role] r ON r.[id] = pm.[role_id]
-            WHERE pm.[project_id] = ? AND pm.[user_id] = ?
-            """,
-            project_id,
-            user_id,
-        )
-        row = cursor.fetchone()
-        if row is None:
-            raise PerformanceReviewError(
-                403, "You are not a member of this project."
-            )
-        return str(row[0]).strip().lower()
-
-    def _require_manager(self, cursor, project_id: int, user_id: int) -> None:
-        role = self._require_project_role(cursor, project_id, user_id)
-        if role != "manager":
-            raise PerformanceReviewError(
-                403, "Only project managers can perform this action."
-            )
-
     def _load_cycle_row(self, cursor, project_id: int, cycle_id: str):
         cursor.execute(
             """
@@ -343,7 +315,6 @@ class PerformanceReviewRepository:
     def list_cycles(self, project_id: int, caller_id: int) -> list[ReviewCycleResponse]:
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_project_role(cursor, project_id, caller_id)
             cursor.execute(
                 """
                 SELECT [id], [project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json]
@@ -361,7 +332,6 @@ class PerformanceReviewRepository:
     ) -> ReviewCycleResponse:
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_manager(cursor, project_id, caller_id)
 
             cycle_id = f"cycle-{uuid4().hex[:8]}"
             metrics_json = json.dumps(body.metrics)
@@ -448,7 +418,6 @@ class PerformanceReviewRepository:
     ) -> ReviewCycleResponse:
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_manager(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
             self.update_performance_cycle_record(
@@ -472,7 +441,6 @@ class PerformanceReviewRepository:
     ) -> ReviewCycleResponse:
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_manager(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
             if body.reviewerIds:
@@ -564,7 +532,9 @@ class PerformanceReviewRepository:
 
             if comp_dt is not None:
                 on_time = comp_dt <= due_dt
-                comp_str = f"{self._fmt_dt(comp_dt)} ({self._fmt_delta(due_dt, comp_dt)})"
+                comp_str = (
+                    f"{self._fmt_dt(comp_dt)} ({self._fmt_delta(due_dt, comp_dt)})"
+                )
             else:
                 on_time = True if is_done else (now_utc <= due_dt)
                 comp_str = "On Going" if not is_done else self._fmt_dt(due_dt)
@@ -573,7 +543,9 @@ class PerformanceReviewRepository:
                 on_time_count += 1
 
             self_w, mgr_w = weight_map.get(tid, ("normal", "normal"))
-            task_status = "Pending" if not is_done else ("On-Time" if on_time else "Late")
+            task_status = (
+                "Pending" if not is_done else ("On-Time" if on_time else "Late")
+            )
             evidence_tasks.append(
                 ReviewEvidenceTaskResponse(
                     id=tid,
@@ -601,7 +573,6 @@ class PerformanceReviewRepository:
     ) -> CycleTrackingSnapshotResponse:
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_project_role(cursor, project_id, caller_id)
             cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
             cycle = self._build_cycle_response(cursor, cycle_row, caller_id)
 
@@ -664,7 +635,9 @@ class PerformanceReviewRepository:
                 )
 
                 default_points = sum(
-                    WEIGHT_POINTS[t.managerWeight] for t in tasks if t.status != "Pending"
+                    WEIGHT_POINTS[t.managerWeight]
+                    for t in tasks
+                    if t.status != "Pending"
                 )
                 self_points = sum(
                     WEIGHT_POINTS[t.selfWeight] for t in tasks if t.status != "Pending"
@@ -776,7 +749,6 @@ class PerformanceReviewRepository:
     ) -> SendReminderResponse:
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_manager(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
             sent_count = 0
@@ -812,13 +784,8 @@ class PerformanceReviewRepository:
         target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            role = self._require_project_role(cursor, project_id, caller_id)
             cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
 
-            if body.role == "manager" and role != "manager":
-                raise PerformanceReviewError(
-                    403, "Only managers can update calibrated manager weights."
-                )
             if body.role == "self" and caller_id != target_uid:
                 raise PerformanceReviewError(
                     403, "Members can only update self weights for their own tasks."
@@ -831,7 +798,9 @@ class PerformanceReviewRepository:
                 target_uid,
             )
             if cursor.fetchone() is None:
-                raise PerformanceReviewError(404, f"Task {body.taskId} not found for reviewee.")
+                raise PerformanceReviewError(
+                    404, f"Task {body.taskId} not found for reviewee."
+                )
 
             cursor.execute(
                 """
@@ -894,7 +863,6 @@ class PerformanceReviewRepository:
         target_uid = self._parse_int_id(body.targetUserId, "targetUserId")
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_project_role(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
@@ -905,9 +873,7 @@ class PerformanceReviewRepository:
                     )
                 updates = {"self_markdown": body.markdown}
                 if body.submit:
-                    updates.update(
-                        {"self_submitted": 1, "self_submitted_at": now_utc}
-                    )
+                    updates.update({"self_submitted": 1, "self_submitted_at": now_utc})
                 updated = self.update_performance_reviewee_record(
                     cursor,
                     updates,
@@ -955,7 +921,6 @@ class PerformanceReviewRepository:
         target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._require_manager(cursor, project_id, caller_id)
             self._load_cycle_row(cursor, project_id, cycle_id)
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)

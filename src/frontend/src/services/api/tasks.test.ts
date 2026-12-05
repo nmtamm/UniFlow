@@ -223,7 +223,7 @@ describe('task board API', () => {
 
   it('patches only the metadata fields and names the caller', async () => {
     const patch = vi.spyOn(axios, 'patch').mockResolvedValue({ data: { ...source, sprint_id: 9 } });
-    const result = await updateTaskMetadata(7, { sprint_id: 9, purpose_id: null }, 4);
+    const result = await updateTaskMetadata(7, { sprint_id: 9, purpose_id: null }, 4, 1);
     expect(result.sprint_id).toBe(9);
     expect(patch).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/tasks\/7$/),
@@ -235,7 +235,7 @@ describe('task board API', () => {
   it('reads links with the id each one needs to be removed', async () => {
     const rows = [{ id: 20, task_id: 7, link: 'https://example.com/spec' }];
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: rows });
-    expect(await listTaskResources(7, 4)).toEqual(rows);
+    expect(await listTaskResources(7, 4, 1)).toEqual(rows);
     expect(get).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/tasks\/7\/resources$/),
       expect.objectContaining({ params: { user_id: 4 } }),
@@ -246,7 +246,7 @@ describe('task board API', () => {
     const post = vi.spyOn(axios, 'post').mockResolvedValue({
       data: { id: 20, task_id: 7, link: 'https://example.com/spec' },
     });
-    await addTaskResource(7, 'https://example.com/spec', 4);
+    await addTaskResource(7, 'https://example.com/spec', 4, 1);
     expect(post).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/tasks\/7\/resources$/),
       { link: 'https://example.com/spec' },
@@ -254,7 +254,7 @@ describe('task board API', () => {
     );
 
     const del = vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204, data: null });
-    await removeTaskResource(7, 20, 4);
+    await removeTaskResource(7, 20, 4, 1);
     expect(del).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/tasks\/7\/resources\/20$/),
       expect.objectContaining({ params: { user_id: 4 } }),

@@ -40,10 +40,10 @@ export function summaryApiEnabled(): boolean {
 }
 
 /** Reads the stored summary. Never fetches messages and never calls the model. */
-export async function getProjectSummary(projectId: number): Promise<ProjectSummary> {
+export async function getProjectSummary(user_id: number, projectId: number): Promise<ProjectSummary> {
   // if (!summaryApiEnabled()) return toProjectSummary(await mockGetSummary(projectId));
   const { data } = await axios.get<SummaryResponse>(
-    `${API_URL}/projects/${projectId}/summary`,
+    `${API_URL}/${user_id}/projects/${projectId}/summary`,
     sessionConfig(),
   );
   return toProjectSummary(data);
@@ -54,13 +54,13 @@ export async function getProjectSummary(projectId: number): Promise<ProjectSumma
  * When live API is enabled, calls `GET /api/projects/{projectId}/summary/checkpoints`.
  * If the endpoint returns 404, gracefully falls back to the single stored summary.
  */
-export async function getProjectCheckpoints(
+export async function getProjectCheckpoints(user_id: number,
   projectId: number,
 ): Promise<SummaryCheckpointItem[]> {
   // if (!summaryApiEnabled()) return mockGetCheckpoints(projectId);
   try {
     const { data } = await axios.get<SummaryCheckpointResponse[]>(
-      `${API_URL}/projects/${projectId}/summary/checkpoints`,
+      `${API_URL}/${user_id}/projects/${projectId}/summary/checkpoints`,
       sessionConfig(),
     );
     if (Array.isArray(data) && data.length > 0) {
@@ -71,13 +71,13 @@ export async function getProjectCheckpoints(
       throw err;
     }
   }
-  const latest = await getProjectSummary(projectId);
+  const latest = await getProjectSummary(user_id, projectId);
   if (!latest.markdown) return [];
   return [
     {
       id: 1,
       projectId,
-      checkpoint: latest.latestSummarizationTime ?? new Date().toISOString(),
+      checkpoint: new Date().toISOString(),
       summary: latest.markdown,
       isLatest: true,
     },
@@ -90,6 +90,7 @@ export async function getProjectCheckpoints(
  * as `429` or as a `reason` of `up_to_date` / `insufficient_messages` rather than being blocked here.
  */
 export async function summarizeProject(
+  user_id: number,
   projectId: number,
   depth?: SummaryDepth,
 ): Promise<ProjectSummary> {
@@ -97,7 +98,7 @@ export async function summarizeProject(
   // The endpoint accepts no body at all, so only send one when a depth was chosen.
   const body: SummarizeInput | undefined = depth ? { depth } : undefined;
   const { data } = await axios.post<SummaryResponse>(
-    `${API_URL}/projects/${projectId}/summarize`,
+    `${API_URL}/${user_id}/projects/${projectId}/summarize`,
     body,
     sessionConfig(),
   );
@@ -109,6 +110,7 @@ export async function summarizeProject(
  * Returns HTTP 202 Accepted.
  */
 export async function triggerSummarize(
+  user_id: number,
   projectId: number,
   depth?: SummaryDepth,
 ): Promise<{ status: string; projectId: number }> {
@@ -118,7 +120,7 @@ export async function triggerSummarize(
   // }
   const body: SummarizeInput | undefined = depth ? { depth } : undefined;
   const { data } = await axios.post<{ status: string; project_id: number }>(
-    `${API_URL}/projects/${projectId}/summarize?async_mode=true`,
+    `${API_URL}/${user_id}/projects/${projectId}/summarize?async_mode=true`,
     body,
     sessionConfig(),
   );
@@ -128,10 +130,10 @@ export async function triggerSummarize(
 /**
  * Checks the status of the background summarization job.
  */
-export async function getSummaryStatus(projectId: number): Promise<SummaryStatus> {
+export async function getSummaryStatus(user_id: number, projectId: number): Promise<SummaryStatus> {
   // if (!summaryApiEnabled()) return toSummaryStatus(await mockGetSummaryStatus(projectId));
   const { data } = await axios.get<SummaryStatusResponse>(
-    `${API_URL}/projects/${projectId}/summary/status`,
+    `${API_URL}/${user_id}/projects/${projectId}/summary/status`,
     sessionConfig(),
   );
   return toSummaryStatus(data);
@@ -140,34 +142,34 @@ export async function getSummaryStatus(projectId: number): Promise<SummaryStatus
 /**
  * Gets project AI summary configuration (Auto-summary switch, min interval, min messages).
  */
-export async function getSummarySettings(projectId: number): Promise<SummaryProjectSettings> {
-  const { data } = await axios.get<SummarySettingsResponse>(
-    `${API_URL}/projects/${projectId}/summary/settings`,
-    sessionConfig(),
-  );
-  return toSummaryProjectSettings(data);
-}
+// export async function getSummarySettings(projectId: number): Promise<SummaryProjectSettings> {
+//   const { data } = await axios.get<SummarySettingsResponse>(
+//     `${API_URL}/projects/${projectId}/summary/settings`,
+//     sessionConfig(),
+//   );
+//   return toSummaryProjectSettings(data);
+// }
 
 /**
  * Updates project AI summary configuration.
  */
-export async function updateSummarySettings(
-  projectId: number,
-  settings: Omit<SummaryProjectSettings, 'projectId'>,
-): Promise<SummaryProjectSettings> {
-  const payload: SummarySettingsResponse = {
-    project_id: projectId,
-    auto_summary_enabled: settings.autoSummaryEnabled,
-    min_time_minutes: settings.minTimeMinutes,
-    min_messages: settings.minMessages,
-  };
-  const { data } = await axios.put<SummarySettingsResponse>(
-    `${API_URL}/projects/${projectId}/summary/settings`,
-    payload,
-    sessionConfig(),
-  );
-  return toSummaryProjectSettings(data);
-}
+// export async function updateSummarySettings(
+//   projectId: number,
+//   settings: Omit<SummaryProjectSettings, 'projectId'>,
+// ): Promise<SummaryProjectSettings> {
+//   const payload: SummarySettingsResponse = {
+//     project_id: projectId,
+//     auto_summary_enabled: settings.autoSummaryEnabled,
+//     min_time_minutes: settings.minTimeMinutes,
+//     min_messages: settings.minMessages,
+//   };
+//   const { data } = await axios.put<SummarySettingsResponse>(
+//     `${API_URL}/projects/${projectId}/summary/settings`,
+//     payload,
+//     sessionConfig(),
+//   );
+//   return toSummaryProjectSettings(data);
+// }
 
 const FAILURE_BY_STATUS: Record<number, { kind: SummaryFailureKind; message: string }> = {
   404: { kind: 'missing-project', message: 'This project no longer exists.' },

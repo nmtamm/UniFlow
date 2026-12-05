@@ -86,24 +86,26 @@ export function useMyPendingCheckIns(): PendingCheckIn[] {
 /** One project's reminder cadence. Only a manager of that project may read it. */
 export function useReminderSettings(projectId: number | undefined) {
   const { isManager, member } = useRole();
-  return useQuery({
-    queryKey: queryKeys.reminderSettings(projectId ?? 0),
-    queryFn: () => api.reminders.getReminderSettings(member.id, projectId as number),
-    enabled: isManager && projectId !== undefined,
-  });
+  // return useQuery({
+  //   queryKey: queryKeys.reminderSettings(projectId ?? 0),
+  //   queryFn: () => api.reminders.getReminderSettings(member.id, projectId as number),
+  //   enabled: isManager && projectId !== undefined,
+  // });
+  return null;
 }
 
 export function useUpdateReminderSettings(projectId: number | undefined) {
   const queryClient = useQueryClient();
   const { member } = useRole();
-  return useMutation({
-    mutationFn: (intervalMinutes: number) =>
-      api.reminders.updateReminderSettings(member.id, projectId as number, intervalMinutes),
-    onSuccess: (settings) => {
-      queryClient.setQueryData(queryKeys.reminderSettings(projectId ?? 0), settings);
-      queryClient.invalidateQueries({ queryKey: queryKeys.checkIn });
-    },
-  });
+  // return useMutation({
+  //   mutationFn: (intervalMinutes: number) =>
+  //     api.reminders.updateReminderSettings(member.id, projectId as number, intervalMinutes),
+  //   onSuccess: (settings) => {
+  //     queryClient.setQueryData(queryKeys.reminderSettings(projectId ?? 0), settings);
+  //     queryClient.invalidateQueries({ queryKey: queryKeys.checkIn });
+  //   },
+  // });
+  return null;
 }
 
 /** Retained for compatibility with test/setup. Reminders are no longer suppressed by a session key. */
@@ -131,20 +133,23 @@ export function useCheckInPrompt(): void {
 
     const checkScopedReminders = async () => {
       try {
-        const ownReminders = await api.reminders.listPendingCheckIns(member.id, {
-          projectId,
-          scope: 'self',
-        });
-        const reviewReminders = isManager
-          ? await api.reminders.listPendingCheckIns(member.id, {
+        let reminders: PendingCheckIn[] = [];
+        if (isManager) {
+          reminders = await api.reminders.listPendingCheckIns(member.id, {
             projectId,
             scope: 'team',
-          })
-          : [];
+          });
+        }
+        else {
+          reminders = await api.reminders.listPendingCheckIns(member.id, {
+            projectId,
+            scope: 'self',
+          });
+        }
 
         if (cancelled) return;
 
-        if (ownReminders.length + reviewReminders.length > 0) {
+        if (reminders.length > 0) {
           openModal({ id: 'checkIn' });
         }
       } catch {

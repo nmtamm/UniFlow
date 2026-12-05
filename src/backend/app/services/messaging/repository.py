@@ -214,32 +214,32 @@ class MessagingRepository:
             finally:
                 conn.close()
 
-    def get_user_id(self, social_account_id: str, server_id: str):
-        conn = self.connection_factory()
+    # def get_user_id(self, social_account_id: str, server_id: str):
+    #     conn = self.connection_factory()
 
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    SELECT u.id
-                    FROM [User] u
-                    JOIN Project_Member pm ON u.id = pm.user_id
-                    JOIN Project p ON pm.project_id = p.id
-                    WHERE pm.messaging_account_id = ? AND p.server_id = ?
-                    """,
-                    (social_account_id, server_id),
-                )
-                row = cursor.fetchone()
-                if row is None:
-                    logger.info(
-                        f"No user found with social_account_id: {social_account_id} and server_id: {server_id}"
-                    )
-                    return None
-                return row[0]
-            except Exception as e:
-                logger.error(
-                    f"Error retrieving user_id for social_account_id {social_account_id} and server_id {server_id}: {e}"
-                )
-            finally:
-                conn.close()
+    #     if conn:
+    #         try:
+    #             cursor = conn.cursor()
+    #             cursor.execute(
+    #                 """
+    #                 SELECT u.id
+    #                 FROM [User] u
+    #                 JOIN Project_Member pm ON u.id = pm.user_id
+    #                 JOIN Project p ON pm.project_id = p.id
+    #                 WHERE pm.messaging_account_id = ? AND p.server_id = ?
+    #                 """,
+    #                 (social_account_id, server_id),
+    #             )
+    #             row = cursor.fetchone()
+    #             if row is None:
+    #                 logger.info(
+    #                     f"No user found with social_account_id: {social_account_id} and server_id: {server_id}"
+    #                 )
+    #                 return None
+    #             return row[0]
+    #         except Exception as e:
+    #             logger.error(
+    #                 f"Error retrieving user_id for social_account_id {social_account_id} and server_id {server_id}: {e}"
+    #             )
+    #         finally:
+    #             conn.close()

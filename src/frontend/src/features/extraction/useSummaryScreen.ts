@@ -28,8 +28,8 @@ export interface SummaryScreen {
   /** Checkpoint, already formatted for display. Empty before the first summary. */
   latestTime: string;
   model: string | null;
-  newMessagesCount: number;
-  hasNew: boolean;
+  // newMessagesCount: number;
+  // hasNew: boolean;
   /** False before the first summary exists for this project. */
   hasSummary: boolean;
 
@@ -80,15 +80,15 @@ function useCountdown(startSeconds: number | undefined): number {
   return left;
 }
 
-export function useSummaryProjectSettings(projectId: ProjectId, refreshOnMount = false) {
-  return useQuery({
-    queryKey: queryKeys.summarySettings(projectId),
-    queryFn: () => api.summary.getSummarySettings(projectId),
-    enabled: Number.isFinite(projectId) && projectId > 0,
-    networkMode: 'always',
-    refetchOnMount: refreshOnMount ? 'always' : true,
-  });
-}
+// export function useSummaryProjectSettings(projectId: ProjectId, refreshOnMount = false) {
+//   return useQuery({
+//     queryKey: queryKeys.summarySettings(projectId),
+//     queryFn: () => api.summary.getSummarySettings(projectId),
+//     enabled: Number.isFinite(projectId) && projectId > 0,
+//     networkMode: 'always',
+//     refetchOnMount: refreshOnMount ? 'always' : true,
+//   });
+// }
 
 /** State shared by the AI summary card and the Summarize button in the page's top bar. */
 export function useSummaryScreen(): SummaryScreen {
@@ -113,14 +113,14 @@ export function useSummaryScreen(): SummaryScreen {
   const enabled = Number.isFinite(projectId) && projectId > 0;
   const lastProjectId = useRef(projectId);
 
-  const { data: projectSettings } = useSummaryProjectSettings(projectId);
+  // const { data: projectSettings } = useSummaryProjectSettings(projectId);
 
   const [pollingProjectId, setPollingProjectId] = useState<ProjectId | null>(null);
   const isPollingJob = pollingProjectId === projectId;
   const statusKey = queryKeys.summaryStatus(projectId);
   const { data: jobStatus } = useQuery({
     queryKey: statusKey,
-    queryFn: () => api.summary.getSummaryStatus(projectId),
+    queryFn: () => api.summary.getSummaryStatus(user_id, projectId),
     enabled: enabled && isPollingJob,
     refetchInterval: isPollingJob ? 1500 : false,
   });
@@ -128,7 +128,7 @@ export function useSummaryScreen(): SummaryScreen {
   const summaryKey = useMemo(() => queryKeys.projectSummary(projectId), [projectId]);
   const { data: summary, isPending } = useQuery({
     queryKey: summaryKey,
-    queryFn: () => api.summary.getProjectSummary(projectId),
+    queryFn: () => api.summary.getProjectSummary(user_id, projectId),
     enabled,
     staleTime: 60_000,
     retry: false,
@@ -137,7 +137,7 @@ export function useSummaryScreen(): SummaryScreen {
   const checkpointsKey = useMemo(() => queryKeys.projectCheckpoints(projectId), [projectId]);
   const { data: checkpoints = [], isPending: isCheckpointsLoading } = useQuery({
     queryKey: checkpointsKey,
-    queryFn: () => api.summary.getProjectCheckpoints(projectId),
+    queryFn: () => api.summary.getProjectCheckpoints(user_id, projectId),
     enabled,
     staleTime: 60_000,
     retry: false,
@@ -174,7 +174,7 @@ export function useSummaryScreen(): SummaryScreen {
   }, [checkpoints, selectedCheckpointId]);
 
   const summarizeMutation = useMutation({
-    mutationFn: (id: ProjectId) => api.summary.triggerSummarize(id),
+    mutationFn: (id: ProjectId) => api.summary.triggerSummarize(user_id, id),
     onSuccess: (_, id) => {
       if (id !== lastProjectId.current) return;
       setFailure(null);
@@ -208,41 +208,41 @@ export function useSummaryScreen(): SummaryScreen {
     mutate: summarizeMutation.mutate,
   };
 
-  useEffect(() => {
-    if (!enabled || !projectSettings?.autoSummaryEnabled) return;
-    const intervalMs = Math.max(1, projectSettings.minTimeMinutes) * 60_000;
-    let deadline = Date.now() + intervalMs;
-    let timer: ReturnType<typeof setTimeout>;
+  // useEffect(() => {
+  //   if (!enabled || !projectSettings?.autoSummaryEnabled) return;
+  //   const intervalMs = Math.max(1, projectSettings.minTimeMinutes) * 60_000;
+  //   let deadline = Date.now() + intervalMs;
+  //   let timer: ReturnType<typeof setTimeout>;
 
-    const schedule = () => {
-      // Browser timeouts accept a signed 32-bit delay, even if the project interval is longer.
-      timer = setTimeout(tick, Math.min(deadline - Date.now(), 2_147_483_647));
-    };
-    const tick = () => {
-      if (Date.now() < deadline) {
-        schedule();
-        return;
-      }
-      const state = autoTriggerState.current;
-      if (!state.isPending && !state.isPolling && state.retrySeconds <= 0) {
-        state.mutate(projectId);
-      }
-      queryClient.invalidateQueries({ queryKey: checkpointsKey });
-      queryClient.invalidateQueries({ queryKey: summaryKey });
-      deadline = Date.now() + intervalMs;
-      schedule();
-    };
-    schedule();
-    return () => clearTimeout(timer);
-  }, [
-    enabled,
-    projectId,
-    projectSettings?.autoSummaryEnabled,
-    projectSettings?.minTimeMinutes,
-    checkpointsKey,
-    summaryKey,
-    queryClient,
-  ]);
+  //   const schedule = () => {
+  //     // Browser timeouts accept a signed 32-bit delay, even if the project interval is longer.
+  //     timer = setTimeout(tick, Math.min(deadline - Date.now(), 2_147_483_647));
+  //   };
+  //   const tick = () => {
+  //     if (Date.now() < deadline) {
+  //       schedule();
+  //       return;
+  //     }
+  //     const state = autoTriggerState.current;
+  //     if (!state.isPending && !state.isPolling && state.retrySeconds <= 0) {
+  //       state.mutate(projectId);
+  //     }
+  //     queryClient.invalidateQueries({ queryKey: checkpointsKey });
+  //     queryClient.invalidateQueries({ queryKey: summaryKey });
+  //     deadline = Date.now() + intervalMs;
+  //     schedule();
+  //   };
+  //   schedule();
+  //   return () => clearTimeout(timer);
+  // }, [
+  //   enabled,
+  //   projectId,
+  //   projectSettings?.autoSummaryEnabled,
+  //   projectSettings?.minTimeMinutes,
+  //   checkpointsKey,
+  //   summaryKey,
+  //   queryClient,
+  // ]);
 
   // Clear a stale failure when the project changes, so one project's error is never shown against
   // another project's summary.
@@ -279,7 +279,7 @@ export function useSummaryScreen(): SummaryScreen {
   const markdown = selectedCheckpoint?.summary ?? summary?.markdown ?? null;
   const latestTime = selectedCheckpoint
     ? formatCheckpoint(selectedCheckpoint.checkpoint)
-    : formatCheckpoint(summary?.latestSummarizationTime);
+    : '';
 
   return {
     project,
@@ -288,8 +288,8 @@ export function useSummaryScreen(): SummaryScreen {
     markdown,
     latestTime,
     model: summary?.model ?? null,
-    newMessagesCount: summary?.newMessagesCount ?? 0,
-    hasNew: (summary?.newMessagesCount ?? 0) > 0,
+    // newMessagesCount: summary?.newMessagesCount ?? 0,
+    // hasNew: (summary?.newMessagesCount ?? 0) > 0,
     hasSummary: Boolean(markdown?.trim()),
     isLoading: enabled && (isPending || (checkpoints.length === 0 && isCheckpointsLoading)),
     isSummarizing: summarizeMutation.isPending || isPollingJob,

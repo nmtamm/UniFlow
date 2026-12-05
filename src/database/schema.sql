@@ -281,7 +281,7 @@ BEGIN
         [project_id] INT NOT NULL,
         [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NULL,
-        [due_date] DATETIME NOT NULL,
+        [due_date] DATETIME NULL,
         [user_id] INT NULL,
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,

@@ -15,7 +15,7 @@ class ExtractedTask(BaseModel):
     )
 
 
-class GeminiResponse(BaseModel):
+class GeneratedTaskResponse(BaseModel):
     tasks: list[ExtractedTask] = Field(
         ..., description="List of tasks extracted from the messages"
     )
@@ -65,11 +65,13 @@ class TaskResponse(BaseModel):
     review: str | None = Field(
         None, description="Review note when the task is completed"
     )
+    is_rework: bool | None = Field(
+        None, description="Indicates if the task is a rework task or not"
+    )
 
     def model_post_init(self, __context):
         if self.task_id is None and self.id is not None:
             self.task_id = self.id
-
 
 class ExtractedTaskResponse(BaseModel):
     id: int = Field(..., description="ID of the extracted task")
@@ -119,11 +121,10 @@ class BatchSaveTasksRequest(BaseModel):
 
 class TaskStatusUpdateRequest(BaseModel):
     expected_status: str = Field(
-        ..., description="Expected current status of the task for optimistic concurrency check"
+        ...,
+        description="Expected current status of the task for optimistic concurrency check",
     )
-    status: str = Field(
-        ..., description="Target status to transition the task into"
-    )
+    status: str = Field(..., description="Target status to transition the task into")
     review: str | None = Field(
         None, description="Manager review or optional personal-task self-review"
     )

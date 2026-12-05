@@ -1,7 +1,7 @@
 import json
 import logging
 from collections.abc import Callable
-from typing import Annotated, Type, TypeVar
+from typing import Annotated, Type, TypeVar, Optional
 from uuid import uuid4
 
 from dotenv import load_dotenv
@@ -13,9 +13,14 @@ from ...schemas.purpose import (
     PurposeProposalAssignment,
     PurposeProposalItem,
 )
-from ...schemas.sprint import SprintProposal, SprintProposalAssignment, SprintProposalItem
-from ...schemas.task import GeminiResponse, Message
+from ...schemas.sprint import (
+    SprintProposal,
+    SprintProposalAssignment,
+    SprintProposalItem,
+)
+from ...schemas.task import GeneratedTaskResponse, Message
 from ...utils.config import GEMINI_MODELS, TASK_EXTRACTION_INS_FILE_PATH
+from ...schemas.summary import GeneratedSummary
 
 TModel = TypeVar("TModel", bound=BaseModel)
 _NonBlankKey = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
@@ -53,7 +58,7 @@ class GeminiService:
         self,
         client: genai.Client,
         payload: dict,
-    ) -> GeminiResponse | None:
+    ) -> GeneratedTaskResponse | None:
         with open(TASK_EXTRACTION_INS_FILE_PATH, "r", encoding="utf-8") as f:
             prompt_template = f.read()
 
@@ -71,7 +76,7 @@ class GeminiService:
                     contents=prompt,
                     config={
                         "response_mime_type": "application/json",
-                        "response_json_schema": GeminiResponse.model_json_schema(),
+                        "response_json_schema": GeneratedTaskResponse.model_json_schema(),
                     },
                 )
 
@@ -79,7 +84,7 @@ class GeminiService:
                     logger.warning("Model %s returned empty response", model)
                     raise ValueError("Empty response from model")
 
-                result = GeminiResponse.model_validate_json(response.text)
+                result = GeneratedTaskResponse.model_validate_json(response.text)
                 logger.info(
                     "Task extraction succeeded using model %s with %d tasks extracted",
                     model,
@@ -99,18 +104,69 @@ class GeminiService:
         purpose: list[str],
         sprint: list[str],
         messages: list[Message],
-    ) -> GeminiResponse | None:
+    ) -> GeneratedTaskResponse | None:
         payload = {
             "sprint": sprint,
             "purpose": purpose,
             "messages": [
-                message.model_dump(mode="json")
-                if isinstance(message, Message)
-                else message
+                (
+                    message.model_dump(mode="json")
+                    if isinstance(message, Message)
+                    else message
+                )
                 for message in messages
             ],
         }
         return self.extract_task_helper(client, payload)
+
+    def summarize(
+        self,
+        client: genai.Client,
+        messages: list[Message],
+        previous: Optional[str],
+    ) -> GeneratedSummary | None:
+        depth_guidance = {
+            "concise": "Keep it concise (3-5 bullet points covering only key decisions and blockers).",
+            "detailed": "Provide a thorough Markdown summary with Overview, Key Decisions, Task Updates, Open Questions, and Action Items.",
+        }.get("Provide a clear, structured Markdown summary.")
+
+        transcript = "\n".join(
+            f"- [{m.get('timestamp', '')}] {m.get('content', '').strip()}"
+            for m in messages
+        )
+        previous_block = (
+            previous.strip()
+            if previous and previous.strip()
+            else "None (first summary)."
+        )
+        prompt = (
+            "You are UniFlow's project intelligence assistant.\n"
+            f"Style instruction: {depth_guidance}\n"
+            "Merge the new messages below into the previous summary, preserving still-relevant context "
+            "and highlighting new decisions, progress, and blockers. Return only Markdown.\n\n"
+            f"## Previous Summary\n{previous_block}\n\n"
+            f"## New Messages ({len(messages)})\n{transcript}\n"
+        )
+
+        last_exc: Optional[Exception] = None
+        for model in self.models:
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                )
+                text = (getattr(response, "text", None) or "").strip()
+                usage = getattr(response, "usage_metadata", None)
+                tokens = (
+                    int(getattr(usage, "total_token_count", 0) or 0) if usage else 0
+                )
+                return GeneratedSummary(text=text, model=model, tokens_used=tokens)
+            except Exception as exc:
+                last_exc = exc
+                logger.warning("Model %s failed for summary: %s", model, exc)
+
+        logger.error("All models failed for summary: %s", last_exc)
+        return None
 
     def _generate_structured_json(
         self,
@@ -158,11 +214,15 @@ class GeminiService:
             if not key.strip() or key in target_keys:
                 raise ValueError("Proposal target keys must be nonblank and unique.")
             if target_id is not None and target_id not in existing_target_ids:
-                raise ValueError("The proposal refers to a target outside the supplied project data.")
+                raise ValueError(
+                    "The proposal refers to a target outside the supplied project data."
+                )
             target_keys.add(key)
 
         if any(key not in target_keys for _, key in assignments):
-            raise ValueError("Every assignment must refer to a defined proposal target.")
+            raise ValueError(
+                "Every assignment must refer to a defined proposal target."
+            )
 
     def propose_sprints_with_ai(
         self,

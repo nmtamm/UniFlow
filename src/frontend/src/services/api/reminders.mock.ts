@@ -232,7 +232,7 @@ function toReminder(task: MockTask, audience: 'member' | 'manager'): ReminderRes
     reason: audience === 'manager' ? 'Review pending' : 'Inactivity check-in',
     date: assigned,
     attempt: task.attempt,
-    next_reminder_at: new Date(now + intervalOf(task.projectId) * 60_000).toISOString(),
+    // next_reminder_at: new Date(now + intervalOf(task.projectId) * 60_000).toISOString(),
     delivered_to: task.deliveredTo,
     task: {
       id: task.id,

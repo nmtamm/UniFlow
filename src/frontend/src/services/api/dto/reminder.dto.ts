@@ -16,13 +16,13 @@ export interface ReminderResponse {
   task_id: number;
   audience: ReminderAudience;
   content: string;
-  reason: string | null;
+  // reason: string | null;
   /** UTC baseline / last-reminded timestamp. */
   date: string;
   /** 1 on the first prompt; higher once it was re-sent. */
-  attempt: number;
-  next_reminder_at: string | null;
-  delivered_to: ReminderChannel[];
+  // attempt: number;
+  // next_reminder_at: string | null;
+  // delivered_to: ReminderChannel[];
   task: {
     id: number;
     title: string;
@@ -79,10 +79,10 @@ export function toPendingCheckIn(dto: ReminderResponse): PendingCheckIn {
     memberId: dto.user_id,
     audience: dto.audience,
     content: dto.content,
-    attempt: dto.attempt ?? 1,
-    isResent: (dto.attempt ?? 1) > 1,
-    nextReminderAt: dto.next_reminder_at ?? null,
-    deliveredTo: dto.delivered_to ?? [],
+    // attempt: dto.attempt ?? 1,
+    // isResent: (dto.attempt ?? 1) > 1,
+    // nextReminderAt: dto.next_reminder_at ?? null,
+    // deliveredTo: dto.delivered_to ?? [],
     assignedAgo: timeAgo(dto.date ?? dto.task.assigned_time),
     dueLabel: dto.task.due_date
       ? `Due ${formatDue(dto.task.due_date.slice(0, 10))}`

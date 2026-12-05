@@ -1,14 +1,17 @@
 import unittest
 from unittest.mock import Mock
 
-from app.services.messaging.repository import MessagingRepository
+# from app.services.messaging.repository import MessagingRepository
+from app.services.database_services import DatabaseServices
 
 
 class MessagingRepositoryTests(unittest.TestCase):
     def test_get_user_id_uses_backend_connection_factory(self):
         connection = Mock()
         connection.cursor.return_value.fetchone.return_value = (23,)
-        backend = MessagingRepository(connection_factory=lambda: connection)
+        database_services = DatabaseServices()
+
+        backend = database_services.messaging(connection_factory=lambda: connection)
 
         user_id = backend.get_user_id("messaging-user", "server-1")
 
@@ -23,7 +26,8 @@ class MessagingRepositoryTests(unittest.TestCase):
     def test_delete_temp_discord_servers_commits_when_rows_are_deleted(self):
         connection = Mock()
         connection.cursor.return_value.rowcount = 1
-        backend = MessagingRepository(connection_factory=lambda: connection)
+        database_services = DatabaseServices()
+        backend = database_services.messaging(connection_factory=lambda: connection)
 
         self.assertTrue(backend.delete_temp_discord_servers(user_id=8))
 

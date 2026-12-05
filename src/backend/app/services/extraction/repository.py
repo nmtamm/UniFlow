@@ -13,9 +13,8 @@ from ...schemas.task import (
     ExtractedTaskResponse,
     TaskResponse,
 )
-from ..projects.repository import ProjectRepository
-from ..tasks.repository import ManualTaskRepository
 
+# from ..database_services import DatabaseServices
 
 logger = logging.getLogger(__name__)
 
@@ -31,7 +30,9 @@ class ProjectInfo:
 class ExtractionError(Exception):
     """An integration failure with a client-safe HTTP message."""
 
-    def __init__(self, status_code: int, detail: str, retry_after: Optional[int] = None):
+    def __init__(
+        self, status_code: int, detail: str, retry_after: Optional[int] = None
+    ):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
@@ -49,6 +50,7 @@ class ExtractionRepository:
     }
 
     def __init__(self, connection_factory=None):
+        # self.database_services = DatabaseServices()
         self.connection_factory = connection_factory
 
     @contextmanager
@@ -69,42 +71,42 @@ class ExtractionRepository:
         finally:
             conn.close()
 
-    def accept_extracted_task(
-        self, conn, task_id: int, user_id: Optional[int] = None
-    ) -> bool:
-        """Confirm candidate task acceptance (Round 2 review), changing status to 'to-do'."""
-        cursor = conn.cursor()
-        filters = {"id": task_id, "status": "pending-accept"}
-        if user_id:
-            filters["user_id"] = user_id
-        updated = ManualTaskRepository().update_task_record(
-            cursor, None, {"status": "to-do"}, filters=filters
-        )
+    # def accept_extracted_task(
+    #     self, conn, task_id: int, user_id: Optional[int] = None
+    # ) -> bool:
+    #     """Confirm candidate task acceptance (Round 2 review), changing status to 'to-do'."""
+    #     cursor = conn.cursor()
+    #     filters = {"id": task_id, "status": "pending-accept"}
+    #     if user_id:
+    #         filters["user_id"] = user_id
+    #     updated = self.database_services.tasks.update_task_record(
+    #         cursor, None, {"status": "to-do"}, filters=filters
+    #     )
 
-        if not updated:
-            cursor.execute(
-                "SELECT [user_id], [status] FROM [Task] WHERE [id] = ?", task_id
-            )
-            row = cursor.fetchone()
-            if not row:
-                raise ExtractionError(404, f"Task ID = {task_id} not found.")
+    #     if not updated:
+    #         cursor.execute(
+    #             "SELECT [user_id], [status] FROM [Task] WHERE [id] = ?", task_id
+    #         )
+    #         row = cursor.fetchone()
+    #         if not row:
+    #             raise ExtractionError(404, f"Task ID = {task_id} not found.")
 
-            task_owner_id, task_status = row[0], row[1]
-            if user_id and task_owner_id != user_id:
-                raise ExtractionError(
-                    403,
-                    f"User (User ID = {user_id}) does not have permission to accept Task ID = {task_id} "
-                    f"(this task is assigned to User ID = {task_owner_id}).",
-                )
+    #         task_owner_id, task_status = row[0], row[1]
+    #         if user_id and task_owner_id != user_id:
+    #             raise ExtractionError(
+    #                 403,
+    #                 f"User (User ID = {user_id}) does not have permission to accept Task ID = {task_id} "
+    #                 f"(this task is assigned to User ID = {task_owner_id}).",
+    #             )
 
-            if task_status == "to-do":
-                return True
-            raise ExtractionError(
-                400,
-                f"Task ID = {task_id} is currently in '{task_status}' status and cannot be accepted again.",
-            )
+    #         if task_status == "to-do":
+    #             return True
+    #         raise ExtractionError(
+    #             400,
+    #             f"Task ID = {task_id} is currently in '{task_status}' status and cannot be accepted again.",
+    #         )
 
-        return True
+    #     return True
 
     @staticmethod
     def update_temp_extracted_task_record(
@@ -114,7 +116,10 @@ class ExtractionRepository:
         task_id: Optional[int] = None,
         user_id: Optional[int] = None,
     ) -> bool:
-        unknown_fields = updates.keys() - ExtractionRepository._TEMP_EXTRACTED_TASK_UPDATE_COLUMNS.keys()
+        unknown_fields = (
+            updates.keys()
+            - ExtractionRepository._TEMP_EXTRACTED_TASK_UPDATE_COLUMNS.keys()
+        )
         if unknown_fields:
             raise ValueError(
                 "Unsupported Temp_Extracted_Task update fields: "
@@ -140,26 +145,16 @@ class ExtractionRepository:
         )
         return cursor.rowcount != 0
 
-    def update_latest_extraction_time(self, server_id: str) -> None:
-        try:
-            latest_extraction_time = pd.Timestamp.now(tz="UTC")
-            with self.connection() as conn:
-                cursor = conn.cursor()
-                ProjectRepository().update_project_record(
-                    cursor,
-                    {"latest_extraction_time": latest_extraction_time},
-                    server_id=server_id,
-                )
-                conn.commit()
-        except Exception as exc:
-            logger.error("Error updating latest extraction time: %s", exc)
-
     def save_extracted_task(self, task: ExtractedTask, project_id: int) -> None:
         try:
             with self.connection() as conn:
                 purpose_id = None
                 sprint_id = None
                 cursor = conn.cursor()
+
+                task.purpose = self.normalize_optional(task.purpose)
+                task.sprint = self.normalize_optional(task.sprint)
+                task.user_id = self.normalize_optional(task.user_id)
 
                 if task.purpose:
                     cursor.execute(
@@ -205,7 +200,18 @@ class ExtractionRepository:
 
                 task.assigned_time = None
                 if isinstance(task.due_date, str):
-                    task.due_date = datetime.fromisoformat(task.due_date)
+                    due_date_str = task.due_date.strip()
+                    if due_date_str:
+                        try:
+                            task.due_date = datetime.fromisoformat(due_date_str)
+                        except ValueError:
+                            logger.warning(
+                                "Invalid due_date format '%s', saving as None.",
+                                due_date_str,
+                            )
+                            task.due_date = None
+                    else:
+                        task.due_date = None
 
                 cursor.execute(
                     """
@@ -232,6 +238,18 @@ class ExtractionRepository:
             self.save_extracted_task_resource(task_id, task.attachments)
         except Exception as exc:
             logger.error("Error saving extracted tasks: %s", exc)
+
+    def normalize_optional(self, value):
+        if value is None:
+            return None
+
+        if isinstance(value, str):
+            value = value.strip()
+
+            if value.lower() in ("null", "none", ""):
+                return None
+
+        return value
 
     def save_extracted_task_resource(
         self, task_id: int, resource_url: list[str]
@@ -379,6 +397,9 @@ class ExtractionRepository:
                     personal=False,
                     id=task_id,
                     status="",
+                    parent_task_id=None,
+                    review=None,
+                    is_rework=False,
                 )
         except Exception as exc:
             logger.error("Error retrieving extracted task with id %s: %s", task_id, exc)
@@ -425,8 +446,8 @@ class ExtractionRepository:
     #     """Query project tasks with resources and assignee details."""
     #     cursor = conn.cursor()
     #     query = """
-    #         SELECT t.[id], t.[description], t.[assigned_time], t.[due_date], 
-    #                t.[complete_time], t.[status], t.[personal], t.[parent_task_id], 
+    #         SELECT t.[id], t.[description], t.[assigned_time], t.[due_date],
+    #                t.[complete_time], t.[status], t.[personal], t.[parent_task_id],
     #                t.[user_id], u.[user_name], u.[fullname]
     #         FROM [Task] t
     #         LEFT JOIN [User] u ON t.[user_id] = u.[id]

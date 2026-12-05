@@ -39,12 +39,12 @@ export interface PendingCheckIn {
     /** The reminder's own message, as composed by the backend. */
     content: string;
     /** How many times this reminder has been sent. 1 is the first prompt. */
-    attempt: number;
+    // attempt: number;
     /** True once the reminder has been re-sent. */
-    isResent: boolean;
+    // isResent: boolean;
     /** When the next one is due, on the project's cadence. */
-    nextReminderAt: string | null;
-    deliveredTo: ReminderChannel[];
+    // nextReminderAt: string | null;
+    // deliveredTo: ReminderChannel[];
     /** "2 hours ago" — how long ago the task was assigned. */
     assignedAgo: string;
     /** "Due Oct 17 (Today)". */

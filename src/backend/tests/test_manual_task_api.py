@@ -10,7 +10,7 @@ from fastapi.testclient import TestClient
 
 from app.routers.manual_task_router import get_manual_task_service, router
 from app.schemas.manual_tasks import ManualTaskCreate, ManualTaskResponse
-from app.services.tasks.repository import ManualTaskError, ManualTaskRepository
+from app.services.tasks.repository import ManualTaskError, TaskRepository
 from app.services.tasks.service import ManualTaskService
 from app.utils.auth_token import get_current_user_id
 
@@ -87,7 +87,7 @@ class ManualTaskApiTests(unittest.TestCase):
     def test_service_defaults_to_manual_task_repository(self):
         service = ManualTaskService()
 
-        self.assertIsInstance(service.backend, ManualTaskRepository)
+        self.assertIsInstance(service.backend, TaskRepository)
 
     def setUp(self):
         self.backend = Mock()
@@ -646,11 +646,11 @@ class ManualTaskApiTests(unittest.TestCase):
                 self.assertNotIn("content", delete["responses"]["204"])
 
 
-class ManualTaskRepositoryReworkTests(unittest.TestCase):
+class TaskRepositoryReworkTests(unittest.TestCase):
     def test_same_day_end_of_day_deadline_is_compared_and_stored_in_utc(self):
         assigned_time = datetime(2030, 3, 10, 10, 0)
         connection = ReworkCreationConnection(assigned_time)
-        backend = ManualTaskRepository(connection_factory=lambda: connection)
+        backend = TaskRepository(connection_factory=lambda: connection)
         due_date = datetime(
             2030, 3, 10, 23, 59, tzinfo=timezone(timedelta(hours=7))
         )
@@ -683,7 +683,7 @@ class ManualTaskRepositoryReworkTests(unittest.TestCase):
 
     def test_creating_rework_marks_parent_rework_requested_in_same_transaction(self):
         connection = ReworkCreationConnection()
-        backend = ManualTaskRepository(connection_factory=lambda: connection)
+        backend = TaskRepository(connection_factory=lambda: connection)
         request = ManualTaskCreate(
             description="Address the manager's review.",
             due_date=datetime.now(timezone.utc) + timedelta(days=2),

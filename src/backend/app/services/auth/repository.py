@@ -6,7 +6,6 @@ from typing import Callable, Literal
 import pyodbc
 
 from ...database.database_connection import get_db_connection
-from ..extraction.repository import ExtractionRepository
 
 _USER_UPDATE_COLUMNS = {
     "password": "[password]",
@@ -20,11 +19,6 @@ class AuthRepositoryUnavailable(Exception):
 
 class DuplicateUsernameError(Exception):
     """A username insert violated the database's unique constraint."""
-
-
-AccountDeletionResult = Literal[
-    "deleted", "user_not_found", "incorrect_password", "tasks_assigned"
-]
 
 
 class AuthRepository:
@@ -48,14 +42,14 @@ class AuthRepository:
         """Apply allowlisted User-column updates using an existing cursor."""
         unknown_fields = updates.keys() - _USER_UPDATE_COLUMNS.keys()
         if unknown_fields:
-            raise ValueError(f"Unsupported User update fields: {sorted(unknown_fields)}")
+            raise ValueError(
+                f"Unsupported User update fields: {sorted(unknown_fields)}"
+            )
         if not updates:
             return False
 
         fields = list(updates)
-        set_clause = ", ".join(
-            f"{_USER_UPDATE_COLUMNS[field]} = ?" for field in fields
-        )
+        set_clause = ", ".join(f"{_USER_UPDATE_COLUMNS[field]} = ?" for field in fields)
         cursor.execute(
             f"UPDATE [User] SET {set_clause} WHERE [id] = ?",
             *(updates[field] for field in fields),
@@ -160,52 +154,47 @@ class AuthRepository:
             )
             return [row[0] for row in cursor.fetchall()]
 
-    def delete_account(
-        self, user_id: int, password_matches: Callable[[str], bool]
-    ) -> AccountDeletionResult:
+    def get_user_by_username(self, username: str):
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                "SELECT [id], [user_name], [fullname] FROM [User] WHERE [user_name] = ?",
+                username,
+            )
+            return cursor.fetchone()
+
+    def get_user_id_by_messaging_account(self, social_account_id: int, server_id: str):
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT u.id
+                FROM [User] u
+                JOIN Project_Member pm ON u.id = pm.user_id
+                JOIN Project p ON pm.project_id = p.id
+                WHERE pm.messaging_account_id = ? AND p.server_id = ?
+                """,
+                (social_account_id, server_id),
+            )
+            row = cursor.fetchone()
+            if row is None:
+                return None
+            return row[0]
+
+    def delete_account(self, user_id: int) -> bool:
         """Delete an account atomically, delegating password policy to the service."""
         with self.connection() as conn:
-            conn.autocommit = False
             cursor = conn.cursor()
             try:
                 cursor.execute(
-                    "SELECT [id], [password] FROM [User] WHERE [id] = ?",
+                    "DELETE FROM [User] WHERE [id] = ?",
                     user_id,
                 )
-                user = cursor.fetchone()
-                if not user:
-                    conn.rollback()
-                    return "user_not_found"
-                if not password_matches(user[1]):
-                    conn.rollback()
-                    return "incorrect_password"
 
-                cursor.execute(
-                    "SELECT COUNT(*) FROM [Task] WHERE [user_id] = ?",
-                    user_id,
-                )
-                if cursor.fetchone()[0] > 0:
+                if cursor.rowcount == 0:
                     conn.rollback()
-                    return "tasks_assigned"
-
-                cursor.execute(
-                    "DELETE FROM [Notification_User] WHERE [user_id] = ?",
-                    user_id,
-                )
-                cursor.execute(
-                    "DELETE FROM [Project_Member] WHERE [user_id] = ?",
-                    user_id,
-                )
-                cursor.execute(
-                    "DELETE FROM [Temp_Discord_Server] WHERE [user_id] = ?",
-                    user_id,
-                )
-                ExtractionRepository().update_temp_extracted_task_record(
-                    cursor, {"user_id": None}, user_id=user_id
-                )
-                cursor.execute("DELETE FROM [User] WHERE [id] = ?", user_id)
-                conn.commit()
-                return "deleted"
+                    return False
+                return True
             except Exception:
                 conn.rollback()
                 raise

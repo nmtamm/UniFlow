@@ -4,8 +4,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Optional
-
-from ..projects.repository import ProjectRepository
+from ...database.database_connection import get_db_connection
 
 
 class SummaryError(Exception):
@@ -22,24 +21,24 @@ def utc(value):
         return None
     if isinstance(value, str):
         value = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+    return (
+        value.replace(tzinfo=timezone.utc)
+        if value.tzinfo is None
+        else value.astimezone(timezone.utc)
+    )
 
 
 @dataclass
 class ProjectSummary:
     id: int
-    server_id: str
-    platform: str
     checkpoint: Optional[datetime]
     summary: Optional[str]
-    llm_cooldown_minutes: Optional[int] = None
-    auto_summary_interval_minutes: Optional[int] = None
-    last_extraction_time: Optional[datetime] = None
+    project_id: int
 
 
 class SummaryRepository:
     def __init__(self, connection_factory=None):
-        self.connection_factory = connection_factory
+        self.connection_factory = connection_factory or get_db_connection
 
     @contextmanager
     def connection(self):
@@ -79,132 +78,42 @@ class SummaryRepository:
                 resource,
             )
 
-    def get_project(self, conn, project_id):
-        cursor = conn.cursor()
-        row = cursor.execute(
-            """SELECT [id], [server_id], [platform], [latest_summarization_time],
-                      [llm_cooldown_minutes], [auto_summary_interval_minutes],
-                      [latest_extraction_time]
-            FROM [Project] WHERE [id] = ?""",
-            project_id,
-        ).fetchone()
-        if row is None:
-            raise SummaryError(404, "Project not found.")
-        summary_row = cursor.execute(
-            """SELECT TOP 1 [summary], [checkpoint]
-            FROM [Summary]
-            WHERE [project_id] = ?
-            ORDER BY [checkpoint] DESC, [id] DESC""",
-            project_id,
-        ).fetchone()
-        latest_summary = summary_row[0] if summary_row else None
-        checkpoint = utc(row[3]) or (utc(summary_row[1]) if summary_row else None)
-        llm_cd = int(row[4]) if len(row) > 4 and row[4] is not None else None
-        auto_cd = int(row[5]) if len(row) > 5 and row[5] is not None else None
-        last_ext = utc(row[6]) if len(row) > 6 and row[6] is not None else None
-        return ProjectSummary(
-            row[0],
-            row[1],
-            row[2],
-            checkpoint,
-            latest_summary,
-            llm_cooldown_minutes=llm_cd,
-            auto_summary_interval_minutes=auto_cd,
-            last_extraction_time=last_ext,
-        )
+    def get_project_summaries(self, project_id) -> list[ProjectSummary]:
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """SELECT [id], [checkpoint], [summary], [project_id]
+                    FROM [Summary]
+                    WHERE [project_id] = ?""",
+                    project_id,
+                )
+                rows = cursor.fetchall()
+                return [
+                    ProjectSummary(
+                        id=row[0],
+                        checkpoint=utc(row[1]),
+                        summary=row[2],
+                        project_id=row[3],
+                    )
+                    for row in rows
+                ]
+            except Exception as exc:
+                raise SummaryError(500, "Unable to fetch project summaries.") from exc
 
-    @staticmethod
-    def fetch_telegram_messages(
-        conn,
-        server_id: str,
-        checkpoint: Optional[datetime],
-        until: datetime,
-    ) -> list[dict]:
-        try:
-            chat_id = int(str(server_id).strip())
-        except ValueError as exc:
-            raise SummaryError(400, f"Invalid Telegram chat ID: {server_id}") from exc
-
-        where = ["[chat_id] = ?", "[timestamp] <= ?"]
-        params = [chat_id, until.astimezone(timezone.utc).replace(tzinfo=None)]
-        if checkpoint is not None:
-            where.append("[timestamp] > ?")
-            params.append(checkpoint.astimezone(timezone.utc).replace(tzinfo=None))
-
-        rows = (
-            conn.cursor()
-            .execute(
-                f"""SELECT [id], [content], [timestamp]
-                FROM [Telegram_Message]
-                WHERE {' AND '.join(where)}
-                ORDER BY [timestamp] ASC, [id] ASC""",
-                *params,
+    def save(self, project_id, summary, checkpoint):
+        conn = self.connection_factory()
+        if conn:
+            naive_cp = checkpoint.replace(tzinfo=None)
+            cursor = conn.cursor()
+            cursor.execute(
+                """INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
+                VALUES (?, ?, ?)""",
+                naive_cp,
+                summary,
+                project_id,
             )
-            .fetchall()
-        )
-        return [
-            {
-                "id": str(row[0]),
-                "content": row[1] or "",
-                "timestamp": utc(row[2]).isoformat() if row[2] is not None else until.isoformat(),
-            }
-            for row in rows
-        ]
-
-    def save(self, conn, project_id, summary, checkpoint):
-        naive_cp = checkpoint.replace(tzinfo=None)
-        cursor = conn.cursor()
-        cursor.execute(
-            """INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
-            VALUES (?, ?, ?)""",
-            naive_cp,
-            summary,
-            project_id,
-        )
-        ProjectRepository().update_project_record(
-            cursor,
-            {"latest_summarization_time": naive_cp},
-            project_id=project_id,
-        )
-
-    def save_min_time(self, conn, project_id: int, min_time_minutes: int) -> None:
-        cursor = conn.cursor()
-        ProjectRepository().update_project_record(
-            cursor,
-            {"auto_summary_interval_minutes": max(0, int(min_time_minutes))},
-            project_id=project_id,
-        )
-        if hasattr(conn, "commit"):
-            conn.commit()
-
-    def get_checkpoints(self, conn, project_id: int) -> list[dict]:
-        cursor = conn.cursor()
-        proj = cursor.execute(
-            """SELECT [id] FROM [Project] WHERE [id] = ?""",
-            project_id,
-        ).fetchone()
-        if proj is None:
-            raise SummaryError(404, "Project not found.")
-
-        rows = cursor.execute(
-            """SELECT [id], [project_id], [checkpoint], [summary]
-            FROM [Summary]
-            WHERE [project_id] = ?
-            ORDER BY [checkpoint] ASC, [id] ASC""",
-            project_id,
-        ).fetchall()
-
-        result = []
-        n = len(rows)
-        for idx, row in enumerate(rows):
-            result.append({
-                "id": row[0],
-                "project_id": row[1],
-                "checkpoint": utc(row[2]),
-                "summary": row[3],
-                "is_latest": idx == n - 1,
-            })
-        return result
 
     # =========================================================================
     # SAMPLE DATABASE CODE FOR SUMMARY SETTINGS TABLE (FOR DATABASE TEAM)
@@ -252,6 +161,3 @@ class SummaryRepository:
     #         settings.get("min_time_minutes", 30),
     #         settings.get("min_messages", 10),
     #     )
-
-
-

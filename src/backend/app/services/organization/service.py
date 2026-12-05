@@ -7,8 +7,16 @@ from fastapi import HTTPException, status
 
 from ...schemas.purpose import Purpose
 from ...schemas.sprint import Sprint
-from ..projects.service import ProjectService
-from .repository import OrganizationRepository
+from ..database_services import DatabaseServices
+
+
+class OrganizationError(Exception):
+    """Organization failure with a safe client-facing status and message"""
+
+    def __init__(self, status_code: int, detail: str):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
 
 
 class OrganizationBackend(Protocol):
@@ -63,11 +71,18 @@ class OrganizationService:
         self,
         backend: Optional[OrganizationBackend] = None,
     ):
-        self.backend = backend if backend is not None else OrganizationRepository()
-       
+        self.database_services = DatabaseServices()
+        self.backend = (
+            backend if backend is not None else self.database_services.organization
+        )
 
     def require_manager(self, user_id: int, project_id: int) -> None:
-        ProjectService().require_manager(user_id, project_id)
+        role = self.database_services.projects.get_role(user_id, project_id)
+        if role.lower() != "manager":
+            raise OrganizationError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"User {user_id} is not a manager of project {project_id}.",
+            )
 
     @staticmethod
     def validate_sprint_dates(start_date: str, end_date: str) -> None:
@@ -86,10 +101,10 @@ class OrganizationService:
             )
 
     def get_project_sprints(self, project_id: int):
-        return self.backend.get_project_sprints(project_id)
+        return self.database_services.projects.get_project_sprints(project_id)
 
     def get_project_purposes(self, project_id: int):
-        return self.backend.get_project_purposes(project_id)
+        return self.database_services.projects.get_project_purposes(project_id)
 
     def create_sprint(
         self,
@@ -115,22 +130,54 @@ class OrganizationService:
     def assign_tasks_to_sprint(
         self, project_id: int, sprint_id: int, task_ids: list[int]
     ):
-        return self.backend.assign_tasks_to_sprint(
-            project_id=project_id, sprint_id=sprint_id, task_ids=task_ids
+        # Step 1: Check sprint existence
+        exist = self.database_services.projects.check_sprint_existence(
+            project_id, sprint_id
         )
+        if not exist:
+            raise OrganizationError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Sprint with ID {sprint_id} does not exist in project {project_id}.",
+            )
+
+        # Step 2: Assign tasks to sprint
+        success = self.database_services.tasks.assign_tasks_to_sprint(
+            project_id, sprint_id, task_ids
+        )
+        if not success:
+            raise OrganizationError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"One or more tasks could not be assigned to sprint {sprint_id}.",
+            )
 
     def assign_tasks_to_purpose(
         self, project_id: int, purpose_id: int, task_ids: list[int]
     ):
-        return self.backend.assign_tasks_to_purpose(
-            project_id=project_id, purpose_id=purpose_id, task_ids=task_ids
+        # Step 1: Check purpose existence
+        exist = self.database_services.projects.check_purpose_existence(
+            project_id, purpose_id
         )
+        if not exist:
+            raise OrganizationError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Purpose with ID {purpose_id} does not exist in project {project_id}.",
+            )
+
+        # Step 2: Assign tasks to purpose
+        success = self.database_services.tasks.assign_tasks_to_purpose(
+            project_id, purpose_id, task_ids
+        )
+        if not success:
+            raise OrganizationError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"One or more tasks could not be assigned to purpose {purpose_id}.",
+            )
 
     def get_unsprinted_tasks(self, project_id: int):
-        return self.backend.get_unsprinted_tasks(project_id)
+        return self.database_services.tasks.get_unsprinted_tasks(project_id)
 
     def get_unpurposed_tasks(self, project_id: int):
-        return self.backend.get_unpurposed_tasks(project_id)
+        return self.database_services.tasks.get_unpurposed_tasks(project_id)
 
     def apply_sprint_proposal_to_db(
         self,
@@ -139,7 +186,10 @@ class OrganizationService:
         assignments: list[dict[str, Any]],
     ):
         return self.backend.apply_sprint_proposal_to_db(
-            project_id=project_id, sprints=sprints, assignments=assignments
+            project_id=project_id,
+            sprints=sprints,
+            assignments=assignments,
+            task_backend=self.database_services.tasks,
         )
 
     def apply_purpose_proposal_to_db(
@@ -147,7 +197,11 @@ class OrganizationService:
         project_id: int,
         purposes: list[dict[str, Any]],
         assignments: list[dict[str, Any]],
+        database_services: Optional[DatabaseServices] = None,
     ):
         return self.backend.apply_purpose_proposal_to_db(
-            project_id=project_id, purposes=purposes, assignments=assignments
+            project_id=project_id,
+            purposes=purposes,
+            assignments=assignments,
+            task_backend=self.database_services.tasks,
         )

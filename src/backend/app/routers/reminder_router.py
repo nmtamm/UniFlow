@@ -10,12 +10,8 @@ from fastapi import APIRouter, Depends, HTTPException, Path, Query
 
 from ..schemas.reminder import (
     ReminderRead,
-    ReminderSettings,
-    ReminderSettingsUpdate,
 )
-from ..services.reminders.repository import ReminderRepository
 from ..services.reminders.service import ReminderError, ReminderService
-
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Proactive Notification"])
@@ -26,7 +22,7 @@ Scope = Annotated[Literal["self", "team"], Query()]
 
 def get_reminder_service() -> ReminderService:
     """Connect ReminderRepository for live requests."""
-    return ReminderService(backend=ReminderRepository())
+    return ReminderService()
 
 
 Service = Annotated[ReminderService, Depends(get_reminder_service)]
@@ -71,42 +67,15 @@ def list_reminders(
 
 
 @router.post(
-    "/{user_id}/reminders/read",
+    "/{user_id}/projects/{project_id}/reminders/read",
     status_code=204,
     responses=ERRORS,
 )
 def mark_reminders_read(
     user_id: PathId,
     service: Service,
-    project_id: Optional[QueryId] = None,
+    project_id: int,
 ):
     """Mark unread reminder flags as read for this user's selected projects."""
     execute(lambda: service.mark_read(user_id, project_id))
     return None
-
-
-@router.get(
-    "/{user_id}/projects/{project_id}/reminder-settings",
-    response_model=ReminderSettings,
-    responses=ERRORS,
-)
-def get_reminder_settings(user_id: PathId, project_id: PathId, service: Service):
-    """Read the project's reminder cadence. Managers only."""
-    return execute(lambda: service.get_settings(user_id, project_id))
-
-
-@router.patch(
-    "/{user_id}/projects/{project_id}/reminder-settings",
-    response_model=ReminderSettings,
-    responses=ERRORS,
-)
-def update_reminder_settings(
-    user_id: PathId,
-    project_id: PathId,
-    request: ReminderSettingsUpdate,
-    service: Service,
-):
-    """Change the cadence. Whole minutes, at least 30; the schema rejects anything else."""
-    return execute(
-        lambda: service.update_settings(user_id, project_id, request.interval_minutes)
-    )

@@ -40,6 +40,14 @@ async def track_bot_added(
 
         try:
             admins = await context.bot.get_chat_administrators(group_id)
+            for admin in admins:
+                save_project_member(
+                    group_id,
+                    group_name,
+                    admin.user.id,
+                    admin.user.full_name,
+                    admin.status,
+                )
 
         except Exception as e:
             logger.error(f"Error fetching administrators for group {group_name} (ID: {group_id}): {e}")

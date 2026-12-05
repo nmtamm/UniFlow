@@ -1,11 +1,14 @@
 """Extraction workflows and persistence boundary."""
 
+import asyncio
+
 from typing import Any, Optional, Protocol
 
 from ...schemas.task import ExtractedTask, ExtractedTaskResponse, TaskResponse
 
-from .repository import ExtractionRepository
-
+from ..database_services import DatabaseServices
+from ..external_services import ExternalServices
+from ..messaging.service import MessagingService
 
 
 class ExtractionBackend(Protocol):
@@ -30,7 +33,11 @@ class ExtractionBackend(Protocol):
 
 class ExtractionService:
     def __init__(self, backend: Optional[ExtractionBackend] = None):
-        self.backend = backend if backend is not None else ExtractionRepository()
+        self.database_services = DatabaseServices()
+        self.backend = (
+            backend if backend is not None else self.database_services.extraction
+        )
+        self.external_services = ExternalServices()
 
     def get_extracted_tasks(self, project_id: int) -> Optional[list[dict[str, Any]]]:
         return self.backend.get_extracted_tasks(project_id)
@@ -49,35 +56,42 @@ class ExtractionService:
 
     async def auto_extract_task(self, client, project_id: int):
         """Run the legacy auto-extraction workflow through the shared extraction pipeline."""
-        import asyncio
 
-        from ..projects.service import ProjectService
-        from ..ai.gemini import GeminiService
-        from ..messaging.service import MessagingService
+        platform = self.database_services.projects.get_project(project_id).platform
 
-        project_service = ProjectService()
-        gemini_service = GeminiService()
-        messaging_service = MessagingService()
-        platform = project_service.get_server_platform(project_id)
         if platform is None:
             raise ValueError(f"Server with ID {project_id} not found.")
 
-        server_id = project_service.get_server_id(project_id)
+        latestTimestamp = self.database_services.projects.get_project(
+            project_id
+        ).latest_extraction_time
+
+        server_id = self.database_services.projects.get_server_id(project_id)
         if platform == "Discord":
-            messages = await messaging_service.get_discord_messages(server_id)
+            messages = await MessagingService().get_discord_messages(
+                server_id, latestTimestamp
+            )
         elif platform == "Telegram":
-            messages = messaging_service.get_telegram_messages(server_id)
+            messages = MessagingService().get_telegram_messages(
+                server_id, latestTimestamp
+            )
         else:
             raise ValueError(f"Unsupported messaging platform: {platform}")
 
-        sprints = project_service.get_project_sprint_names(project_id)
-        purposes = project_service.get_project_purpose_descriptions(project_id)
+        sprints = self.database_services.projects.get_project_sprint_names(project_id)
+        purposes = self.database_services.projects.get_project_purpose_descriptions(
+            project_id
+        )
         batch_size = 200
         total_tasks = []
         for start in range(0, len(messages), batch_size):
             batch_messages = messages[start : start + batch_size]
             tasks = await asyncio.to_thread(
-                gemini_service.extract_task, client, purposes, sprints, batch_messages
+                self.external_services.gemini.extract_task,
+                client,
+                purposes,
+                sprints,
+                batch_messages,
             )
             if tasks is None or tasks.no_task_reason is not None:
                 continue
@@ -88,5 +102,5 @@ class ExtractionService:
                 self.backend.save_extracted_task(task, project_id)
             total_tasks.extend(refined_tasks)
 
-        self.backend.update_latest_extraction_time(server_id)
+        self.database_services.projects.update_latest_extraction_time(server_id)
         return total_tasks
