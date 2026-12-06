@@ -146,6 +146,8 @@ export function ManagerCalibration({
         draftText: currentMarkdown,
       });
       setDrafts((prev) => ({ ...prev, [selected.id]: markdown }));
+    } catch {
+      // The mutation shows the API error and the draft stays in the editor.
     } finally {
       setAiBusy(null);
     }

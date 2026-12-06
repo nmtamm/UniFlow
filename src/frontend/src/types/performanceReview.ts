@@ -94,6 +94,7 @@ export interface CycleTrackingSnapshot {
     name: string;
     isSelf: boolean;
     submitted: boolean;
+    skipped?: boolean;
     stats: RevieweeStats;
     tasks: ReviewEvidenceTask[];
     draftMarkdown: string;

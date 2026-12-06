@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
+import { ApiError } from '@/services/api/client';
 import { useToast } from '@/hooks/useToast';
 import type {
   AiPerformanceReportInput,
@@ -164,7 +165,10 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
       );
       invalidateAll();
     },
-    onError: (err: Error) => showToast(err.message || 'Failed to save review report.', 'warn'),
+    onError: (err: Error) => {
+      showToast(err.message || 'Failed to save review report.', 'warn');
+      if (err instanceof ApiError && err.status === 409) invalidateAll();
+    },
   });
 
   const publishFinal = useMutation({
@@ -185,7 +189,10 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   const generateAiReport = useMutation({
     mutationFn: (input: AiPerformanceReportInput) =>
       api.performanceReview.generateAiPerformanceReport(projectId, cycleId!, input),
-    onError: (err: Error) => showToast(err.message || 'AI generation failed.', 'warn'),
+    onError: (err: Error) => {
+      showToast(err.message || 'AI generation failed.', 'warn');
+      if (err instanceof ApiError && err.status === 409) invalidateAll();
+    },
   });
 
   const exportReport = useMutation({

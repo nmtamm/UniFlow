@@ -714,6 +714,7 @@ class PerformanceReviewRepository:
                                 name=name,
                                 isSelf=True,
                                 submitted=self_submitted,
+                                skipped=self_skipped,
                                 stats=stats,
                                 tasks=tasks,
                                 draftMarkdown=self_markdown,
@@ -727,6 +728,7 @@ class PerformanceReviewRepository:
                                     name=name,
                                     isSelf=False,
                                     submitted=bool(p[3]),
+                                    skipped=bool(p[6]),
                                     stats=stats,
                                     tasks=tasks,
                                     draftMarkdown=str(p[5] or ""),
@@ -815,6 +817,40 @@ class PerformanceReviewRepository:
             conn.commit()
             return SendReminderResponse(sentCount=recipient_count, cycleId=cycle_id)
 
+    def _require_editable_assignment(
+        self, cursor, cycle_id: str, kind: str, target_uid: int, caller_id: int
+    ) -> None:
+        # Hold the assignment lock until the write commits, so a concurrent skip cannot slip in.
+        if kind == "self":
+            cursor.execute(
+                """
+                SELECT [self_skipped] FROM [Performance_Reviewee] WITH (UPDLOCK)
+                WHERE [cycle_id] = ? AND [user_id] = ?
+                """,
+                cycle_id,
+                target_uid,
+            )
+            missing_error = PerformanceReviewError(404, "Reviewee not found in cycle.")
+        else:
+            cursor.execute(
+                """
+                SELECT [skipped] FROM [Performance_Peer_Assignment] WITH (UPDLOCK)
+                WHERE [cycle_id] = ? AND [reviewee_id] = ? AND [reviewer_id] = ?
+                """,
+                cycle_id,
+                target_uid,
+                caller_id,
+            )
+            missing_error = PerformanceReviewError(
+                403, "You are not assigned as a peer reviewer for this member."
+            )
+
+        assignment = cursor.fetchone()
+        if assignment is None:
+            raise missing_error
+        if assignment[0]:
+            raise PerformanceReviewError(409, "This review was skipped and is now read-only.")
+
     def update_task_weight(
         self,
         project_id: int,
@@ -825,6 +861,8 @@ class PerformanceReviewRepository:
     ) -> UpdateWeightResponse:
         target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
+            if body.role == "self":
+                conn.autocommit = False
             cursor = conn.cursor()
             cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
 
@@ -843,6 +881,9 @@ class PerformanceReviewRepository:
                 raise PerformanceReviewError(
                     404, f"Task {body.taskId} not found for reviewee."
                 )
+
+            if body.role == "self":
+                self._require_editable_assignment(cursor, cycle_id, "self", target_uid, caller_id)
 
             cursor.execute(
                 """
@@ -903,16 +944,17 @@ class PerformanceReviewRepository:
         body: UpsertReviewReportRequest,
     ) -> UpsertReviewResponse:
         target_uid = self._parse_int_id(body.targetUserId, "targetUserId")
+        if kind == "self" and caller_id != target_uid:
+            raise PerformanceReviewError(403, "You can only edit your own self-review.")
+
         with self.connection() as conn:
+            conn.autocommit = False
             cursor = conn.cursor()
             self._load_cycle_row(cursor, project_id, cycle_id)
+            self._require_editable_assignment(cursor, cycle_id, kind, target_uid, caller_id)
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
             if kind == "self":
-                if caller_id != target_uid:
-                    raise PerformanceReviewError(
-                        403, "You can only edit your own self-review."
-                    )
                 updates = {"self_markdown": body.markdown}
                 if body.submit:
                     updates.update({"self_submitted": 1, "self_submitted_at": now_utc})
