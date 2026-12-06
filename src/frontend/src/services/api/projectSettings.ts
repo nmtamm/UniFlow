@@ -4,12 +4,14 @@ import type {
   ProjectSettings,
   ProjectSettingsDraft,
   ProjectSettingsMember,
+  SocialAccount,
 } from '@/types';
 import { apiRoot as API_URL, sessionConfig } from './client';
 import {
   toProjectSettings,
   toProjectSettingsMember,
   type ProjectMemberResponse,
+  type ProjectMemberAssignment,
   type ProjectSettingsErrorResponse,
   type ProjectSettingsPatch,
   type ProjectSettingsResponse,
@@ -18,6 +20,8 @@ import {
   mockAddProjectMember,
   mockGetProjectSettings,
   mockListProjectMembers,
+  mockListPlatformMembers,
+  mockAddProjectMembers,
   mockPatchProjectSettings,
   mockRemoveProjectMember,
   mockSearchUsernames,
@@ -106,20 +110,55 @@ export async function listSettingsMembers(projectId: number): Promise<ProjectSet
   return data.map(toProjectSettingsMember);
 }
 
+/** Fetches the connected platform's members for a manager to add to this project. */
+export async function listPlatformMembers(projectId: number): Promise<SocialAccount[]> {
+  if (!projectSettingsApiEnabled()) {
+    return mockListPlatformMembers(projectId);
+  }
+  const { data } = await axios.get<SocialAccount[]>(
+    `${API_URL}/projects/${projectId}/platform-members`,
+    sessionConfig(),
+  );
+  return data;
+}
+
 /** Adds one account to the project as a member. */
 export async function addProjectMember(
   projectId: number,
   username: string,
+  messagingAccountId: string,
 ): Promise<ProjectSettingsMember> {
   if (!projectSettingsApiEnabled()) {
-    return toProjectSettingsMember(await mockAddProjectMember(projectId, username));
+    return toProjectSettingsMember(
+      await mockAddProjectMember(projectId, username, messagingAccountId),
+    );
   }
   const { data } = await axios.post<ProjectMemberResponse>(
     `${API_URL}/projects/${projectId}/members`,
-    { username: username.trim() },
+    { username: username.trim(), messaging_account_id: messagingAccountId },
     sessionConfig(),
   );
   return toProjectSettingsMember(data);
+}
+
+/** Adds a selected set of platform accounts atomically as project members. */
+export async function addProjectMembers(
+  projectId: number,
+  members: ProjectMemberAssignment[],
+): Promise<ProjectSettingsMember[]> {
+  const request = members.map(({ username, messagingAccountId }) => ({
+    username: username.trim(),
+    messaging_account_id: messagingAccountId,
+  }));
+  if (!projectSettingsApiEnabled()) {
+    return (await mockAddProjectMembers(projectId, members)).map(toProjectSettingsMember);
+  }
+  const { data } = await axios.post<ProjectMemberResponse[]>(
+    `${API_URL}/projects/${projectId}/members/batch`,
+    { members: request },
+    sessionConfig(),
+  );
+  return data.map(toProjectSettingsMember);
 }
 
 /** Removes one member. The server rejects removal while that member has open project tasks. */

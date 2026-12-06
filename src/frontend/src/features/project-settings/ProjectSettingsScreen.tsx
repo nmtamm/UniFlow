@@ -230,7 +230,7 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
         </RuleCard>
       </SettingCard>
 
-      <TeamSection projectId={settings.projectId} />
+      <TeamSection projectId={settings.projectId} platform={settings.platform} />
 
       {(changeCount > 0 || failure) && (
         <div className="settings-savebar" role="region" aria-label="Unsaved changes">

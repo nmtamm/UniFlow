@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
@@ -9,9 +9,13 @@ import { RoleReviewModal } from './RoleReviewModal';
 import { useSession } from '@/hooks/useSession';
 
 interface DiscordRoleModalProps {
-    serverId: string;
+    serverId?: string;
     serverName?: string;
     platform: string;
+    prefetchedMembers?: SocialAccount[];
+    existingAccountIds?: string[];
+    isSaving?: boolean;
+    searchUsernames?: (query: string) => Promise<string[]>;
     onClose: () => void;
     onConfirm: (
         members: SocialAccount[],
@@ -24,21 +28,39 @@ export function DiscordRoleModal({
     serverId,
     serverName,
     platform,
+    prefetchedMembers,
+    existingAccountIds,
+    isSaving = false,
+    searchUsernames,
     onClose,
     onConfirm,
 }: DiscordRoleModalProps) {
+    const resolvedServerId = serverId ?? '';
     const [roles, setRoles] = useState<Record<string, BackendRole>>({});
     const [showReview, setShowReview] = useState(false);
+    const [selectedIds, setSelectedIds] = useState<string[]>([]);
     const membersQuery = useQuery({
-        queryKey: ['discord', 'members', serverId],
-        queryFn: () => discordMembers('discord', serverId),
-        enabled: Boolean(serverId),
+        queryKey: ['discord', 'members', resolvedServerId],
+        queryFn: () => discordMembers('discord', resolvedServerId),
+        enabled: Boolean(resolvedServerId) && !prefetchedMembers,
     });
     const session = useSession();
     const user_id = session?.session?.member.id;
+    const platformGroupName =
+        platform.toLowerCase() === 'telegram' ? 'Telegram group' : 'Discord server';
 
-
-    const members: SocialAccount[] = membersQuery.data ?? [];
+    const fetchedMembers: SocialAccount[] = prefetchedMembers ?? membersQuery.data ?? [];
+    const isExistingProject = existingAccountIds !== undefined;
+    const members = useMemo(
+        () =>
+            isExistingProject
+                ? fetchedMembers.filter((member) => !existingAccountIds?.includes(member.id))
+                : fetchedMembers,
+        [existingAccountIds, fetchedMembers, isExistingProject],
+    );
+    const selectedMembers = isExistingProject
+        ? members.filter((member) => selectedIds.includes(member.id))
+        : members;
     const [usernames, setUsernames] = useState<Record<string, string>>({});
 
     function updateUsername(memberId: string, username: string) {
@@ -52,29 +74,32 @@ export function DiscordRoleModal({
     } = useQuery<BackendRole[]>({
         queryKey: ['roles'],
         queryFn: getRoles,
+        enabled: !isExistingProject,
     });
 
     // Print BackendRole[]
     useEffect(() => {
-        if (availableRoles.length === 0 || members.length === 0) return;
+        if ((!isExistingProject && availableRoles.length === 0) || members.length === 0) return;
 
-        const defaultRole =
-            availableRoles.find(
-                role => role.name.toLowerCase() === 'member'
-            ) ?? availableRoles[0];
+        const defaultRole = isExistingProject
+            ? { id: 0, name: 'member' }
+            : availableRoles.find((role) => role.name.toLowerCase() === 'member') ??
+              availableRoles[0];
 
         setRoles(previous => {
             const updated = { ...previous };
+            let changed = false;
 
             members.forEach(member => {
                 if (!updated[member.id]) {
                     updated[member.id] = defaultRole;
+                    changed = true;
                 }
             });
 
-            return updated;
+            return changed ? updated : previous;
         });
-    }, [availableRoles, members]);
+    }, [availableRoles, isExistingProject, members]);
 
     function updateRole(memberId: string, role: BackendRole) {
         setRoles((previous) => ({
@@ -83,8 +108,8 @@ export function DiscordRoleModal({
         }));
     }
     // Check whether usernames are duplicated.
-    const usernameValues = Object.values(usernames)
-        .map((username) => username.trim().toLowerCase())
+    const usernameValues = selectedMembers
+        .map((member) => usernames[member.id]?.trim().toLowerCase() ?? '')
         .filter(Boolean);
 
     const hasDuplicateUsernames =
@@ -95,20 +120,20 @@ export function DiscordRoleModal({
         (role) => role?.name?.toLowerCase() === 'manager'
     ).length;
 
-    const hasMultipleAdmins = adminCount > 1;
+    const hasMultipleAdmins = !isExistingProject && adminCount > 1;
 
     // Check whether any username is empty.
-    const hasEmptyUsernames = members.some(
+    const hasEmptyUsernames = selectedMembers.some(
         (member) => !usernames[member.id]?.trim()
     );
 
     // Check whether there are no admins assigned.
-    const hasNoAdmins = adminCount === 0;
+    const hasNoAdmins = !isExistingProject && adminCount === 0;
 
     const [usernameValidity, setUsernameValidity] = useState<
         Record<string, boolean>
     >({});
-    const hasInvalidUsernames = members.some(
+    const hasInvalidUsernames = selectedMembers.some(
         (member) => usernameValidity[member.id] !== true
     );
     function updateUsernameValidity(memberId: string, isValid: boolean) {
@@ -120,8 +145,8 @@ export function DiscordRoleModal({
 
     // Determine whether confirmation is allowed.
     const isConfirmDisabled =
-        members.length === 0 ||
-        membersQuery.isLoading ||
+        selectedMembers.length === 0 ||
+        (!prefetchedMembers && membersQuery.isLoading) ||
         hasDuplicateUsernames ||
         hasEmptyUsernames ||
         hasInvalidUsernames ||
@@ -134,23 +159,27 @@ export function DiscordRoleModal({
         setUsernames({});
         setUsernameValidity({});
         setRoles({});
-        if (!user_id) {
-            throw new Error('User ID is not available in session');
+        if (!isExistingProject) {
+            if (!user_id) {
+                throw new Error('User ID is not available in session');
+            }
+            await clearTempDiscordServers(user_id);
         }
-        await clearTempDiscordServers(user_id);
     }
     if (showReview) {
         return (
             <RoleReviewModal
                 serverName={serverName}
-                serverID={serverId}
+                serverID={resolvedServerId}
                 platform={platform}
-                members={members}
+                members={selectedMembers}
                 usernames={usernames}
                 roles={roles}
                 onBack={() => setShowReview(false)}
-                onConfirm={() => onConfirm(members, roles, usernames)}
+                onConfirm={() => onConfirm(selectedMembers, roles, usernames)}
                 onComplete={onClose}
+                saveToExistingProject={isExistingProject}
+                isSaving={isSaving}
             />
         );
     }
@@ -160,8 +189,12 @@ export function DiscordRoleModal({
             onClose={handleClose}
             icon="users"
             iconStyle="solid"
-            title="Confirm member roles"
-            subtitle={`Assign project roles to members of ${serverName ?? 'your Discord server'}.`}
+            title={isExistingProject ? 'Select project members' : 'Confirm member roles'}
+            subtitle={
+                isExistingProject
+                    ? `Choose new members from ${serverName ?? `your ${platformGroupName}`} and match their UniFlow accounts.`
+                    : `Assign project roles to members of ${serverName ?? `your ${platformGroupName}`}.`
+            }
             maxWidth={680}
             footer={
                 <>
@@ -179,21 +212,23 @@ export function DiscordRoleModal({
                 </>
             }
         >
-            {membersQuery.isLoading && (
+            {!prefetchedMembers && membersQuery.isLoading && (
                 <div className="text-muted">
                     Loading Discord members...
                 </div>
             )}
 
-            {membersQuery.error && (
+            {!prefetchedMembers && membersQuery.error && (
                 <div className="form-error">
                     {membersQuery.error.message || 'Failed to retrieve Discord members.'}
                 </div>
             )}
 
-            {membersQuery.data && members.length === 0 && (
+            {(prefetchedMembers || membersQuery.data) && members.length === 0 && (
                 <div className="text-muted">
-                    No members found in this Discord server.
+                    {isExistingProject
+                        ? `No new members were found in this ${platformGroupName}.`
+                        : `No members found in this ${platformGroupName}.`}
                 </div>
             )}
             {hasNoAdmins && (
@@ -221,6 +256,11 @@ export function DiscordRoleModal({
                     Please select a username from the dropdown for every member.
                 </div>
             )}
+            {isExistingProject && members.length > 0 && (
+                <p className="text-sm text-muted">
+                    Select members to add. Each must match an existing UniFlow username.
+                </p>
+            )}
             {members.length > 0 && (
                 <div className="stack">
                     <div className="check-item done">
@@ -228,8 +268,10 @@ export function DiscordRoleModal({
                         <div>
                             <strong>UniFlow bot connected!</strong>
                             <div className="text-sm text-muted">
-                                {members.length} members retrieved.
-                                Please assign their project roles.
+                                {members.length} {isExistingProject ? 'new ' : ''}members retrieved.
+                                {isExistingProject
+                                    ? ' Select the members to add.'
+                                    : ' Please assign their project roles.'}
                             </div>
                         </div>
                     </div>
@@ -257,9 +299,24 @@ export function DiscordRoleModal({
                                         </div>
                                     </div>
                                     <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto', justifyContent: 'flex-end' }}>
+                                        {isExistingProject && (
+                                            <input
+                                                type="checkbox"
+                                                aria-label={`Add ${name}`}
+                                                checked={selectedIds.includes(member.id)}
+                                                onChange={(event) =>
+                                                    setSelectedIds((previous) =>
+                                                        event.target.checked
+                                                            ? [...previous, member.id]
+                                                            : previous.filter((id) => id !== member.id),
+                                                    )
+                                                }
+                                            />
+                                        )}
                                         <UsernameSearch memberId={member.id} value={usernames[member.id] ?? ''} onChange={(username) => updateUsername(member.id, username)}
-                                            onValidChange={(isValid) => updateUsernameValidity(member.id, isValid)} />
-                                        <select
+                                            onValidChange={(isValid) => updateUsernameValidity(member.id, isValid)}
+                                            searchUsernames={searchUsernames} />
+                                        {!isExistingProject && <select
                                             aria-label={`Role for ${name}`}
                                             value={availableRoles.find(role => role.id === roles[member.id]?.id)?.name ?? ''}
                                             onChange={(e) => {
@@ -275,7 +332,7 @@ export function DiscordRoleModal({
                                                     {role.name.charAt(0).toUpperCase() + role.name.slice(1)}
                                                 </option>
                                             ))}
-                                        </select>
+                                        </select>}
                                     </div>
                                 </div>
                             );

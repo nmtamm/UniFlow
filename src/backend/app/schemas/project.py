@@ -1,6 +1,14 @@
-from pydantic import BaseModel, Field
-from typing import Optional
 from enum import Enum
+from typing import Annotated, Literal, Optional
+
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    StrictBool,
+    StrictInt,
+    field_validator,
+)
 
 
 class ProjectMember(BaseModel):
@@ -68,3 +76,93 @@ class Project(BaseModel):
     summarization_status: Optional[AutoServiceStatus] = Field(
         None, description="Status of the automatic summarization service"
     )
+
+
+Interval = Annotated[StrictInt, Field(ge=30, le=2_147_483_647)]
+MessageLimit = Annotated[StrictInt, Field(ge=1, le=200)]
+
+
+class ProjectSettingsResponse(BaseModel):
+    project_id: int
+    name: str
+    platform: Literal["Discord", "Telegram"]
+    channel: str | None
+    member_count: int
+    auto_extract_enabled: bool
+    extract_interval_minutes: int
+    auto_summary_enabled: bool
+    summary_interval_minutes: int
+    max_messages_per_run: int
+    llm_cooldown_minutes: int
+    reminder_interval_minutes: int
+
+
+class ProjectSettingsPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str | None = None
+    auto_extract_enabled: StrictBool | None = None
+    extract_interval_minutes: Interval | None = None
+    auto_summary_enabled: StrictBool | None = None
+    summary_interval_minutes: Interval | None = None
+    max_messages_per_run: MessageLimit | None = None
+    llm_cooldown_minutes: Interval | None = None
+    reminder_interval_minutes: Interval | None = None
+
+    @field_validator("name", mode="before")
+    @classmethod
+    def normalize_name(cls, value):
+        if value is None or not isinstance(value, str):
+            raise ValueError("name must be a string")
+        return value.strip()
+
+    @field_validator(
+        "auto_extract_enabled",
+        "extract_interval_minutes",
+        "auto_summary_enabled",
+        "summary_interval_minutes",
+        "max_messages_per_run",
+        "llm_cooldown_minutes",
+        "reminder_interval_minutes",
+        mode="before",
+    )
+    @classmethod
+    def reject_null_values(cls, value):
+        if value is None:
+            raise ValueError("null is not allowed")
+        return value
+
+    @field_validator("name")
+    @classmethod
+    def validate_name_length(cls, value):
+        if not 1 <= len(value) <= 60:
+            raise ValueError("name must be 1-60 characters after trimming")
+        return value
+
+
+class ProjectSettingsMemberResponse(BaseModel):
+    user_id: int
+    username: str
+    fullname: str | None
+    messaging_account_id: str
+    role: Literal["manager", "member"]
+
+
+class AddProjectSettingsMemberRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    username: str = Field(min_length=1, max_length=100)
+    messaging_account_id: str = Field(min_length=1, max_length=100)
+
+    @field_validator("username", "messaging_account_id", mode="before")
+    @classmethod
+    def trim_required_values(cls, value):
+        if not isinstance(value, str):
+            raise ValueError("must be a string")
+        return value.strip()
+
+
+class AddProjectSettingsMembersRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    members: list[AddProjectSettingsMemberRequest] = Field(min_length=1)

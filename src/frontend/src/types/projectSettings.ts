@@ -35,6 +35,7 @@ export type ProjectSettingsDraft = Omit<
 export interface ProjectSettingsMember {
   userId: number;
   username: string;
+  messagingAccountId: string;
   /** Null when the account has no display name; show `username` instead. */
   fullName: string | null;
   role: 'manager' | 'member';

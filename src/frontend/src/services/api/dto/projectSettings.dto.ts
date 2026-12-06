@@ -1,5 +1,10 @@
 // Wire shapes for prepared_docs/api-contract/project-settings-api-contract.md.
-import type { Platform, ProjectSettings, ProjectSettingsMember, Role } from '@/types';
+import type {
+  Platform,
+  ProjectSettings,
+  ProjectSettingsMember,
+  Role,
+} from '@/types';
 
 export interface ProjectSettingsResponse {
   project_id: number;
@@ -32,7 +37,13 @@ export interface ProjectMemberResponse {
   user_id: number;
   username: string;
   fullname: string | null;
+  messaging_account_id: string;
   role: Role;
+}
+
+export interface ProjectMemberAssignment {
+  username: string;
+  messagingAccountId: string;
 }
 
 export interface ProjectSettingsErrorResponse {
@@ -63,6 +74,7 @@ export function toProjectSettingsMember(res: ProjectMemberResponse): ProjectSett
   return {
     userId: res.user_id,
     username: res.username,
+    messagingAccountId: res.messaging_account_id,
     fullName: res.fullname ?? null,
     role: res.role === 'manager' ? 'manager' : 'member',
   };

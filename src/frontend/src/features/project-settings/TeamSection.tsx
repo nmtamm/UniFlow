@@ -1,51 +1,77 @@
-import { useState, type SubmitEvent } from 'react';
+import { useState } from 'react';
 import { Modal } from '@/components/modals';
 import { Avatar, Button, Tag } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
+import { api } from '@/services/api';
 import { settingsError } from '@/services/api/projectSettings';
-import type { ProjectSettingsMember } from '@/types';
+import type { Platform, ProjectSettingsMember, SocialAccount } from '@/types';
 import { avatarColorFor, initialsFor } from '@/utils/account';
+import { DiscordRoleModal } from '@/features/projects/DiscordRoleModal';
 import { SettingCard } from './SettingCard';
-import { isAddableUsername } from './logic';
 import {
-  useAddProjectMember,
+  useAddProjectMembers,
   useProjectSettingsMembers,
   useRemoveProjectMember,
 } from './useProjectSettings';
 
 const displayName = (member: ProjectSettingsMember) => member.fullName ?? member.username;
 
-export function TeamSection({ projectId }: { projectId: number }) {
+export function TeamSection({ projectId, platform }: { projectId: number; platform: Platform }) {
   const members = useProjectSettingsMembers(projectId);
-  const add = useAddProjectMember(projectId);
+  const add = useAddProjectMembers(projectId);
   const showToast = useToast();
-  const [username, setUsername] = useState('');
   const [problem, setProblem] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ProjectSettingsMember | null>(null);
+  const [platformMembers, setPlatformMembers] = useState<SocialAccount[]>([]);
+  const [showMemberModal, setShowMemberModal] = useState(false);
+  const [fetchingPlatformMembers, setFetchingPlatformMembers] = useState(false);
 
-  const submit = (event: SubmitEvent) => {
-    event.preventDefault();
-    const wanted = username.trim();
-    if (!isAddableUsername(wanted)) {
-      return setProblem('Enter the username of an existing UniFlow account.');
-    }
+  const beginAdd = async () => {
+    if (members.isPending || fetchingPlatformMembers || add.isPending)
+      return;
     setProblem(null);
-    add.mutate(wanted, {
-      onSuccess: (member) => {
-        setUsername('');
-        showToast(`${displayName(member)} joined the project.`, 'success');
-      },
-      onError: (error) => setProblem(settingsError(error, 'Could not add that person.')),
-    });
+    setFetchingPlatformMembers(true);
+    try {
+      const foundMembers = await api.projectSettings.listPlatformMembers(projectId);
+      setPlatformMembers(foundMembers);
+      setShowMemberModal(true);
+    } catch (error) {
+      setProblem(settingsError(error, 'Could not retrieve members from this project’s platform.'));
+    } finally {
+      setFetchingPlatformMembers(false);
+    }
   };
 
   const list = members.data ?? [];
+  const existingAccountIds = list.map((member) => member.messagingAccountId);
+
+  const confirmAdd = async (
+    selected: SocialAccount[],
+    usernames: Record<string, string>,
+  ) => {
+    const assignments = selected.map((member) => ({
+      username: usernames[member.id].trim(),
+      messagingAccountId: member.id,
+    }));
+    try {
+      await add.mutateAsync(assignments);
+      showToast(
+        `${assignments.length} ${assignments.length === 1 ? 'member' : 'members'} added to the project.`,
+        'success',
+      );
+    } catch (error) {
+      throw new Error(settingsError(error, 'Could not add these members. Try again.'));
+    }
+  };
 
   return (
     <SettingCard
       title="Team"
       help={[
-        'Add a teammate using their existing UniFlow username.',
+        platform === 'Discord'
+          ? 'Add new members found in the connected Discord server.'
+          : 'Add administrators from the Telegram admin list captured when the bot connected.',
+        'Each person must match an existing UniFlow username.',
         'Membership changes take effect immediately.',
         'Removing someone leaves their completed tasks in place and unassigns their open tasks.',
       ]}
@@ -57,40 +83,28 @@ export function TeamSection({ projectId }: { projectId: number }) {
         )
       }
     >
-      <form className="team-add" onSubmit={submit} noValidate>
-        <label className="setting-label" htmlFor="team-add-username">
-          UniFlow username
-        </label>
-        <div className="team-add-row">
-          <input
-            id="team-add-username"
-            type="text"
-            autoComplete="off"
-            placeholder="Enter a username"
-            value={username}
-            disabled={add.isPending}
-            aria-invalid={Boolean(problem) || undefined}
-            aria-describedby={problem ? 'team-add-error' : undefined}
-            onChange={(event) => {
-              setUsername(event.target.value);
-              setProblem(null);
-            }}
-          />
-          <Button
-            type="submit"
-            variant="ghost"
-            size="md"
-            disabled={add.isPending || !username.trim()}
-          >
-            {add.isPending ? 'Adding…' : 'Add member'}
-          </Button>
-        </div>
+      <div className="team-add">
+        <Button
+          variant="ghost"
+          size="md"
+          disabled={
+            members.isPending || fetchingPlatformMembers || add.isPending
+          }
+          onClick={() => void beginAdd()}
+        >
+          {fetchingPlatformMembers ? 'Loading platform members…' : 'Add member'}
+        </Button>
+        {platform === 'Telegram' && (
+          <p className="setting-hint" role="note">
+            Telegram Add uses cached group administrators only. Re-add the bot to refresh this list.
+          </p>
+        )}
         {problem && (
-          <p id="team-add-error" className="setting-error" role="alert">
+          <p className="setting-error" role="alert">
             {problem}
           </p>
         )}
-      </form>
+      </div>
 
       {members.isPending ? (
         <p role="status" className="setting-hint">
@@ -104,7 +118,7 @@ export function TeamSection({ projectId }: { projectId: number }) {
           </Button>
         </p>
       ) : list.length === 0 ? (
-        <p className="setting-hint">Add a teammate by username to start assigning them tasks.</p>
+        <p className="setting-hint">No members have been added to this project yet.</p>
       ) : (
         <ul className="team-list">
           {list.map((member) => (
@@ -144,6 +158,18 @@ export function TeamSection({ projectId }: { projectId: number }) {
           projectId={projectId}
           member={removing}
           onClose={() => setRemoving(null)}
+        />
+      )}
+      {showMemberModal && (
+        <DiscordRoleModal
+          serverName={platform === 'Telegram' ? 'this Telegram group' : 'this Discord server'}
+          platform={platform.toLowerCase()}
+          prefetchedMembers={platformMembers}
+          existingAccountIds={existingAccountIds}
+          isSaving={add.isPending}
+          searchUsernames={api.projectSettings.searchUsernames}
+          onClose={() => setShowMemberModal(false)}
+          onConfirm={(selected, _roles, usernames) => confirmAdd(selected, usernames)}
         />
       )}
     </SettingCard>

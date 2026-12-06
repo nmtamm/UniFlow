@@ -1,8 +1,8 @@
+import { useState } from 'react';
 import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import type { SocialAccount, ProjectMember, BackendRole } from '@/types';
 import { addProject } from '@/services/api/projects';
-import { fail } from '@/services/api/client';
 
 interface RoleReviewModalProps {
     serverName?: string;
@@ -12,17 +12,10 @@ interface RoleReviewModalProps {
     usernames: Record<string, string>;
     roles: Record<string, BackendRole>;
     onBack: () => void;
-    onConfirm?: () => void;
+    onConfirm?: () => void | Promise<void>;
     onComplete: () => void;
-}
-
-async function confirmAssignments(serverName: string, serverID: string, platform: string, members: ProjectMember[], onComplete: () => void) {
-    await addProject(serverID, serverName, platform, members);
-    alert('Project added successfully!');
-    onComplete();
-
-    // Reload the page to update the project list
-    window.location.reload();
+    saveToExistingProject?: boolean;
+    isSaving?: boolean;
 }
 
 export function RoleReviewModal({
@@ -33,13 +26,48 @@ export function RoleReviewModal({
     usernames,
     roles,
     onBack,
+    onConfirm,
     onComplete,
+    saveToExistingProject = false,
+    isSaving = false,
 }: RoleReviewModalProps) {
-    const refined_serverID = serverID.toString();
+    const [error, setError] = useState<string | null>(null);
+
+    async function confirm() {
+        setError(null);
+        try {
+            if (saveToExistingProject) {
+                if (!onConfirm) {
+                    throw new Error('The project-member save handler is unavailable.');
+                }
+                await onConfirm();
+                onComplete();
+                return;
+            }
+
+            const assignments: ProjectMember[] = members.map((member) => ({
+                user_name: usernames[member.id].trim(),
+                messaging_account_id: member.id,
+                role: roles[member.id].id,
+            }));
+            await addProject(serverID, serverName ?? 'Unknown Server', platform, assignments);
+            alert('Project added successfully!');
+            onComplete();
+            window.location.reload();
+        } catch (saveError) {
+            setError(
+                saveError instanceof Error
+                    ? saveError.message
+                    : 'Could not save these member assignments.',
+            );
+        }
+    }
+
     return (
         <Modal
             open
             onClose={onBack}
+            closeDisabled={isSaving}
             icon="users"
             iconStyle="solid"
             title="Review member assignments"
@@ -47,26 +75,33 @@ export function RoleReviewModal({
             maxWidth={680}
             footer={
                 <>
-                    <Button onClick={onBack}>
+                    <Button onClick={onBack} disabled={isSaving}>
                         ← Back to edit
                     </Button>
 
                     <Button
                         variant="dark"
-                        onClick={confirmAssignments.bind(null, serverName ?? 'Unknown Server', refined_serverID, platform, members.map(member => ({ user_name: usernames[member.id].toString(), messaging_account_id: member.id.toString(), role: roles[member.id].id })), onComplete)}
+                        disabled={isSaving}
+                        onClick={() => void confirm()}
                     >
-                        Confirm assignments →
+                        {isSaving ? 'Adding members…' : 'Confirm assignments →'}
                     </Button>
                 </>
             }
         >
+            {error && (
+                <p className="form-error" role="alert">
+                    {error}
+                </p>
+            )}
             <div className="stack">
                 <div className="check-item done">
                     <span className="check-bullet">✓</span>
                     <div>
                         <strong>Ready for confirmation!</strong>
                         <div className="text-sm text-muted">
-                            {members.length} members will be added with the following assignments.
+                            {members.length} {members.length === 1 ? 'member' : 'members'} will be
+                            added with the following assignments.
                         </div>
                     </div>
                 </div>

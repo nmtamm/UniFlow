@@ -53,6 +53,41 @@ class MessagingRepository:
             finally:
                 conn.close()
 
+    def get_telegram_admins(self, chat_id: str):
+        conn = self.connection_factory()
+        if conn is None:
+            raise RuntimeError("Database is unavailable.")
+
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT [user_id], [user_name], [role]
+                FROM [Temp_Telegram_Group]
+                WHERE [chat_id] = ?
+                  AND LOWER([role]) IN ('administrator', 'creator')
+                ORDER BY [id]
+                """,
+                int(chat_id),
+            )
+            admins_by_id = {}
+            for user_id, name, role in cursor.fetchall():
+                member_id = str(user_id)
+                admins_by_id[member_id] = {
+                    "id": member_id,
+                    "name": name,
+                    "roles": [role],
+                }
+            return list(admins_by_id.values()) or None
+        except Exception:
+            logger.exception(
+                "Error retrieving cached Telegram administrators for chat_id %s",
+                chat_id,
+            )
+            raise
+        finally:
+            conn.close()
+
     def add_temp_discord_servers(self, servers: list[dict], user_id: int):
         conn = self.connection_factory()
 

@@ -45,7 +45,7 @@ describe('validateProjectSettings', () => {
     expect(validateProjectSettings(draft())).toEqual({});
   });
 
-  it('admits exactly 30 minutes for extraction and summaries', () => {
+  it('admits exactly 30 minutes for extraction, summaries, and reminders', () => {
     expect(validateProjectSettings(draft({ extractIntervalMinutes: 30 }))).not.toHaveProperty(
       'extractIntervalMinutes',
     );
@@ -59,7 +59,10 @@ describe('validateProjectSettings', () => {
     expect(validateProjectSettings(draft({ summaryIntervalMinutes: 29 }))).toHaveProperty(
       'summaryIntervalMinutes',
     );
-    expect(validateProjectSettings(draft({ reminderIntervalMinutes: 30 }))).toHaveProperty(
+    expect(validateProjectSettings(draft({ reminderIntervalMinutes: 30 }))).not.toHaveProperty(
+      'reminderIntervalMinutes',
+    );
+    expect(validateProjectSettings(draft({ reminderIntervalMinutes: 29 }))).toHaveProperty(
       'reminderIntervalMinutes',
     );
   });

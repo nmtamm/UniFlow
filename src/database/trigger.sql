@@ -440,6 +440,52 @@ BEGIN
 END;
 
 
+-- BR: Xoá các task thuộc project và user khi Project_Member bị xoá.
+-- Xoá cả task con để không vi phạm FK parent_task_id.
+CREATE OR ALTER TRIGGER trg_Project_Member_DeleteTasks
+ON [Project_Member]
+AFTER DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
+
+    ;WITH TaskTree ([id], [path]) AS (
+        SELECT
+            t.[id],
+            CAST('/' + CONVERT(VARCHAR(20), t.[id]) + '/' AS VARCHAR(MAX))
+        FROM [Task] AS t
+        INNER JOIN deleted AS d
+            ON d.[project_id] = t.[project_id]
+           AND d.[user_id] = t.[user_id]
+
+        UNION ALL
+
+        SELECT
+            child.[id],
+            CAST(parent.[path] + CONVERT(VARCHAR(20), child.[id]) + '/' AS VARCHAR(MAX))
+        FROM [Task] AS child
+        INNER JOIN TaskTree AS parent
+            ON child.[parent_task_id] = parent.[id]
+        WHERE CHARINDEX(
+            '/' + CONVERT(VARCHAR(20), child.[id]) + '/',
+            parent.[path]
+        ) = 0
+    )
+    INSERT INTO @TaskIds ([id])
+    SELECT DISTINCT [id]
+    FROM TaskTree
+    OPTION (MAXRECURSION 32767);
+
+    DELETE FROM [Performance_Task_Weight]
+    WHERE [task_id] IN (SELECT [id] FROM @TaskIds);
+
+    DELETE FROM [Task]
+    WHERE [id] IN (SELECT [id] FROM @TaskIds);
+END;
+GO
+
 -- BR: Xoá record Project -> xoá tất cả record của các bảng reference đến Project
 CREATE OR ALTER TRIGGER trg_Project_DeleteDependents
 ON [Project]

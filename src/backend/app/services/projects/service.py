@@ -63,6 +63,30 @@ class ProjectBackend(Protocol):
     ): ...
 
     def get_private_channels_ids(self, project_id: int) -> list[str] | None: ...
+    
+    def get_settings(self, project_id: int, user_id: int) -> dict: ...
+
+    def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict: ...
+
+    def get_managed_project_members(
+        self, project_id: int, user_id: int
+    ) -> list[dict]: ...
+
+    def add_managed_project_member(
+        self,
+        project_id: int,
+        user_id: int,
+        username: str,
+        messaging_account_id: str,
+    ) -> dict: ...
+
+    def add_managed_project_members(
+        self, project_id: int, user_id: int, members: list[dict]
+    ) -> list[dict]: ...
+
+    def remove_managed_project_member(
+        self, project_id: int, user_id: int, target_user_id: int
+    ) -> None: ...
 
 
 class ProjectService:
@@ -124,7 +148,7 @@ class ProjectService:
                     detail=f"Failed to add user ID '{member['user_id']}' to project '{project_id}'.",
                 )
 
-        # Step 6: Delete records in Temp_Discord_Server and Temp_Telegram_Group tables
+        # Step 6: Delete temporary Discord server records.
         if platform == "Discord":
             # Get manager id for the newly created projec
             manager_id = self.backend.get_manager_id(
@@ -139,17 +163,6 @@ class ProjectService:
                 raise ProjectError(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail=f"Failed to delete temporary Discord server records for manager ID '{manager_id}'.",
-                )
-
-        elif platform == "Telegram":
-            temp_group_delete_success = (
-                self.database_services.messaging.delete_temp_telegram_groups(server_id)
-            )
-
-            if not temp_group_delete_success:
-                raise ProjectError(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=f"Failed to delete temporary Telegram group records for server ID '{server_id}'.",
                 )
 
     def get_roles(self):
@@ -265,3 +278,36 @@ class ProjectService:
         elapsed = (datetime.now(timezone.utc) - latest_time).total_seconds()
 
         return elapsed >= project.llm_cooldown_minutes * 60
+    def get_settings(self, project_id: int, user_id: int) -> dict:
+        return self.backend.get_settings(project_id, user_id)
+
+    def update_settings(
+        self, project_id: int, user_id: int, updates: dict
+    ) -> dict:
+        return self.backend.update_settings(project_id, user_id, updates)
+
+    def get_managed_project_members(self, project_id: int, user_id: int) -> list[dict]:
+        return self.backend.get_managed_project_members(project_id, user_id)
+
+    def add_managed_project_member(
+        self,
+        project_id: int,
+        user_id: int,
+        username: str,
+        messaging_account_id: str,
+    ) -> dict:
+        return self.backend.add_managed_project_member(
+            project_id, user_id, username, messaging_account_id
+        )
+
+    def add_managed_project_members(
+        self, project_id: int, user_id: int, members: list[dict]
+    ) -> list[dict]:
+        return self.backend.add_managed_project_members(project_id, user_id, members)
+
+    def remove_managed_project_member(
+        self, project_id: int, user_id: int, target_user_id: int
+    ) -> None:
+        self.backend.remove_managed_project_member(
+            project_id, user_id, target_user_id
+        )

@@ -11,7 +11,9 @@ The live endpoints require a server that implements this contract.
 | GET | `/api/projects/{project_id}/settings` | `200` with the current configuration |
 | PATCH | `/api/projects/{project_id}/settings` | `200` with the full saved configuration |
 | GET | `/api/projects/{project_id}/members` | `200` with a list of members |
+| GET | `/api/projects/{project_id}/platform-members` | `200` with connected platform members |
 | POST | `/api/projects/{project_id}/members` | `201` with the member just added |
+| POST | `/api/projects/{project_id}/members/batch` | `201` with the members just added |
 | DELETE | `/api/projects/{project_id}/members/{user_id}` | `204` with an empty body |
 
 Path IDs must be positive integers. All endpoints require an
@@ -58,7 +60,7 @@ caller manages returns `409`.
 | `summary_interval_minutes` | integer | At least 30 |
 | `max_messages_per_run` | integer | 1–200 messages per extraction or summary run, default 200 |
 | `llm_cooldown_minutes` | integer | At least 30 minutes between AI requests, shared by extraction and summarization |
-| `reminder_interval_minutes` | integer | At least 31, default 1440 (one day) |
+| `reminder_interval_minutes` | integer | At least 30, default 1440 (one day) |
 
 Intervals are stored in whole minutes up to 2,147,483,647. Turning an automation
 off preserves its configuration.
@@ -79,15 +81,42 @@ GET returns members ordered by role (managers first), then by username.
 
 ```json
 [
-  { "user_id": 7, "username": "manager", "fullname": "Minh Tâm", "role": "manager" },
-  { "user_id": 8, "username": "member", "fullname": null, "role": "member" }
+  { "user_id": 7, "username": "manager", "fullname": "Minh Tâm", "messaging_account_id": "123", "role": "manager" },
+  { "user_id": 8, "username": "member", "fullname": null, "messaging_account_id": "456", "role": "member" }
 ]
 ```
 
-POST accepts `{"username":"khang"}`. It trims whitespace and looks up the exact
-username case-insensitively. The response uses the same member shape with
-`role: "member"`. An unknown username returns `404`, existing membership returns
-`409`, and an invalid username returns `422`.
+The platform-members endpoint is manager-only. For Discord, it uses the project’s
+configured bot to retrieve server accounts. For Telegram, it returns only the
+administrators cached when the UniFlow bot connected to the group; this is not a
+complete group roster. Both responses use the shape
+`[{"id":"456","name":"member","roles":["Member"]}]`. The frontend excludes
+messaging account IDs already returned by GET members. If a Telegram administrator
+cache is unavailable, the endpoint returns `409`; re-add the bot to the group to
+refresh the cached administrator list.
+
+POST accepts `{"username":"khang","messaging_account_id":"123456"}`.
+Both values are required, trimmed, and limited to 100 characters. The username is
+looked up exactly and case-insensitively. The messaging account ID is the member's
+account identifier on the project's Discord server or Telegram group. The response
+uses the same member shape with `role: "member"`. An unknown username returns
+`404`, existing membership returns `409`, and an invalid username or messaging
+account ID returns `422`.
+
+The batch endpoint accepts the same pair of fields for each selected account:
+
+```json
+{
+  "members": [
+    { "username": "khang", "messaging_account_id": "123456" },
+    { "username": "duy", "messaging_account_id": "789012" }
+  ]
+}
+```
+
+The list must contain at least one member. All usernames are resolved and checked
+before any membership is written; any invalid or duplicate selection rolls back the
+entire batch. Added accounts receive the `member` project role.
 
 DELETE returns `404` if the target is not in the project and `409` for a target
 with role `manager`. If the member still has open project tasks, it returns
