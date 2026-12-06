@@ -1,7 +1,7 @@
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { TASK_STATUSES } from '@/utils/task';
+import { KANBAN_STATUSES } from '@/utils/task';
 import { renderBoard } from './boardTestUtils';
 
 /** Columns and swimlane groups share role="region", so only the suffix tells them apart. */
@@ -19,7 +19,7 @@ afterEach(() => vi.restoreAllMocks());
 describe('Opening one status on its own', () => {
   it('drops the other columns and gives the board to the chosen one', async () => {
     renderBoard();
-    expect(await columns()).toHaveLength(TASK_STATUSES.length);
+    expect(await columns()).toHaveLength(KANBAN_STATUSES.length);
 
     await chooseStatus('In progress');
 
@@ -39,7 +39,7 @@ describe('Opening one status on its own', () => {
     expect(screen.queryAllByTitle('Drag to move card')).toHaveLength(0);
 
     await userEvent.click(screen.getByRole('button', { name: 'Show all columns' }));
-    expect(await columns()).toHaveLength(TASK_STATUSES.length);
+    expect(await columns()).toHaveLength(KANBAN_STATUSES.length);
     expect(wayOut()).toHaveLength(0);
     expect(screen.getAllByTitle('Drag to move card').length).toBeGreaterThan(0);
   });

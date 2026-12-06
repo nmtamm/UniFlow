@@ -5,7 +5,7 @@ import type { DropResult, OnDragEndResponder, OnDragStartResponder } from '@hell
 import type { ComponentProps } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
-import { TASK_STATUSES } from '@/utils/task';
+import { KANBAN_STATUSES } from '@/utils/task';
 import { renderBoard } from './boardTestUtils';
 
 const drag = vi.hoisted(() => ({
@@ -50,7 +50,7 @@ describe('Interactive Task Board', () => {
     renderBoard();
     // One column per TaskStatus (5 columns: Pending, To Do, On Going, In Review, Done).
     expect(await screen.findAllByRole('region', { name: / column$/ })).toHaveLength(
-      TASK_STATUSES.length,
+      KANBAN_STATUSES.length,
     );
     expect(screen.queryByRole('region', { name: 'Rework column' })).not.toBeInTheDocument();
     const todo = screen.getByRole('region', { name: 'To Do column' });

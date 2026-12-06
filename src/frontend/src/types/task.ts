@@ -5,6 +5,7 @@ export type TaskStatus =
     | 'to-do'
     | 'on-going'
     | 'in-review'
+    | 'rework-requested'
     | 'done';
 
 export interface Task {

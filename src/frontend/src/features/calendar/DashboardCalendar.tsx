@@ -20,6 +20,7 @@ const STATUS_CHIP: Record<TaskStatus, string> = {
   'to-do': 'todo',
   'on-going': 'ongoing',
   'in-review': 'in-review',
+  'rework-requested': 'in-review',
   done: 'done',
 };
 

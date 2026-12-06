@@ -5,7 +5,7 @@ import { Topbar } from '@/components/layout';
 import { sprintManagementEnabled } from '@/services/api/tasks';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
 import type { Task, TaskStatus } from '@/types';
-import { TASK_STATUS_LABEL, TASK_STATUSES, type TaskSpotlightSource } from '@/utils/task';
+import { KANBAN_STATUSES, TASK_STATUS_LABEL, type TaskSpotlightSource } from '@/utils/task';
 import { KanbanColumns } from './KanbanColumns';
 import {
   canDeleteTask,
@@ -179,7 +179,7 @@ export function TaskBoardView() {
       : 'ALL';
   const filters = { ...savedFilters, assigneeId: assigneeFilter, sprint: sprintFilter };
   // Choosing one status opens it on its own instead of leaving four empty columns beside it.
-  const focus = filters.status === 'ALL' ? undefined : filters.status;
+  const focus = KANBAN_STATUSES.find((status) => status === filters.status);
 
   const spotlight = useTaskSpotlight(!isLoading);
   const [searchParams, setSearchParams] = useSearchParams();
@@ -318,7 +318,7 @@ export function TaskBoardView() {
               }
               options={[
                 { value: 'ALL', label: 'All statuses' },
-                ...TASK_STATUSES.map((s) => ({
+                ...KANBAN_STATUSES.map((s) => ({
                   value: s,
                   label: TASK_STATUS_LABEL[s],
                 })),

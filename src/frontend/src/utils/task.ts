@@ -5,14 +5,18 @@ export const TASK_STATUSES: TaskStatus[] = [
   'to-do',
   'on-going',
   'in-review',
+  'rework-requested',
   'done',
 ];
+
+export const KANBAN_STATUSES = TASK_STATUSES.filter((status) => status !== 'rework-requested');
 
 export const TASK_STATUS_LABEL: Record<TaskStatus, string> = {
   "pending-accept": 'Pending',
   "to-do": 'To Do',
   "on-going": 'On Going',
   "in-review": 'In Review',
+  'rework-requested': 'Rework requested',
   done: 'Done',
 };
 
@@ -21,6 +25,7 @@ export const TASK_STATUS_TONE: Record<TaskStatus, Tone> = {
   "to-do": 'ghost',
   "on-going": 'klein',
   "in-review": 'amber',
+  'rework-requested': 'amber',
   done: 'green',
 };
 
@@ -43,6 +48,7 @@ export function countByStatus(tasks: Task[]): Record<TaskStatus, number> {
     "to-do": 0,
     "on-going": 0,
     "in-review": 0,
+    'rework-requested': 0,
     done: 0,
   };
   for (const task of tasks) counts[task.status] += 1;

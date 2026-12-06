@@ -7,6 +7,38 @@ import { renderBoard } from './boardTestUtils';
 afterEach(() => vi.restoreAllMocks());
 
 describe('Task board details', () => {
+  it.each(['', '&feedback=6'])(
+    'shows the rework status in task details without adding a board column (%s)',
+    async (feedbackParam) => {
+      renderBoard({
+        path: `/tasks?taskId=99&projectId=1${feedbackParam}`,
+        extraTasks: [
+          {
+            id: 99,
+            title: 'Parent task awaiting rework',
+            status: 'rework-requested',
+            project_id: 1,
+            user_id: 7,
+            description: '',
+            personal: false,
+            assigned_time: '2026-11-19T08:00:00',
+            due_date: null,
+            sprint_id: null,
+            purpose_id: null,
+            parent_task_id: null,
+            attachments: [],
+            review: null,
+          },
+        ],
+      });
+      const dialog = await screen.findByRole('dialog');
+      expect(await within(dialog).findByText('Rework requested')).toBeVisible();
+      expect(
+        screen.queryByRole('region', { name: 'Rework requested column' }),
+      ).not.toBeInTheDocument();
+    },
+  );
+
   it('saves a status change from the task detail via the current backend', async () => {
     const { post } = renderBoard({ path: '/tasks?taskId=4&projectId=1', legacyTaskApi: true });
     const dialog = await screen.findByRole('dialog');

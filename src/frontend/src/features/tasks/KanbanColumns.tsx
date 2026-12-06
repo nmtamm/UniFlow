@@ -10,12 +10,14 @@ import { Icon, type IconName } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import type { Task, TaskStatus } from '@/types';
 import { cn } from '@/utils/cn';
-import { TASK_STATUS_LABEL, TASK_STATUSES } from '@/utils/task';
+import { KANBAN_STATUSES, TASK_STATUS_LABEL } from '@/utils/task';
 import { TaskCard } from './TaskCard';
 import { getTaskDropTarget, type BoardViewer } from './logic';
 import type { BoardProject, MoveTask } from './useBoard';
 
-const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
+type ColumnStatus = (typeof KANBAN_STATUSES)[number];
+
+const STATUS_HEAD_COLORS: Record<ColumnStatus, string> = {
   'pending-accept': 'text-amber',
   'to-do': 'text-ink-secondary',
   'on-going': 'text-primary',
@@ -23,7 +25,7 @@ const STATUS_HEAD_COLORS: Record<TaskStatus, string> = {
   done: 'text-green',
 };
 
-const STATUS_ICONS: Record<TaskStatus, IconName> = {
+const STATUS_ICONS: Record<ColumnStatus, IconName> = {
   'pending-accept': 'clock',
   'to-do': 'circleDashed',
   'on-going': 'clock',
@@ -61,7 +63,7 @@ export function KanbanColumns({
    * The one status to open on its own: the other columns leave and this one takes the board.
    * Dragging goes with them — the only legal drop target is a column that is no longer here.
    */
-  focus?: TaskStatus;
+  focus?: ColumnStatus;
 }) {
   const showToast = useToast();
   const [drag, setDrag] = useState<{ source: TaskStatus; target: TaskStatus }>();
@@ -104,7 +106,7 @@ export function KanbanColumns({
           focus ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-5',
         )}
       >
-        {(focus ? [focus] : TASK_STATUSES).map((status) => {
+        {(focus ? [focus] : KANBAN_STATUSES).map((status) => {
           const column = tasks.filter((t) => t.status === status);
           const label = TASK_STATUS_LABEL[status];
           const isDropTarget = !focus && drag?.target === status;

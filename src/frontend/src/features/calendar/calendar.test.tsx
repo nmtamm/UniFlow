@@ -33,13 +33,18 @@ describe('Dashboard calendar', () => {
         row(1, 'Connect APIs', thisMonth(21), { status: 'on-going' }),
         row(2, 'Review prototype', thisMonth(22), { status: 'in-review' }),
         row(3, 'Set up repository', thisMonth(23), { status: 'done' }),
+        row(4, 'Revise prototype', thisMonth(21), { status: 'rework-requested' }),
       ],
     });
 
     expect(await screen.findByText('On Going (1)')).toBeVisible();
     expect(screen.getByText('In Review (1)')).toBeVisible();
     expect(screen.getByText('Done (1)')).toBeVisible();
+    expect(screen.getByText('Rework requested (1)')).toBeVisible();
     expect(screen.queryByText(/^To Do \(/)).not.toBeInTheDocument();
+
+    await userEvent.click(await cell(21, '2 tasks'));
+    expect(within(await screen.findByRole('dialog')).getByText('Rework requested')).toBeVisible();
   });
 
   it('gathers both projects in the All Projects scope', async () => {
