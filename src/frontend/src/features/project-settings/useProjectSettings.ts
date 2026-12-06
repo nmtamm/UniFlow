@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
-import type { Project, ProjectSettings, ProjectSettingsDraft } from '@/types';
+import type {
+  Project,
+  ProjectSettings,
+  ProjectSettingsDraft,
+} from '@/types';
+import type { ProjectMemberAssignment } from '@/services/api/projectSettings';
 
 /** The project's current configuration. */
 export function useProjectSettings(projectId: number, previewProject?: Project) {
@@ -55,11 +60,12 @@ export function useSaveProjectSettings(projectId: number) {
   });
 }
 
-/** Adds one account to the project by username. */
-export function useAddProjectMember(projectId: number) {
+/** Adds selected platform accounts in one server transaction. */
+export function useAddProjectMembers(projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (username: string) => api.projectSettings.addProjectMember(projectId, username),
+    mutationFn: (members: ProjectMemberAssignment[]) =>
+      api.projectSettings.addProjectMembers(projectId, members),
     networkMode: 'always',
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });

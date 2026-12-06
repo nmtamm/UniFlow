@@ -9,7 +9,7 @@ from telegram.ext import (
 import os
 from dotenv import load_dotenv
 import json
-from .database_services import save_project_member
+from .database_services import replace_cached_telegram_admins
 import logging
 
 load_dotenv()
@@ -40,14 +40,16 @@ async def track_bot_added(
 
         try:
             admins = await context.bot.get_chat_administrators(group_id)
-            for admin in admins:
-                save_project_member(
-                    group_id,
-                    group_name,
-                    admin.user.id,
-                    admin.user.full_name,
-                    admin.status,
-                )
+            members = [
+                {
+                    "user_id": admin.user.id,
+                    "user_name": admin.user.full_name,
+                    "role": admin.status,
+                }
+                for admin in admins
+                if not admin.user.is_bot
+            ]
+            replace_cached_telegram_admins(group_id, group_name, members)
 
         except Exception as e:
             logger.error(f"Error fetching administrators for group {group_name} (ID: {group_id}): {e}")

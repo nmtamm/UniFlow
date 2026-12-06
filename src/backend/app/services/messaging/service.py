@@ -35,6 +35,10 @@ class MessagingBackend(Protocol):
 
     def get_telegram_chat(self, payload_token: str) -> Optional[dict[str, Any]]: ...
 
+    def get_telegram_admins(
+        self, chat_id: str
+    ) -> Optional[list[dict[str, Any]]]: ...
+
     def add_temp_discord_servers(
         self, servers: list[dict[str, Any]], user_id: int
     ) -> None: ...
@@ -204,6 +208,9 @@ class MessagingService:
 
     def get_telegram_chat(self, payload_token: str):
         return self.backend.get_telegram_chat(payload_token)
+
+    def get_telegram_admins(self, chat_id: str):
+        return self.backend.get_telegram_admins(chat_id)
 
     def delete_temp_discord_servers(self, user_id: int):
         return self.backend.delete_temp_discord_servers(user_id)

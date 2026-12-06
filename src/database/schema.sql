@@ -42,6 +42,8 @@ BEGIN
         [platform] NVARCHAR(50) NOT NULL,
         [latest_summarization_time] DATETIME NULL,
         [latest_extraction_time] DATETIME NULL,
+        [auto_summary_enabled] BIT NOT NULL DEFAULT 0,
+        [auto_extract_enabled] BIT NOT NULL DEFAULT 0,
         [auto_summary_interval_minutes] INT NOT NULL DEFAULT 1440,
         [auto_extract_interval_minutes] INT NOT NULL DEFAULT 1440,
         [llm_cooldown_minutes] INT NOT NULL DEFAULT 30,
@@ -56,6 +58,17 @@ BEGIN
         CONSTRAINT [CK_Project_LlmMaxMessages] CHECK ([max_messages_per_llm_run] <= 200)
     );
 END;
+GO
+
+-- Add project-settings flags to databases created from earlier schema versions.
+IF COL_LENGTH('dbo.Project', 'auto_summary_enabled') IS NULL
+    ALTER TABLE [Project] ADD [auto_summary_enabled] BIT NOT NULL
+        CONSTRAINT [DF_Project_AutoSummaryEnabled] DEFAULT (0);
+GO
+
+IF COL_LENGTH('dbo.Project', 'auto_extract_enabled') IS NULL
+    ALTER TABLE [Project] ADD [auto_extract_enabled] BIT NOT NULL
+        CONSTRAINT [DF_Project_AutoExtractEnabled] DEFAULT (0);
 GO
 
 -- 4. Summary Table
