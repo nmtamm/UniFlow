@@ -1,7 +1,7 @@
 import type { FeedbackReason, InboxItem, ProjectId, TaskFeedbackStatus, Tone } from '@/types';
 import { diffDays, formatShort, today } from '@/utils/date';
 
-export type InboxFilter = 'all' | 'task' | 'feedback';
+export type InboxFilter = 'all' | InboxItem['kind'];
 export type InboxDay = 'Today' | 'Yesterday' | 'Earlier';
 
 export function isManagerRole(role: string | { role?: string } | null | undefined): boolean {
@@ -10,11 +10,10 @@ export function isManagerRole(role: string | { role?: string } | null | undefine
 
 export function isFeedbackNotification(item: InboxItem): boolean {
   if (item.kind === 'feedback') return true;
+  if (item.kind !== 'task') return false;
   return (
     item.feedbackId != null ||
-    item.event === 'feedback_replied' ||
-    item.event === 'feedback_rejected' ||
-    item.event === 'resent'
+    ['feedback_replied', 'feedback_rejected', 'resent'].includes(item.event)
   );
 }
 
@@ -38,7 +37,11 @@ export function visibleInbox<T extends InboxItem>(
       item.recipientId === viewer.memberId &&
       viewer.projectIds.includes(item.projectId) &&
       // (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
-      !(viewer.completedTaskIds?.has(item.taskId) && isFeedbackNotification(item)) &&
+      !(
+        item.taskId !== null &&
+        viewer.completedTaskIds?.has(item.taskId) &&
+        isFeedbackNotification(item)
+      ) &&
       (filter === 'all' || item.kind === filter),
   );
 }

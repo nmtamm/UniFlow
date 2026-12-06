@@ -34,7 +34,6 @@ interface InboxItemBase {
     id: number;
     recipientId: number;
     projectId: ProjectId;
-    taskId: number;
     /** Local date and time, 'YYYY-MM-DDTHH:MM'. */
     createdAt: string;
     unread: boolean;
@@ -44,10 +43,15 @@ interface InboxItemBase {
  * One card on the Notifications screen. Task cards are sent when a manager confirms an extracted
  * task (and when feedback on it is answered); feedback cards go only to the project's managers.
  */
-export type InboxItem =
-    | (InboxItemBase & { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null })
+type TaskInboxItem = InboxItemBase & { taskId: number } & (
+    | { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null }
     /** `feedbackId` is null when the server could not name which feedback the card refers to. */
-    | (InboxItemBase & { kind: 'feedback'; feedbackId: number | null; actorId?: number | null; note?: string; reason?: FeedbackReason | null });
+    | { kind: 'feedback'; feedbackId: number | null; actorId?: number | null; note?: string; reason?: FeedbackReason | null });
 
-/** An inbox card as the API returns it, with the task's current title and deadline. */
-export type InboxEntry = InboxItem & { taskTitle: string; dueDate: string | null };
+type PerformanceReviewInboxItem = InboxItemBase & { kind: 'performance_review'; taskId: null; note: string };
+
+export type InboxItem = TaskInboxItem | PerformanceReviewInboxItem;
+
+export type InboxEntry =
+    | (TaskInboxItem & { taskTitle: string; dueDate: string | null })
+    | PerformanceReviewInboxItem;

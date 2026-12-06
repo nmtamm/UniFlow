@@ -184,10 +184,12 @@
   background: var(--clay-card);
   border: 1px solid var(--border2);
   border-radius: var(--radius-md);
-  cursor: pointer;
   transition: border-color 0.15s ease;
 }
-.inbox-item:hover {
+button.inbox-item {
+  cursor: pointer;
+}
+button.inbox-item:hover {
   border-color: var(--primary-border-strong);
 }
 .inbox-item.is-unread {

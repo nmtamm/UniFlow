@@ -1,25 +1,34 @@
 """Unit & router contract tests for Performance Review API and auth tokens."""
 
 import io
+import json
 import unittest
 import zipfile
 from unittest.mock import MagicMock
 
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
 from app.main import app
-from app.routers.performance_review_router import get_performance_review_service
+from app.routers.performance_review_router import (
+    get_cycle_tracking,
+    get_performance_review_service,
+    update_review_task_weight,
+)
 from app.schemas.performance_review import (
     CycleTrackingSnapshotResponse,
     MemberAssignmentResponse,
     PeerEvaluationReportResponse,
     PendingReviewerItemResponse,
     PublishReviewResponse,
+    ReminderTarget,
     ReviewCycleResponse,
     ReviewEvidenceTaskResponse,
     RevieweeProgressResponse,
     RevieweeStatsResponse,
+    SendCycleReminderRequest,
     SendReminderResponse,
+    UpdateTaskWeightRequest,
     UpdateWeightResponse,
     UpsertReviewResponse,
 )
@@ -111,6 +120,167 @@ def _sample_snapshot() -> CycleTrackingSnapshotResponse:
             )
         ],
     )
+
+
+class PerformanceReviewTrackingVisibilityTest(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = _sample_snapshot()
+        self.snapshot.reviewees.append(
+            self.snapshot.reviewees[0].model_copy(
+                update={"id": "3", "isCalibrated": True, "finalRating": 5}
+            )
+        )
+        self.snapshot.memberAssignments.append(
+            self.snapshot.memberAssignments[0].model_copy(
+                update={"id": "3", "isSelf": False, "draftMarkdown": "My peer draft"}
+            )
+        )
+        self.repo = MagicMock()
+        self.repo.get_tracking.return_value = self.snapshot
+        self.service = PerformanceReviewService(backend=self.repo)
+        self.service.database_services.projects = MagicMock()
+
+    def tracking_response(self, role):
+        self.service.database_services.projects.get_role.return_value = role
+        return get_cycle_tracking(1, "cycle-test1", 1, self.service).model_dump(mode="json")
+
+    def test_manager_receives_full_cycle_tracking(self):
+        result = self.tracking_response("Manager")
+        self.assertEqual(result, self.snapshot.model_dump(mode="json"))
+
+    def test_member_receives_workspace_assignments_without_unpublished_reports(self):
+        result = self.tracking_response("Member")
+        self.assertEqual(result["reviewees"], [])
+        self.assertEqual(result["pendingReviewers"], [])
+        self.assertEqual(
+            result["memberAssignments"],
+            [assignment.model_dump(mode="json") for assignment in self.snapshot.memberAssignments],
+        )
+
+    def test_member_receives_only_own_published_final_report(self):
+        self.snapshot.reviewees[0] = self.snapshot.reviewees[0].model_copy(
+            update={"isCalibrated": True, "finalRating": 4, "managerReportMarkdown": "Final evaluation"}
+        )
+        result = self.tracking_response("Member")
+        self.assertEqual([reviewee["id"] for reviewee in result["reviewees"]], ["1"])
+        report = result["reviewees"][0]
+        self.assertEqual(report["finalRating"], 4)
+        self.assertEqual(report["managerReportMarkdown"], "Final evaluation")
+        self.assertEqual(report["selfReportMarkdown"], "")
+        self.assertEqual(report["peerReports"], [])
+        self.assertEqual(report["peers"], [])
+        self.assertTrue(self.snapshot.reviewees[0].peerReports)
+
+    def test_user_outside_project_cannot_load_tracking(self):
+        with self.assertRaises(HTTPException) as error:
+            self.tracking_response(None)
+        self.assertEqual(error.exception.status_code, 403)
+        self.repo.get_tracking.assert_not_called()
+
+
+class PerformanceReviewWeightPermissionsTest(unittest.TestCase):
+    def setUp(self):
+        self.repo = MagicMock()
+        self.repo.update_task_weight.return_value = UpdateWeightResponse(calibratedPoints=3)
+        self.service = PerformanceReviewService(backend=self.repo)
+        self.service.database_services.projects = MagicMock()
+
+    def test_member_can_update_own_self_weight(self):
+        self.service.database_services.projects.get_role.return_value = "Member"
+        body = UpdateTaskWeightRequest(taskId=101, role="self", weight="heavy")
+
+        result = update_review_task_weight(1, "cycle-test1", "1", body, 1, self.service)
+
+        self.assertEqual(result.calibratedPoints, 3)
+        self.repo.update_task_weight.assert_called_once_with(1, "cycle-test1", "1", 1, body)
+
+    def test_manager_can_update_manager_weight(self):
+        self.service.database_services.projects.get_role.return_value = "Manager"
+        body = UpdateTaskWeightRequest(taskId=101, role="manager", weight="heavy")
+
+        result = update_review_task_weight(1, "cycle-test1", "1", body, 4, self.service)
+
+        self.assertEqual(result.calibratedPoints, 3)
+        self.repo.update_task_weight.assert_called_once_with(1, "cycle-test1", "1", 4, body)
+
+    def test_member_cannot_update_manager_weight(self):
+        self.service.database_services.projects.get_role.return_value = "Member"
+        body = UpdateTaskWeightRequest(taskId=101, role="manager", weight="heavy")
+
+        with self.assertRaises(HTTPException) as error:
+            update_review_task_weight(1, "cycle-test1", "1", body, 1, self.service)
+
+        self.assertEqual(error.exception.status_code, 403)
+        self.repo.update_task_weight.assert_not_called()
+
+
+class PerformanceReviewReminderRepositoryTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = MagicMock()
+        self.cursor = self.conn.cursor.return_value
+        self.cursor.fetchone.side_effect = [("cycle-test1",), (1,)]
+        self.repo = PerformanceReviewRepository(connection_factory=lambda: self.conn)
+        self.body = SendCycleReminderRequest(
+            cycleId="cycle-test1",
+            projectId=1,
+            scope="all_pending",
+            targets=[
+                ReminderTarget(revieweeId="2", reviewerId="2", reviewType="self"),
+                ReminderTarget(revieweeId="3", reviewerId="2", reviewType="peer"),
+            ],
+        )
+
+    def test_excludes_sender_and_records_other_targets_in_one_statement(self):
+        self.body.targets.append(
+            ReminderTarget(revieweeId="2", reviewerId="04", reviewType="peer")
+        )
+        result = self.repo.send_reminders(1, "cycle-test1", 4, self.body)
+
+        self.assertEqual(result.sentCount, 1)
+        self.assertEqual(self.cursor.execute.call_count, 2)  # Cycle lookup and one insert.
+        sql, cycle_id, project_id, scope, manager_id, targets_json = (
+            self.cursor.execute.call_args.args
+        )
+        self.assertIn("INSERT INTO [Performance_Cycle_Reminder]", sql)
+        self.assertEqual(
+            (cycle_id, project_id, scope, manager_id), ("cycle-test1", 1, "all_pending", 4)
+        )
+        self.assertEqual(
+            json.loads(targets_json),
+            [
+                {"reviewee_id": 2, "reviewer_id": 2, "review_type": "self"},
+                {"reviewee_id": 3, "reviewer_id": 2, "review_type": "peer"},
+            ],
+        )
+        self.conn.commit.assert_called_once()
+
+    def test_self_only_request_does_not_execute_an_insert(self):
+        self.body.scope = "reviewer"
+        self.body.targets = [ReminderTarget(revieweeId="2", reviewerId="4", reviewType="peer")]
+
+        result = self.repo.send_reminders(1, "cycle-test1", 4, self.body)
+
+        self.assertEqual(result.sentCount, 0)
+        self.assertEqual(self.cursor.execute.call_count, 1)
+        self.conn.commit.assert_not_called()
+
+    def test_empty_targets_do_not_execute_an_insert(self):
+        body = self.body.model_copy(update={"targets": []})
+        result = self.repo.send_reminders(1, "cycle-test1", 4, body)
+
+        self.assertEqual(result.sentCount, 0)
+        self.assertEqual(self.cursor.execute.call_count, 1)
+        self.conn.commit.assert_not_called()
+
+    def test_invalid_later_target_prevents_any_reminder_from_being_written(self):
+        self.body.targets[1].reviewerId = "invalid"
+
+        with self.assertRaises(PerformanceReviewError) as error:
+            self.repo.send_reminders(1, "cycle-test1", 4, self.body)
+
+        self.assertEqual(error.exception.status_code, 400)
+        self.assertEqual(self.cursor.execute.call_count, 1)
+        self.conn.commit.assert_not_called()
 
 
 class PerformanceReviewApiTest(unittest.TestCase):

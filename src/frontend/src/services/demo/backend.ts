@@ -307,6 +307,20 @@ export function createDemoBackend() {
     { id: 25, project_id: 1, description: 'Documentation & handover' },
   ];
   const candidates = new Map<number, Task[]>();
+  const reviewCycleName = 'Sprint 1 - Milestone Peer Review';
+  let nextNotificationId = 3;
+  const reviewReminder = (
+    reviewerId: number,
+    projectId: number,
+    cycleName: string,
+    createdAt: string,
+    managerId: number | null,
+  ) => ({
+    id: nextNotificationId++, user_id: reviewerId, project_id: projectId,
+    task_id: null, task_title: null, due_date: null, feedback_id: null,
+    kind: 'task', event: 'performance_review_reminder', unread: true, created_at: createdAt,
+    actor_id: managerId, note: `You have pending performance reviews for ${cycleName}.`,
+  });
   const notifications = [
     {
       id: 1, user_id: 7, project_id: 1, task_id: 120, task_title: 'Document the reminder endpoints',
@@ -315,9 +329,11 @@ export function createDemoBackend() {
     },
     {
       id: 2, user_id: 8, project_id: 1, task_id: 105, task_title: 'Test sprint date validation',
-      kind: 'task', event: 'accepted', unread: true, created_at: `${today}T08:00:00`,
+      kind: 'task', event: 'assigned', unread: true, created_at: `${today}T08:00:00`,
       due_date: addDays(today, 4), actor_id: 7, note: 'This task is ready to start.', feedback_id: null,
     },
+    reviewReminder(7, 1, 'Release Readiness Review', `${today}T09:00:00`, null),
+    reviewReminder(8, 1, reviewCycleName, `${today}T09:00:00`, 7),
   ];
   let nextSprintId = 48;
   let nextPurposeId = 26;
@@ -346,7 +362,7 @@ export function createDemoBackend() {
     {
       id: 'cycle-demo-1',
       projectId: 1,
-      name: 'Sprint 1 - Milestone Peer Review',
+      name: reviewCycleName,
       timeSpan: `${addDays(today, -14)} – ${addDays(today, -1)}`,
       startDate: addDays(today, -14),
       endDate: addDays(today, -1),
@@ -374,7 +390,8 @@ export function createDemoBackend() {
   const demoSnapshot: CycleTrackingSnapshot = {
     cycle: demoCycles[0],
     pendingReviewers: [
-      { id: '8', revieweeId: '8', revieweeName: 'Thu Linh', reviewerId: '9', reviewerName: 'Minh Khang', type: 'Peer Review', skipped: false },
+      { id: 'peer-8-9', revieweeId: '8', revieweeName: 'Thu Linh', reviewerId: '9', reviewerName: 'Minh Khang', type: 'Peer Review', skipped: false },
+      { id: 'peer-7-8', revieweeId: '7', revieweeName: 'Minh Tâm', reviewerId: '8', reviewerName: 'Thu Linh', type: 'Peer Review', skipped: false },
     ],
     reviewees: [
       {
@@ -442,7 +459,7 @@ export function createDemoBackend() {
         tasksCount: 2,
         hasSubmittedSelf: false,
         peers: ['8'],
-        peersSubmittedCount: 1,
+        peersSubmittedCount: 0,
         defaultPoints: 6,
         selfCalibratedPoints: null,
         isCalibrated: false,
@@ -474,9 +491,9 @@ export function createDemoBackend() {
           {
             reviewerId: '8',
             reviewerName: 'Thu Linh',
-            submitted: true,
-            submittedAt: `${addDays(today, -1)}T16:00:00Z`,
-            markdown: 'Excellent guidance, clear sprint goals, and very supportive in unblocking architectural decisions.',
+            submitted: false,
+            submittedAt: null,
+            markdown: '',
           },
         ],
         managerReportMarkdown: '',
@@ -518,7 +535,7 @@ export function createDemoBackend() {
         id: '7',
         name: 'Minh Tâm',
         isSelf: false,
-        submitted: true,
+        submitted: false,
         stats: { completion: '95%', onTime: '92%' },
         tasks: [
           {
@@ -532,7 +549,7 @@ export function createDemoBackend() {
             managerReview: 'Clear and actionable technical guidance.',
           },
         ],
-        draftMarkdown: 'Excellent guidance, clear sprint goals, and very supportive in unblocking architectural decisions.',
+        draftMarkdown: '',
       },
     ],
   };
@@ -906,7 +923,28 @@ export function createDemoBackend() {
 
     const prReminders = /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/reminders$/.exec(path);
     if (prReminders && req.method === 'POST') {
-      return reply(200, { sentCount: 2, cycleId: prReminders[2] });
+      const projectId = Number(prReminders[1]);
+      const cycleId = prReminders[2];
+      if (!canManage(actor.id, projectId)) return problem(403, 'Only project managers can send reminders.');
+      const cycle = demoCycles.find((item) => item.id === cycleId && item.projectId === projectId);
+      if (!cycle) return problem(404, 'Review cycle not found.');
+      const { targets } = await req.json();
+      const recipients = new Set<number>();
+      if (cycle.status !== 'completed' && Array.isArray(targets)) {
+        for (const target of targets) {
+          if (!isObject(target) || Number(target.reviewerId) === actor.id) continue;
+          const assignment = demoSnapshot.pendingReviewers.find((item) =>
+            !item.skipped && item.revieweeId === target.revieweeId && item.reviewerId === target.reviewerId &&
+            (item.type === 'Self-Review' ? 'self' : 'peer') === target.reviewType,
+          );
+          if (assignment) recipients.add(Number(assignment.reviewerId));
+        }
+      }
+      const createdAt = new Date().toISOString();
+      for (const reviewerId of recipients) {
+        notifications.push(reviewReminder(reviewerId, projectId, cycle.name, createdAt, actor.id));
+      }
+      return reply(200, { sentCount: recipients.size, cycleId });
     }
 
     const prWeights =

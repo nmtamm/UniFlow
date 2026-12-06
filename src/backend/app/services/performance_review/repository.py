@@ -751,27 +751,69 @@ class PerformanceReviewRepository:
             cursor = conn.cursor()
             self._load_cycle_row(cursor, project_id, cycle_id)
 
-            sent_count = 0
+            targets = []
             for target in body.targets:
-                rev_id = self._parse_int_id(target.revieweeId, "revieweeId")
                 reviewer_id = self._parse_int_id(target.reviewerId, "reviewerId")
-                cursor.execute(
-                    """
-                    INSERT INTO [Performance_Cycle_Reminder]
-                        ([cycle_id], [project_id], [reviewee_id], [reviewer_id], [review_type], [scope], [sent_by])
-                    VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """,
-                    cycle_id,
-                    project_id,
-                    rev_id,
-                    reviewer_id,
-                    target.reviewType,
-                    body.scope,
-                    caller_id,
+                if reviewer_id == caller_id:
+                    continue
+                targets.append(
+                    {
+                        "reviewee_id": self._parse_int_id(target.revieweeId, "revieweeId"),
+                        "reviewer_id": reviewer_id,
+                        "review_type": target.reviewType,
+                    }
                 )
-                sent_count += 1
+
+            if not targets:
+                return SendReminderResponse(sentCount=0, cycleId=cycle_id)
+
+            cursor.execute(
+                """
+                SET NOCOUNT ON;
+                DECLARE @cycle_id VARCHAR(64) = ?, @project_id INT = ?;
+                DECLARE @recorded TABLE ([reviewer_id] INT NOT NULL);
+
+                INSERT INTO [Performance_Cycle_Reminder]
+                    ([cycle_id], [project_id], [reviewee_id], [reviewer_id],
+                     [review_type], [scope], [sent_by])
+                OUTPUT inserted.[reviewer_id] INTO @recorded ([reviewer_id])
+                SELECT DISTINCT c.[id], c.[project_id], target.[reviewee_id],
+                       target.[reviewer_id], target.[review_type], ?, ?
+                FROM OPENJSON(?) WITH (
+                    [reviewee_id] INT,
+                    [reviewer_id] INT,
+                    [review_type] VARCHAR(16)
+                ) AS target
+                JOIN [Performance_Cycle] c
+                  ON c.[id] = @cycle_id AND c.[project_id] = @project_id
+                JOIN [Project_Member] pm
+                  ON pm.[project_id] = c.[project_id]
+                 AND pm.[user_id] = target.[reviewer_id]
+                JOIN [Performance_Reviewee] reviewee
+                  ON reviewee.[cycle_id] = c.[id] AND reviewee.[user_id] = target.[reviewee_id]
+                LEFT JOIN [Performance_Peer_Assignment] peer
+                  ON peer.[cycle_id] = c.[id] AND peer.[reviewee_id] = target.[reviewee_id]
+                 AND peer.[reviewer_id] = target.[reviewer_id]
+                WHERE c.[status] <> 'completed' AND reviewee.[excluded] = 0
+                  AND (
+                    (target.[review_type] = 'self'
+                     AND target.[reviewee_id] = target.[reviewer_id]
+                     AND reviewee.[self_submitted] = 0 AND reviewee.[self_skipped] = 0)
+                    OR
+                    (target.[review_type] = 'peer' AND peer.[submitted] = 0 AND peer.[skipped] = 0)
+                  );
+
+                SELECT COUNT(DISTINCT [reviewer_id]) FROM @recorded;
+                """,
+                cycle_id,
+                project_id,
+                body.scope,
+                caller_id,
+                json.dumps(targets),
+            )
+            recipient_count = int(cursor.fetchone()[0])
             conn.commit()
-            return SendReminderResponse(sentCount=sent_count, cycleId=cycle_id)
+            return SendReminderResponse(sentCount=recipient_count, cycleId=cycle_id)
 
     def update_task_weight(
         self,

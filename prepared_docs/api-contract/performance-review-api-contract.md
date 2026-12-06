@@ -15,7 +15,7 @@ All endpoints are project-scoped under `/api/projects/{project_id}/performance-c
 | `PATCH` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/deadline` | Manager only | Extend the cycle deadline and/or skip specific pending reviewers. |
 | `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/skip-pending` | Manager only | Skip pending reviewers and advance the cycle to `manager_reviewing`. |
 | `GET` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/tracking` | Manager, Member | Return full cycle tracking snapshot (reviewees, tasks, self/peer/manager reports). |
-| `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reminders` | Manager only | Dispatch reminder targets for pending self/peer evaluations. |
+| `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reminders` | Manager only | Record pending self/peer reminder targets. In-app delivery requires the SQL changes in §2.5. |
 | `PATCH` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviewees/{user_id}/weights` | Manager, Member | Update task scope weight (`light` / `normal` / `heavy`) for `self` or `manager`. |
 | `PUT` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviews/{kind}` | Member | Upsert (`save draft` or `submit`) a `self` or `peer` Markdown review. |
 | `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviewees/{user_id}/publish` | Manager only | Finalize and publish official rating (`1–5`) and manager evaluation report. |
@@ -169,9 +169,56 @@ Response:
 ```json
 { "sentCount": 2, "cycleId": "cycle-q3-2026" }
 ```
-The backend records each target in `[Performance_Cycle_Reminder]` and returns
-the number of records created. This endpoint records reminder requests; it does
-not send Discord, Telegram, or task-scoped `[Notification]` messages.
+`sentCount` is the number of distinct reviewers with at least one reminder row
+written for this request. For example, two pending reviews assigned to the same
+reviewer produce two history rows and `sentCount: 1`. When no targets qualify,
+the endpoint returns `sentCount: 0`.
+
+#### SQL behavior implemented in the backend
+
+- The backend sets `sent_by` from the authenticated Manager's user ID and drops
+  targets whose `reviewer_id` matches that ID, including in a mixed batch with
+  other reviewers.
+- The repository uses one `INSERT ... SELECT` into `[Performance_Cycle_Reminder]`
+  for the request. It uses `OPENJSON` to read the targets, so the database should
+  run at compatibility level 130 or higher. The batch deduplicates identical
+  targets and counts distinct reviewers from the rows actually inserted.
+- The insert checks that the cycle belongs to the route project and is not
+  `completed`, the reviewee is included in the cycle, and the reviewer belongs to the
+  project. A self-review requires the reviewer to be the reviewee. A peer review
+  requires a matching assignment for that cycle and reviewer. Submitted and
+  skipped reviews are excluded in both cases.
+- The existing endpoint currently records reminder history. `sentCount` does
+  not indicate notification delivery until the trigger below is deployed.
+
+#### SQL changes required for in-app delivery
+
+1. **Update the event constraint.** Add `performance_review_reminder` to
+   `[Notification].CK_Notification_Event` in `src/database/schema.sql` and ship a
+   migration for existing databases. Preserve the existing event values.
+2. **Add an `AFTER INSERT` trigger** on `[Performance_Cycle_Reminder]` in
+   `src/database/trigger.sql`. Read the full `inserted` set, which represents one
+   request for one project and cycle. Return immediately when the set is empty.
+   The existing reminder table serves as the per-review history.
+3. **Create one shared notification per nonempty batch.** Set its project from
+   the cycle, set `task_id` to `NULL`, use the event `performance_review_reminder`,
+   and record its creation time in UTC. Use an English message with the cycle
+   name, for example `You have pending performance reviews for Q3 2026.`
+4. **Create one unread recipient row per distinct reviewer.** Use the ID of the
+   shared notification and the reviewer IDs in `inserted` to populate
+   `[Notification_User]` with `status = 'unread'`. The history, notification, and
+   recipient rows must commit together. A later request can create another
+   notification for the same reviewer.
+
+For acceptance, a batch with two eligible reviews for one person should create
+two history rows, one notification, and one unread recipient row. A batch whose
+targets are all addressed to the sender or tied to submitted or skipped reviews
+should create zero rows in all three tables.
+
+The SQL changes above are pending. The UniFlow Notifications page displays
+`performance_review_reminder` with `task_id = NULL` under **All** and
+**Performance Review** when the API returns it. Its unread state follows the
+existing **Mark all as read** action.
 
 ### 2.6 Update Task Weight — `PATCH .../reviewees/{user_id}/weights`
 Request body (`UpdateTaskWeightInput`):
@@ -265,6 +312,7 @@ All three formats are generated by the backend.
 | :--- | :--- | :--- |
 | **Backend Router & Schemas** | `src/backend/app/routers/performance_review_router.py`, `src/backend/app/schemas/performance_review.py` | Implemented and mounted in `app/main.py`; requests use the verified current-user dependency and `PerformanceReviewService` / `PerformanceReviewRepository`. |
 | **Backend persistence and generation** | `src/backend/app/services/performance_review/repository.py`, `src/backend/app/services/performance_review/service.py` | Cycle data is SQL-backed. AI report generation uses Gemini when configured and falls back to generated Markdown if the provider is unavailable or returns no usable text. |
+| **Reminder delivery** | `src/database/schema.sql`, `src/database/trigger.sql`, `src/frontend/src/features/notifications/` | Backend history writes, sender filtering, and Inbox display are implemented. The event constraint migration and notification trigger are pending. |
 | **Frontend API Client** | `src/frontend/src/services/api/performanceReview.ts` | Calls the project-scoped performance-cycle routes. |
 | **Frontend Query Keys & Export** | `src/frontend/src/services/api/queryKeys.ts`, `src/frontend/src/services/api/index.ts` | Registered under the performance-review API and cycle query keys. |
 | **Domain Types and UI** | `src/frontend/src/types/performanceReview.ts`, `src/frontend/src/features/performance-review/` | Types and screens are wired to `/performance-review`. |

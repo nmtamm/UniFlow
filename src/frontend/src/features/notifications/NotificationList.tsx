@@ -1,9 +1,8 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Avatar, EmptyState, Icon, type IconName, Panel, Tag } from '@/components/ui';
+import { EmptyState, Icon, type IconName, Panel, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
-import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { InboxEntry, InboxItem } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, formatShort, today } from '@/utils/date';
@@ -21,6 +20,12 @@ export function NotificationList() {
   const tabs: Array<{ value: InboxFilter; label: string; icon: IconName; count: number }> = [
     { value: 'all', label: 'All', icon: 'bell', count: all.length },
     { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
+    {
+      value: 'performance_review',
+      label: 'Performance Review',
+      icon: 'review',
+      count: count('performance_review'),
+    },
     ...(managesAny
       ? [
         {
@@ -56,9 +61,11 @@ export function NotificationList() {
 
       {!isLoading && items.length === 0 && (
         <EmptyState title="You're all caught up">
-          {filter === 'feedback'
-            ? 'No feedback from your members right now.'
-            : 'New tasks and updates will show up here.'}
+          {filter === 'performance_review'
+            ? 'No performance review reminders right now.'
+            : filter === 'feedback'
+              ? 'No feedback from your members right now.'
+              : 'New tasks and updates will show up here.'}
         </EmptyState>
       )}
 
@@ -124,18 +131,21 @@ function InboxCard({ item }: { item: InboxEntry }) {
   }
   const { isAll, projects } = useProjectScope(user_id);
   const { markRead } = useInboxActions(item.projectId);
-  const memberOf = useMemberLookup(item.projectId);
 
   const isFeedback = item.kind === 'feedback';
-  const person = memberOf(item.actorId ?? null);
-  const isSelf = person?.id === item.recipientId;
-  const look = isFeedback
-    ? { icon: 'chat' as IconName, tone: 'is-feedback', text: 'sent feedback on a task' }
-    : TASK_EVENT[item.event];
+  const isPerformanceReview = item.kind === 'performance_review';
+  const look =
+    item.kind === 'task'
+      ? TASK_EVENT[item.event]
+      : isFeedback
+        ? { icon: 'chat' as const, tone: 'is-feedback' }
+        : { icon: 'bell' as const, tone: 'is-reminder' };
+  const title = isPerformanceReview ? 'Performance review reminder' : item.taskTitle;
   const detail = item.note;
-  const due = item.dueDate ? dueLabel(item.dueDate) : null;
+  const due = !isPerformanceReview && item.dueDate ? dueLabel(item.dueDate) : null;
 
   const open = () => {
+    if (item.kind === 'performance_review') return;
     if (item.unread) markRead.mutate();
     if (isReminder(item)) {
       openModal({ id: 'checkIn', taskId: item.taskId });
@@ -146,9 +156,13 @@ function InboxCard({ item }: { item: InboxEntry }) {
     );
   };
 
+  const Card = isPerformanceReview ? 'div' : 'button';
   return (
     <li>
-      <button type="button" className={cn('inbox-item', item.unread && 'is-unread')} onClick={open}>
+      <Card
+        className={cn('inbox-item', item.unread && 'is-unread')}
+        {...(!isPerformanceReview && { type: 'button' as const, onClick: open })}
+      >
         <span className={cn('inbox-icon', look.tone)} aria-hidden="true">
           <Icon name={look.icon} size={18} />
         </span>
@@ -156,7 +170,7 @@ function InboxCard({ item }: { item: InboxEntry }) {
           <span className="inbox-headline">
             {isFeedback && item.reason && <Tag tone="amber">{REASON_LABEL[item.reason]}</Tag>}
           </span>
-          <span className="inbox-task">{item.taskTitle}</span>
+          <span className="inbox-task">{title}</span>
           {detail && <span className="inbox-detail">{detail}</span>}
           {(due || isAll) && (
             <span className="inbox-meta">
@@ -173,7 +187,7 @@ function InboxCard({ item }: { item: InboxEntry }) {
           <span className="inbox-time">{inboxTime(item.createdAt)}</span>
           {item.unread && <span className="inbox-unread" aria-label="Unread" />}
         </span>
-      </button>
+      </Card>
     </li>
   );
 }

@@ -8,7 +8,7 @@ import { ToastProvider } from '@/app/providers/ToastProvider';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { TaskFeedback, TaskStatus } from '@/types';
-import { NotificationList } from '@/features/notifications';
+import { NotificationsPage } from '@/pages/Notifications/NotificationsPage';
 import { ExtractedTaskList } from '@/features/extraction';
 import { TaskBoardView } from './TaskBoardView';
 
@@ -376,7 +376,7 @@ export function renderBoard(
         <ToastProvider>
           {showNotifications || showExtraction ? (
             <Routes>
-              <Route path="/notifications" element={<NotificationList />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
               <Route
                 path="/extraction"
                 element={

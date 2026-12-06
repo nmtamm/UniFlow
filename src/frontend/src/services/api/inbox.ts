@@ -35,6 +35,17 @@ interface FeedbackResponse {
 export async function listInbox(userId: number): Promise<InboxEntry[]> {
   const notifications = await readNotifications(userId);
   return notifications.flatMap((item): InboxEntry[] => {
+    const notification = {
+      id: item.id,
+      recipientId: item.user_id,
+      projectId: item.project_id,
+      createdAt: item.created_at,
+      unread: item.unread,
+      note: item.note,
+    };
+    if (item.event === 'performance_review_reminder') {
+      return [{ ...notification, kind: 'performance_review', taskId: null }];
+    }
     if (
       item.task_id === null ||
       item.event === 'project_summary' ||
@@ -42,16 +53,11 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
     )
       return [];
     const base = {
-      id: item.id,
-      recipientId: item.user_id,
-      projectId: item.project_id,
+      ...notification,
       taskId: item.task_id,
-      createdAt: item.created_at,
-      unread: item.unread,
       taskTitle: item.task_title ?? 'This task',
       dueDate: item.due_date,
       actorId: item.actor_id,
-      note: item.note,
     };
     if (
       item.kind === 'feedback' ||

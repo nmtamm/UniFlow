@@ -1,4 +1,4 @@
-import { screen, within } from '@testing-library/react';
+import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderBoard } from '@/features/tasks/boardTestUtils';
@@ -38,6 +38,59 @@ const scopeFeedback: TaskFeedback = {
   reply: null,
   proposedDueDate: null,
 };
+
+it('shows performance review reminders without tasks in All, with their unread status', async () => {
+  const reminder = reminderCard({
+    task_id: null,
+    task_title: null,
+    event: 'performance_review_reminder',
+    note: 'You have pending performance reviews for Q4 2026.',
+  });
+  const { post } = renderBoard({
+    path: '/notifications',
+    showNotifications: true,
+    extraNotifications: [
+      reminder,
+      reminderCard({ id: 902 }),
+      reminderCard({
+        id: 901,
+        task_id: null,
+        task_title: null,
+        event: 'summary_created',
+        note: 'The project summary is ready.',
+      }),
+    ],
+  });
+  const card = (await screen.findByText('Performance review reminder')).closest('li')!;
+  expect(within(card).getByText('You have pending performance reviews for Q4 2026.')).toBeVisible();
+  expect(within(card).getByLabelText('Unread')).toBeVisible();
+  expect(within(card).queryByRole('button')).not.toBeInTheDocument();
+  expect(screen.queryByText('The project summary is ready.')).not.toBeInTheDocument();
+
+  const user = userEvent.setup();
+  const filter = screen.getByRole('button', { name: 'Performance Review 1' });
+  await user.click(filter);
+  expect(filter).toHaveAttribute('aria-pressed', 'true');
+  expect(screen.getByText('Performance review reminder')).toBeVisible();
+  expect(screen.queryByText('Build project board')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: /^Tasks \d+$/ }));
+  expect(screen.getByText('Build project board')).toBeVisible();
+  expect(screen.queryByText('Performance review reminder')).not.toBeInTheDocument();
+  await user.click(screen.getByRole('button', { name: /^All \d+$/ }));
+  expect(screen.getByText('Performance review reminder')).toBeVisible();
+
+  post.mockImplementationOnce(async () => {
+    reminder.unread = false;
+    return { data: { success: true } };
+  });
+  await user.click(screen.getByRole('button', { name: 'Mark all as read' }));
+  expect(post).toHaveBeenCalledWith(
+    expect.stringMatching(/\/api\/7\/projects\/1\/notifications\/mark-all-read$/),
+    undefined,
+    expect.anything(),
+  );
+  await waitFor(() => expect(within(card).queryByLabelText('Unread')).not.toBeInTheDocument());
+});
 
 describe('Task feedback notifications', () => {
   it.each([false, true])(

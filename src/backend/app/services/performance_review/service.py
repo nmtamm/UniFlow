@@ -371,19 +371,44 @@ class PerformanceReviewService:
     def get_tracking(
         self, project_id: int, cycle_id: str, caller_id: int
     ) -> CycleTrackingSnapshotResponse:
-        # Step 1: Check if the caller is associated with the project
-        try:
-            role = self.database_services.projects.get_role(caller_id, project_id)
-            if not role:
-                raise PerformanceReviewError(
-                    status_code=status.HTTP_403_FORBIDDEN,
-                    detail=f"User {caller_id} is not associated with project {project_id}.",
-                )
-        except PerformanceReviewError as e:
-            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+        role = self.database_services.projects.get_role(caller_id, project_id)
+        if not role:
+            raise PerformanceReviewError(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail=f"User {caller_id} is not associated with project {project_id}.",
+            )
 
-        # Step 2: Delegate to backend to get tracking snapshot
-        return self.backend.get_tracking(project_id, cycle_id, caller_id)
+        snapshot = self.backend.get_tracking(project_id, cycle_id, caller_id)
+        if role.lower() == "manager":
+            return snapshot
+
+        published_review = next(
+            (
+                reviewee
+                for reviewee in snapshot.reviewees
+                if reviewee.id == str(caller_id)
+                and not reviewee.excluded
+                and reviewee.isCalibrated
+            ),
+            None,
+        )
+        public_reviewees = []
+        if published_review is not None:
+            public_reviewees.append(
+                published_review.model_copy(
+                    update={
+                        "selfReportMarkdown": "",
+                        "peers": [],
+                        "peersSubmittedCount": 0,
+                        "peerReports": [],
+                    }
+                )
+            )
+
+        # The repository already scopes workspace assignments and their drafts to the caller.
+        return snapshot.model_copy(
+            update={"pendingReviewers": [], "reviewees": public_reviewees}
+        )
 
     def send_reminders(
         self,
@@ -416,7 +441,7 @@ class PerformanceReviewService:
                     status_code=status.HTTP_403_FORBIDDEN,
                     detail=f"User {caller_id} is not associated with project {project_id}.",
                 )
-            if role.lowercase() != "manager" and body.role == "manager":
+            if role.lower() != "manager" and body.role == "manager":
                 raise PerformanceReviewError(
                     403, "Only managers can update calibrated manager weights."
                 )

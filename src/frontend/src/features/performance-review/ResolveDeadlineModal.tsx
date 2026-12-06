@@ -10,106 +10,133 @@ import {
   DialogTitle,
   Tag,
 } from '@/components/ui';
-import type { PendingReviewerItem } from '@/types';
+import type { CycleTrackingSnapshot } from '@/types';
 
 interface ResolveDeadlineModalProps {
-  open: boolean;
   onClose: () => void;
-  defaultDeadline: string;
-  pendingReviewers: PendingReviewerItem[];
-  onSaveDeadline: (extendedDeadline: string, skippedReviewerIds: string[]) => Promise<void>;
-  onSkipAll: (reviewerIds: string[]) => Promise<void>;
+  snapshot: CycleTrackingSnapshot | undefined;
+  errorMessage: string | null;
+  isSubmitting: boolean;
+  onRetry: () => void;
+  onSaveDeadline: (extendedDeadline: string, skippedReviewerIds: string[]) => void;
+  onSkipAll: (reviewerIds: string[]) => void;
 }
 
 export function ResolveDeadlineModal({
-  open,
   onClose,
-  defaultDeadline,
-  pendingReviewers,
+  snapshot,
+  errorMessage,
+  isSubmitting,
+  onRetry,
   onSaveDeadline,
   onSkipAll,
 }: ResolveDeadlineModalProps) {
-  const [extendedDeadline, setExtendedDeadline] = useState(defaultDeadline || '2026-10-14');
+  const [deadlineDraft, setDeadlineDraft] = useState<string>();
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
+  const extendedDeadline = deadlineDraft ?? snapshot?.cycle.deadline ?? '';
+  const pendingReviewers = snapshot?.pendingReviewers.filter((reviewer) => !reviewer.skipped) ?? [];
+  const pendingIds = pendingReviewers.map((reviewer) => reviewer.id);
+  const canSubmit = Boolean(snapshot) && !isSubmitting;
 
   const toggleSkip = (id: string) => {
     setSkippedIds((prev) => (prev.includes(id) ? prev.filter((x) => x !== id) : [...prev, id]));
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
+    <Dialog open onOpenChange={(next) => !next && !isSubmitting && onClose()}>
       <DialogContent style={{ maxWidth: 620 }}>
         <DialogHeader>
           <DialogTitle>Resolve Overdue Deadlines</DialogTitle>
           <DialogDescription>
-            Extend the cycle deadline or skip overdue reviewers to proceed with Manager
-            calibration.
+            Extend the cycle deadline or skip overdue reviewers to proceed with Manager calibration.
           </DialogDescription>
         </DialogHeader>
 
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+        {errorMessage ? (
           <div>
-            <div className="ws-section-label" style={{ marginBottom: '0.35rem' }}>
-              Extended Deadline
-            </div>
-            <DateInput
-              label="Extended Deadline"
-              value={extendedDeadline}
-              onChange={setExtendedDeadline}
-            />
+            <p role="alert">
+              Could not load the cycle deadline and pending reviewers. {errorMessage}
+            </p>
+            <Button variant="ghost" onClick={onRetry} disabled={isSubmitting}>
+              Retry
+            </Button>
           </div>
-
-          <div>
-            <div className="ws-section-label" style={{ marginBottom: '0.35rem' }}>
-              Pending Reviewers
-            </div>
-            {pendingReviewers.length === 0 ? (
-              <p style={{ fontSize: '0.84rem', color: 'var(--muted)', margin: 0 }}>
-                No pending reviewers remaining.
-              </p>
-            ) : (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                {pendingReviewers.map((item) => {
-                  const isSkipped = item.skipped || skippedIds.includes(item.id);
-                  return (
-                    <div key={item.id} className="ws-pending-row">
-                      <div>
-                        <strong>{item.reviewerName}</strong>{' '}
-                        <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
-                          ({item.type} for {item.revieweeName})
-                        </span>
-                      </div>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        {isSkipped && <Tag tone="amber">Skipped</Tag>}
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() => toggleSkip(item.id)}
-                        >
-                          {isSkipped ? 'Undo' : 'Skip'}
-                        </Button>
-                      </div>
-                    </div>
-                  );
-                })}
+        ) : snapshot ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
+            <div>
+              <div className="ws-section-label" style={{ marginBottom: '0.35rem' }}>
+                Extended Deadline
               </div>
-            )}
+              <DateInput
+                label="Extended Deadline"
+                value={extendedDeadline}
+                onChange={setDeadlineDraft}
+                disabled={isSubmitting}
+              />
+            </div>
+
+            <div>
+              <div className="ws-section-label" style={{ marginBottom: '0.35rem' }}>
+                Pending Reviewers
+              </div>
+              {pendingReviewers.length === 0 ? (
+                <p style={{ fontSize: '0.84rem', color: 'var(--muted)', margin: 0 }}>
+                  No pending reviewers remaining.
+                </p>
+              ) : (
+                <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                  {pendingReviewers.map((item) => {
+                    const isSkipped = skippedIds.includes(item.id);
+                    return (
+                      <div key={item.id} className="ws-pending-row">
+                        <div>
+                          <strong>{item.reviewerName}</strong>{' '}
+                          <span style={{ fontSize: '0.8rem', color: 'var(--muted)' }}>
+                            ({item.type} for {item.revieweeName})
+                          </span>
+                        </div>
+                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+                          {isSkipped && <Tag tone="amber">Skipped</Tag>}
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            disabled={isSubmitting}
+                            onClick={() => toggleSkip(item.id)}
+                          >
+                            {isSkipped ? 'Undo' : 'Skip'}
+                          </Button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <p role="status">Loading cycle deadline and pending reviewers...</p>
+        )}
 
         <DialogFooter>
-          <Button variant="ghost" onClick={onClose}>
+          <Button variant="ghost" onClick={onClose} disabled={isSubmitting}>
             Cancel
           </Button>
           <Button
             variant="ghost"
-            onClick={() => void onSkipAll(pendingReviewers.map((p) => p.id))}
+            disabled={!canSubmit || pendingIds.length === 0}
+            onClick={() => onSkipAll(pendingIds)}
           >
             Skip all & Proceed
           </Button>
           <Button
             variant="primary"
-            onClick={() => void onSaveDeadline(extendedDeadline, skippedIds)}
+            disabled={!canSubmit || !extendedDeadline}
+            onClick={() =>
+              onSaveDeadline(
+                extendedDeadline,
+                pendingIds.filter((id) => skippedIds.includes(id)),
+              )
+            }
           >
             Save Extension
           </Button>

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { Topbar } from '@/components/layout';
 import {
   CreateCycleModal,
@@ -15,10 +16,12 @@ import {
 import { Button, EmptyState } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
+import { queryKeys } from '@/services/api';
 
 type ActiveScreen = 1 | 3 | 4 | 5;
 
 export function PerformanceReviewPage() {
+  const queryClient = useQueryClient();
   const { isManager, member } = useRole();
   const { scope, isAll } = useProjectScope(member.id);
   const projectId = isAll ? 0 : Number(scope);
@@ -26,7 +29,8 @@ export function PerformanceReviewPage() {
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>(1);
   const [selectedCycleId, setSelectedCycleId] = useState<string | null>(null);
   const [createOpen, setCreateOpen] = useState(false);
-  const [resolveOpen, setResolveOpen] = useState(false);
+  const [resolveProjectId, setResolveProjectId] = useState<number | null>(null);
+  const resolveOpen = isManager && resolveProjectId === projectId && Boolean(selectedCycleId);
 
   // Enforce role boundaries when switching projects or roles
   useEffect(() => {
@@ -34,7 +38,7 @@ export function PerformanceReviewPage() {
     if (!isManager && activeScreen === 4) setActiveScreen(3);
     if (!isManager) {
       setCreateOpen(false);
-      setResolveOpen(false);
+      setResolveProjectId(null);
     }
   }, [isManager, activeScreen]);
 
@@ -42,7 +46,7 @@ export function PerformanceReviewPage() {
   const trackingQuery = useCycleTracking(
     projectId,
     selectedCycleId,
-    !isAll && activeScreen !== 1 && Boolean(selectedCycleId),
+    !isAll && (activeScreen !== 1 || resolveOpen),
   );
   const membersQuery = useProjectMembersForCycle(
     member.id,
@@ -73,6 +77,8 @@ export function PerformanceReviewPage() {
 
   const cycles = cyclesQuery.data ?? [];
   const snapshot = trackingQuery.data;
+  const resolveSnapshot =
+    trackingQuery.isSuccess && !trackingQuery.isFetching ? snapshot : undefined;
 
   const openScreen = (screen: ActiveScreen, cycleId: string) => {
     setSelectedCycleId(cycleId);
@@ -112,8 +118,13 @@ export function PerformanceReviewPage() {
               onOpenTracking={(cycleId) => openScreen(4, cycleId)}
               onOpenFinalReport={(cycleId) => openScreen(5, cycleId)}
               onOpenResolveDeadline={(cycleId) => {
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.performanceTracking(projectId, cycleId),
+                  exact: true,
+                  refetchType: 'none',
+                });
                 setSelectedCycleId(cycleId);
-                setResolveOpen(true);
+                setResolveProjectId(projectId);
               }}
             />
           )}
@@ -207,28 +218,34 @@ export function PerformanceReviewPage() {
             />
           )}
 
-          {isManager && (
+          {resolveOpen && selectedCycleId && (
             <ResolveDeadlineModal
-              open={resolveOpen}
-              onClose={() => setResolveOpen(false)}
-              defaultDeadline={snapshot?.cycle.deadline ?? '2026-10-14'}
-              pendingReviewers={snapshot?.pendingReviewers ?? []}
-              onSaveDeadline={async (extendedDeadline, skippedReviewerIds) => {
-                if (!selectedCycleId) return;
-                await mutations.resolveDeadline.mutateAsync({
-                  targetCycleId: selectedCycleId,
-                  input: { extendedDeadline, skippedReviewerIds },
-                });
-                setResolveOpen(false);
+              key={`${projectId}:${selectedCycleId}`}
+              onClose={() => setResolveProjectId(null)}
+              snapshot={resolveSnapshot}
+              errorMessage={
+                trackingQuery.isError && !trackingQuery.isFetching ? trackingQuery.error.message : null
+              }
+              isSubmitting={mutations.resolveDeadline.isPending || mutations.skipPending.isPending}
+              onRetry={() => void trackingQuery.refetch()}
+              onSaveDeadline={(extendedDeadline, skippedReviewerIds) => {
+                if (!resolveSnapshot) return;
+                mutations.resolveDeadline.mutate(
+                  { targetCycleId: selectedCycleId, input: { extendedDeadline, skippedReviewerIds } },
+                  { onSuccess: () => setResolveProjectId(null) },
+                );
               }}
-              onSkipAll={async (reviewerIds) => {
-                if (!selectedCycleId) return;
-                await mutations.skipPending.mutateAsync({
-                  targetCycleId: selectedCycleId,
-                  reviewerIds,
-                });
-                setResolveOpen(false);
-                setActiveScreen(4);
+              onSkipAll={(reviewerIds) => {
+                if (!resolveSnapshot || reviewerIds.length === 0) return;
+                mutations.skipPending.mutate(
+                  { targetCycleId: selectedCycleId, reviewerIds },
+                  {
+                    onSuccess: () => {
+                      setResolveProjectId(null);
+                      setActiveScreen(4);
+                    },
+                  },
+                );
               }}
             />
           )}

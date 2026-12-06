@@ -13,7 +13,7 @@ import {
   calculateTaskPoints,
   computeCycleProgress,
   getInitials,
-  hasPendingReviews,
+  isManagerMember,
   resolveRevieweeStatus,
   sortManagerReviewees,
 } from './logic';
@@ -22,7 +22,7 @@ import { MarkdownPreview } from './MarkdownPreview';
 interface ManagerCalibrationProps {
   projectId: number;
   snapshot: CycleTrackingSnapshot;
-  currentUserId?: string;
+  currentUserId: string;
   onReturnOverview: () => void;
   onSendReminder: (payload: SendCycleReminderPayload) => Promise<void>;
   onUpdateManagerWeight: (userId: string, taskId: number, weight: TaskWeight) => Promise<void>;
@@ -101,38 +101,30 @@ export function ManagerCalibration({
 
   const buildRevieweeTargets = (member: RevieweeProgress): SendCycleReminderPayload['targets'] => {
     const targets: SendCycleReminderPayload['targets'] = [];
-    const isMemberManager = member.role === 'manager' || member.id === currentUserId;
-    if (!isMemberManager && !member.hasSubmittedSelf) {
+    if (!isManagerMember(member, currentUserId) && !member.hasSubmittedSelf) {
       targets.push({ revieweeId: member.id, reviewerId: member.id, reviewType: 'self' });
     }
     member.peerReports
-      .filter((p) => !p.submitted)
+      .filter((p) => !p.submitted && p.reviewerId !== currentUserId)
       .forEach((p) => {
         targets.push({ revieweeId: member.id, reviewerId: p.reviewerId, reviewType: 'peer' });
       });
     return targets;
   };
 
-  const handleRemindAllPending = async () => {
-    const targets = activeMembers.flatMap((m) => buildRevieweeTargets(m));
-    if (targets.length === 0) return;
-    await onSendReminder({
-      cycleId: cycle.id,
-      projectId,
-      scope: 'all_pending',
-      targets,
-    });
-  };
+  const reminderTargetsByReviewee = new Map(
+    activeMembers.map((member) => [member.id, buildRevieweeTargets(member)]),
+  );
+  const pendingReminderGroups = [...reminderTargetsByReviewee.values()].filter(
+    (targets) => targets.length > 0,
+  );
 
-  const handleRemindReviewee = async (member: RevieweeProgress) => {
-    const targets = buildRevieweeTargets(member);
+  const sendReminders = async (
+    scope: SendCycleReminderPayload['scope'],
+    targets: SendCycleReminderPayload['targets'],
+  ) => {
     if (targets.length === 0) return;
-    await onSendReminder({
-      cycleId: cycle.id,
-      projectId,
-      scope: 'reviewee',
-      targets,
-    });
+    await onSendReminder({ cycleId: cycle.id, projectId, scope, targets });
   };
 
   const handleRemindSingle = async (
@@ -140,12 +132,8 @@ export function ManagerCalibration({
     reviewerId: string,
     reviewType: 'self' | 'peer',
   ) => {
-    await onSendReminder({
-      cycleId: cycle.id,
-      projectId,
-      scope: 'reviewer',
-      targets: [{ revieweeId, reviewerId, reviewType }],
-    });
+    if (reviewerId === currentUserId) return;
+    await sendReminders('reviewer', [{ revieweeId, reviewerId, reviewType }]);
   };
 
   const handleAiAction = async (mode: 'generate' | 'polish') => {
@@ -222,9 +210,13 @@ export function ManagerCalibration({
           <div>
             <div className="ws-reviewees-bar">
               <div className="ws-section-label">Team Reviewees</div>
-              {progress.pendingRevieweesCount > 0 && (
-                <Button variant="ghost" size="sm" onClick={() => void handleRemindAllPending()}>
-                  Remind All Pending ({progress.pendingRevieweesCount})
+              {pendingReminderGroups.length > 0 && (
+                <Button
+                  variant="ghost"
+                  size="sm"
+                  onClick={() => void sendReminders('all_pending', pendingReminderGroups.flat())}
+                >
+                  Remind All Pending ({pendingReminderGroups.length})
                 </Button>
               )}
             </div>
@@ -236,7 +228,7 @@ export function ManagerCalibration({
                   member.role === 'manager' || member.id === currentUserId,
                 );
                 const badge = resolveRevieweeStatus(member, cycle, currentUserId);
-                const pending = hasPendingReviews(member, currentUserId);
+                const reminderTargets = reminderTargetsByReviewee.get(member.id) ?? [];
                 const peersComplete =
                   member.peers.length === 0 || member.peersSubmittedCount >= member.peers.length;
 
@@ -277,13 +269,13 @@ export function ManagerCalibration({
                           Peers: {member.peersSubmittedCount} / {member.peers.length}
                         </span>
                       </div>
-                      {pending && (
+                      {reminderTargets.length > 0 && (
                         <Button
                           variant="ghost"
                           size="sm"
                           onClick={(ev) => {
                             ev.stopPropagation();
-                            void handleRemindReviewee(member);
+                            void sendReminders('reviewee', reminderTargets);
                           }}
                         >
                           Remind
@@ -576,15 +568,17 @@ export function ManagerCalibration({
                           <strong>{pr.reviewerName}</strong>
                           <Tag tone="amber">Pending Peer Review</Tag>
                         </div>
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          onClick={() =>
-                            void handleRemindSingle(selected.id, pr.reviewerId, 'peer')
-                          }
-                        >
-                          Remind
-                        </Button>
+                        {pr.reviewerId !== currentUserId && (
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() =>
+                              void handleRemindSingle(selected.id, pr.reviewerId, 'peer')
+                            }
+                          >
+                            Remind
+                          </Button>
+                        )}
                       </div>
                     ),
                   )}

@@ -13,7 +13,7 @@ interface NotificationResponse {
   task_title: string | null;
   due_date: string | null;
   kind: 'task' | 'feedback';
-  event: TaskInboxEvent | 'feedback' | 'feedback_received' | 'project_summary' | 'summary_created';
+  event: TaskInboxEvent | 'feedback_received' | 'project_summary' | 'summary_created' | 'performance_review_reminder';
   actor_id: number | null;
   note: string;
   feedback_id: number | null;
