@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 from typing import Optional
+from enum import Enum
 
 
 class ProjectMember(BaseModel):
@@ -14,6 +15,17 @@ class AddProjectRequest(BaseModel):
     members: list[ProjectMember] = Field(
         ..., description="List of project members to be added to the project"
     )
+
+
+class BackendProjectMember(ProjectMember):
+    id: int = Field(..., description="Unique identifier for the project member")
+
+
+class AutoServiceStatus(str, Enum):
+    IDLE = "idle"
+    PROCESSING = "processing"
+    COMPLETED = "completed"
+    FAILED = "failed"
 
 
 class Project(BaseModel):
@@ -43,4 +55,16 @@ class Project(BaseModel):
     )
     reminder_interval_minutes: int = Field(
         None, description="Interval in minutes for sending reminders"
+    )
+    auto_summary_enabled: bool = Field(
+        None, description="Flag indicating if automatic summarization is enabled"
+    )
+    auto_extract_enabled: bool = Field(
+        None, description="Flag indicating if automatic extraction is enabled"
+    )
+    extraction_status: Optional[AutoServiceStatus] = Field(
+        None, description="Status of the automatic extraction service"
+    )
+    summarization_status: Optional[AutoServiceStatus] = Field(
+        None, description="Status of the automatic summarization service"
     )

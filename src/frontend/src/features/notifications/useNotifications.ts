@@ -4,21 +4,161 @@ import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { api, queryKeys } from '@/services/api';
-import type { PendingCheckIn } from '@/types';
+import type { PendingCheckIn, SummaryStatus, JobStatus } from '@/types';
+import { apiRoot as API_URL, sessionConfig } from '@/services/api/client';
 
 /** How often the app asks the backend whether a new reminder is waiting. */
 const CHECK_IN_POLL_MS = 1800_000;
 
 export function useNotifications() {
   const { member } = useRole();
-  const user_id = member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
+  const user_id = member?.id;
+
   return useQuery({
     queryKey: queryKeys.notifications,
-    queryFn: () => api.notifications.listNotifications(user_id),
+    queryFn: () => {
+      console.log('Fetching notifications for user:', user_id);
+      if (!user_id) {
+        throw new Error('User ID is not available in session');
+      }
+      return api.notifications.listNotifications(user_id);
+    },
+    enabled: Boolean(user_id),
   });
+}
+
+export function useNotificationEvents() {
+  const queryClient = useQueryClient();
+  const { member } = useRole();
+  const user_id = member?.id;
+
+  const { scope } = useProjectScope(user_id ?? 0);
+  const project_id = scope ? Number(scope) : null;
+
+  useEffect(() => {
+    if (!user_id || !project_id || !Number.isInteger(project_id) || project_id <= 0) {
+      return;
+    }
+
+    const controller = new AbortController();
+
+    async function connect() {
+      let retryDelay = 1000;
+
+      while (!controller.signal.aborted) {
+        try {
+          const response = await fetch(
+            `${API_URL}/${user_id}/projects/${project_id}/stream`,
+            {
+              method: 'GET',
+              headers: {
+                ...sessionConfig().headers,
+                Accept: 'text/event-stream',
+              },
+              signal: controller.signal,
+            }
+          );
+
+          if (!response.ok) {
+            throw new Error(`SSE connection failed: ${response.status}`);
+          }
+
+          if (!response.body) {
+            throw new Error('SSE response body is unavailable');
+          }
+
+          console.log('SSE connection established:', response);
+
+          // Reset retry delay after successful connection
+          retryDelay = 1000;
+
+          const reader = response.body.getReader();
+          const decoder = new TextDecoder();
+
+          let buffer = '';
+
+          while (!controller.signal.aborted) {
+            const { value, done } = await reader.read();
+
+            if (done) break;
+
+            buffer += decoder.decode(value, { stream: true });
+
+            const events = buffer.split(/\r?\n\r?\n/);
+            buffer = events.pop() ?? '';
+
+            for (const event of events) {
+              // console.log('Received SSE event:', event);
+              if (event.includes('event: notification')) {
+                void Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.notifications,
+                  }),
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.inbox,
+                  }),
+                ]);
+              } else if (event.includes('event: summary_status\ndata: idle') || event.includes('event: summary_status\ndata: completed') || event.includes('event: summary_status\ndata: failed') || event.includes('event: summary_status\ndata: processing')) {
+                const status = event.split('data: ')[1].trim();
+                console.log('Received summary_status event:', status);
+                if (status && project_id) {
+
+                  queryClient.setQueryData<SummaryStatus>(
+                    queryKeys.summaryStatus(project_id),
+                    (previous) => ({
+                      projectId: project_id,
+                      status: status as JobStatus,
+                      reason: previous?.reason ?? null,
+                      latestCheckpointId: previous?.latestCheckpointId ?? null,
+                      message: previous?.message ?? null,
+                      updatedAt: new Date().toISOString(),
+                    }),
+                  );
+                }
+              }
+            }
+          }
+
+          await reader.cancel().catch(() => { });
+
+          if (!controller.signal.aborted) {
+            console.warn('SSE connection closed. Reconnecting...');
+          }
+
+        } catch (error) {
+          if (controller.signal.aborted) break;
+
+          console.error('SSE connection error:', error);
+        }
+
+        if (controller.signal.aborted) break;
+
+        console.log(`Retrying SSE connection in ${retryDelay}ms`);
+
+        await new Promise<void>((resolve) => {
+          const timeout = setTimeout(resolve, retryDelay);
+
+          controller.signal.addEventListener(
+            'abort',
+            () => {
+              clearTimeout(timeout);
+              resolve();
+            },
+            { once: true }
+          );
+        });
+
+        retryDelay = Math.min(retryDelay * 2, 30000);
+      }
+    }
+
+    void connect();
+
+    return () => {
+      controller.abort();
+    };
+
+  }, [queryClient, user_id, project_id]);
 }
 
 export function useUnreadCount(): number {

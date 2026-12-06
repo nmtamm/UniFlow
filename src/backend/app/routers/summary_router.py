@@ -20,8 +20,10 @@ from ..schemas.summary import (
     SummarySettingsSchema,
     SummaryStatusResponse,
 )
+from ..schemas.project import AutoServiceStatus, Project
 from ..services.summaries.repository import SummaryError
 from ..services.summaries.service import SummaryService
+from ..services.projects.service import ProjectService
 from ..utils.config import GEMINI_API_KEYS
 from google import genai
 
@@ -48,22 +50,6 @@ def execute(operation):
         raise HTTPException(500, "Unable to process the project summary.") from exc
 
 
-@router.get("/{user_id}/projects/{project_id}/summary", response_model=SummaryResponse)
-def get_summary(
-    user_id: int,
-    project_id: Annotated[int, Path(gt=0, le=2147483647)],
-    service: Annotated[SummaryService, Depends(get_summary_service)],
-):
-    """Read the persisted summary without fetching messages or calling an LLM."""
-    summary = service.get(project_id)
-    return SummaryResponse(
-        project_id=project_id,
-        summary=summary[-1].summary if summary else None,
-        reason="generated" if summary[-1].summary and summary else "up_to_date",
-        model=None,
-    )
-
-
 @router.get(
     "/{user_id}/projects/{project_id}/summary/checkpoints",
     response_model=list[SummaryCheckpointResponse],
@@ -76,58 +62,71 @@ def get_summary_checkpoints(
     """Retrieve all historical summary checkpoints in chronological order."""
     return execute(lambda: service.get_checkpoints(project_id))
 
-
-@router.get(
-    "/{user_id}/projects/{project_id}/summary/status",
-    response_model=SummaryStatusResponse,
-)
-def get_summary_status(
-    user_id: int,
-    project_id: Annotated[int, Path(gt=0, le=2147483647)],
-    service: Annotated[SummaryService, Depends(get_summary_service)],
-):
-    """Check status of asynchronous background summarization."""
-    return execute(lambda: service.get_status(project_id))
-
-
 @router.post(
     "/{user_id}/projects/{project_id}/summarize",
-    response_model=Union[SummaryResponse, SummaryAsyncTriggerResponse],
+    response_model=SummaryStatusResponse,
 )
-def summarize_project(
+async def summarize_project(
     user_id: int,
-    project_id: Annotated[int, Path(gt=0, le=2147483647)],
-    service: Annotated[SummaryService, Depends(get_summary_service)],
-    background_tasks: BackgroundTasks,
-    response: Response,
-    async_mode: bool = Query(
-        False, description="Run in background and return 202 immediately"
-    ),
+    project_id: int,
 ):
-    """Merge new messages into the previous summary asynchronously (202) or synchronously (200)."""
-    for index, api_key in enumerate(GEMINI_API_KEYS):
-        try:
-            if async_mode:
-                response.status_code = status.HTTP_202_ACCEPTED
-                background_tasks.add_task(
-                    service.run_background_summarize,
-                    genai.Client(api_key=api_key),
-                    project_id,
-                )
-                return SummaryAsyncTriggerResponse(
-                    status="processing",
-                    message="Summarization task scheduled in background.",
-                    project_id=project_id,
-                )
+    # Get current summarization status
+    project = ProjectService().get_project(project_id)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Project with ID {project_id} not found.",
+        )
 
-            return execute(
-                lambda: service.summarize(genai.Client(api_key=api_key), project_id)
-            )
-        except SummaryError as exc:
-            if exc.status_code == 503 and index < len(GEMINI_API_KEYS) - 1:
-                logger.warning(
-                    "Gemini API key %d failed with 503, trying next key.", index + 1
+    # Check if LLM is enabled or not
+    if not ProjectService().llm_call_enabled(project_id):
+        logger.info(
+            "Summarization skipped for project %s due to LLM call restrictions.",
+            project_id,
+        )
+        return SummaryStatusResponse(
+            project_id=project_id,
+            status=project.summarization_status,
+            message="Summarization skipped due to LLM call restrictions.",
+        )
+
+    summarization_status = (
+        project.summarization_status
+        if project.summarization_status
+        else AutoServiceStatus.IDLE
+    )
+
+    if summarization_status == AutoServiceStatus.PROCESSING:
+        return SummaryStatusResponse(
+            project_id=project_id,
+            status=summarization_status,
+            message="Summarization is already in progress.",
+        )
+    else:
+        for index, api_key in enumerate(GEMINI_API_KEYS):
+            try:
+                result = await SummaryService().summarize(
+                    genai.Client(api_key=api_key), project_id
                 )
-                continue
-            raise HTTPException(exc.status_code, exc.detail) from exc
-    return HTTPException(503, "All Gemini API keys failed. Please try again later.")
+                if (
+                    result is not None
+                ):  # Prevent continuing summarization if the result is empty or None
+                    return SummaryStatusResponse(
+                        project_id=project_id,
+                        status=ProjectService()
+                        .get_project(project_id)
+                        .summarization_status,
+                        message="Summarization completed successfully.",
+                    )
+            except SummaryError as exc:
+                if exc.status_code == 503 and index < len(GEMINI_API_KEYS) - 1:
+                    logger.warning(
+                        "Gemini API key %d failed with 503, trying next key.", index + 1
+                    )
+                    continue
+                raise HTTPException(exc.status_code, exc.detail) from exc
+        return SummaryStatusResponse(
+            project_id=project_id,
+            status=AutoServiceStatus.FAILED,
+            message="All Gemini API keys failed. Please try again later.",
+        )

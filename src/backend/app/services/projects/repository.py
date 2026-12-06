@@ -3,7 +3,7 @@
 import logging
 import pandas as pd
 from ...database.database_connection import get_db_connection
-from ...schemas.project import ProjectMember, Project
+from ...schemas.project import ProjectMember, Project, AutoServiceStatus
 from ...schemas.purpose import Purpose
 from ...schemas.sprint import Sprint
 from typing import Optional
@@ -16,8 +16,15 @@ _PROJECT_UPDATE_COLUMNS = {
     "auto_summary_interval_minutes": "[auto_summary_interval_minutes]",
     "reminder_interval_minutes": "[reminder_interval_minutes]",
     "latest_reminder_time": "[latest_reminder_time]",
+    "auto_extract_interval_minutes": "[auto_extract_interval_minutes]",
+    "llm_cooldown_minutes": "[llm_cooldown_minutes]",
+    "summarization_status": "[summarization_status]",
+    "extraction_status": "[extraction_status]",
 }
-_PROJECT_MEMBER_UPDATE_COLUMNS = {"is_read_remind": "[is_read_remind]"}
+_PROJECT_MEMBER_UPDATE_COLUMNS = {
+    "is_read_remind": "[is_read_remind]",
+    "private_channel_id": "[private_channel_id]",
+}
 
 
 class ProjectRepository:
@@ -237,7 +244,7 @@ class ProjectRepository:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
-                    SELECT pm.user_id, u.user_name, u.fullname
+                    SELECT pm.user_id, u.user_name, u.fullname, pm.messaging_account_id, pm.private_channel_id
                     FROM Project_Member pm
                     JOIN [User] u ON pm.user_id = u.id
                     WHERE pm.project_id = ?
@@ -249,6 +256,8 @@ class ProjectRepository:
                         "user_id": row[0],
                         "username": row[1],
                         "fullname": row[2],
+                        "messaging_account_id": row[3],
+                        "private_channel_id": row[4],
                     }
                     for row in cursor.fetchall()
                 ]
@@ -482,14 +491,54 @@ class ProjectRepository:
         if conn:
             try:
                 cursor = conn.cursor()
-                cursor.execute(
-                    "UPDATE Project SET latest_extraction_time = ? WHERE server_id = ?",
-                    (latest_extraction_time, server_id),
+                self.update_project_record(
+                    cursor,
+                    {"latest_extraction_time": latest_extraction_time},
+                    server_id=server_id,
                 )
                 conn.commit()
             except Exception as e:
                 logger.error(
                     f"Error updating latest extraction time for server_id {server_id}: {e}"
+                )
+            finally:
+                conn.close()
+
+    def update_latest_summarization_time(self, server_id: str):
+        conn = self.connection_factory()
+        latest_summarization_time = pd.Timestamp.now(tz="UTC")
+        if conn:
+            try:
+                cursor = conn.cursor()
+                self.update_project_record(
+                    cursor,
+                    {"latest_summarization_time": latest_summarization_time},
+                    server_id=server_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating latest summarization time for server_id {server_id}: {e}"
+                )
+            finally:
+                conn.close()
+
+    def update_latest_reminder_time(self, server_id: str):
+        logger.info("Updating latest reminder time for server_id: %s", server_id)
+        conn = self.connection_factory()
+        latest_reminder_time = pd.Timestamp.now(tz="UTC")
+        if conn:
+            try:
+                cursor = conn.cursor()
+                self.update_project_record(
+                    cursor,
+                    {"latest_reminder_time": latest_reminder_time},
+                    server_id=server_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating latest reminder time for server_id {server_id}: {e}"
                 )
             finally:
                 conn.close()
@@ -631,55 +680,108 @@ class ProjectRepository:
             finally:
                 conn.close()
 
-    def update_latest_summarization_time(self, server_id: str):
+    def get_project(self, project_id: int) -> Project | None:
+        # Get all projects in database
+        all_projects = self.get_all_projects()
+
+        # Return the project with the matching project_id
+        for project in all_projects:
+            if project.id == project_id:
+                return project
+        return None
+
+    def get_all_projects(self) -> list[Project] | None:
         conn = self.connection_factory()
-        latest_summarization_time = pd.Timestamp.now(tz="UTC")
+
         if conn:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    "UPDATE Project SET latest_summarization_time = ? WHERE server_id = ?",
-                    (latest_summarization_time, server_id),
+                    "SELECT id, name, server_id, platform, latest_summarization_time, latest_extraction_time, auto_summary_interval_minutes, auto_extract_interval_minutes, llm_cooldown_minutes, latest_reminder_time, reminder_interval_minutes, summarization_status, extraction_status, auto_summary_enabled, auto_extract_enabled FROM Project"
+                )
+                projects = [
+                    Project(
+                        id=row[0],
+                        name=row[1],
+                        server_id=row[2],
+                        platform=row[3],
+                        latest_summarization_time=(
+                            row[4].isoformat() if row[4] else None
+                        ),
+                        latest_extraction_time=row[5].isoformat() if row[5] else None,
+                        auto_summary_interval_minutes=row[6],
+                        auto_extract_interval_minutes=row[7],
+                        llm_cooldown_minutes=row[8],
+                        latest_reminder_time=row[9].isoformat() if row[9] else None,
+                        reminder_interval_minutes=row[10],
+                        summarization_status=(
+                            AutoServiceStatus(row[11]) if row[11] else None
+                        ),
+                        extraction_status=(
+                            AutoServiceStatus(row[12]) if row[12] else None
+                        ),
+                        auto_summary_enabled=row[13],
+                        auto_extract_enabled=row[14],
+                    )
+                    for row in cursor.fetchall()
+                ]
+                return projects
+            except Exception as e:
+                logger.error(f"Error retrieving all projects: {e}")
+            finally:
+                conn.close()
+
+    def update_project_summarization_status(
+        self, project_id: int, status: AutoServiceStatus
+    ):
+        conn = self.connection_factory()
+
+        if conn:
+            try:
+                self.update_project_record(
+                    conn.cursor(),
+                    {"summarization_status": status.value},
+                    project_id=project_id,
                 )
                 conn.commit()
             except Exception as e:
                 logger.error(
-                    f"Error updating latest summarization time for server_id {server_id}: {e}"
+                    f"Error updating summarization status for project_id {project_id}: {e}"
                 )
+                conn.rollback()
             finally:
                 conn.close()
 
-    def get_project(self, project_id: int):
+    def update_private_channel_id(
+        self, user_id: int, project_id: int, private_channel_id: str
+    ):
         conn = self.connection_factory()
-
         if conn:
             try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT id, name, server_id, platform, latest_summarization_time, latest_extraction_time, auto_summary_interval_minutes, auto_extract_interval_minutes, llm_cooldown_minutes, latest_reminder_time, reminder_interval_minutes FROM Project WHERE id = ?",
-                    (project_id,),
+                self.update_project_member_record(
+                    conn.cursor(),
+                    {"private_channel_id": private_channel_id},
+                    user_id=user_id,
+                    project_id=project_id,
                 )
-                row = cursor.fetchone()
-                if row is None:
-                    logger.info(f"No project found for project_id: {project_id}")
-                    return None
-                project = Project(
-                    id=row[0],
-                    name=row[1],
-                    server_id=row[2],
-                    platform=row[3],
-                    latest_summarization_time=row[4].isoformat() if row[4] else None,
-                    latest_extraction_time=row[5].isoformat() if row[5] else None,
-                    auto_summary_interval_minutes=row[6],
-                    auto_extract_interval_minutes=row[7],
-                    llm_cooldown_minutes=row[8],
-                    latest_reminder_time=row[9].isoformat() if row[9] else None,
-                    reminder_interval_minutes=row[10],
-                )
-                return project
+                conn.commit()
             except Exception as e:
                 logger.error(
-                    f"Error retrieving project for project_id {project_id}: {e}"
+                    f"Error updating private_channel_id for user_id {user_id} and project_id {project_id}: {e}"
                 )
+                conn.rollback()
             finally:
                 conn.close()
+
+    def get_private_channel_ids(self, project_id: int) -> list[str] | None:
+        # Step 1: Get all project members for the given project_id
+        members = self.get_project_members(project_id)
+
+        # Step 2: Extract private_channel_id for each member
+        private_channel_ids = [
+            member["private_channel_id"]
+            for member in members
+            if member["private_channel_id"]
+        ]
+
+        return private_channel_ids

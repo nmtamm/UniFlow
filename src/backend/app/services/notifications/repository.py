@@ -152,3 +152,29 @@ class NotificationRepository:
                 return False
             finally:
                 conn.close()
+
+    def get_notification_recipient_ids(self, notification_id: int) -> list[int]:
+        """Retrieve user IDs of recipients for a specific notification."""
+        conn = self.connection_factory()
+
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT user_id
+                    FROM Notification_User
+                    WHERE notification_id = ?
+                    """,
+                    (notification_id,),
+                )
+                return [row[0] for row in cursor.fetchall()]
+            except Exception as e:
+                logger.error(
+                    f"Error retrieving recipients for notification_id {notification_id}: {e}"
+                )
+                raise
+            finally:
+                conn.close()
+
+        return []

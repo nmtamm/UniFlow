@@ -4,8 +4,12 @@ from typing import Any, Protocol
 
 from fastapi import status
 
-from ...schemas.project import ProjectMember
+from ...schemas.project import ProjectMember, Project, AutoServiceStatus
 from ..database_services import DatabaseServices
+import logging
+from datetime import datetime, timezone
+
+logger = logging.getLogger(__name__)
 
 
 class ProjectError(Exception):
@@ -47,6 +51,18 @@ class ProjectBackend(Protocol):
     def check_project_existence(self, server_id: str) -> bool | None: ...
 
     def get_manager_id(self, user_id: int, project_id: int) -> int | None: ...
+
+    def get_project(self, project_id: int) -> Project | None: ...
+
+    def get_all_projects(self) -> list[Project] | None: ...
+
+    def update_latest_reminder_time(self, server_id: str): ...
+
+    def update_private_channel_id(
+        self, user_id: int, project_id: int, private_channel_id: str
+    ): ...
+
+    def get_private_channels_ids(self, project_id: int) -> list[str] | None: ...
 
 
 class ProjectService:
@@ -181,3 +197,71 @@ class ProjectService:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Only project managers are authorized to organize tasks.",
             )
+
+    def get_project(self, project_id: int) -> Project | None:
+        return self.backend.get_project(project_id)
+
+    def get_all_projects(self) -> list[Project] | None:
+        return self.backend.get_all_projects()
+
+    def update_latest_reminder_time(self, server_id: str):
+        self.backend.update_latest_reminder_time(server_id)
+
+    def update_project_summarization_status(
+        self, project_id: int, status: AutoServiceStatus
+    ):
+        self.backend.update_project_summarization_status(project_id, status)
+
+    def update_private_channel_id(
+        self, project_id: int, user_id: int, private_channel_id: str
+    ):
+        self.backend.update_private_channel_id(user_id, project_id, private_channel_id)
+
+    def get_private_channels_ids(self, project_id: int) -> list[str] | None:
+        return self.backend.get_private_channels_ids(project_id)
+
+    def llm_call_enabled(self, project_id: int) -> bool:
+        project = self.backend.get_project(project_id)
+        if not project:
+            raise ProjectError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"Project with ID {project_id} not found.",
+            )
+        # Block if either LLM operation is currently running
+        if (
+            project.extraction_status == AutoServiceStatus.PROCESSING
+            or project.summarization_status == AutoServiceStatus.PROCESSING
+        ):
+            logger.info(
+                "LLM operation already processing for project %s.",
+                project.id,
+            )
+            return False
+
+        latest_times = [
+            project.latest_extraction_time,
+            project.latest_summarization_time,
+        ]
+
+        latest_times = [t for t in latest_times if t is not None]
+
+        if not latest_times:
+            return True
+
+        normalized_times = []
+
+        for timestamp in latest_times:
+
+            if isinstance(timestamp, str):
+                timestamp = datetime.fromisoformat(timestamp)
+
+            if timestamp.tzinfo is None:
+                timestamp = timestamp.replace(tzinfo=timezone.utc)
+
+            normalized_times.append(timestamp)
+
+        latest_time = max(normalized_times)
+
+        elapsed = (datetime.now(timezone.utc) - latest_time).total_seconds()
+
+        return elapsed >= project.llm_cooldown_minutes * 60

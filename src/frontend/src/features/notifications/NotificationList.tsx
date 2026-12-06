@@ -106,6 +106,9 @@ const TASK_EVENT: Record<
   reply: {
     icon: 'reply', tone: 'is-feedback', text: 'replied to your feedback'
   },
+  summary_created: {
+    icon: 'lightbulb', tone: 'is-summary', text: 'created a summary for the project'
+  }
 };
 
 /** Reminder cards open the check-in prompt instead of the task board. */
@@ -148,8 +151,7 @@ function InboxCard({ item }: { item: InboxEntry }) {
     if (item.kind === 'performance_review') return;
     if (item.unread) markRead.mutate();
     if (isReminder(item)) {
-      openModal({ id: 'checkIn', taskId: item.taskId });
-      return;
+      openModal({ id: 'checkIn', taskId: item.taskId ?? undefined });
     }
     navigate(
       `/tasks?taskId=${item.taskId}&projectId=${item.projectId}${item.feedbackId ? `&feedback=${item.feedbackId}` : ''}`,

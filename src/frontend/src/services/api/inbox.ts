@@ -46,16 +46,20 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
     if (item.event === 'performance_review_reminder') {
       return [{ ...notification, kind: 'performance_review', taskId: null }];
     }
-    if (
-      item.task_id === null ||
-      item.event === 'project_summary' ||
-      item.event === 'summary_created'
-    )
-      return [];
+    if (item.event === 'project_summary') return [];
+    let title = item.task_title
+    if (title === null && item.event === 'summary_created') {
+      title = "New project summary arrived"
+    }
+    else if (title === null) {
+      title = "Unknown task"
+    }
     const base = {
       ...notification,
       taskId: item.task_id,
-      taskTitle: item.task_title ?? 'This task',
+      createdAt: item.created_at,
+      unread: item.unread,
+      taskTitle: title,
       dueDate: item.due_date,
       actorId: item.actor_id,
     };

@@ -13,7 +13,9 @@ export function isFeedbackNotification(item: InboxItem): boolean {
   if (item.kind !== 'task') return false;
   return (
     item.feedbackId != null ||
-    ['feedback_replied', 'feedback_rejected', 'resent'].includes(item.event)
+    item.event === 'reply' ||
+    item.event === 'feedback_rejected' ||
+    item.event === 'resent'
   );
 }
 
@@ -42,6 +44,7 @@ export function visibleInbox<T extends InboxItem>(
         viewer.completedTaskIds?.has(item.taskId) &&
         isFeedbackNotification(item)
       ) &&
+      // !(viewer.completedTaskIds?.has(item.taskId) && isFeedbackNotification(item)) &&
       (filter === 'all' || item.kind === filter),
   );
 }

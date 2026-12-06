@@ -9,12 +9,12 @@ ReminderService defaults to the SQL repository and can accept an alternate backe
 """
 
 import logging
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Optional, get_args
 
 from pydantic import BaseModel
 from ..database_services import DatabaseServices
-
+from ...schemas.project import Project
 from ...schemas.reminder import (
     DEFAULT_INTERVAL_MINUTES,
     ReminderAudience,

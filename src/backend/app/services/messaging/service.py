@@ -251,9 +251,28 @@ class MessagingService:
                     f"No previous extraction time found for server {server_id}. Fetching all messages."
                 )
 
+            # Get project id
+            project_id = self.database_services.projects.get_project_id(server_id)
+
             messages_data = []
             for channel in guild.text_channels:
+
+                # Get private channel for this project
+                private_channel_ids = (
+                    self.database_services.projects.get_private_channel_ids(project_id)
+                )
+
+                # Skip channels that are in the private channel list
+                if private_channel_ids and str(channel.id) in private_channel_ids:
+                    logging.info(
+                        "Skipping private channel: %s (ID: %s)",
+                        channel.name,
+                        channel.id,
+                    )
+                    continue
+
                 logging.info(f"Channel: {channel.name}, ID: {channel.id}")
+
                 refined_channel = client.get_channel(channel.id)
                 if refined_channel is None:
                     logging.warning(f"Channel {channel.name} not found or not cached.")

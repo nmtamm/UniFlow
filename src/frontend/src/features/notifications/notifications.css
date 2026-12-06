@@ -6,12 +6,15 @@
   align-items: flex-start;
   transition: background 0.15s ease;
 }
+
 .notif-item:hover {
   background: var(--clay-surface);
 }
+
 .notif-item.unread {
   background: var(--unread-bg);
 }
+
 /* A drawer row that opens a prompt, so it must look like the plain rows around it. */
 .notif-item-action {
   width: 100%;
@@ -22,9 +25,11 @@
   font: inherit;
   cursor: pointer;
 }
+
 .notif-item-action.unread {
   background: var(--unread-bg);
 }
+
 .notif-dot {
   width: 10px;
   height: 10px;
@@ -33,34 +38,41 @@
   flex-shrink: 0;
   background: var(--primary);
 }
+
 .notif-dot.warn {
   background: var(--amber);
 }
+
 .notif-dot.success {
   background: var(--green);
 }
+
 .notif-title {
   font-weight: 800;
   font-size: 12.5px;
   color: var(--ink);
 }
+
 .notif-body {
   font-size: 11.5px;
   color: var(--ink-secondary);
   line-height: 1.45;
   margin-top: 2px;
 }
+
 .notif-time {
   font-size: 10.5px;
   color: var(--muted2);
   font-weight: 600;
 }
+
 .checkin-task {
   background: var(--clay-card);
   padding: 14px 18px;
   border-radius: 18px;
   box-shadow: var(--shadow-card-sm);
 }
+
 .checkin-task-title {
   font-weight: 800;
   font-size: 16px;
@@ -68,6 +80,7 @@
   color: var(--ink);
   margin: 8px 0 5px;
 }
+
 /* Facts about the task, kept inside its card and under its description. */
 .checkin-meta {
   margin-top: 10px;
@@ -77,6 +90,7 @@
   font-weight: 600;
   color: var(--ink-secondary);
 }
+
 /* Sits on the footer row, to the left of the buttons that answer it. */
 .checkin-question {
   margin: 0;
@@ -84,11 +98,13 @@
   font-weight: 700;
   color: var(--ink);
 }
+
 .checkin-actions {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
+
 /* Shown when the scheduler had to send the prompt again (UC 2.13, alt. flows 1 and 2). */
 .checkin-resent {
   background: var(--red-light);
@@ -104,14 +120,17 @@
 .inbox-card.panel {
   padding: 18px 22px 22px;
 }
+
 .inbox-toolbar {
   margin-bottom: 6px;
 }
+
 .inbox-tabs {
   display: flex;
   flex-wrap: wrap;
   gap: 8px;
 }
+
 .inbox-tab {
   display: inline-flex;
   align-items: center;
@@ -126,9 +145,11 @@
   border-radius: 999px;
   cursor: pointer;
 }
+
 .inbox-tab:hover {
   border-color: var(--primary-border-strong);
 }
+
 .inbox-tab-count {
   min-width: 20px;
   padding: 1px 6px;
@@ -139,32 +160,44 @@
   background: var(--surface2);
   color: var(--ink-secondary);
 }
+
 .inbox-tab[aria-pressed='true'] {
   color: var(--on-accent);
   background: var(--ink);
   border-color: var(--ink);
 }
+
 .inbox-tab.is-task[aria-pressed='true'] {
   background: var(--primary);
   border-color: var(--primary);
 }
+
 .inbox-tab.is-feedback[aria-pressed='true'] {
   background: var(--amber-ink);
   border-color: var(--amber-ink);
 }
+
+.inbox-tab.is-summary[aria-pressed='true'] {
+  background: var(--primary-deep);
+  border-color: var(--primary-deep);
+}
+
 .inbox-tab[aria-pressed='true'] .inbox-tab-count {
   background: var(--on-accent-soft);
   color: var(--on-accent);
 }
+
 .inbox-day {
   margin-top: 16px;
 }
+
 .inbox-day-title {
   margin: 0 0 8px;
   font-size: 13px;
   font-weight: 700;
   color: var(--muted);
 }
+
 .inbox-list {
   list-style: none;
   margin: 0;
@@ -173,6 +206,7 @@
   flex-direction: column;
   gap: 8px;
 }
+
 .inbox-item {
   display: flex;
   align-items: flex-start;
@@ -192,10 +226,12 @@ button.inbox-item {
 button.inbox-item:hover {
   border-color: var(--primary-border-strong);
 }
+
 .inbox-item.is-unread {
   background: var(--unread-bg);
   border-color: var(--primary-border);
 }
+
 .inbox-icon {
   width: 40px;
   height: 40px;
@@ -205,30 +241,42 @@ button.inbox-item:hover {
   justify-content: center;
   flex-shrink: 0;
 }
+
 .inbox-icon.is-task {
   background: var(--primary-light);
   color: var(--primary);
 }
+
 .inbox-icon.is-resent {
   background: var(--green-light);
   color: var(--green);
 }
+
 .inbox-icon.is-rejected {
   background: var(--red-light);
   color: var(--red);
 }
+
 .inbox-icon.is-feedback {
   background: var(--amber-light);
   color: var(--amber-ink);
 }
+
+.inbox-icon.is-summary {
+  background: var(--amber-light);
+  color: var(--amber-ink);
+}
+
 .inbox-icon.is-reminder {
   background: var(--amber-light);
   color: var(--amber);
 }
+
 .inbox-icon.is-reminder-resent {
   background: var(--red-light);
   color: var(--red);
 }
+
 .inbox-main {
   flex: 1;
   min-width: 0;
@@ -236,6 +284,7 @@ button.inbox-item:hover {
   flex-direction: column;
   gap: 4px;
 }
+
 .inbox-headline {
   display: flex;
   align-items: center;
@@ -244,15 +293,18 @@ button.inbox-item:hover {
   font-size: 13px;
   color: var(--ink-secondary);
 }
+
 .inbox-headline strong {
   color: var(--ink);
 }
+
 .inbox-task {
   font-size: 15px;
   font-weight: 700;
   line-height: 1.35;
   color: var(--ink);
 }
+
 .inbox-detail {
   font-size: 13px;
   line-height: 1.5;
@@ -262,12 +314,14 @@ button.inbox-item:hover {
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
+
 .inbox-meta {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
   margin-top: 2px;
 }
+
 .inbox-side {
   display: flex;
   flex-direction: column;
@@ -275,10 +329,12 @@ button.inbox-item:hover {
   gap: 8px;
   flex-shrink: 0;
 }
+
 .inbox-time {
   font-size: 12px;
   color: var(--muted);
 }
+
 .inbox-unread {
   width: 9px;
   height: 9px;
@@ -293,14 +349,17 @@ button.inbox-item:hover {
   gap: 18px;
   align-items: start;
 }
+
 .manage-task.panel {
   padding: 22px 26px 24px;
 }
+
 .manage-tags {
   display: flex;
   flex-wrap: wrap;
   gap: 6px;
 }
+
 .manage-title {
   margin: 12px 0 0;
   font-size: clamp(20px, 2.2vw, 26px);
@@ -309,6 +368,7 @@ button.inbox-item:hover {
   letter-spacing: -0.02em;
   color: var(--ink);
 }
+
 .manage-desc {
   margin: 10px 0 0;
   max-width: 68ch;
@@ -318,6 +378,7 @@ button.inbox-item:hover {
   white-space: pre-line;
   word-break: break-word;
 }
+
 .manage-deadline {
   display: flex;
   align-items: center;
@@ -329,39 +390,47 @@ button.inbox-item:hover {
   border: 1px solid var(--border);
   color: var(--primary);
 }
-.manage-deadline > div {
+
+.manage-deadline>div {
   display: flex;
   flex-direction: column;
 }
+
 .manage-deadline-date {
   font-size: 15px;
   font-weight: 700;
   color: var(--ink);
 }
+
 .manage-deadline-rel {
   font-size: 12.5px;
   font-weight: 600;
   color: var(--muted);
 }
+
 .manage-deadline.is-soon {
   background: var(--red-light);
   border-color: var(--red-border);
   color: var(--red);
 }
+
 .manage-deadline.is-soon .manage-deadline-rel {
   color: var(--red);
 }
+
 .manage-details {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 14px 20px;
   margin: 18px 0 0;
 }
+
 .manage-details dt {
   font-size: 12px;
   font-weight: 600;
   color: var(--muted);
 }
+
 .manage-details dd {
   display: flex;
   align-items: center;
@@ -371,9 +440,11 @@ button.inbox-item:hover {
   font-weight: 600;
   color: var(--ink);
 }
+
 .manage-links {
   margin-top: 18px;
 }
+
 .manage-links h3,
 .manage-feedback h3 {
   margin: 0 0 10px;
@@ -381,6 +452,7 @@ button.inbox-item:hover {
   font-weight: 700;
   color: var(--ink);
 }
+
 .manage-links ul {
   list-style: none;
   margin: 0;
@@ -389,6 +461,7 @@ button.inbox-item:hover {
   flex-direction: column;
   gap: 6px;
 }
+
 .manage-links a {
   display: inline-flex;
   align-items: center;
@@ -397,15 +470,18 @@ button.inbox-item:hover {
   color: var(--primary);
   word-break: break-all;
 }
+
 .manage-task:only-child {
   grid-column: 1 / -1;
 }
+
 .manage-aside {
   display: flex;
   flex-direction: column;
   gap: 14px;
   min-width: 0;
 }
+
 .manage-feedback {
   padding: 16px 18px 18px;
   border-radius: var(--radius-lg);
@@ -413,11 +489,13 @@ button.inbox-item:hover {
   border: 1px solid var(--border);
   box-shadow: var(--shadow-card-sm);
 }
+
 .manage-form {
   display: flex;
   flex-direction: column;
   gap: 14px;
 }
+
 .manage-field {
   display: flex;
   flex-direction: column;
@@ -426,6 +504,7 @@ button.inbox-item:hover {
   font-weight: 600;
   color: var(--ink-secondary);
 }
+
 .manage-field textarea {
   width: 100%;
   padding: 8px 12px;
@@ -438,6 +517,7 @@ button.inbox-item:hover {
   border-radius: 8px;
   resize: vertical;
 }
+
 .manage-form-actions,
 .feedback-actions {
   display: flex;
@@ -445,18 +525,22 @@ button.inbox-item:hover {
   flex-wrap: wrap;
   gap: 8px;
 }
+
 .feedback-compose:not(:first-child) {
   margin-top: 12px;
 }
+
 .feedback-compose-actions {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 8px;
 }
+
 .feedback-history {
   margin-top: 4px;
 }
+
 .feedback-history summary {
   display: flex;
   align-items: center;
@@ -469,21 +553,26 @@ button.inbox-item:hover {
   font-weight: 600;
   list-style: none;
 }
+
 .feedback-history summary::-webkit-details-marker {
   display: none;
 }
+
 .feedback-history summary:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
   border-radius: var(--radius-sm);
 }
+
 .feedback-history[open] summary svg {
   transform: rotate(180deg);
 }
+
 .feedback-history:not([open]) summary span:last-child,
 .feedback-history[open] summary span:first-of-type {
   display: none;
 }
+
 .manage-feedback ul {
   list-style: none;
   margin: 0;
@@ -492,6 +581,7 @@ button.inbox-item:hover {
   flex-direction: column;
   gap: 10px;
 }
+
 .feedback-card {
   display: flex;
   flex-direction: column;
@@ -501,13 +591,16 @@ button.inbox-item:hover {
   background: var(--clay-surface);
   border: 1px solid var(--border2);
 }
+
 .feedback-card.is-open {
   border-left: 3px solid var(--amber);
 }
+
 .feedback-card.is-focused {
   border-color: var(--primary);
   box-shadow: var(--shadow-focus);
 }
+
 .feedback-head {
   display: flex;
   align-items: center;
@@ -516,6 +609,7 @@ button.inbox-item:hover {
   font-size: 13px;
   color: var(--ink);
 }
+
 .feedback-reason {
   display: inline-flex;
   align-items: center;
@@ -527,19 +621,23 @@ button.inbox-item:hover {
   font-size: 11.5px;
   font-weight: 700;
 }
+
 .feedback-reason[data-reason='deadline'] {
   background: var(--amber-light);
   color: var(--amber-ink);
 }
+
 .feedback-reason[data-reason='scope'] {
   background: var(--primary-light);
   color: var(--primary-deep);
 }
+
 .feedback-reason-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 6px;
 }
+
 .feedback-reason-option {
   display: flex;
   align-items: center;
@@ -554,24 +652,29 @@ button.inbox-item:hover {
   font-weight: 600;
   cursor: pointer;
 }
+
 .feedback-reason-option:hover {
   background: var(--clay-surface);
 }
+
 .feedback-reason-option[aria-pressed='true'] {
   border-color: var(--primary-border-strong);
   background: var(--primary-light);
   color: var(--primary-deep);
   box-shadow: var(--shadow-card-sm);
 }
+
 .feedback-reason-option[data-reason='deadline'][aria-pressed='true'] {
   border-color: var(--amber-border);
   background: var(--amber-light);
   color: var(--amber-ink);
 }
+
 .feedback-reason-option:focus-visible {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
+
 .feedback-scope-field,
 .feedback-scope-request {
   padding: 9px 10px;
@@ -579,28 +682,34 @@ button.inbox-item:hover {
   border-radius: var(--radius-sm);
   background: var(--primary-tint);
 }
-.feedback-scope-field > label,
-.feedback-scope-request > strong {
+
+.feedback-scope-field>label,
+.feedback-scope-request>strong {
   color: var(--primary-deep);
 }
+
 .feedback-scope-hint {
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 400;
 }
+
 .feedback-scope-request {
   display: grid;
   gap: 3px;
   font-size: 12px;
 }
-.feedback-head > .tag {
+
+.feedback-head>.tag {
   margin-left: auto;
 }
+
 .feedback-time {
   margin-left: auto;
   font-size: 12px;
   color: var(--muted);
 }
+
 .feedback-message {
   margin: 0;
   font-size: 13.5px;
@@ -609,6 +718,7 @@ button.inbox-item:hover {
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
 .feedback-proposal {
   display: inline-flex;
   align-items: center;
@@ -618,6 +728,7 @@ button.inbox-item:hover {
   font-weight: 600;
   color: var(--amber-ink);
 }
+
 .feedback-answer {
   display: grid;
   gap: 3px;
@@ -627,11 +738,13 @@ button.inbox-item:hover {
   line-height: 1.5;
   color: var(--ink-secondary);
 }
+
 .feedback-answer p {
   margin: 0;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
 .feedback-form {
   display: flex;
   flex-direction: column;
@@ -645,19 +758,24 @@ button.inbox-item:hover {
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
 @media (max-width: 560px) {
+
   .inbox-card.panel,
   .manage-task.panel {
     padding: 16px;
   }
+
   .inbox-item {
     gap: 10px;
     padding: 12px;
   }
+
   .inbox-icon {
     width: 34px;
     height: 34px;
   }
+
   .manage-details {
     grid-template-columns: minmax(0, 1fr);
   }

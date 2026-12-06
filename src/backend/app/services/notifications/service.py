@@ -5,6 +5,10 @@ from typing import Optional, Protocol
 from ...schemas.notification import Notification
 from ..database_services import DatabaseServices
 
+import logging
+
+logger = logging.getLogger(__name__)
+
 
 class NotificationBackend(Protocol):
     """Persistence operations required by notification use cases."""
@@ -14,6 +18,8 @@ class NotificationBackend(Protocol):
     def mark_all_notifications_read(
         self, user_id: int, project_id: int
     ) -> Optional[bool]: ...
+
+    def get_notification_recipient_ids(self, notification_id: int) -> list[int]: ...
 
 
 class NotificationService:
@@ -45,3 +51,6 @@ class NotificationService:
         self, user_id: int, project_id: int
     ) -> Optional[bool]:
         return self.backend.mark_all_notifications_read(user_id, project_id)
+
+    def get_notification_recipient_ids(self, notification_id: int) -> list[int]:
+        return self.backend.get_notification_recipient_ids(notification_id)

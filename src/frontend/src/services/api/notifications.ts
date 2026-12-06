@@ -78,6 +78,3 @@ export async function markAllRead(user_id: number, project_id: number): Promise<
   if (!response.data.success)
     throw new Error(response.data.message || 'Failed to mark all notifications as read.');
 }
-
-// Inactivity check-ins live in ./reminders.ts, against
-// docs/api-contract/proactive-notification-api-contract.md.
