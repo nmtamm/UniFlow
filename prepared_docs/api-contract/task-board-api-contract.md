@@ -299,6 +299,14 @@ verified-user dependency.
 returns `{"success":true,"message":"All notifications marked as read."}`. These
 legacy notification routes do not declare a verified-user dependency.
 
+To mark one notification as read, send
+`POST /api/{user_id}/projects/{project_id}/notifications/{notification_id}/mark-read`
+with the recipient's bearer token and no request body. Use the notification's
+`id` from the list response. The route returns `200 {"success":true}` even if
+that notification was already read. It returns `401` for missing or invalid
+authentication, `403` when the token belongs to a different user, and `404`
+when the notification is unavailable to the recipient in that project.
+
 ## Extraction
 
 Extraction is available through

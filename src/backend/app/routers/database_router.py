@@ -7,6 +7,7 @@ from ..services.feedback.service import FeedbackService
 from ..schemas.project import ProjectMember, AddProjectRequest
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
 from ..schemas.notification import NotificationResponse
+from ..utils.auth_token import get_current_user_id
 from ..schemas.assignment_feedback import (
     AssignmentFeedback,
     ReplyAssignmentFeedbackRequest,
@@ -125,6 +126,35 @@ def mark_all_notifications_read_router(
         raise HTTPException(
             status_code=500, detail="Failed to mark all notifications as read."
         )
+
+
+@router.post(
+    "/{user_id}/projects/{project_id}/notifications/{notification_id}/mark-read",
+    summary="Mark one notification as read",
+)
+def mark_notification_read_router(
+    user_id: int,
+    project_id: int,
+    notification_id: int,
+    current_user_id: int = Depends(get_current_user_id),
+    service: NotificationService = Depends(get_notification_service),
+):
+    if user_id != current_user_id:
+        raise HTTPException(
+            status_code=403, detail="You can only update your own notifications."
+        )
+    try:
+        found = service.mark_notification_read(
+            current_user_id, project_id, notification_id
+        )
+    except Exception as exc:
+        logger.exception("Failed to mark notification %s as read", notification_id)
+        raise HTTPException(
+            status_code=500, detail="Failed to mark notification as read."
+        ) from exc
+    if not found:
+        raise HTTPException(status_code=404, detail="Notification not found.")
+    return {"success": True}
 
 
 @router.get(

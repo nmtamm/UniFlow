@@ -2,7 +2,7 @@ import axios from 'axios';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { FeedbackReason, InboxEntry, ManagedTask, TaskFeedback } from '@/types';
 import { ApiError, apiRoot, sessionConfig } from './client';
-import { markAllRead, readNotifications } from './notifications';
+import { readNotifications } from './notifications';
 import { getBoardTask } from './tasks';
 
 export interface TaskDetail {
@@ -122,10 +122,6 @@ async function listAllFeedback(): Promise<TaskFeedback[]> {
 export async function listTaskFeedback(taskId: number): Promise<TaskFeedback[]> {
   const all = await listAllFeedback();
   return all.filter((item) => item.taskId === taskId);
-}
-
-export function markInboxRead(userId: number, projectId: number): Promise<void> {
-  return markAllRead(userId, projectId);
 }
 
 export async function getTaskDetail(

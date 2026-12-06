@@ -56,7 +56,8 @@ BEGIN
             ROLLBACK TRANSACTION;
         END
     END
-END;GO
+END;
+GO
 
 
 -- BR: Manager chỉ có thể cập nhật trực tiếp status của children task sâu nhất từ in-review -> done.
@@ -438,6 +439,7 @@ BEGIN
         WHERE i.[latest_reminder_time] <> d.[latest_reminder_time];
     END;
 END;
+GO
 
 
 -- BR: Xoá các task thuộc project và user khi Project_Member bị xoá.

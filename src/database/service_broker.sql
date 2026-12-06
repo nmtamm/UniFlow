@@ -124,6 +124,7 @@ GO
 -- 6. Create sender service
 CREATE SERVICE [//UniFlow/ProjectSchedulerSenderService]
 ON QUEUE dbo.UniFlowProjectSchedulerSenderQueue;
+GO
 
 CREATE OR ALTER TRIGGER trg_Project_Scheduler_ServiceBroker
 ON [Project]

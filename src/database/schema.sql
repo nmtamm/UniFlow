@@ -57,7 +57,7 @@ BEGIN
         CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoExtractInterval] CHECK ([auto_extract_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_LlmCooldownMinutes] CHECK ([llm_cooldown_minutes] >= 30),
-        CONSTRAINT [CK_Project_LlmMaxMessages] CHECK ([max_messages_per_llm_run] <= 200)
+        CONSTRAINT [CK_Project_LlmMaxMessages] CHECK ([max_messages_per_llm_run] <= 200),
         CONSTRAINT [CK_Project_SummarizationStatus] CHECK ([summarization_status] IN ('idle', 'processing', 'failed', 'completed')),
         CONSTRAINT [CK_Project_ExtractionStatus] CHECK ([extraction_status] IN ('idle', 'processing', 'failed', 'completed'))
     );

@@ -153,6 +153,36 @@ class NotificationRepository:
             finally:
                 conn.close()
 
+    def mark_notification_read(
+        self, user_id: int, project_id: int, notification_id: int
+    ) -> bool:
+        conn = self.connection_factory()
+        if not conn:
+            raise RuntimeError("Database connection is unavailable.")
+
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                UPDATE [Notification_User]
+                SET [status] = 'read'
+                WHERE [user_id] = ? AND [notification_id] = (
+                    SELECT [id] FROM [Notification] WHERE [project_id] = ? AND [id] = ?
+                )
+                """,
+                user_id,
+                project_id,
+                notification_id,
+            )
+            found = cursor.rowcount > 0
+            conn.commit()
+            return found
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
     def get_notification_recipient_ids(self, notification_id: int) -> list[int]:
         """Retrieve user IDs of recipients for a specific notification."""
         conn = self.connection_factory()

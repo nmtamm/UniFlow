@@ -580,10 +580,25 @@ export function createDemoBackend() {
       return reply(200, { success: true });
     }
 
-    const actor =
+    const authenticatedActor =
       accounts.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`) ??
-      teammates.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`) ??
-      accounts[0];
+      teammates.find(({ id }) => req.headers.authorization === `Bearer ${token(id)}`);
+    const actor = authenticatedActor ?? accounts[0];
+    const markNotification =
+      /^\/api\/(\d+)\/projects\/(\d+)\/notifications\/(\d+)\/mark-read$/.exec(path);
+    if (markNotification && req.method === 'POST') {
+      if (!authenticatedActor) return problem(401, 'Authentication required.');
+      const [, userId, projectId, notificationId] = markNotification.map(Number);
+      if (authenticatedActor.id !== userId) {
+        return problem(403, 'You can only update your own notifications.');
+      }
+      const notification = notifications.find(
+        (item) => item.id === notificationId && item.user_id === userId && item.project_id === projectId,
+      );
+      if (!notification) return problem(404, 'Notification not found.');
+      notification.unread = false;
+      return reply(200, { success: true });
+    }
     const markNotifications = /^\/api\/(\d+)\/projects\/(\d+)\/notifications\/mark-all-read$/.exec(path);
     if (markNotifications && req.method === 'POST' && actor?.id === Number(markNotifications[1])) {
       for (const item of notifications) {

@@ -19,6 +19,10 @@ class NotificationBackend(Protocol):
         self, user_id: int, project_id: int
     ) -> Optional[bool]: ...
 
+    def mark_notification_read(
+        self, user_id: int, project_id: int, notification_id: int
+    ) -> bool: ...
+
     def get_notification_recipient_ids(self, notification_id: int) -> list[int]: ...
 
 
@@ -51,6 +55,11 @@ class NotificationService:
         self, user_id: int, project_id: int
     ) -> Optional[bool]:
         return self.backend.mark_all_notifications_read(user_id, project_id)
+
+    def mark_notification_read(
+        self, user_id: int, project_id: int, notification_id: int
+    ) -> bool:
+        return self.backend.mark_notification_read(user_id, project_id, notification_id)
 
     def get_notification_recipient_ids(self, notification_id: int) -> list[int]:
         return self.backend.get_notification_recipient_ids(notification_id)
