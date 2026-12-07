@@ -1,11 +1,13 @@
 import asyncio
 import logging
 from typing import Any
-
+import requests
 from .service import NotificationService
 from ..projects.service import ProjectService
 from .sse_manager import notification_sse_manager
-from ...discord_bot.commands.messaging import send_message
+from ...discord_bot.commands.messaging import send_discord_message
+from ...utils.config import TELEGRAM_BOT_SERVER_URL
+from ..messaging.service import MessagingService
 
 logger = logging.getLogger(__name__)
 
@@ -56,34 +58,13 @@ async def handle_notification_event(event: dict[str, Any]) -> None:
             messaging_account_id = member["messaging_account_id"]
             username = member["username"]
             private_channel_id = member["private_channel_id"]
-            # Discord:
-            if platform == "Discord":
-                await notify_task_assigned(
-                    server_id=server_id,
-                    messaging_account_id=messaging_account_id,
-                    username=username,
-                    content=content,
-                    user_id=member["user_id"],
-                    project_id=project_id,
-                    private_channel_id=private_channel_id,
-                )
-
-
-async def notify_task_assigned(
-    server_id: str,
-    messaging_account_id: str,
-    username: str,
-    content: str,
-    user_id: int,
-    project_id: int,
-    private_channel_id: str | None = None,
-):
-    await send_message(
-        server_id=server_id,
-        project_id=project_id,
-        messaging_account_id=messaging_account_id,
-        username=username,
-        message=content,
-        user_id=user_id,
-        private_channel_id=private_channel_id,
-    )
+            await MessagingService().notify_task_assigned(
+                server_id=server_id,
+                messaging_account_id=messaging_account_id,
+                username=username,
+                content=content,
+                user_id=member["user_id"],
+                project_id=project_id,
+                private_channel_id=private_channel_id,
+                platform=platform,
+            )

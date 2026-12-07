@@ -169,3 +169,8 @@ class AddProjectSettingsMembersRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     members: list[AddProjectSettingsMemberRequest] = Field(min_length=1)
+
+
+class UpdateServerIdRequest(BaseModel):
+    old_server_id: str = Field(..., description="The old server ID before migration")
+    new_server_id: str = Field(..., description="The new server ID after migration")

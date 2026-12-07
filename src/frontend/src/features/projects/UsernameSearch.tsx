@@ -76,6 +76,7 @@ export function UsernameSearch({
         <div
             className="username-search"
             ref={containerRef}
+            style={{ width: '100%' }}
         >
             <input
                 type="text"

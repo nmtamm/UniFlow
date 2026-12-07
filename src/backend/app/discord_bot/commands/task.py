@@ -1,10 +1,9 @@
 import discord
 from discord.ext import commands
 from ...discord_bot.client import client
-from ...services.tasks.repository import TaskRepository
 from ...services.tasks.service import ManualTaskService
 
-task_service = ManualTaskService(backend=TaskRepository())
+task_service = ManualTaskService()
 
 
 @client.event
@@ -78,4 +77,3 @@ async def get_in_review_tasks(interaction: discord.Interaction):
     user = interaction.user
     message = task_service.get_tasks(str(user.id), str(guild.id), status="in-review")
     await interaction.response.send_message(message)
-

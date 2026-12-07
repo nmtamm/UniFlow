@@ -37,7 +37,7 @@ async def create_channel(
     return channel
 
 
-async def send_message(
+async def send_discord_message(
     server_id: str,
     project_id: int,
     messaging_account_id: str,

@@ -62,6 +62,7 @@ def get_summary_checkpoints(
     """Retrieve all historical summary checkpoints in chronological order."""
     return execute(lambda: service.get_checkpoints(project_id))
 
+
 @router.post(
     "/{user_id}/projects/{project_id}/summarize",
     response_model=SummaryStatusResponse,
@@ -129,3 +130,38 @@ async def summarize_project(
             status=AutoServiceStatus.FAILED,
             message="All Gemini API keys failed. Please try again later.",
         )
+
+
+@router.get(
+    "/summaries",
+    response_model=list[SummaryCheckpointResponse],
+    summary="Retrieve summary checkpoints sending from a Telegram group",
+)
+def get_telegram_summary_checkpoint(messaging_account_id: str, server_id: str):
+
+    # Step 1: Get project_id from group_id
+    project_id = ProjectService().get_project_id(str(server_id))
+
+    project = ProjectService().get_project(project_id)
+
+    # Step 2: Get all summary checkpoints for the project_id
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Project with group ID {server_id} not found.",
+        )
+
+    # Step 3: Get all project members
+    project_members = ProjectService().get_project_members(project.id)
+
+    messaging_account_ids = [member["messaging_account_id"] for member in project_members]
+
+    if str(messaging_account_id) not in messaging_account_ids:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail=f"User with ID {messaging_account_id} is not a member of the project.",
+        )
+
+    checkpoints = SummaryService().get_checkpoints(project.id)
+
+    return checkpoints

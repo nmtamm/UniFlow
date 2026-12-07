@@ -45,3 +45,5 @@ GEMINI_API_KEYS = [
 ]
 if not GEMINI_API_KEYS and os.getenv("GEMINI_API_KEY"):
     GEMINI_API_KEYS.append(os.getenv("GEMINI_API_KEY"))
+
+TELEGRAM_BOT_SERVER_URL = "http://telegramservercontainer:9000/api"

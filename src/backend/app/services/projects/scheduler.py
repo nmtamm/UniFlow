@@ -13,7 +13,7 @@ from .dispatcher import handle_project_event
 from .service import ProjectService
 from ..reminders.service import ReminderService
 from ...schemas.project import Project, AutoServiceStatus
-from ...discord_bot.commands.messaging import send_message
+from ..messaging.service import MessagingService
 from ..summaries.service import SummaryService
 from ..extraction.service import ExtractionService
 from .see_manager import reminder_sse_manager
@@ -154,7 +154,7 @@ class ProjectScheduler:
                         f"[{due_date_str}][{reminder.task.status}] Task {reminder.task.id}: {reminder.task.title}\nDescription: {reminder.task.description}"
                     )
 
-                if contents and project.platform == "Discord":
+                if contents:
                     content = ""
                     for c in contents:
                         if len(content) + len(c) + 2 > 2000:
@@ -163,14 +163,15 @@ class ProjectScheduler:
                                 for i in range(0, len(content), 2000)
                             ]
                             for message in messages:
-                                await send_message(
+                                await MessagingService().notify_task_assigned(
                                     server_id=project.server_id,
                                     messaging_account_id=member["messaging_account_id"],
                                     username=member["username"],
-                                    message=message,
+                                    content=message,
                                     user_id=member["user_id"],
                                     project_id=project_id,
                                     private_channel_id=member["private_channel_id"],
+                                    platform=project.platform,
                                 )
                             content = c + "\n\n"
                         else:
@@ -178,14 +179,15 @@ class ProjectScheduler:
 
                     # Flush any remaining content that didn't exceed 2000 chars
                     if content.strip():
-                        await send_message(
+                        await MessagingService().notify_task_assigned(
                             server_id=project.server_id,
                             messaging_account_id=member["messaging_account_id"],
                             username=member["username"],
-                            message=content.strip(),
+                            content=content.strip(),
                             user_id=member["user_id"],
                             project_id=project_id,
                             private_channel_id=member["private_channel_id"],
+                            platform=project.platform,
                         )
 
                 # Notify the frontend via SSE

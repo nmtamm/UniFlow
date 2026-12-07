@@ -171,6 +171,25 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
           'Select Save changes to apply your settings.',
         ]}
       >
+        {settings.platform === 'Telegram' && (
+          <div className="settings-platform-notice" role="note">
+            <div className="settings-platform-notice-head">
+              <span className="settings-platform-badge">Telegram Setup</span>
+              <strong>Topic permissions required</strong>
+            </div>
+            <ol className="settings-platform-steps">
+              <li>
+                Promote the bot to <strong>Admin</strong> with{' '}
+                <code>Manage topics</code> enabled (<kbd>Group Settings</kbd> →{' '}
+                <kbd>Administrators</kbd> → <kbd>Add Admin</kbd>).
+              </li>
+              <li>
+                Turn on <code>Topics</code> for the group (<kbd>Group Settings</kbd> →{' '}
+                <kbd>Edit</kbd> → <kbd>Topics</kbd>) and save.
+              </li>
+            </ol>
+          </div>
+        )}
         <RuleCard
           id="auto-extract"
           title="Task suggestions"

@@ -84,7 +84,7 @@ export function DiscordRoleModal({
         const defaultRole = isExistingProject
             ? { id: 0, name: 'member' }
             : availableRoles.find((role) => role.name.toLowerCase() === 'member') ??
-              availableRoles[0];
+            availableRoles[0];
 
         setRoles(previous => {
             const updated = { ...previous };
@@ -288,18 +288,46 @@ export function DiscordRoleModal({
                                 <div
                                     key={member.id}
                                     className="participant-row"
-                                    style={{ display: 'flex', alignItems: 'center', gap: '10px' }}
+                                    style={{
+                                        display: 'flex',
+                                        alignItems: 'center',
+                                        gap: '10px',
+                                    }}
                                 >
+                                    {/* Member information */}
                                     <div>
-                                        <div className="participant-name">
-                                            {name}
-                                        </div>
+                                        <div className="participant-name">{name}</div>
                                         <div className="text-muted" style={{ fontSize: 11 }}>
                                             {memberRoles}
                                         </div>
                                     </div>
-                                    <div style={{ display: 'flex', alignItems: 'center', gap: '10px', marginLeft: 'auto', justifyContent: 'flex-end' }}>
-                                        {isExistingProject && (
+
+                                    {/* Right-side controls */}
+                                    <div
+                                        style={{
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            marginLeft: 'auto',
+                                            gap: '10px',
+                                        }}
+                                    >
+                                        {/* Username search */}
+                                        <div>
+                                            <UsernameSearch
+                                                memberId={member.id}
+                                                value={usernames[member.id] ?? ''}
+                                                onChange={(username) =>
+                                                    updateUsername(member.id, username)
+                                                }
+                                                onValidChange={(isValid) =>
+                                                    updateUsernameValidity(member.id, isValid)
+                                                }
+                                                searchUsernames={searchUsernames}
+                                            />
+                                        </div>
+
+                                        {/* Checkbox or role selector */}
+                                        {isExistingProject ? (
                                             <input
                                                 type="checkbox"
                                                 aria-label={`Add ${name}`}
@@ -308,31 +336,36 @@ export function DiscordRoleModal({
                                                     setSelectedIds((previous) =>
                                                         event.target.checked
                                                             ? [...previous, member.id]
-                                                            : previous.filter((id) => id !== member.id),
+                                                            : previous.filter((id) => id !== member.id)
                                                     )
                                                 }
                                             />
-                                        )}
-                                        <UsernameSearch memberId={member.id} value={usernames[member.id] ?? ''} onChange={(username) => updateUsername(member.id, username)}
-                                            onValidChange={(isValid) => updateUsernameValidity(member.id, isValid)}
-                                            searchUsernames={searchUsernames} />
-                                        {!isExistingProject && <select
-                                            aria-label={`Role for ${name}`}
-                                            value={availableRoles.find(role => role.id === roles[member.id]?.id)?.name ?? ''}
-                                            onChange={(e) => {
-                                                const selectedRole = availableRoles.find(role => role.name === e.target.value);
-                                                if (selectedRole) {
-                                                    updateRole(member.id, selectedRole);
+                                        ) : (
+                                            <select
+                                                aria-label={`Role for ${name}`}
+                                                value={
+                                                    availableRoles.find(
+                                                        role => role.id === roles[member.id]?.id
+                                                    )?.name ?? ''
                                                 }
-                                            }}
-                                        >
-                                            <option value="" disabled>Select role</option>
-                                            {availableRoles.map((role) => (
-                                                <option key={role.id} value={role.name}>
-                                                    {role.name.charAt(0).toUpperCase() + role.name.slice(1)}
-                                                </option>
-                                            ))}
-                                        </select>}
+                                                onChange={(e) => {
+                                                    const selectedRole = availableRoles.find(
+                                                        role => role.name === e.target.value
+                                                    );
+                                                    if (selectedRole) {
+                                                        updateRole(member.id, selectedRole);
+                                                    }
+                                                }}
+                                            >
+                                                <option value="" disabled>Select role</option>
+                                                {availableRoles.map((role) => (
+                                                    <option key={role.id} value={role.name}>
+                                                        {role.name.charAt(0).toUpperCase() +
+                                                            role.name.slice(1)}
+                                                    </option>
+                                                ))}
+                                            </select>
+                                        )}
                                     </div>
                                 </div>
                             );

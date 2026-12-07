@@ -25,6 +25,7 @@ _PROJECT_UPDATE_COLUMNS = {
     "auto_extract_enabled": "[auto_extract_enabled]",
     "summarization_status": "[summarization_status]",
     "extraction_status": "[extraction_status]",
+    "server_id": "[server_id]",
 }
 _PROJECT_MEMBER_UPDATE_COLUMNS = {
     "is_read_remind": "[is_read_remind]",
@@ -1183,3 +1184,21 @@ class ProjectRepository:
         ]
 
         return private_channel_ids
+
+    def update_server_id(self, old_server_id: str, new_server_id: str):
+        conn = self.connection_factory()
+        if conn:
+            try:
+                self.update_project_record(
+                    conn.cursor(),
+                    {"server_id": new_server_id},
+                    server_id=old_server_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating server_id from {old_server_id} to {new_server_id}: {e}"
+                )
+                conn.rollback()
+            finally:
+                conn.close()

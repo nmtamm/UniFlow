@@ -17,10 +17,8 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 
-async def track_bot_added(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+
+async def track_bot_added(update: Update, context: ContextTypes.DEFAULT_TYPE):
     result = update.my_chat_member
 
     if not result:
@@ -52,4 +50,6 @@ async def track_bot_added(
             replace_cached_telegram_admins(group_id, group_name, members)
 
         except Exception as e:
-            logger.error(f"Error fetching administrators for group {group_name} (ID: {group_id}): {e}")
+            logger.error(
+                f"Error fetching administrators for group {group_name} (ID: {group_id}): {e}"
+            )

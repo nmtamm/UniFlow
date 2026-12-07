@@ -47,7 +47,7 @@ export function RoleReviewModal({
 
             const assignments: ProjectMember[] = members.map((member) => ({
                 user_name: usernames[member.id].trim(),
-                messaging_account_id: member.id,
+                messaging_account_id: String(member.id),
                 role: roles[member.id].id,
             }));
             await addProject(serverID, serverName ?? 'Unknown Server', platform, assignments);

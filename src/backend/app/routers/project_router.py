@@ -9,6 +9,7 @@ from ..schemas.project import (
     ProjectSettingsMemberResponse,
     ProjectSettingsPatch,
     ProjectSettingsResponse,
+    UpdateServerIdRequest,
 )
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
 from ..schemas.assignment_feedback import AssignmentFeedbackResponse
@@ -421,3 +422,21 @@ def remove_managed_project_member_router(
     if isinstance(result, JSONResponse):
         return result
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/projects/update-server-id",
+    summary="Update the server ID of a project when a group is migrated to a supergroup",
+)
+def update_project_server_id_router(
+    payload: UpdateServerIdRequest,
+    service: ProjectService = Depends(get_project_service),
+):
+    try:
+        service.update_server_id(payload.old_server_id, payload.new_server_id)
+        return {"success": True, "message": "Server ID updated successfully."}
+    except Exception as e:
+        logger.error(
+            f"Error updating server ID from {payload.old_server_id} to {payload.new_server_id}: {e}"
+        )
+        raise HTTPException(status_code=500, detail="Failed to update server ID.")
