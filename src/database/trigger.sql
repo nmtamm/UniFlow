@@ -248,6 +248,7 @@ BEGIN
 END;
 GO
 
+
 -- BR: Khi có bản ghi Summary mới được tạo cho Project -> Thông báo tới tất cả member
 CREATE OR ALTER TRIGGER trg_Project_Summarize_Notification
 ON [Summary]
@@ -279,6 +280,7 @@ BEGIN
     INNER JOIN [Project_Member] pm ON pm.[project_id] = created.[project_id];
 END;
 GO
+
 
 -- Attachment changes are stored in Resource rather than Task.
 CREATE OR ALTER TRIGGER trg_Resource_Task_Updated_Notification
@@ -335,6 +337,7 @@ BEGIN
     INNER JOIN [Task] t ON t.[id] = created.[task_id];
 END;
 GO
+
 
 -- BR: Khi Feedback được thêm hoặc cập nhật phản hồi -> Gửi thông báo tương ứng
 CREATE OR ALTER TRIGGER trg_Feedback_Notification
@@ -420,6 +423,7 @@ BEGIN
 END;
 GO
 
+
 -- BR: Khi latest_reminder_time của Project được cập nhật -> Set is_read_remind của Project_Member thành 0
 CREATE OR ALTER TRIGGER trg_Project_ResetReminderRead
 ON [Project]
@@ -438,6 +442,70 @@ BEGIN
         WHERE i.[latest_reminder_time] <> d.[latest_reminder_time];
     END;
 END;
+
+
+-- BR: Khi gửi reminder cho Performance Cycle -> Tạo 1 notification chung và gán unread cho từng reviewer
+CREATE OR ALTER TRIGGER trg_Performance_Cycle_Reminder_Notification
+ON [Performance_Cycle_Reminder]
+AFTER INSERT
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT EXISTS (SELECT 1 FROM inserted)
+        RETURN;
+
+    DECLARE @UtcNow DATETIME = GETUTCDATE();
+    DECLARE @CycleId VARCHAR(64);
+    DECLARE @ProjectId INT;
+
+    SELECT TOP (1)
+        @CycleId = i.[cycle_id],
+        @ProjectId = i.[project_id]
+    FROM inserted AS i;
+
+    DECLARE @CreatedReminderNotifications TABLE (
+        [notification_id] INT NOT NULL
+    );
+
+    -- Tạo một notification dùng chung cho batch hiện tại (một cycle/project)
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT
+        inserted.[id]
+    INTO @CreatedReminderNotifications ([notification_id])
+    SELECT TOP (1)
+        N'You have pending performance reviews for ' + COALESCE(pc.[name], @CycleId) + N'.',
+        @UtcNow,
+        COALESCE(pc.[project_id], @ProjectId),
+        NULL,
+        N'performance_review_reminder'
+    FROM [Performance_Cycle] AS pc
+    WHERE pc.[id] = @CycleId
+    UNION ALL
+    SELECT TOP (1)
+        N'You have pending performance reviews for ' + @CycleId + N'.',
+        @UtcNow,
+        @ProjectId,
+        NULL,
+        N'performance_review_reminder'
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM [Performance_Cycle]
+        WHERE [id] = @CycleId
+    );
+
+    -- Tạo một bản ghi unread cho mỗi reviewer phân biệt trong inserted
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT DISTINCT
+        crn.[notification_id],
+        i.[reviewer_id],
+        N'unread'
+    FROM @CreatedReminderNotifications AS crn
+    CROSS JOIN inserted AS i
+    WHERE i.[cycle_id] = @CycleId
+      AND i.[reviewer_id] IS NOT NULL;
+END;
+GO
 
 
 -- BR: Xoá record Project -> xoá tất cả record của các bảng reference đến Project

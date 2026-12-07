@@ -178,7 +178,8 @@ BEGIN
             'feedback_rejected',
             'feedback',
             'summary_created',
-            'reply'
+            'reply',
+            'performance_review_reminder'
         )),
         CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
         CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
