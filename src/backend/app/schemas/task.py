@@ -1,5 +1,6 @@
 from pydantic import BaseModel, Field
 from .assignment_feedback import AssignmentFeedbackResponse
+from .project import AutoServiceStatus
 
 
 class ExtractedTask(BaseModel):
@@ -73,6 +74,7 @@ class TaskResponse(BaseModel):
         if self.task_id is None and self.id is not None:
             self.task_id = self.id
 
+
 class ExtractedTaskResponse(BaseModel):
     id: int = Field(..., description="ID of the extracted task")
     title: str = Field(..., description="Title of the extracted task")
@@ -127,4 +129,17 @@ class TaskStatusUpdateRequest(BaseModel):
     status: str = Field(..., description="Target status to transition the task into")
     review: str | None = Field(
         None, description="Manager review or optional personal-task self-review"
+    )
+
+
+class ExtractionStatusResponse(BaseModel):
+    project_id: int = Field(
+        ..., description="ID of the project associated with the extraction status"
+    )
+    status: AutoServiceStatus = Field(
+        ..., description="Current status of the extraction process"
+    )
+    message: str | None = Field(
+        None,
+        description="Optional message providing additional context about the status",
     )

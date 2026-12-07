@@ -310,18 +310,18 @@ def patch_project_settings_router(
     )
 
 
-@router.get(
-    "/projects/{project_id}/members",
-    response_model=list[ProjectSettingsMemberResponse],
-)
-def get_managed_project_members_router(
-    project_id: ProjectSettingsPathId,
-    user_id: Annotated[int, Depends(get_current_user_id)],
-    service: ProjectService = Depends(get_project_service),
-):
-    return execute_project_settings(
-        lambda: service.get_managed_project_members(project_id, user_id)
-    )
+# @router.get(
+#     "{user_id}/projects/{project_id}/members",
+#     response_model=list[ProjectSettingsMemberResponse],
+# )
+# def get_managed_project_members_router(
+#     project_id: int,
+#     user_id: int,
+#     service: ProjectService = Depends(get_project_service),
+# ):
+#     return execute_project_settings(
+#         lambda: service.get_project_members(project_id)
+#     )
 
 
 @router.get(

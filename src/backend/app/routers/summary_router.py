@@ -124,7 +124,6 @@ async def summarize_project(
                         "Gemini API key %d failed with 503, trying next key.", index + 1
                     )
                     continue
-                raise HTTPException(exc.status_code, exc.detail) from exc
         return SummaryStatusResponse(
             project_id=project_id,
             status=AutoServiceStatus.FAILED,

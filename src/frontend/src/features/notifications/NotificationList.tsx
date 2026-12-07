@@ -96,7 +96,7 @@ const TASK_EVENT: Record<
   submitted_for_review: { icon: 'review', tone: 'is-task', text: 'submitted a task for review' },
   task_updated: { icon: 'update', tone: 'is-task', text: 'updated the task' },
   'rework-requested': { icon: 'refresh', tone: 'is-task', text: 'requested rework on the task' },
-  completed: { icon: 'check', tone: 'is-task', text: 'completed the task' },
+  completed: { icon: 'check', tone: 'is-completed', text: 'completed the task' },
   reminder: { icon: 'alert', tone: 'is-reminder', text: 'is waiting for your check-in' },
   reminder_resent: {
     icon: 'alertTriangle',

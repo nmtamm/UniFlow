@@ -162,7 +162,7 @@ describe('project settings screen', () => {
       extract_interval_minutes: 30,
       auto_summary_enabled: false,
       summary_interval_minutes: 60,
-      max_messages_per_run: 190,
+      max_messages_per_llm_run: 190,
       llm_cooldown_minutes: 45,
       reminder_interval_minutes: 1440,
     };
@@ -170,7 +170,7 @@ describe('project settings screen', () => {
       .spyOn(axios, 'get')
       .mockResolvedValueOnce({ data: response })
       .mockResolvedValue({ data: [] });
-    const savedLimits = { max_messages_per_run: 80, llm_cooldown_minutes: 60 };
+    const savedLimits = { max_messages_per_llm_run: 80, llm_cooldown_minutes: 60 };
     const patch = vi
       .spyOn(axios, 'patch')
       .mockResolvedValue({ data: { ...response, ...savedLimits } });

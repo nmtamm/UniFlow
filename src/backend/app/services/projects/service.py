@@ -63,7 +63,7 @@ class ProjectBackend(Protocol):
     ): ...
 
     def get_private_channels_ids(self, project_id: int) -> list[str] | None: ...
-    
+
     def get_settings(self, project_id: int, user_id: int) -> dict: ...
 
     def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict: ...
@@ -86,6 +86,14 @@ class ProjectBackend(Protocol):
 
     def remove_managed_project_member(
         self, project_id: int, user_id: int, target_user_id: int
+    ) -> None: ...
+
+    def update_project_summarization_status(
+        self, project_id: int, status: AutoServiceStatus
+    ) -> None: ...
+
+    def update_project_extraction_status(
+        self, project_id: int, status: AutoServiceStatus
     ) -> None: ...
 
 
@@ -288,12 +296,16 @@ class ProjectService:
         elapsed = (datetime.now(timezone.utc) - latest_time).total_seconds()
 
         return elapsed >= project.llm_cooldown_minutes * 60
+
+    def update_project_extraction_status(
+        self, project_id: int, status: AutoServiceStatus
+    ):
+        self.backend.update_project_extraction_status(project_id, status)
+
     def get_settings(self, project_id: int, user_id: int) -> dict:
         return self.backend.get_settings(project_id, user_id)
 
-    def update_settings(
-        self, project_id: int, user_id: int, updates: dict
-    ) -> dict:
+    def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict:
         return self.backend.update_settings(project_id, user_id, updates)
 
     def get_managed_project_members(self, project_id: int, user_id: int) -> list[dict]:
@@ -318,6 +330,4 @@ class ProjectService:
     def remove_managed_project_member(
         self, project_id: int, user_id: int, target_user_id: int
     ) -> None:
-        self.backend.remove_managed_project_member(
-            project_id, user_id, target_user_id
-        )
+        self.backend.remove_managed_project_member(project_id, user_id, target_user_id)

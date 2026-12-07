@@ -10,7 +10,6 @@ from app.routers import project_router
 from app.services.projects.repository import ProjectRepository, ProjectSettingsError
 from app.utils.auth_token import create_access_token
 
-
 SETTINGS = {
     "project_id": 1,
     "name": "UniFlow Release",
@@ -21,7 +20,7 @@ SETTINGS = {
     "extract_interval_minutes": 30,
     "auto_summary_enabled": False,
     "summary_interval_minutes": 60,
-    "max_messages_per_run": 200,
+    "max_messages_per_llm_run": 200,
     "llm_cooldown_minutes": 30,
     "reminder_interval_minutes": 1440,
 }
@@ -79,25 +78,21 @@ class ProjectSettingsApiTests(unittest.TestCase):
             403, "You do not manage this project."
         )
 
-        forbidden = self.client.get(
-            "/api/projects/1/settings", headers=self.headers
-        )
+        forbidden = self.client.get("/api/projects/1/settings", headers=self.headers)
         self.assertEqual(forbidden.status_code, 403)
-        self.assertEqual(forbidden.json(), {"detail": "You do not manage this project."})
+        self.assertEqual(
+            forbidden.json(), {"detail": "You do not manage this project."}
+        )
 
         self.service.get_settings.side_effect = ProjectSettingsError(
             404, "Project not found."
         )
-        missing = self.client.get(
-            "/api/projects/1/settings", headers=self.headers
-        )
+        missing = self.client.get("/api/projects/1/settings", headers=self.headers)
         self.assertEqual(missing.status_code, 404)
         self.assertEqual(missing.json(), {"detail": "Project not found."})
 
     def test_get_settings_returns_the_contract_shape_for_the_token_user(self):
-        response = self.client.get(
-            "/api/projects/1/settings", headers=self.headers
-        )
+        response = self.client.get("/api/projects/1/settings", headers=self.headers)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), SETTINGS)
@@ -113,9 +108,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.service.update_settings.assert_called_once_with(1, 5, {})
 
     def test_get_members_returns_member_roles(self):
-        response = self.client.get(
-            "/api/projects/1/members", headers=self.headers
-        )
+        response = self.client.get("/api/projects/1/members", headers=self.headers)
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()[0]["role"], "manager")
@@ -194,12 +187,12 @@ class ProjectSettingsApiTests(unittest.TestCase):
         response = self.client.patch(
             "/api/projects/1/settings",
             headers=self.headers,
-            json={"name": "  New name  ", "max_messages_per_run": 100},
+            json={"name": "  New name  ", "max_messages_per_llm_run": 100},
         )
 
         self.assertEqual(response.status_code, 200)
         self.service.update_settings.assert_called_once_with(
-            1, 5, {"name": "New name", "max_messages_per_run": 100}
+            1, 5, {"name": "New name", "max_messages_per_llm_run": 100}
         )
 
         self.service.update_settings.reset_mock()
@@ -244,9 +237,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
             "/api/projects/1/members/batch",
             headers=self.headers,
             json={
-                "members": [
-                    {"username": "  khang ", "messaging_account_id": "  1008 "}
-                ]
+                "members": [{"username": "  khang ", "messaging_account_id": "  1008 "}]
             },
         )
 
@@ -270,9 +261,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.service.add_managed_project_members.assert_not_called()
 
     def test_successful_delete_has_no_response_body(self):
-        response = self.client.delete(
-            "/api/projects/1/members/8", headers=self.headers
-        )
+        response = self.client.delete("/api/projects/1/members/8", headers=self.headers)
 
         self.assertEqual(response.status_code, 204)
         self.assertEqual(response.content, b"")
@@ -335,9 +324,7 @@ class BatchInsertCursor:
             self.result = (2,)
         elif "FROM [User]" in statement:
             username = params[0]
-            self.result = (
-                (8, "khang", None) if username == "khang" else None
-            )
+            self.result = (8, "khang", None) if username == "khang" else None
         elif "SELECT 1 FROM [Project_Member]" in statement:
             self.result = None
         elif statement.startswith("INSERT INTO [Project_Member]"):
@@ -427,7 +414,10 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
 
         self.assertEqual(raised.exception.status_code, 409)
         self.assertFalse(
-            any("FROM [Task]" in statement for statement, _ in conn.cursor_instance.statements)
+            any(
+                "FROM [Task]" in statement
+                for statement, _ in conn.cursor_instance.statements
+            )
         )
         self.assertEqual(conn.commits, 0)
         self.assertEqual(conn.rollbacks, 1)

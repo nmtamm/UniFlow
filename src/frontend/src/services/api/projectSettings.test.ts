@@ -29,7 +29,7 @@ const settings: ProjectSettingsResponse = {
   extract_interval_minutes: 30,
   auto_summary_enabled: true,
   summary_interval_minutes: 60,
-  max_messages_per_run: 200,
+  max_messages_per_llm_run: 200,
   llm_cooldown_minutes: 30,
   reminder_interval_minutes: 1440,
 };
@@ -103,7 +103,7 @@ describe('Project settings REST adapter', () => {
       data: {
         ...settings,
         auto_summary_enabled: false,
-        max_messages_per_run: 80,
+        max_messages_per_llm_run: 80,
         llm_cooldown_minutes: 45,
       },
     });
@@ -123,7 +123,7 @@ describe('Project settings REST adapter', () => {
     });
     expect(patch).toHaveBeenCalledWith(
       settingsUrl,
-      { auto_summary_enabled: false, max_messages_per_run: 80, llm_cooldown_minutes: 45 },
+      { auto_summary_enabled: false, max_messages_per_llm_run: 80, llm_cooldown_minutes: 45 },
       auth,
     );
   });
@@ -216,7 +216,7 @@ describe('Project settings REST adapter', () => {
 
   it.each([
     [409, 'A project with that name already exists.', { name: 'Existing project' }],
-    [422, 'max_messages_per_run must be between 1 and 200.', { maxMessagesPerRun: 201 }],
+    [422, 'max_messages_per_llm_run must be between 1 and 200.', { maxMessagesPerRun: 201 }],
   ])('preserves the PATCH error and message for HTTP %i', async (status, detail, draft) => {
     const error = responseError(status, { detail });
     vi.spyOn(axios, 'patch').mockRejectedValue(error);

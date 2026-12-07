@@ -13,11 +13,10 @@ import {
   useProjectSettingsMembers,
   useRemoveProjectMember,
 } from './useProjectSettings';
-
 const displayName = (member: ProjectSettingsMember) => member.fullName ?? member.username;
 
-export function TeamSection({ projectId, platform }: { projectId: number; platform: Platform }) {
-  const members = useProjectSettingsMembers(projectId);
+export function TeamSection({ userId, projectId, platform }: { userId: number, projectId: number; platform: Platform }) {
+  const members = useProjectSettingsMembers(userId, projectId);
   const add = useAddProjectMembers(projectId);
   const showToast = useToast();
   const [problem, setProblem] = useState<string | null>(null);

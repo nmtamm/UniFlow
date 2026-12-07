@@ -17,10 +17,10 @@ export function useProjectSettings(projectId: number, previewProject?: Project) 
 }
 
 /** The project's members, managers first. */
-export function useProjectSettingsMembers(projectId: number) {
+export function useProjectSettingsMembers(user_id: number, projectId: number) {
   return useQuery({
     queryKey: queryKeys.projectSettingsMembers(projectId),
-    queryFn: () => api.projectSettings.listSettingsMembers(projectId),
+    queryFn: () => api.projectSettings.listSettingsMembers(user_id, projectId),
     enabled: Number.isInteger(projectId) && projectId > 0,
   });
 }

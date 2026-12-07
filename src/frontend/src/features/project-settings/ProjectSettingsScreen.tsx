@@ -9,7 +9,7 @@ import { RuleCard } from './RuleCard';
 import { SettingCard } from './SettingCard';
 import { TeamSection } from './TeamSection';
 import {
-  MAX_MESSAGES_PER_RUN,
+  MAX_MESSAGES_PER_LLM_RUN,
   MIN_AUTOMATION_INTERVAL_MINUTES,
   MIN_LLM_COOLDOWN_MINUTES,
   MIN_REMINDER_INTERVAL_MINUTES,
@@ -33,9 +33,11 @@ const toDraft = (settings: ProjectSettings): EditableProjectSettings => ({
 
 /** Everything a manager can change about one project, in one column. */
 export function ProjectSettingsScreen({
+  userId,
   projectId,
   previewProject,
 }: {
+  userId: number;
   projectId: number;
   previewProject?: Project;
 }) {
@@ -67,12 +69,12 @@ export function ProjectSettingsScreen({
 
   return (
     <Tooltip.Provider delayDuration={180}>
-      <SettingsForm key={projectId} settings={data} preview={Boolean(previewProject)} />
+      <SettingsForm userId={userId} key={projectId} settings={data} preview={Boolean(previewProject)} />
     </Tooltip.Provider>
   );
 }
 
-function SettingsForm({ settings, preview }: { settings: ProjectSettings; preview: boolean }) {
+function SettingsForm({ userId, settings, preview }: { userId: number, settings: ProjectSettings; preview: boolean }) {
   const save = useSaveProjectSettings(settings.projectId);
   const showToast = useToast();
   const [draft, setDraft] = useState<EditableProjectSettings>(() => toDraft(settings));
@@ -138,7 +140,7 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
         help={[
           'Both AI limits apply to task suggestions and chat summaries.',
           `LLM cooldown is the minimum time between AI requests. Enter at least ${MIN_LLM_COOLDOWN_MINUTES} minutes.`,
-          `Maximum messages per run caps how many messages AI processes in one run. Enter 1–${MAX_MESSAGES_PER_RUN}.`,
+          `Maximum messages per run caps how many messages AI processes in one run. Enter 1–${MAX_MESSAGES_PER_LLM_RUN}.`,
         ]}
       >
         <div className="settings-fields">
@@ -155,7 +157,7 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
             label="Maximum messages per run"
             value={draft.maxMessagesPerRun}
             onChange={(value) => update('maxMessagesPerRun', value)}
-            max={MAX_MESSAGES_PER_RUN}
+            max={MAX_MESSAGES_PER_LLM_RUN}
             disabled={busy}
             error={errors.maxMessagesPerRun}
           />
@@ -230,7 +232,7 @@ function SettingsForm({ settings, preview }: { settings: ProjectSettings; previe
         </RuleCard>
       </SettingCard>
 
-      <TeamSection projectId={settings.projectId} platform={settings.platform} />
+      <TeamSection userId={userId} projectId={settings.projectId} platform={settings.platform} />
 
       {(changeCount > 0 || failure) && (
         <div className="settings-savebar" role="region" aria-label="Unsaved changes">

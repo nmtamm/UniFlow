@@ -5,6 +5,7 @@ import type {
   ProjectId,
   SummaryRequest,
   SummarySettings,
+  ExtractionStatusResponse,
 } from '@/types';
 import { apiRoot as API_URL, fail, respond, sessionConfig } from './client';
 import { deadlineWithOffset } from './inbox';
@@ -216,7 +217,7 @@ export function acceptFeedback(id: number): Promise<void> {
   return respond(undefined);
 }
 
-export async function extractTaskRequest(user_id: number, server_id: number): Promise<any> {
+export async function extractTaskRequest(user_id: number, server_id: number): Promise<ExtractionStatusResponse> {
   const response = await axios.post(
     `${API_URL}/${user_id}/projects/${server_id}/extracted-tasks`,
     undefined,

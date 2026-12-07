@@ -275,3 +275,85 @@ BEGIN
     END CONVERSATION @dialog_handle;
 END;
 GO
+
+-------------------------------------------
+--Service Broker for ExtractionStatus
+-------------------------------------------
+
+-- 1. Define the message type
+CREATE MESSAGE TYPE [//UniFlow/ExtractionStatus]
+VALIDATION = NONE;
+GO
+
+-- 2. Define the contract
+CREATE CONTRACT [//UniFlow/ExtractionStatusContract]
+(
+    [//UniFlow/ExtractionStatus]
+    SENT BY INITIATOR
+);
+GO
+
+-- 3. Create the queue that receives notifications
+CREATE QUEUE dbo.UniFlowExtractionStatusQueue;
+GO
+
+-- 4. Create the receiving service
+CREATE SERVICE [//UniFlow/ExtractionStatusService]
+ON QUEUE dbo.UniFlowExtractionStatusQueue
+(
+    [//UniFlow/ExtractionStatusContract]
+);
+GO
+
+-- 5. Create the sender queue
+CREATE QUEUE dbo.UniFlowExtractionStatusSenderQueue;
+GO
+
+-- 6. Create the sender service
+CREATE SERVICE [//UniFlow/ExtractionStatusSenderService]
+ON QUEUE dbo.UniFlowExtractionStatusSenderQueue;
+GO
+
+CREATE OR ALTER TRIGGER trg_ExtractionStatus_ServiceBroker
+ON [PROJECT]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+    -- Check if update affects extraction_status column
+    IF NOT EXISTS (SELECT 1 FROM inserted i
+                   JOIN deleted d ON i.id = d.id
+                   WHERE i.extraction_status <> d.extraction_status)
+        RETURN;
+
+
+    DECLARE @dialog_handle UNIQUEIDENTIFIER;
+    DECLARE @payload NVARCHAR(MAX);
+
+    -- Generate JSON containing all inserted notifications
+    SELECT @payload = (
+        SELECT
+            i.id AS project_id,
+            i.extraction_status
+        FROM inserted i
+        JOIN deleted d ON i.id = d.id
+        WHERE i.extraction_status <> d.extraction_status
+        FOR JSON PATH
+    );
+    
+    -- Create conversation
+    BEGIN DIALOG @dialog_handle
+        FROM SERVICE [//UniFlow/ExtractionStatusSenderService]
+        TO SERVICE N'//UniFlow/ExtractionStatusService'
+        ON CONTRACT [//UniFlow/ExtractionStatusContract];
+
+    -- Send notification event
+    SEND ON CONVERSATION (@dialog_handle)
+        MESSAGE TYPE [//UniFlow/ExtractionStatus]
+        (CONVERT(VARBINARY(MAX), @payload));
+
+    -- Close conversation
+    END CONVERSATION @dialog_handle;
+END;
+GO
+

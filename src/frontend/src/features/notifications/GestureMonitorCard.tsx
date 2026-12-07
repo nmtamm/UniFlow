@@ -3,7 +3,7 @@ import { Button, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
-import { ReminderSettingsButton } from './ReminderSettings';
+// import { ReminderSettingsButton } from './ReminderSettings';
 import { useMyPendingCheckIns, useReviewCheckIns } from './useNotifications';
 
 /**
@@ -56,7 +56,7 @@ export function GestureMonitorCard() {
             ? 'Open review reminder'
             : 'No reminders waiting'}
       </Button>
-      <ReminderSettingsButton />
+      {/* <ReminderSettingsButton /> */}
     </SidebarCard>
   );
 }

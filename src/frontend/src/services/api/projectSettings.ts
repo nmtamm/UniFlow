@@ -46,16 +46,16 @@ export function toSettingsPatch(draft: Partial<ProjectSettingsDraft>): ProjectSe
     patch.auto_extract_enabled = draft.autoExtractEnabled;
   }
   if (draft.extractIntervalMinutes !== undefined) {
-    patch.extract_interval_minutes = draft.extractIntervalMinutes;
+    patch.auto_extract_interval_minutes = draft.extractIntervalMinutes;
   }
   if (draft.autoSummaryEnabled !== undefined) {
     patch.auto_summary_enabled = draft.autoSummaryEnabled;
   }
   if (draft.summaryIntervalMinutes !== undefined) {
-    patch.summary_interval_minutes = draft.summaryIntervalMinutes;
+    patch.auto_summary_interval_minutes = draft.summaryIntervalMinutes;
   }
   if (draft.maxMessagesPerRun !== undefined) {
-    patch.max_messages_per_run = draft.maxMessagesPerRun;
+    patch.max_messages_per_llm_run = draft.maxMessagesPerRun;
   }
   if (draft.llmCooldownMinutes !== undefined) {
     patch.llm_cooldown_minutes = draft.llmCooldownMinutes;
@@ -99,15 +99,24 @@ export async function updateProjectSettings(
 }
 
 /** The project's members, managers first. */
-export async function listSettingsMembers(projectId: number): Promise<ProjectSettingsMember[]> {
+export async function listSettingsMembers(user_id: number, projectId: number): Promise<ProjectSettingsMember[]> {
   if (!projectSettingsApiEnabled()) {
     return (await mockListProjectMembers(projectId)).map(toProjectSettingsMember);
   }
   const { data } = await axios.get<ProjectMemberResponse[]>(
-    `${API_URL}/projects/${projectId}/members`,
+    `${API_URL}/${user_id}/projects/${projectId}/members`,
     sessionConfig(),
   );
-  return data.map(toProjectSettingsMember);
+  return data.map(toProjectSettingsMember).sort((a, b) => {
+    const aIsManager = a.role === 'manager';
+    const bIsManager = b.role === 'manager';
+
+    if (aIsManager !== bIsManager) {
+      return aIsManager ? -1 : 1;
+    }
+
+    return a.username.localeCompare(b.username);
+  });
 }
 
 /** Fetches the connected platform's members for a manager to add to this project. */

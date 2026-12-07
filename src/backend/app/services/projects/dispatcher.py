@@ -2,7 +2,7 @@ import logging
 import asyncio
 from typing import Any
 
-from .see_manager import summary_status_sse_manager
+from .see_manager import summary_status_sse_manager, extraction_status_sse_manager
 from .service import ProjectService
 
 logger = logging.getLogger(__name__)
@@ -75,4 +75,43 @@ async def handle_summarization_status_event(event: dict[str, Any]) -> None:
         user_id = member["user_id"]
         await summary_status_sse_manager.publish(
             user_id=user_id, project_id=int(project_id), status=summarization_status
+        )
+
+
+async def handle_extraction_status_event(event: dict[str, Any]) -> None:
+    project_id = event.get("project_id")
+    extraction_status = event.get("extraction_status")
+
+    logger.info(
+        "Processing extraction status event: %s | Project ID: %s",
+        extraction_status,
+        project_id,
+    )
+
+    status_handlers = {
+        "idle": "extraction-status-idle",
+        "processing": "extraction-status-processing",
+        "failed": "extraction-status-failed",
+        "completed": "extraction-status-completed",
+    }
+
+    if project_id is None:
+        logger.warning("extraction status event missing project_id: %s", event)
+        return
+
+    if extraction_status not in status_handlers:
+        logger.warning(
+            "Unknown extraction_status '%s' for project_id %s",
+            extraction_status,
+            project_id,
+        )
+        return
+
+    # Get all project members for this project
+    project_members = ProjectService().get_project_members(int(project_id))
+
+    for member in project_members:
+        user_id = member["user_id"]
+        await extraction_status_sse_manager.publish(
+            user_id=user_id, project_id=int(project_id), status=extraction_status
         )

@@ -124,3 +124,9 @@ export interface ManagedTask {
     purpose_id: number | null;
     sprint_id: number | null;
 }
+
+export interface ExtractionStatusResponse {
+    project_id: ProjectId;
+    status: 'idle' | 'processing' | 'failed' | 'completed';
+    message: string | null;
+}

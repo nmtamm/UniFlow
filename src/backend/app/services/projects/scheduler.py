@@ -5,6 +5,7 @@ from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from ...utils.config import GEMINI_API_KEYS
 from google import genai
+from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
 
@@ -14,6 +15,8 @@ from ..reminders.service import ReminderService
 from ...schemas.project import Project, AutoServiceStatus
 from ...discord_bot.commands.messaging import send_message
 from ..summaries.service import SummaryService
+from ..extraction.service import ExtractionService
+from .see_manager import reminder_sse_manager
 
 
 class ProjectScheduler:
@@ -116,7 +119,6 @@ class ProjectScheduler:
         return await asyncio.to_thread(ProjectService().get_project, project_id)
 
     async def send_reminder(self, project_id):
-
         project = await self._get_project(project_id)
 
         if project is None:
@@ -126,70 +128,75 @@ class ProjectScheduler:
         if not project.reminder_interval_minutes:
             return
 
-        # Implement your reminder logic here
-        logger.info("Sending reminder for project %s", project_id)
+        try:
+            logger.info("Sending reminder for project %s", project_id)
 
-        # Step 1: Get all project members
-        project_members = ProjectService().get_project_members(project_id)
-        for member in project_members:
-            user_id = member["user_id"]
+            project_members = ProjectService().get_project_members(project_id)
+            for member in project_members:
+                user_id = member["user_id"]
+                role = ProjectService().get_role(user_id, project_id)
 
-            # Step 2: Get role for the user in this project
-            role = ProjectService().get_role(user_id, project_id)
+                if role.lower() == "manager":
+                    reminders = ReminderService().list_pending(
+                        user_id, project_id, "team"
+                    )
+                else:
+                    reminders = ReminderService().list_pending(user_id, project_id)
 
-            # Step 2: Get pending reminders for the user in this project
-            if role.lower() == "manager":
-                reminders = ReminderService().list_pending(user_id, project_id, "team")
-            else:
-                reminders = ReminderService().list_pending(
-                    user_id, project_id
-                )  # Use default audience for members
+                contents = []
+                for reminder in reminders:
+                    due_date_str = (
+                        reminder.task.due_date.strftime("%d/%m/%Y")
+                        if reminder.task.due_date
+                        else "No due date"
+                    )
+                    contents.append(
+                        f"[{due_date_str}][{reminder.task.status}] Task {reminder.task.id}: {reminder.task.title}\nDescription: {reminder.task.description}"
+                    )
 
-            # Step 3: Form the reminder message
-            # Convert due date to dd/mm/yyyy format
-            contents = []
-            for reminder in reminders:
-                due_date_str = (
-                    reminder.task.due_date.strftime("%d/%m/%Y")
-                    if reminder.task.due_date
-                    else "No due date"
-                )
-                contents.append(
-                    f"[{due_date_str}][{reminder.task.status}] Task {reminder.task.id}: {reminder.task.title}\nDescription: {reminder.task.description}"
-                )
-
-            # Step 4: Send the reminder message to the user
-            if contents:
-                if project.platform == "Discord":
+                if contents and project.platform == "Discord":
                     content = ""
                     for c in contents:
                         if len(content) + len(c) + 2 > 2000:
-                            # Send the current content and start a new one
                             messages = [
                                 content[i : i + 2000]
                                 for i in range(0, len(content), 2000)
                             ]
                             for message in messages:
-                                messaging_account_id = member["messaging_account_id"]
-                                username = member["username"]
-                                server_id = project.server_id
-                                user_id = member["user_id"]
-                                private_channel_id = member["private_channel_id"]
                                 await send_message(
-                                    server_id=server_id,
-                                    messaging_account_id=messaging_account_id,
-                                    username=username,
+                                    server_id=project.server_id,
+                                    messaging_account_id=member["messaging_account_id"],
+                                    username=member["username"],
                                     message=message,
-                                    user_id=user_id,
+                                    user_id=member["user_id"],
                                     project_id=project_id,
-                                    private_channel_id=private_channel_id,
+                                    private_channel_id=member["private_channel_id"],
                                 )
                             content = c + "\n\n"
                         else:
                             content += c + "\n\n"
 
-        # Update latest reminder time in the database
-        ProjectService().update_latest_reminder_time(project.server_id)
+                    # Flush any remaining content that didn't exceed 2000 chars
+                    if content.strip():
+                        await send_message(
+                            server_id=project.server_id,
+                            messaging_account_id=member["messaging_account_id"],
+                            username=member["username"],
+                            message=content.strip(),
+                            user_id=member["user_id"],
+                            project_id=project_id,
+                            private_channel_id=member["private_channel_id"],
+                        )
+
+                # Notify the frontend via SSE
+                await reminder_sse_manager.publish(user_id=user_id)
+
+            # Update the latest reminder time for the project
+            ProjectService().update_latest_reminder_time(project.server_id)
+
+        except Exception:
+            logger.exception("Failed to send reminder for project %s", project_id)
+            raise
 
     async def auto_summarize(self, project_id):
 
@@ -208,32 +215,28 @@ class ProjectScheduler:
         # Call your summarization service here
         logger.info("Starting automatic summarization: %s", project_id)
 
-        # Update the project summarization status to "processing"
-        ProjectService().update_project_summarization_status(
-            project_id, AutoServiceStatus.PROCESSING
-        )
-        try:
-            for index, api_key in enumerate(GEMINI_API_KEYS):
+        for index, api_key in enumerate(GEMINI_API_KEYS):
+            try:
                 result = await SummaryService().summarize(
                     genai.Client(api_key=api_key), project_id
                 )
-                if result:
-                    break
-            # Update the project summarization status to "completed"
-            ProjectService().update_project_summarization_status(
-                project_id, AutoServiceStatus.COMPLETED
-            )
+                if (
+                    result is not None
+                ):  # Prevent continuing summarization if the result is empty or None
+                    return
+            except Exception as exc:
+                if exc.status_code == 503 and index < len(GEMINI_API_KEYS) - 1:
+                    logger.warning(
+                        "Gemini API key %d failed with 503, trying next key.", index + 1
+                    )
+                    continue
+                raise HTTPException(exc.status_code, exc.detail) from exc
 
-        except Exception as exc:
-            logger.error(
-                "Automatic summarization failed for project %s: %s",
-                project_id,
-                str(exc),
-            )
-            ProjectService().update_project_summarization_status(
-                project_id, AutoServiceStatus.FAILED
-            )
-            return
+        # If all API keys fail, update the project summarization status to "failed"
+        ProjectService().update_project_summarization_status(
+            project_id, AutoServiceStatus.FAILED
+        )
+        return
 
     async def auto_extract(self, project_id):
 
@@ -251,6 +254,28 @@ class ProjectScheduler:
 
         # Call your extraction service here
         logger.info("Starting automatic extraction: %s", project_id)
+
+        for index, api_key in enumerate(GEMINI_API_KEYS):
+            try:
+                result = await ExtractionService().auto_extract_task(
+                    genai.Client(api_key=api_key), project_id
+                )
+                if (
+                    result is not None
+                ):  # Prevent continuing extraction if the result is empty or None
+                    return
+            except Exception as exc:
+                if exc.status_code == 503 and index < len(GEMINI_API_KEYS) - 1:
+                    logger.warning(
+                        "Gemini API key %d failed with 503, trying next key.", index + 1
+                    )
+                    continue
+                raise HTTPException(exc.status_code, exc.detail) from exc
+        # If all API keys fail, update the project extraction status to "failed"
+        ProjectService().update_project_extraction_status(
+            project_id, AutoServiceStatus.FAILED
+        )
+        return
 
     def shutdown(self):
         if self.scheduler.running:

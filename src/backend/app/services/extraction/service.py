@@ -5,6 +5,7 @@ import asyncio
 from typing import Any, Optional, Protocol
 
 from ...schemas.task import ExtractedTask, ExtractedTaskResponse, TaskResponse
+from ...schemas.project import AutoServiceStatus
 
 from ..database_services import DatabaseServices
 from ..external_services import ExternalServices
@@ -56,17 +57,24 @@ class ExtractionService:
 
     async def auto_extract_task(self, client, project_id: int):
         """Run the legacy auto-extraction workflow through the shared extraction pipeline."""
+        # Get project
+        project = self.database_services.projects.get_project(project_id)
+        if project is None:
+            raise ValueError(f"Project with ID {project_id} not found.")
 
-        platform = self.database_services.projects.get_project(project_id).platform
+        # Update the project extraction status to "processing"
+        self.database_services.projects.update_project_extraction_status(
+            project_id=project_id, status=AutoServiceStatus.PROCESSING
+        )
+
+        platform = project.platform
 
         if platform is None:
             raise ValueError(f"Server with ID {project_id} not found.")
 
-        latestTimestamp = self.database_services.projects.get_project(
-            project_id
-        ).latest_extraction_time
+        latestTimestamp = project.latest_extraction_time
 
-        server_id = self.database_services.projects.get_server_id(project_id)
+        server_id = project.server_id
         if platform == "Discord":
             messages = await MessagingService().get_discord_messages(
                 server_id, latestTimestamp
@@ -82,7 +90,7 @@ class ExtractionService:
         purposes = self.database_services.projects.get_project_purpose_descriptions(
             project_id
         )
-        batch_size = 200
+        batch_size = project.max_messages_per_llm_run
         total_tasks = []
         for start in range(0, len(messages), batch_size):
             batch_messages = messages[start : start + batch_size]
@@ -102,5 +110,11 @@ class ExtractionService:
                 self.backend.save_extracted_task(task, project_id)
             total_tasks.extend(refined_tasks)
 
+        # Update latest extraction time after processing all messages
         self.database_services.projects.update_latest_extraction_time(server_id)
+
+        # Update the project extraction status to "completed"
+        self.database_services.projects.update_project_extraction_status(
+            project_id=project_id, status=AutoServiceStatus.COMPLETED
+        )
         return total_tasks

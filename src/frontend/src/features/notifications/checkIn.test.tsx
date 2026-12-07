@@ -13,7 +13,7 @@ import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import { AlertsButton } from './AlertsButton';
 import { GestureMonitorCard } from './GestureMonitorCard';
-import { resetCheckInPrompts, useCheckInPrompt } from './useNotifications';
+import { useCheckInPrompt } from './useNotifications';
 
 const HOUR = 60 * 60 * 1000;
 
@@ -257,7 +257,6 @@ describe('member reminder prompt (UC 2.13)', () => {
     // A reload drops that memory, and the still-unanswered reminder speaks up again.
     useModalsStore.getState().closeModal();
     second.unmount();
-    resetCheckInPrompts();
     renderCheckIn();
     expect(await screen.findByText('Task activity check-in')).toBeVisible();
   });

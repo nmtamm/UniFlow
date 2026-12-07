@@ -10,7 +10,7 @@ export const MIN_AUTOMATION_INTERVAL_MINUTES = 30;
 export const MIN_LLM_COOLDOWN_MINUTES = 30;
 export const MIN_REMINDER_INTERVAL_MINUTES = 30;
 
-export const MAX_MESSAGES_PER_RUN = 200;
+export const MAX_MESSAGES_PER_LLM_RUN = 200;
 /** One day, the cadence a project starts reminders on. */
 export const DEFAULT_REMINDER_INTERVAL_MINUTES = 1440;
 /** Largest value SQL Server stores in an `int` column. */
@@ -100,8 +100,8 @@ export function validateProjectSettings(draft: EditableProjectSettings): Project
 
   if (!Number.isInteger(draft.maxMessagesPerRun) || draft.maxMessagesPerRun < 1) {
     errors.maxMessagesPerRun = 'Enter at least 1 message.';
-  } else if (draft.maxMessagesPerRun > MAX_MESSAGES_PER_RUN) {
-    errors.maxMessagesPerRun = `Enter ${MAX_MESSAGES_PER_RUN} messages or fewer.`;
+  } else if (draft.maxMessagesPerRun > MAX_MESSAGES_PER_LLM_RUN) {
+    errors.maxMessagesPerRun = `Enter ${MAX_MESSAGES_PER_LLM_RUN} messages or fewer.`;
   }
 
   return errors;

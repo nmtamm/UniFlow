@@ -39,7 +39,7 @@ function defaults(projectId: number, previewProject?: Project): ProjectSettingsR
     extract_interval_minutes: 30,
     auto_summary_enabled: false,
     summary_interval_minutes: 60,
-    max_messages_per_run: 200,
+    max_messages_per_llm_run: 200,
     llm_cooldown_minutes: 45,
     reminder_interval_minutes: 1440,
   };
@@ -120,12 +120,12 @@ export function mockPatchProjectSettings(
       return reject(422, `${field} must be at least ${floor} minutes.`);
     }
   }
-  const maxMessages = patch.max_messages_per_run;
+  const maxMessages = patch.max_messages_per_llm_run;
   if (
     maxMessages !== undefined &&
     (!Number.isInteger(maxMessages) || maxMessages < 1 || maxMessages > 200)
   ) {
-    return reject(422, 'max_messages_per_run must be between 1 and 200.');
+    return reject(422, 'max_messages_per_llm_run must be between 1 and 200.');
   }
 
   state.settings = {

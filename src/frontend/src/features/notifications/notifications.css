@@ -220,9 +220,11 @@
   border-radius: var(--radius-md);
   transition: border-color 0.15s ease;
 }
+
 button.inbox-item {
   cursor: pointer;
 }
+
 button.inbox-item:hover {
   border-color: var(--primary-border-strong);
 }
@@ -248,6 +250,11 @@ button.inbox-item:hover {
 }
 
 .inbox-icon.is-resent {
+  background: var(--green-light);
+  color: var(--green);
+}
+
+.inbox-icon.is-completed {
   background: var(--green-light);
   color: var(--green);
 }

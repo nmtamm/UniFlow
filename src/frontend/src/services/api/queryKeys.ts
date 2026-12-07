@@ -37,6 +37,7 @@ export const queryKeys = {
   performanceCycles: (projectId: number) => ['performance-review', 'cycles', projectId] as const,
   performanceTracking: (projectId: number, cycleId: string) =>
     ['performance-review', 'tracking', projectId, cycleId] as const,
+  extractionStatus: (projectId: number) => ['extraction', 'status', projectId] as const,
 };
 
 export const mutationKeys = {

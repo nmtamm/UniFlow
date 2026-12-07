@@ -39,6 +39,7 @@ from .services.projects.scheduler import ProjectScheduler
 from .services.projects.listener import (
     project_scheduler_worker,
     summarization_status_worker,
+    extraction_status_worker,
 )
 from .services.projects.service import ProjectService
 
@@ -91,6 +92,18 @@ async def lifespan(app: FastAPI):
 
     logger.info("Summarization status listener started.")
 
+    # Start the extraction status worker
+    extraction_status_stop_event = threading.Event()
+
+    extraction_status_thread = threading.Thread(
+        target=extraction_status_worker,
+        args=(loop, extraction_status_stop_event),
+        name="ExtractionStatusListener",
+        daemon=True,
+    )
+
+    extraction_status_thread.start()
+
     # Start the project scheduler worker
     project_stop_event = threading.Event()
 
@@ -114,10 +127,12 @@ async def lifespan(app: FastAPI):
     notification_stop_event.set()
     project_stop_event.set()
     summarization_status_stop_event.set()
+    extraction_status_stop_event.set()
 
     await asyncio.to_thread(notification_thread.join, 10)
     await asyncio.to_thread(project_thread.join, 10)
     await asyncio.to_thread(summarization_status_thread.join, 10)
+    await asyncio.to_thread(extraction_status_thread.join, 10)
 
     if notification_thread.is_alive():
         logger.warning(
@@ -129,6 +144,9 @@ async def lifespan(app: FastAPI):
 
     if summarization_status_thread.is_alive():
         logger.warning("Summarization status listener did not stop within 10 seconds.")
+
+    if extraction_status_thread.is_alive():
+        logger.warning("Extraction status listener did not stop within 10 seconds.")
 
     # Stop the project scheduler
     logger.info("Stopping project scheduler...")

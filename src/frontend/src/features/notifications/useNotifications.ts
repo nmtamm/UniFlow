@@ -4,11 +4,8 @@ import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { api, queryKeys } from '@/services/api';
-import type { PendingCheckIn, SummaryStatus, JobStatus } from '@/types';
+import type { PendingCheckIn, SummaryStatus, JobStatus, ExtractionStatusResponse } from '@/types';
 import { apiRoot as API_URL, sessionConfig } from '@/services/api/client';
-
-/** How often the app asks the backend whether a new reminder is waiting. */
-const CHECK_IN_POLL_MS = 1800_000;
 
 export function useNotifications() {
   const { member } = useRole();
@@ -88,7 +85,6 @@ export function useNotificationEvents() {
             buffer = events.pop() ?? '';
 
             for (const event of events) {
-              // console.log('Received SSE event:', event);
               if (event.includes('event: notification')) {
                 void Promise.all([
                   queryClient.invalidateQueries({
@@ -115,6 +111,28 @@ export function useNotificationEvents() {
                     }),
                   );
                 }
+              }
+              else if (event.includes('event: extraction_status\ndata: idle') || event.includes('event: extraction_status\ndata: completed') || event.includes('event: extraction_status\ndata: failed') || event.includes('event: extraction_status\ndata: processing')) {
+                const status = event.split('data: ')[1].trim();
+                console.log('Received extraction_status event:', status);
+                if (status && project_id) {
+                  queryClient.setQueryData<ExtractionStatusResponse>(
+                    queryKeys.extractionStatus(project_id),
+                    (previous) => ({
+                      project_id: project_id,
+                      status: status as JobStatus,
+                      message: previous?.message ?? null,
+                    }),
+                  );
+                }
+              }
+              else if (event.includes('event: reminder')) {
+                console.log('Received reminder event');
+                void Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.checkIn,
+                  }),
+                ]);
               }
             }
           }
@@ -175,11 +193,6 @@ export function useMarkAllRead(user_id: number, project_id: number) {
   });
 }
 
-/**
- * Fetches read-only reminders within the user's scope:
- * - member (`scope="self"`): `pending-accept`, `to-do` and `on-going`
- * - manager (`scope="team"`): `in-review` across managed projects
- */
 export function usePendingCheckIns() {
   const { role, isManager, member } = useRole();
   const { scope, isAll } = useProjectScope(member.id);
@@ -199,8 +212,6 @@ export function usePendingCheckIns() {
         : [];
       return [...mine, ...toReview];
     },
-    refetchInterval: CHECK_IN_POLL_MS,
-    // refetchOnWindowFocus: true,
   });
 }
 
@@ -223,84 +234,37 @@ export function useMyPendingCheckIns(): PendingCheckIn[] {
   return data.filter((item) => item.audience === 'member' && item.memberId === member.id);
 }
 
-/** One project's reminder cadence. Only a manager of that project may read it. */
-export function useReminderSettings(projectId: number | undefined) {
-  const { isManager, member } = useRole();
-  // return useQuery({
-  //   queryKey: queryKeys.reminderSettings(projectId ?? 0),
-  //   queryFn: () => api.reminders.getReminderSettings(member.id, projectId as number),
-  //   enabled: isManager && projectId !== undefined,
-  // });
-  return null;
-}
-
-export function useUpdateReminderSettings(projectId: number | undefined) {
-  const queryClient = useQueryClient();
-  const { member } = useRole();
-  // return useMutation({
-  //   mutationFn: (intervalMinutes: number) =>
-  //     api.reminders.updateReminderSettings(member.id, projectId as number, intervalMinutes),
-  //   onSuccess: (settings) => {
-  //     queryClient.setQueryData(queryKeys.reminderSettings(projectId ?? 0), settings);
-  //     queryClient.invalidateQueries({ queryKey: queryKeys.checkIn });
-  //   },
-  // });
-  return null;
-}
-
-/** Retained for compatibility with test/setup. Reminders are no longer suppressed by a session key. */
-export function resetCheckInPrompts(): void { }
-
 /**
  * Triggers a backend check via useEffect when opening the app after the user's last check,
  * and opens CheckInModal when reminders are found in the user's scope.
  */
 export function useCheckInPrompt(): void {
-  const { isManager, member } = useRole();
-  const { scope, isAll } = useProjectScope(member.id);
+  const { member } = useRole();
+  const { isAll } = useProjectScope(member.id);
   const { modal, drawerOpen, openModal, closeModal } = useModals();
+  const { data: reminders = [], dataUpdatedAt } = usePendingCheckIns();
 
   useEffect(() => {
     if (!member.id) return;
+
     if (isAll) {
       if (modal?.id === 'checkIn') closeModal();
       return;
     }
+
     if (modal || drawerOpen) return;
 
-    let cancelled = false;
-    const projectId = Number(scope);
-
-    const checkScopedReminders = async () => {
-      try {
-        let reminders: PendingCheckIn[] = [];
-        if (isManager) {
-          reminders = await api.reminders.listPendingCheckIns(member.id, {
-            projectId,
-            scope: 'team',
-          });
-        }
-        else {
-          reminders = await api.reminders.listPendingCheckIns(member.id, {
-            projectId,
-            scope: 'self',
-          });
-        }
-
-        if (cancelled) return;
-
-        if (reminders.length > 0) {
-          openModal({ id: 'checkIn' });
-        }
-      } catch {
-        // Leave state clean when backend/repository is not connected yet.
-      }
-    };
-
-    void checkScopedReminders();
-
-    return () => {
-      cancelled = true;
-    };
-  }, [member.id, isManager, scope, isAll, modal, drawerOpen, openModal, closeModal]);
+    if (reminders.length > 0) {
+      openModal({ id: 'checkIn' });
+    }
+  }, [
+    member.id,
+    isAll,
+    modal,
+    drawerOpen,
+    openModal,
+    closeModal,
+    reminders.length,
+    dataUpdatedAt,
+  ]);
 }

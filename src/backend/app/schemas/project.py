@@ -76,6 +76,9 @@ class Project(BaseModel):
     summarization_status: Optional[AutoServiceStatus] = Field(
         None, description="Status of the automatic summarization service"
     )
+    max_messages_per_llm_run: int = Field(
+        None, description="Maximum number of messages to process per run"
+    )
 
 
 Interval = Annotated[StrictInt, Field(ge=30, le=2_147_483_647)]
@@ -89,10 +92,10 @@ class ProjectSettingsResponse(BaseModel):
     channel: str | None
     member_count: int
     auto_extract_enabled: bool
-    extract_interval_minutes: int
+    auto_extract_interval_minutes: int
     auto_summary_enabled: bool
-    summary_interval_minutes: int
-    max_messages_per_run: int
+    auto_summary_interval_minutes: int
+    max_messages_per_llm_run: int
     llm_cooldown_minutes: int
     reminder_interval_minutes: int
 
@@ -102,10 +105,10 @@ class ProjectSettingsPatch(BaseModel):
 
     name: str | None = None
     auto_extract_enabled: StrictBool | None = None
-    extract_interval_minutes: Interval | None = None
+    auto_extract_interval_minutes: Interval | None = None
     auto_summary_enabled: StrictBool | None = None
-    summary_interval_minutes: Interval | None = None
-    max_messages_per_run: MessageLimit | None = None
+    auto_summary_interval_minutes: Interval | None = None
+    max_messages_per_llm_run: MessageLimit | None = None
     llm_cooldown_minutes: Interval | None = None
     reminder_interval_minutes: Interval | None = None
 
@@ -118,10 +121,10 @@ class ProjectSettingsPatch(BaseModel):
 
     @field_validator(
         "auto_extract_enabled",
-        "extract_interval_minutes",
+        "auto_extract_interval_minutes",
         "auto_summary_enabled",
-        "summary_interval_minutes",
-        "max_messages_per_run",
+        "auto_summary_interval_minutes",
+        "max_messages_per_llm_run",
         "llm_cooldown_minutes",
         "reminder_interval_minutes",
         mode="before",

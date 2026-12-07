@@ -12,13 +12,17 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 _PROJECT_UPDATE_COLUMNS = {
-    "latest_extraction_time": "[latest_extraction_time]",
+    "name": "[name]",
     "latest_summarization_time": "[latest_summarization_time]",
+    "latest_extraction_time": "[latest_extraction_time]",
     "auto_summary_interval_minutes": "[auto_summary_interval_minutes]",
-    "reminder_interval_minutes": "[reminder_interval_minutes]",
-    "latest_reminder_time": "[latest_reminder_time]",
     "auto_extract_interval_minutes": "[auto_extract_interval_minutes]",
     "llm_cooldown_minutes": "[llm_cooldown_minutes]",
+    "max_messages_per_llm_run": "[max_messages_per_llm_run]",
+    "latest_reminder_time": "[latest_reminder_time]",
+    "reminder_interval_minutes": "[reminder_interval_minutes]",
+    "auto_summary_enabled": "[auto_summary_enabled]",
+    "auto_extract_enabled": "[auto_extract_enabled]",
     "summarization_status": "[summarization_status]",
     "extraction_status": "[extraction_status]",
 }
@@ -114,23 +118,46 @@ class ProjectRepository:
             "platform": row[3],
             "channel": None,
             "auto_extract_enabled": bool(row[4]),
-            "extract_interval_minutes": row[5],
+            "auto_extract_interval_minutes": row[5],
             "auto_summary_enabled": bool(row[6]),
-            "summary_interval_minutes": row[7],
-            "max_messages_per_run": row[8],
+            "auto_summary_interval_minutes": row[7],
+            "max_messages_per_llm_run": row[8],
             "llm_cooldown_minutes": row[9],
             "reminder_interval_minutes": row[10],
             "member_count": row[11],
         }
 
     def get_settings(self, project_id: int, user_id: int) -> dict:
-        with self.settings_connection() as conn:
-            cursor = conn.cursor()
-            self._require_project_manager(cursor, project_id, user_id)
-            settings = self._read_project_settings(cursor, project_id)
-            if settings is None:
-                raise ProjectSettingsError(404, "Project not found.")
-            return settings
+        project = self.get_project(project_id)
+        if project is None:
+            raise ProjectSettingsError(404, "Project not found.")
+
+        # Get project members
+        members = self.get_project_members(project_id)
+
+        return {
+            "project_id": project.id,
+            "name": project.name,
+            "server_id": project.server_id,
+            "platform": project.platform,
+            "channel": None,
+            "auto_extract_enabled": project.auto_extract_enabled,
+            "auto_extract_interval_minutes": project.auto_extract_interval_minutes,
+            "auto_summary_enabled": project.auto_summary_enabled,
+            "auto_summary_interval_minutes": project.auto_summary_interval_minutes,
+            "max_messages_per_llm_run": project.max_messages_per_llm_run,
+            "llm_cooldown_minutes": project.llm_cooldown_minutes,
+            "reminder_interval_minutes": project.reminder_interval_minutes,
+            "member_count": len(members),
+        }
+
+        # with self.settings_connection() as conn:
+        #     cursor = conn.cursor()
+        #     self._require_project_manager(cursor, project_id, user_id)
+        #     settings = self._read_project_settings(cursor, project_id)
+        #     if settings is None:
+        #         raise ProjectSettingsError(404, "Project not found.")
+        #     return settings
 
     def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict:
         with self.settings_connection(transactional=True) as conn:
@@ -162,7 +189,7 @@ class ProjectRepository:
             fields = list(updates)
             if fields:
                 assignments = ", ".join(
-                    f"{_PROJECT_SETTINGS_COLUMNS[field]} = ?" for field in fields
+                    f"{_PROJECT_UPDATE_COLUMNS[field]} = ?" for field in fields
                 )
                 cursor.execute(
                     f"UPDATE [Project] SET {assignments} WHERE [id] = ?",
@@ -307,7 +334,9 @@ class ProjectRepository:
                 )
                 if cursor.fetchone() is not None:
                     raise ProjectSettingsError(
-                        409, "This user is already a project member.", code="already_member"
+                        409,
+                        "This user is already a project member.",
+                        code="already_member",
                     )
 
                 cursor.execute(
@@ -589,9 +618,10 @@ class ProjectRepository:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
-                    SELECT pm.user_id, u.user_name, u.fullname, pm.messaging_account_id, pm.private_channel_id
+                    SELECT pm.user_id, u.user_name, u.fullname, pm.messaging_account_id, pm.private_channel_id, r.name
                     FROM Project_Member pm
                     JOIN [User] u ON pm.user_id = u.id
+                    JOIN Role r ON pm.role_id = r.id
                     WHERE pm.project_id = ?
                     """,
                     (project_id,),
@@ -603,6 +633,7 @@ class ProjectRepository:
                         "fullname": row[2],
                         "messaging_account_id": row[3],
                         "private_channel_id": row[4],
+                        "role": row[5],
                     }
                     for row in cursor.fetchall()
                 ]
@@ -1042,7 +1073,7 @@ class ProjectRepository:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    "SELECT id, name, server_id, platform, latest_summarization_time, latest_extraction_time, auto_summary_interval_minutes, auto_extract_interval_minutes, llm_cooldown_minutes, latest_reminder_time, reminder_interval_minutes, summarization_status, extraction_status, auto_summary_enabled, auto_extract_enabled FROM Project"
+                    "SELECT id, name, server_id, platform, latest_summarization_time, latest_extraction_time, auto_summary_interval_minutes, auto_extract_interval_minutes, llm_cooldown_minutes, latest_reminder_time, reminder_interval_minutes, summarization_status, extraction_status, auto_summary_enabled, auto_extract_enabled, max_messages_per_llm_run FROM Project"
                 )
                 projects = [
                     Project(
@@ -1067,6 +1098,7 @@ class ProjectRepository:
                         ),
                         auto_summary_enabled=row[13],
                         auto_extract_enabled=row[14],
+                        max_messages_per_llm_run=row[15],
                     )
                     for row in cursor.fetchall()
                 ]
@@ -1092,6 +1124,27 @@ class ProjectRepository:
             except Exception as e:
                 logger.error(
                     f"Error updating summarization status for project_id {project_id}: {e}"
+                )
+                conn.rollback()
+            finally:
+                conn.close()
+
+    def update_project_extraction_status(
+        self, project_id: int, status: AutoServiceStatus
+    ):
+        conn = self.connection_factory()
+
+        if conn:
+            try:
+                self.update_project_record(
+                    conn.cursor(),
+                    {"extraction_status": status.value},
+                    project_id=project_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating extraction status for project_id {project_id}: {e}"
                 )
                 conn.rollback()
             finally:
