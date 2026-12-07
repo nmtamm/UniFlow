@@ -170,14 +170,14 @@ class ProjectSettingsApiTests(unittest.TestCase):
         messaging.get_telegram_admins.assert_called_once_with("-100123")
         messaging.get_members.assert_not_called()
 
-    def test_platform_members_route_explains_when_telegram_admin_cache_is_missing(self):
+    def test_platform_members_route_returns_empty_live_telegram_admin_list(self):
         self.service.get_settings.return_value = {
             **SETTINGS,
             "platform": "Telegram",
             "server_id": "-100123",
         }
         messaging = Mock()
-        messaging.get_telegram_admins.return_value = None
+        messaging.get_telegram_admins.return_value = []
         self.client.app.dependency_overrides[project_router.get_messaging_service] = (
             lambda: messaging
         )
@@ -186,13 +186,9 @@ class ProjectSettingsApiTests(unittest.TestCase):
             "/api/projects/1/platform-members", headers=self.headers
         )
 
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(
-            response.json(),
-            {
-                "detail": "No cached Telegram administrator list is available. Re-add the UniFlow bot to the group to refresh it."
-            },
-        )
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json(), [])
+        messaging.get_telegram_admins.assert_called_once_with("-100123")
 
     def test_patch_trims_name_and_rejects_invalid_fields(self):
         response = self.client.patch(
@@ -273,28 +269,6 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.assertIsInstance(response.json()["detail"], str)
         self.service.add_managed_project_members.assert_not_called()
 
-    def test_delete_member_returns_open_task_conflict_shape(self):
-        self.service.remove_managed_project_member.side_effect = ProjectSettingsError(
-            409,
-            "Transfer this member's open project tasks before removing them.",
-            code="open_tasks_require_transfer",
-            open_task_count=3,
-        )
-
-        response = self.client.delete(
-            "/api/projects/1/members/8", headers=self.headers
-        )
-
-        self.assertEqual(response.status_code, 409)
-        self.assertEqual(
-            response.json(),
-            {
-                "detail": "Transfer this member's open project tasks before removing them.",
-                "code": "open_tasks_require_transfer",
-                "open_task_count": 3,
-            },
-        )
-
     def test_successful_delete_has_no_response_body(self):
         response = self.client.delete(
             "/api/projects/1/members/8", headers=self.headers
@@ -305,8 +279,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
 
 
 class ScriptedCursor:
-    def __init__(self, open_task_count, target_role="Member"):
-        self.open_task_count = open_task_count
+    def __init__(self, target_role="Member"):
         self.target_role = target_role
         self.result = None
         self.statements = []
@@ -318,8 +291,6 @@ class ScriptedCursor:
             self.result = (1, "Manager")
         elif "SELECT r.[name]" in statement and "UPDLOCK" in statement:
             self.result = (self.target_role,)
-        elif "SELECT COUNT(*)" in statement and "FROM [Task]" in statement:
-            self.result = (self.open_task_count,)
         elif statement.startswith("DELETE FROM [Project_Member]"):
             self.result = None
         else:
@@ -332,8 +303,8 @@ class ScriptedCursor:
 
 
 class ScriptedConnection:
-    def __init__(self, open_task_count, target_role="Member"):
-        self.cursor_instance = ScriptedCursor(open_task_count, target_role)
+    def __init__(self, target_role="Member"):
+        self.cursor_instance = ScriptedCursor(target_role)
         self.commits = 0
         self.rollbacks = 0
         self.closed = False
@@ -448,7 +419,7 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
         self.assertTrue(conn.closed)
 
     def test_manager_membership_cannot_be_removed(self):
-        conn = ScriptedConnection(open_task_count=0, target_role="Manager")
+        conn = ScriptedConnection(target_role="Manager")
         repository = ProjectRepository(lambda: conn)
 
         with self.assertRaises(ProjectSettingsError) as raised:
@@ -461,36 +432,15 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
         self.assertEqual(conn.commits, 0)
         self.assertEqual(conn.rollbacks, 1)
 
-    def test_open_project_tasks_block_removal_without_deleting_membership(self):
-        conn = ScriptedConnection(open_task_count=3)
-        repository = ProjectRepository(lambda: conn)
-
-        with self.assertRaises(ProjectSettingsError) as raised:
-            repository.remove_managed_project_member(1, 5, 8)
-
-        self.assertEqual(raised.exception.status_code, 409)
-        self.assertEqual(raised.exception.code, "open_tasks_require_transfer")
-        self.assertEqual(raised.exception.open_task_count, 3)
-        self.assertFalse(
-            any(statement.startswith("DELETE ") for statement, _ in conn.cursor_instance.statements)
-        )
-        task_query = next(
-            statement
-            for statement, _ in conn.cursor_instance.statements
-            if "FROM [Task]" in statement
-        )
-        self.assertIn("[personal] = 0", task_query)
-        self.assertIn("[status] <> 'done'", task_query)
-        self.assertEqual(conn.commits, 0)
-        self.assertEqual(conn.rollbacks, 1)
-        self.assertTrue(conn.closed)
-
-    def test_completed_and_personal_tasks_do_not_prevent_removal(self):
-        conn = ScriptedConnection(open_task_count=0)
+    def test_member_with_tasks_can_be_removed(self):
+        conn = ScriptedConnection()
         repository = ProjectRepository(lambda: conn)
 
         repository.remove_managed_project_member(1, 5, 8)
 
+        self.assertFalse(
+            any("FROM [Task]" in statement for statement, _ in conn.cursor_instance.statements)
+        )
         self.assertTrue(
             any(
                 statement.startswith("DELETE FROM [Project_Member]")
@@ -499,3 +449,4 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(conn.commits, 1)
         self.assertEqual(conn.rollbacks, 0)
+        self.assertTrue(conn.closed)

@@ -146,10 +146,12 @@ export function mockListProjectMembers(projectId: number): Promise<ProjectMember
 
 export function mockListPlatformMembers(projectId: number): SocialAccount[] {
   if (!Number.isInteger(projectId) || projectId < 1) return [];
-  return DIRECTORY.map(({ messaging_account_id, username, role }) => ({
+  const isTelegram = stateFor(projectId).settings.platform === 'Telegram';
+  const accounts = isTelegram ? DIRECTORY.slice(5) : DIRECTORY;
+  return accounts.map(({ messaging_account_id, username, role }) => ({
     id: messaging_account_id,
     name: username,
-    roles: [role],
+    roles: [isTelegram ? 'administrator' : role],
   }));
 }
 

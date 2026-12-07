@@ -392,12 +392,12 @@ describe('project settings screen', () => {
     }
   });
 
-  it('adds a cached Telegram administrator through the member review flow', async () => {
+  it('adds a current Telegram administrator through the member review flow', async () => {
     renderSettings(2);
     await screen.findByText('5 members');
 
     expect(await screen.findByRole('note')).toHaveTextContent(
-      'Telegram Add uses cached group administrators only. Re-add the bot to refresh this list.',
+      'Only current Telegram group administrators are available to add.',
     );
     await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
     expect(
@@ -407,6 +407,7 @@ describe('project settings screen', () => {
     const adminCheckbox = screen.getByRole('checkbox', { name: 'Add duy' });
     const adminRow = adminCheckbox.closest<HTMLElement>('.participant-row');
     if (!adminRow) throw new Error('Telegram administrator row was not rendered.');
+    expect(adminRow).toHaveTextContent('administrator');
     await userEvent.click(adminCheckbox);
     await userEvent.type(within(adminRow).getByPlaceholderText('Enter username'), 'duy');
     await userEvent.click(await screen.findByRole('button', { name: 'duy' }));
@@ -420,13 +421,15 @@ describe('project settings screen', () => {
     expect(await screen.findByText('6 members')).toBeInTheDocument();
   });
 
-  it('confirms before removing someone, and says what happens to their tasks', async () => {
+  it('confirms that removing someone also deletes all of their project tasks', async () => {
     renderSettings();
     await screen.findByText('Thu Linh');
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove Thu Linh' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('becomes unassigned');
+    expect(dialog).toHaveTextContent(
+      'All of their project tasks will be permanently deleted, regardless of status.',
+    );
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('Thu Linh was removed from the project.')).toBeInTheDocument();

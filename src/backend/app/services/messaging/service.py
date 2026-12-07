@@ -35,10 +35,6 @@ class MessagingBackend(Protocol):
 
     def get_telegram_chat(self, payload_token: str) -> Optional[dict[str, Any]]: ...
 
-    def get_telegram_admins(
-        self, chat_id: str
-    ) -> Optional[list[dict[str, Any]]]: ...
-
     def add_temp_discord_servers(
         self, servers: list[dict[str, Any]], user_id: int
     ) -> None: ...
@@ -210,7 +206,53 @@ class MessagingService:
         return self.backend.get_telegram_chat(payload_token)
 
     def get_telegram_admins(self, chat_id: str):
-        return self.backend.get_telegram_admins(chat_id)
+        bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+        if not bot_token:
+            raise HTTPException(
+                status_code=503,
+                detail="Telegram member lookup is not configured.",
+            )
+
+        try:
+            response = requests.get(
+                f"https://api.telegram.org/bot{bot_token}/getChatAdministrators",
+                params={"chat_id": chat_id},
+                timeout=10,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning("Telegram administrator lookup failed for chat_id %s", chat_id)
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to retrieve Telegram group administrators.",
+            ) from exc
+
+        if not payload.get("ok"):
+            logger.warning("Telegram rejected administrator lookup for chat_id %s", chat_id)
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to retrieve Telegram group administrators.",
+            )
+
+        admins = []
+        for admin in payload.get("result", []):
+            user = admin.get("user", {})
+            if user.get("is_bot"):
+                continue
+            name = " ".join(
+                part
+                for part in (user.get("first_name"), user.get("last_name"))
+                if part
+            ) or user.get("username")
+            admins.append(
+                {
+                    "id": str(user["id"]),
+                    "name": name or "Telegram user",
+                    "roles": [admin["status"]],
+                }
+            )
+        return admins
 
     def delete_temp_discord_servers(self, user_id: int):
         return self.backend.delete_temp_discord_servers(user_id)

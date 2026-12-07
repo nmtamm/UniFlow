@@ -233,19 +233,14 @@ describe('Project settings REST adapter', () => {
     expect(settingsError(error, 'Fallback')).toBe('This account is already a project member.');
   });
 
-  it('preserves the error response requiring open tasks to be transferred', async () => {
-    const conflict = {
-      detail: "Transfer this member's open project tasks before removing them.",
-      code: 'open_tasks_require_transfer',
-      open_task_count: 3,
-    };
-    const error = responseError(409, conflict);
-    vi.spyOn(axios, 'delete').mockRejectedValue(error);
+  it('removes a project member without requiring task transfer', async () => {
+    vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204 });
 
-    await expect(removeProjectMember(1, 12)).rejects.toMatchObject({
-      response: { status: 409, data: conflict },
-    });
-    expect(settingsError(error, 'Fallback')).toBe(conflict.detail);
+    await expect(removeProjectMember(1, 12)).resolves.toBeUndefined();
+    expect(axios.delete).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/1/members/12'),
+      expect.any(Object),
+    );
   });
 });
 

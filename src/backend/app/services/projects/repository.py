@@ -37,13 +37,11 @@ class ProjectSettingsError(Exception):
         detail: str,
         *,
         code: str | None = None,
-        open_task_count: int | None = None,
     ):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
         self.code = code
-        self.open_task_count = open_task_count
 
 
 class ProjectRepository:
@@ -373,25 +371,6 @@ class ProjectRepository:
                 raise ProjectSettingsError(404, "Project member not found.")
             if membership[0].strip().lower() == "manager":
                 raise ProjectSettingsError(409, "A project manager cannot be removed.")
-
-            cursor.execute(
-                """
-                SELECT COUNT(*)
-                FROM [Task] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [project_id] = ? AND [user_id] = ?
-                    AND [personal] = 0 AND [status] <> 'done'
-                """,
-                project_id,
-                target_user_id,
-            )
-            open_task_count = cursor.fetchone()[0]
-            if open_task_count:
-                raise ProjectSettingsError(
-                    409,
-                    "Transfer this member's open project tasks before removing them.",
-                    code="open_tasks_require_transfer",
-                    open_task_count=open_task_count,
-                )
 
             cursor.execute(
                 "DELETE FROM [Project_Member] WHERE [project_id] = ? AND [user_id] = ?",

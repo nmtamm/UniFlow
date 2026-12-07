@@ -70,10 +70,10 @@ export function TeamSection({ projectId, platform }: { projectId: number; platfo
       help={[
         platform === 'Discord'
           ? 'Add new members found in the connected Discord server.'
-          : 'Add administrators from the Telegram admin list captured when the bot connected.',
+          : 'Add current administrators retrieved from the connected Telegram group.',
         'Each person must match an existing UniFlow username.',
         'Membership changes take effect immediately.',
-        'Removing someone leaves their completed tasks in place and unassigns their open tasks.',
+        'Removing someone also permanently deletes all of their project tasks, regardless of status.',
       ]}
       aside={
         members.data && (
@@ -96,7 +96,7 @@ export function TeamSection({ projectId, platform }: { projectId: number; platfo
         </Button>
         {platform === 'Telegram' && (
           <p className="setting-hint" role="note">
-            Telegram Add uses cached group administrators only. Re-add the bot to refresh this list.
+            Only current Telegram group administrators are available to add.
           </p>
         )}
         {problem && (
@@ -221,8 +221,8 @@ function RemoveMemberDialog({
       }
     >
       <p className="setting-hint">
-        {name} will lose access to this board. Their finished tasks stay on the board. Any open task
-        becomes unassigned.
+        {name} will lose access to this board. All of their project tasks will be permanently
+        deleted, regardless of status.
       </p>
       {remove.error && (
         <p className="setting-error" role="alert">

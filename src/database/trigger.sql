@@ -443,7 +443,7 @@ GO
 
 
 -- BR: Xoá các task thuộc project và user khi Project_Member bị xoá.
--- Xoá cả task con để không vi phạm FK parent_task_id.
+-- Giữ task của thành viên khác và bỏ liên kết cha của chúng trước khi xoá.
 CREATE OR ALTER TRIGGER trg_Project_Member_DeleteTasks
 ON [Project_Member]
 AFTER DELETE
@@ -453,32 +453,23 @@ BEGIN
 
     DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
 
-    ;WITH TaskTree ([id], [path]) AS (
-        SELECT
-            t.[id],
-            CAST('/' + CONVERT(VARCHAR(20), t.[id]) + '/' AS VARCHAR(MAX))
-        FROM [Task] AS t
-        INNER JOIN deleted AS d
-            ON d.[project_id] = t.[project_id]
-           AND d.[user_id] = t.[user_id]
-
-        UNION ALL
-
-        SELECT
-            child.[id],
-            CAST(parent.[path] + CONVERT(VARCHAR(20), child.[id]) + '/' AS VARCHAR(MAX))
-        FROM [Task] AS child
-        INNER JOIN TaskTree AS parent
-            ON child.[parent_task_id] = parent.[id]
-        WHERE CHARINDEX(
-            '/' + CONVERT(VARCHAR(20), child.[id]) + '/',
-            parent.[path]
-        ) = 0
-    )
     INSERT INTO @TaskIds ([id])
-    SELECT DISTINCT [id]
-    FROM TaskTree
-    OPTION (MAXRECURSION 32767);
+    SELECT t.[id]
+    FROM [Task] AS t
+    INNER JOIN deleted AS d
+        ON d.[project_id] = t.[project_id]
+       AND d.[user_id] = t.[user_id];
+
+    UPDATE child
+    SET child.[parent_task_id] = NULL
+    FROM [Task] AS child
+    INNER JOIN @TaskIds AS removed_parent
+        ON removed_parent.[id] = child.[parent_task_id]
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM @TaskIds AS removed_child
+        WHERE removed_child.[id] = child.[id]
+    );
 
     DELETE FROM [Performance_Task_Weight]
     WHERE [task_id] IN (SELECT [id] FROM @TaskIds);

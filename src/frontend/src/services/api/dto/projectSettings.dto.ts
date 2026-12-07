@@ -49,8 +49,6 @@ export interface ProjectMemberAssignment {
 export interface ProjectSettingsErrorResponse {
   detail: string;
   code?: string;
-  /** Present when code is open_tasks_require_transfer. */
-  open_task_count?: number;
 }
 
 export function toProjectSettings(res: ProjectSettingsResponse): ProjectSettings {

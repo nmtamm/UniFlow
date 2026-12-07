@@ -87,7 +87,7 @@ export function useRemoveProjectMember(projectId: number) {
       queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.members });
       queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
-      // An unassigned task changes the board.
+      // Removing a member deletes their project tasks.
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
     },
   });

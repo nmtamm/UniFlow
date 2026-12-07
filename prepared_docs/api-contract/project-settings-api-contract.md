@@ -87,13 +87,13 @@ GET returns members ordered by role (managers first), then by username.
 ```
 
 The platform-members endpoint is manager-only. For Discord, it uses the project’s
-configured bot to retrieve server accounts. For Telegram, it returns only the
-administrators cached when the UniFlow bot connected to the group; this is not a
+configured bot to retrieve server accounts. For Telegram, it calls the Telegram
+Bot API to retrieve the current group administrators; Telegram does not expose a
 complete group roster. Both responses use the shape
 `[{"id":"456","name":"member","roles":["Member"]}]`. The frontend excludes
-messaging account IDs already returned by GET members. If a Telegram administrator
-cache is unavailable, the endpoint returns `409`; re-add the bot to the group to
-refresh the cached administrator list.
+messaging account IDs already returned by GET members. If the bot token is not
+configured, the endpoint returns `503`; if Telegram cannot return the current
+administrator list, it returns `502`.
 
 POST accepts `{"username":"khang","messaging_account_id":"123456"}`.
 Both values are required, trimmed, and limited to 100 characters. The username is
@@ -119,17 +119,7 @@ before any membership is written; any invalid or duplicate selection rolls back 
 entire batch. Added accounts receive the `member` project role.
 
 DELETE returns `404` if the target is not in the project and `409` for a target
-with role `manager`. If the member still has open project tasks, it returns
-`409` with the following shape, and keeps the membership in place.
-
-```json
-{
-  "detail": "Transfer this member's open project tasks before removing them.",
-  "code": "open_tasks_require_transfer",
-  "open_task_count": 3
-}
-```
-
-After the manager transfers those tasks, DELETE can return `204`. Completed
-tasks, personal tasks and history remain intact. The frontend preview uses sample
-membership. The live transfer conflict is verified with simulated HTTP responses.
+with role `manager`. Otherwise it removes the membership and permanently deletes
+all tasks assigned to that member in the project, regardless of status. If a
+remaining task was parented to a deleted task, it is retained as a top-level task.
+The operation returns `204`.

@@ -23,6 +23,7 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse, Response as StarletteResponse
 from typing import Annotated
 import logging
+import asyncio
 
 
 class ProjectSettingsValidationRoute(APIRoute):
@@ -88,8 +89,6 @@ def execute_project_settings(operation):
         content = {"detail": exc.detail}
         if exc.code is not None:
             content["code"] = exc.code
-        if exc.open_task_count is not None:
-            content["open_task_count"] = exc.open_task_count
         return JSONResponse(status_code=exc.status_code, content=content)
     except Exception:
         logger.exception("Project settings request failed")
@@ -345,13 +344,9 @@ async def get_project_platform_members_router(
         if platform == "discord":
             return await messaging.get_members(settings["server_id"])
         if platform == "telegram":
-            admins = messaging.get_telegram_admins(settings["server_id"])
-            if admins is None:
-                raise ProjectSettingsError(
-                    409,
-                    "No cached Telegram administrator list is available. Re-add the UniFlow bot to the group to refresh it.",
-                )
-            return admins
+            return await asyncio.to_thread(
+                messaging.get_telegram_admins, settings["server_id"]
+            )
         raise ProjectSettingsError(400, "Unsupported messaging platform.")
     except ProjectSettingsError as exc:
         return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})

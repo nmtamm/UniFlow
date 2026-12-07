@@ -148,7 +148,7 @@ class ProjectService:
                     detail=f"Failed to add user ID '{member['user_id']}' to project '{project_id}'.",
                 )
 
-        # Step 6: Delete temporary Discord server records.
+        # Step 6: Delete temporary platform records.
         if platform == "Discord":
             # Get manager id for the newly created projec
             manager_id = self.backend.get_manager_id(
@@ -163,6 +163,16 @@ class ProjectService:
                 raise ProjectError(
                     status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
                     detail=f"Failed to delete temporary Discord server records for manager ID '{manager_id}'.",
+                )
+        elif platform == "Telegram":
+            temp_group_delete_success = (
+                self.database_services.messaging.delete_temp_telegram_groups(server_id)
+            )
+
+            if not temp_group_delete_success:
+                raise ProjectError(
+                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+                    detail=f"Failed to delete temporary Telegram group records for server ID '{server_id}'.",
                 )
 
     def get_roles(self):
