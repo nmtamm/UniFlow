@@ -352,6 +352,41 @@ export async function addTaskResource(
 }
 
 /**
+ * Attach files to an existing task: one multipart request, the server uploads each one to
+ * Backblaze B2 and stores its object key as a resource link.
+ *
+ * Shaped like manual task creation rather than like `addTaskResource`: the browser never
+ * knows a stored key, so a file cannot be turned into a link here and posted as one. The
+ * same route takes both — a JSON body for a pasted link, `multipart/form-data` with `files`
+ * parts for uploads (manual-task-api-contract.md).
+ * Corresponds to backend POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources
+ */
+export async function uploadTaskResourceFiles(
+  taskId: number,
+  files: File[],
+  userId: number,
+  projectId: number,
+): Promise<TaskResource[]> {
+  requireTaskEdit();
+  const config = sessionConfig();
+  const form = new FormData();
+  files.forEach((file) => form.append('files', file));
+  const { data } = await axios.post<TaskResource[] | TaskResource>(
+    `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources`,
+    form,
+    {
+      ...config,
+      headers: {
+        ...config.headers,
+        // Let Axios/browser generate the multipart boundary.
+        'Content-Type': undefined,
+      },
+    },
+  );
+  return Array.isArray(data) ? data : data ? [data] : [];
+}
+
+/**
  * Remove an attached resource from a task.
  * Corresponds to backend DELETE /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}
  */

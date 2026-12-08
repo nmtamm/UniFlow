@@ -7,8 +7,16 @@ import { canEditTaskMetadata, canEditTaskResources, editLinkRows, type BoardView
 import type { BoardProject } from './useBoard';
 import { useSaveTaskEdits, useTaskResources, type TaskEditCommit } from './useTaskEdit';
 import { useProjectScope } from '@/hooks/useProjectScope';
-import { AddLinkField, EditSection, TaskLinkList, type LinkRow } from './editPanelParts';
-import { FIELD, TERMS, isWebLink } from './editFields';
+import {
+  AddLinkField,
+  AttachFileField,
+  AttachmentModeToggle,
+  EditSection,
+  StagedFileList,
+  TaskLinkList,
+  type LinkRow,
+} from './editPanelParts';
+import { FIELD, TERMS, isWebLink, type AttachmentMode, type StagedFile } from './editFields';
 
 interface Draft {
   purposeId: number | null;
@@ -59,6 +67,8 @@ export function TaskEditPanel({
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(task));
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
+  const [mode, setMode] = useState<AttachmentMode>('link');
+  const [files, setFiles] = useState<StagedFile[]>([]);
   const firstField = useRef<HTMLSelectElement | HTMLInputElement | null>(null);
 
   const { data: resources, isLoading: loadingLinks } = useTaskResources(
@@ -86,20 +96,27 @@ export function TaskEditPanel({
   const planPatch: UpdateTaskMetadataInput = {};
   if (draft.purposeId !== (task.purpose_id ?? null)) planPatch.purpose_id = draft.purposeId;
   if (draft.sprintId !== (task.sprint_id ?? null)) planPatch.sprint_id = draft.sprintId;
-  const dirty = Object.keys(planPatch).length + draft.adds.length + draft.removals.length;
+  // A staged file is an unsaved change like any other, so Save turns on for a draft whose
+  // only change is an attached file.
+  const dirty =
+    Object.keys(planPatch).length + draft.adds.length + files.length + draft.removals.length;
 
-  const startEditing = () => {
+  const clearDraft = () => {
     setDraft(emptyDraft(task));
     setLink('');
     setLinkError('');
+    setMode('link');
+    setFiles([]);
+  };
+
+  const startEditing = () => {
+    clearDraft();
     setEditing(true);
   };
 
   const stopEditing = () => {
     setEditing(false);
-    setDraft(emptyDraft(task));
-    setLink('');
-    setLinkError('');
+    clearDraft();
   };
 
   const stageLink = () => {
@@ -118,9 +135,17 @@ export function TaskEditPanel({
   };
 
   const commit = async () => {
+    // Same guard as the creation modal: a link typed but never added would otherwise be
+    // dropped without a word when Save goes through.
+    if (link.trim()) {
+      setMode('link');
+      setLinkError('Add or clear this link before saving.');
+      return;
+    }
     const payload: TaskEditCommit = {
       metadata: Object.keys(planPatch).length ? planPatch : undefined,
       adds: draft.adds,
+      files: files.map((item) => item.file),
       removals: draft.removals,
     };
     const outcome = await save.mutateAsync(payload);
@@ -129,6 +154,9 @@ export function TaskEditPanel({
       return;
     }
     // Keep only what never reached the server, so a retry does not repeat a saved change.
+    // The uploaded files come back as links on the refetched task, so drop their staged
+    // rows once the upload landed or they would show twice.
+    if (outcome.uploaded > 0) setFiles([]);
     setDraft((current) => ({
       purposeId: outcome.savedFields > 0 ? (task.purpose_id ?? null) : current.purposeId,
       sprintId: outcome.savedFields > 0 ? (task.sprint_id ?? null) : current.sprintId,
@@ -142,12 +170,12 @@ export function TaskEditPanel({
   /*
    * Named for everything the section governs, not only for what is rendered right now, so
    * the name does not change under the reader when they click Edit. Purpose and sprint are
-   * read in the modal's fact grid and changed here; the links are both read and changed
-   * here. It drops back to "Links" when there is no plan to govern at all — a personal task
-   * has no purpose or sprint, and a viewer who may only edit links never reaches those
-   * fields.
+   * read in the modal's fact grid and changed here; the attachments — links and files
+   * alike — are both read and changed here. It drops back to "Attachments" when there is no
+   * plan to govern at all — a personal task has no purpose or sprint, and a viewer who may
+   * only edit attachments never reaches those fields.
    */
-  const heading = !task.isPersonal && canPlan ? 'Plan and links' : 'Links';
+  const heading = !task.isPersonal && canPlan ? 'Plan and attachments' : 'Attachments';
 
   const linkRows: LinkRow[] = editing
     ? editLinkRows(saved, draft.adds, draft.removals)
@@ -222,14 +250,25 @@ export function TaskEditPanel({
       {(editing || readOnlyLinks.length > 0 || canEditLinks) && (
         <div
           className={cn(
-            // The rule only has the plan fields to divide the links from while editing.
+            // The rule only has the plan fields to divide the attachments from while editing.
             editing && !task.isPersonal && canPlan && 'mt-3 border-t border-border pt-3',
             !editing && 'mt-2.5',
           )}
         >
-          {/* Same rule: a label only once the plan fields sit above these. */}
-          {editing && !task.isPersonal && canPlan && (
-            <h4 className="m-0 text-[12px] font-semibold text-muted">Links</h4>
+          {/* While editing, the label also tells the mode toggle what it governs; reading,
+              the attachments are the section's only content and its heading has it. */}
+          {editing && canEditLinks && (
+            <div className="task-resource-header">
+              <h4 className="m-0 text-[12px] font-semibold text-muted">Attachments</h4>
+              <AttachmentModeToggle
+                mode={mode}
+                busy={save.isPending}
+                onMode={(next) => {
+                  setMode(next);
+                  if (next === 'file') setLinkError('');
+                }}
+              />
+            </div>
           )}
           <TaskLinkList
             rows={linkRows}
@@ -251,19 +290,39 @@ export function TaskEditPanel({
             }
           />
 
+          {editing && (
+            <StagedFileList
+              files={files}
+              busy={save.isPending}
+              onRemove={(item) =>
+                setFiles((current) => current.filter((staged) => staged.id !== item.id))
+              }
+            />
+          )}
+
           {!loadingLinks &&
             (editing
               ? saved.length === 0 &&
-                draft.adds.length === 0 && (
+                draft.adds.length === 0 &&
+                files.length === 0 && (
                   <p className="m-0 mt-1 text-[12.5px] text-muted">
-                    No links yet. Paste the first one below.
+                    {canEditLinks
+                      ? 'No attachments yet. Paste a link or attach a file below.'
+                      : 'Nothing is attached to this task.'}
                   </p>
                 )
               : readOnlyLinks.length === 0 && (
                   <p className="m-0 text-[12.5px] text-muted">Nothing is linked to this task.</p>
                 ))}
 
-          {editing && canEditLinks && (
+          {editing && canEditLinks && mode === 'file' && (
+            <AttachFileField
+              busy={save.isPending}
+              onFiles={(chosen) => setFiles((current) => [...current, ...chosen])}
+            />
+          )}
+
+          {editing && canEditLinks && mode === 'link' && (
             <AddLinkField
               value={link}
               error={linkError}

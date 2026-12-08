@@ -580,6 +580,56 @@ describe('Editing a saved task', () => {
     expect(await screen.findByText('Saved the change.')).toBeVisible();
   });
 
+  it('stages a file the assignee attaches, and uploads it on Save', async () => {
+    const { post } = renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+
+    // A saved task takes files as well as links now, the way the creation modal does.
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Attach a file' }));
+    const file = new File(['spec body'], 'spec.pdf', { type: 'application/pdf' });
+    await userEvent.upload(within(dialog).getByLabelText('Files to attach'), file);
+
+    // Staged, not sent: the file is listed and Save is what uploads it.
+    expect(within(dialog).getByText('spec.pdf')).toBeVisible();
+    expect(within(dialog).getByText('1 unsaved change')).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(post).toHaveBeenCalled());
+
+    const [url, body] = post.mock.calls.at(-1)!;
+    expect(url).toMatch(/\/api\/7\/projects\/1\/tasks\/2\/resources$/);
+    // The link form of this route stays JSON; a file goes as multipart, since the browser
+    // cannot know the object key the server will store.
+    expect(body).toBeInstanceOf(FormData);
+    expect((body as FormData).getAll('files')).toEqual([file]);
+    expect(await screen.findByText('Saved the change.')).toBeVisible();
+
+    // And the round trip shows up: the server stores an object key and signs it on the next
+    // read, which the dialog renders as the plain filename, not a signed URL.
+    expect(await within(dialog).findByRole('link', { name: 'spec.pdf' })).toBeVisible();
+  });
+
+  it('refuses to save a link that was typed but never added', async () => {
+    const { post } = renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    await openEditor(dialog);
+
+    // One link added, a second one typed and forgotten: Save would otherwise drop it
+    // without a word while writing the first.
+    const field = () => within(dialog).getByRole('textbox', { name: 'Link to add' });
+    await userEvent.type(field(), 'https://docs.example.com/spec');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
+    await userEvent.type(field(), 'https://docs.example.com/plan');
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+      'Add or clear this link before saving.',
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('shows a link marked for removal until Save, and can put it back', async () => {
     const { del } = renderBoard({
       role: 'member',

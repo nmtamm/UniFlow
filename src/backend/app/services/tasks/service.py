@@ -16,6 +16,7 @@ from ...schemas.manual_tasks import (
 from ...schemas.task import TaskResponse, TaskStatusUpdateRequest
 from ..database_services import DatabaseServices
 from ..external_services import ExternalServices
+from ..storage.uploads import upload_attachments
 
 from .repository import ManualTaskError
 
@@ -349,6 +350,46 @@ class ManualTaskService:
 
         result = self.backend.add_resource(task_id, request)
         return result
+
+    def add_resource_files(self, task_id, files, user_id, project_id):
+        """Attach uploaded files to a saved task, one resource row per file.
+
+        The link form of this route cannot do it: a file's stored value is a Backblaze
+        object key the client never sees, so it has to be minted here rather than sent.
+        The upload happens before anything is written, so a storage failure leaves the
+        task's resources exactly as they were instead of half-changed.
+
+        The keys are returned as stored, unsigned — the same thing ``add_resource``
+        returns for a pasted link. ``list_resources`` is what signs them for display.
+        """
+        self.require_resource_access(task_id, user_id)
+
+        # Step 1: Get project tasks
+        tasks = self.backend.get_project_tasks(project_id=project_id)
+
+        # Step 2: Check if the task_id exists in the list of tasks
+        if not any(task.id == task_id for task in tasks):
+            raise ManualTaskError(
+                404,
+                f"Task with ID {task_id} not found in project {project_id}.",
+            )
+
+        keys = upload_attachments(
+            files,
+            self.external_services.backblaze.upload_stream_to_backblaze,
+            lambda filename, exc: ManualTaskError(
+                502, f"Failed to upload file '{filename}' to storage."
+            ),
+        )
+        if not keys:
+            raise ManualTaskError(400, "Attach at least one file.")
+
+        created = []
+        for key in keys:
+            row = self.backend.add_resource(task_id, ResourceCreate(link=key))
+            if row:
+                created.append(self.validate(TaskResource, row))
+        return created
 
     def remove_resource(self, task_id, resource_id, user_id, project_id):
         self.require_resource_access(task_id, user_id)

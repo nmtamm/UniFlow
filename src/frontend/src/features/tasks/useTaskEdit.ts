@@ -20,6 +20,8 @@ export function useTaskResources(taskId: number, userId: number, enabled: boolea
 export interface TaskEditCommit {
   metadata?: UpdateTaskMetadataInput;
   adds: string[];
+  /** Files picked in the browser; uploaded in one multipart request on Save. */
+  files: File[];
   removals: number[];
 }
 
@@ -28,6 +30,8 @@ export interface TaskEditOutcome {
   /** How many plan fields were written: counted per field so the toast matches the header. */
   savedFields: number;
   added: string[];
+  /** How many files the upload request stored; all of them, or none, since it is one call. */
+  uploaded: number;
   removed: number[];
   failure?: string;
 }
@@ -45,8 +49,8 @@ export function useSaveTaskEdits(task: { id: number; projectId: number }, userId
   const showToast = useToast();
 
   return useMutation<TaskEditOutcome, Error, TaskEditCommit>({
-    mutationFn: async ({ metadata, adds, removals }) => {
-      const outcome: TaskEditOutcome = { savedFields: 0, added: [], removed: [] };
+    mutationFn: async ({ metadata, adds, files, removals }) => {
+      const outcome: TaskEditOutcome = { savedFields: 0, added: [], uploaded: 0, removed: [] };
       try {
         if (metadata) {
           await api.tasks.updateTaskMetadata(task.id, metadata, userId, projectId);
@@ -55,6 +59,12 @@ export function useSaveTaskEdits(task: { id: number; projectId: number }, userId
         for (const link of adds) {
           await api.tasks.addTaskResource(task.id, link, userId, projectId);
           outcome.added.push(link);
+        }
+        // One request for all of them, so the upload either lands whole or not at all and
+        // the panel never has to guess which files it may still retry.
+        if (files.length > 0) {
+          await api.tasks.uploadTaskResourceFiles(task.id, files, userId, projectId);
+          outcome.uploaded = files.length;
         }
         for (const resourceId of removals) {
           await api.tasks.removeTaskResource(task.id, resourceId, userId, projectId);
@@ -66,7 +76,8 @@ export function useSaveTaskEdits(task: { id: number; projectId: number }, userId
       return outcome;
     },
     onSuccess: async (outcome) => {
-      const applied = outcome.savedFields + outcome.added.length + outcome.removed.length;
+      const applied =
+        outcome.savedFields + outcome.added.length + outcome.uploaded + outcome.removed.length;
       if (outcome.failure) {
         showToast(
           applied === 0

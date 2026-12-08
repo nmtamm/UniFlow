@@ -1,6 +1,6 @@
 import json
 import logging
-from typing import Annotated
+from typing import Annotated, Union
 
 from fastapi import (
     APIRouter,
@@ -16,6 +16,7 @@ from fastapi import (
     File,
 )
 from fastapi.exceptions import RequestValidationError
+from starlette.datastructures import UploadFile as FormFile
 from pydantic import ValidationError
 
 from ..schemas.manual_tasks import (
@@ -131,24 +132,86 @@ def list_task_resources(
     return execute(lambda: service.list_resources(task_id, user_id, project_id))
 
 
+async def read_resource_create(
+    request: Request,
+) -> tuple[ResourceCreate | None, list[FormFile]]:
+    """A pasted link from a JSON body, or files from a multipart form.
+
+    One route, because both do the same thing to the same list, and because a file cannot
+    arrive as a link: its stored value is an object key only the server can mint. A JSON
+    body still means a link, so nothing that spoke to this route before has to change.
+    """
+    content_type = request.headers.get("content-type", "")
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        files = [item for item in form.getlist("files") if isinstance(item, FormFile)]
+        if not files:
+            raise RequestValidationError(
+                [
+                    {
+                        "loc": ("body", "files"),
+                        "msg": "Attach at least one file.",
+                        "type": "value_error.missing",
+                    }
+                ]
+            )
+        return None, files
+
+    try:
+        return ResourceCreate.model_validate_json(await request.body()), []
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+
+
+# The body is read by hand, so it is described by hand too: without this the route would
+# show up in /docs and in the generated client with no body at all.
+ADD_RESOURCE_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "application/json": {"schema": ResourceCreate.model_json_schema()},
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "files": {
+                            "type": "array",
+                            "items": {"type": "string", "format": "binary"},
+                            "description": "Files to upload and attach to the task.",
+                        },
+                    },
+                    "required": ["files"],
+                }
+            },
+        },
+    }
+}
+
+
 @router.post(
     "/{user_id}/projects/{project_id}/tasks/{task_id}/resources",
-    response_model=TaskResource,
+    response_model=Union[TaskResource, list[TaskResource]],
     status_code=status.HTTP_201_CREATED,
     responses=ERRORS,
+    openapi_extra=ADD_RESOURCE_BODY,
 )
-def add_task_resource(
+async def add_task_resource(
     task_id: PathId,
     user_id: PathId,
-    request: ResourceCreate,
+    request: Request,
     service: Service,
     actor_user_id: CurrentUserId,
     project_id: PathId,
 ):
-    """Attach a shared resource link; file upload/storage is a separate integration."""
+    """Attach a resource link, or upload files and attach each one."""
     if user_id != actor_user_id:
         raise HTTPException(403, "user_id must match the authenticated user.")
-    return execute(lambda: service.add_resource(task_id, request, user_id, project_id))
+    link, files = await read_resource_create(request)
+    if files:
+        return execute(
+            lambda: service.add_resource_files(task_id, files, user_id, project_id)
+        )
+    return execute(lambda: service.add_resource(task_id, link, user_id, project_id))
 
 
 @router.delete(
