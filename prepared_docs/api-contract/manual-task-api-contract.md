@@ -21,7 +21,7 @@ All paths below include the `/api` prefix.
 | PATCH  | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 200 with the updated task.                           |
 | DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 204, empty body.                                     |
 | GET    | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 200 with a list of resource associations.            |
-| POST   | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 201 with the created resource association.           |
+| POST   | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 201 with the created resource association(s); JSON for a link, `multipart/form-data` for files. |
 | DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}` | 204, empty body.                                     |
 | POST   | `/projects/{project_id}/purposes`                                          | 201 with the created project purpose (Manager only). |
 | POST   | `/projects/{project_id}/sprints`                                           | 201 with the created project sprint (Manager only).  |
@@ -202,7 +202,7 @@ Example response:
 
 Returns `[]` when the task has no resources.
 
-### Add a resource link
+### Add a resource link or file
 
 `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources`
 
@@ -226,7 +226,45 @@ Returns HTTP `201 Created`:
 }
 ```
 
-This endpoint creates a resource association. Binary file uploads are handled during task creation.
+This endpoint creates a resource association from a link the person pasted.
+
+#### Attaching files to a saved task
+
+The same route also takes `multipart/form-data`, so a task's attachments can be changed after
+it was created, exactly as they are set while creating it:
+
+| Part    | Repeats | Content                                   |
+| ------- | ------- | ----------------------------------------- |
+| `files` | yes     | One binary file per part, as on creation. |
+
+No `task` part and no `link` field: the task is already identified by the path, and the
+browser cannot know a stored object key, which is why a file cannot be turned into a link
+client-side and posted as one.
+
+The server uploads each file to Backblaze B2 and creates one resource association per file,
+storing the object key as described under *Authorization and validation* below.
+
+Returns HTTP `201 Created` with the created associations, in the order the files were sent:
+
+```json
+[
+  {
+    "id": 21,
+    "task_id": 10,
+    "link": "tasks/9f1c3ae84b7d4f0e9c2b5d7a1e4f8c30_spec.pdf"
+  }
+]
+```
+
+The multipart form always answers with a list, one entry per file; the typed client also
+accepts a single object, so an older server that answers that way still works.
+
+The same authorization and editability rules as the JSON form apply: the assignee or a
+Manager, and never once the task is `in-review` or `done`. A `multipart/form-data` body that
+carries no usable `files` part is `422`, and a part with no filename — what a browser sends
+for a file input nobody touched — is skipped rather than stored. Files are uploaded before
+anything is written, so a storage failure is `502` and leaves the task's resources exactly as
+they were; a failed Save can be retried with the same files.
 
 ### Remove a resource association
 
@@ -252,7 +290,13 @@ For all resource endpoints:
 
 The database stores resource URLs in `[Resource].[url]`, while the API exposes them as `link`.
 
-A stored URL may be a Backblaze presigned URL that expires after seven days. The API does not automatically regenerate expired URLs.
+A link someone pasted is stored verbatim. A **file** uploaded with the task is stored as its
+Backblaze B2 **object key**, not as a URL: `tasks/<uuid-hex>_<filename>` — whitespace in the
+filename is replaced with `_`, because a resource link may not contain any, and the whole key
+is capped at 255 characters with the extension kept. The key is signed into a presigned URL
+valid for seven days **each time it is read** (`list_resources`, and the `attachments` of a
+task read), so a link handed to a client can expire but the stored value never does, and the
+next read produces a fresh one.
 
 ## Purposes and sprints (Manager setup)
 

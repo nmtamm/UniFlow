@@ -1,4 +1,5 @@
 import os
+import re
 import uuid
 from typing import Optional
 
@@ -48,18 +49,49 @@ class BackblazeStorageBackend:
         except ClientError as exc:
             print(f"Logging error: {exc}")
 
+    #: What an object key may cost: ``Temp_Extracted_Task_Resource.url`` is NVARCHAR(255),
+    #: the tightest column a key is stored in.
+    _KEY_LIMIT = 255
+    _KEY_PREFIX = "tasks/"
+
+    def object_key_for(self, filename: str) -> str:
+        """The key a file is stored under: unique, path-free, and safe to store as a link.
+
+        Three things constrain it, and a filename that ignores any of them used to break the
+        upload *after* the bytes were in the bucket:
+
+        * no directories — a browser may send a path, and only the name belongs in the key;
+        * no whitespace — the key is what goes in a resource row, and a resource link is
+          rejected if it contains any (``ResourceCreate.validate_link``), so a file named
+          "quarterly report.pdf" would fail the task's own validation;
+        * at most 255 characters — the narrowest column that holds a key. The extension is
+          kept and the stem is cut, so the name stays recognisable.
+        """
+        safe_name = os.path.basename(filename or "").strip()
+        safe_name = re.sub(r"\s+", "_", safe_name) or "attachment"
+        prefix = f"{self._KEY_PREFIX}{uuid.uuid4().hex}_"
+        stem, extension = os.path.splitext(safe_name)
+        room = self._KEY_LIMIT - len(prefix) - len(extension)
+        if room < 1:
+            # A pathological extension: drop it rather than return a key over the limit.
+            return f"{prefix}{safe_name[: self._KEY_LIMIT - len(prefix)]}"
+        return f"{prefix}{stem[:room]}{extension}"
+
     def upload_stream_to_backblaze(
         self,
         file_obj,
         filename: str,
         content_type: Optional[str] = None,
     ) -> str:
-        """Stream a binary file-like object to Backblaze B2 and return its URL."""
+        """Stream a binary file-like object to Backblaze B2 and return its **object key**.
+
+        The key, not a URL: it is what gets stored, and ``get_backblaze_url`` signs it for
+        display when the attachment is read back.
+        """
         if not self.bucket_name:
             raise RuntimeError("BACKBLAZE_B2_BUCKET_NAME is not configured.")
 
-        safe_name = os.path.basename(filename or "attachment")
-        object_key = f"tasks/{uuid.uuid4().hex}_{safe_name}"
+        object_key = self.object_key_for(filename)
         extra_args = {"ContentType": content_type} if content_type else None
         self.client.upload_fileobj(
             Fileobj=file_obj,
