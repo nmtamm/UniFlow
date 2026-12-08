@@ -1,5 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
+import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import type {
   Project,
   ProjectSettings,
@@ -89,6 +90,30 @@ export function useRemoveProjectMember(projectId: number) {
       queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
       // Removing a member deletes their project tasks.
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+    },
+  });
+}
+
+/**
+ * Deletes the project. The active scope is reset first, so no screen keeps reading a
+ * project the server no longer has.
+ */
+export function useDeleteProject(projectId: number) {
+  const queryClient = useQueryClient();
+  const resetScope = useProjectScopeStore((s) => s.resetScope);
+  return useMutation({
+    mutationFn: () => api.projectSettings.deleteProject(projectId),
+    networkMode: 'always',
+    onSuccess: () => {
+      resetScope();
+      queryClient.removeQueries({ queryKey: queryKeys.projectSettings(projectId) });
+      queryClient.removeQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+      queryClient.invalidateQueries({ queryKey: queryKeys.members });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
+      // The project's tasks, summaries and notifications go with it.
+      queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
+      queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
     },
   });
 }

@@ -5,6 +5,8 @@ import { apiRoot } from './client';
 import {
   addProjectMember,
   addProjectMembers,
+  deleteProject,
+  deleteProjectError,
   getProjectSettings,
   listPlatformMembers,
   listSettingsMembers,
@@ -242,9 +244,36 @@ describe('Project settings REST adapter', () => {
       expect.any(Object),
     );
   });
+
+  it('deletes a project with the bearer token and keeps the 204 body empty', async () => {
+    vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204, data: '' });
+
+    await expect(deleteProject(1)).resolves.toBeUndefined();
+    expect(axios.delete).toHaveBeenCalledWith(`${apiRoot}/projects/1`, auth);
+  });
+
+  it('shows the server sentence when a project cannot be deleted', async () => {
+    const error = responseError(409, { detail: 'Archive the sprint before deleting.' });
+    vi.spyOn(axios, 'delete').mockRejectedValue(error);
+
+    await expect(deleteProject(1)).rejects.toBe(error);
+    expect(deleteProjectError(error)).toBe('Archive the sprint before deleting.');
+  });
+
+  it('names the reason per status when the failure carries no detail', () => {
+    expect(deleteProjectError(responseError(403, { detail: '' }))).toBe(
+      'You no longer manage this project, so you cannot delete it.',
+    );
+    expect(deleteProjectError(responseError(404, { detail: '' }))).toBe(
+      'This project has already been deleted.',
+    );
+    expect(deleteProjectError(new Error('socket hang up'))).toBe(
+      'Could not delete this project. Try again.',
+    );
+  });
 });
 
-it('uses sample data for all five operations while live API access is disabled', async () => {
+it('uses sample data for every operation while live API access is disabled', async () => {
   vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
   const http = [
     vi.spyOn(axios, 'get'),
@@ -271,5 +300,6 @@ it('uses sample data for all five operations while live API access is disabled',
   expect(await listSettingsMembers(1)).toContainEqual(addedMembers[0]);
   await removeProjectMember(1, addedMembers[0].userId);
   expect(await listSettingsMembers(1)).toEqual(initialTeam);
+  await expect(deleteProject(1)).resolves.toBeUndefined();
   http.forEach((method) => expect(method).not.toHaveBeenCalled());
 });

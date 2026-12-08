@@ -225,6 +225,14 @@ export function mockRemoveProjectMember(projectId: number, userId: number): Prom
   return respond(undefined, 240);
 }
 
+/** Deletes the whole project, so the preview switcher drops it like the live endpoint would. */
+export function mockDeleteProject(projectId: number): Promise<void> {
+  if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
+  if (!states.has(projectId)) stateFor(projectId);
+  states.delete(projectId);
+  return respond(undefined, 320);
+}
+
 /** Names the add field can complete, so the prototype shows the directory it is matching. */
 export function mockSearchUsernames(query: string): Promise<string[]> {
   const needle = query.trim().toLowerCase();

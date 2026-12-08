@@ -489,3 +489,78 @@
   border-radius: 4px;
   font: 550 12px var(--sans);
 }
+/* Danger zone: red is reserved for this one section of the settings column. */
+.settings-danger {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+  padding: 18px 22px;
+  background: var(--clay-card);
+  border: 1px solid var(--red-border);
+  border-left: 4px solid var(--red);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.settings-danger h2 {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin-bottom: 3px;
+  color: var(--red);
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.settings-danger p {
+  max-width: 54ch;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.settings-danger-form {
+  display: grid;
+  gap: 14px;
+}
+
+.settings-consequences {
+  list-style: none;
+  display: grid;
+  gap: 8px;
+  margin: 0;
+  padding: 12px 14px;
+  background: var(--red-light);
+  border: 1px solid var(--red-border);
+  border-radius: var(--radius-md);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+.settings-consequences li {
+  display: grid;
+  grid-template-columns: 13px 1fr;
+  gap: 9px;
+  align-items: start;
+}
+
+.settings-consequences li svg {
+  margin-top: 3px;
+  color: var(--red);
+}
+
+.settings-confirm-name {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  .settings-danger {
+    padding: 16px;
+  }
+  .settings-danger .btn {
+    width: 100%;
+  }
+}

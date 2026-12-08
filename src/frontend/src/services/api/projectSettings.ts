@@ -22,6 +22,7 @@ import {
   mockListProjectMembers,
   mockListPlatformMembers,
   mockAddProjectMembers,
+  mockDeleteProject,
   mockPatchProjectSettings,
   mockRemoveProjectMember,
   mockSearchUsernames,
@@ -188,6 +189,37 @@ export async function searchUsernames(query: string): Promise<string[]> {
     { ...sessionConfig(), params: { query: query.trim() } },
   );
   return Array.isArray(data) ? data : (data.usernames ?? []);
+}
+
+/**
+ * Deletes the project and everything recorded against it. The caller must manage the
+ * project. Errors carry the contract's `detail` sentence; read it with deleteProjectError.
+ */
+export async function deleteProject(projectId: number): Promise<void> {
+  if (!projectSettingsApiEnabled()) {
+    await mockDeleteProject(projectId);
+    return;
+  }
+  await axios.delete(`${API_URL}/projects/${projectId}`, sessionConfig());
+}
+
+/**
+ * The sentence to show when deleting a project fails. The server's own `detail` wins;
+ * these fallbacks cover a response that carries none, per status in the contract.
+ */
+export function deleteProjectError(error: unknown): string {
+  const status = axios.isAxiosError(error) ? error.response?.status : undefined;
+  const fallbacks: Record<number, string> = {
+    401: 'Your session has expired. Sign in again to delete this project.',
+    403: 'You no longer manage this project, so you cannot delete it.',
+    404: 'This project has already been deleted.',
+    409: 'This project cannot be deleted yet.',
+    503: 'The server could not reach the database. Try again in a moment.',
+  };
+  return settingsError(
+    error,
+    (status && fallbacks[status]) || 'Could not delete this project. Try again.',
+  );
 }
 
 /** The sentence to show the person when a settings call fails. */

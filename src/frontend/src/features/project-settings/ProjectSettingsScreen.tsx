@@ -4,6 +4,7 @@ import { Button } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { settingsError } from '@/services/api/projectSettings';
 import type { Project, ProjectSettings } from '@/types';
+import { DeleteProjectSection } from './DeleteProjectSection';
 import { CountField, DurationField, SettingsField } from './DurationField';
 import { RuleCard } from './RuleCard';
 import { SettingCard } from './SettingCard';
@@ -252,6 +253,8 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
       </SettingCard>
 
       <TeamSection userId={userId} projectId={settings.projectId} platform={settings.platform} />
+
+      <DeleteProjectSection settings={settings} preview={preview} />
 
       {(changeCount > 0 || failure) && (
         <div className="settings-savebar" role="region" aria-label="Unsaved changes">

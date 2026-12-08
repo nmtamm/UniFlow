@@ -15,6 +15,7 @@ The live endpoints require a server that implements this contract.
 | POST   | `/api/projects/{project_id}/members`           | `201` with the member just added        |
 | POST   | `/api/projects/{project_id}/members/batch`     | `201` with the members just added       |
 | DELETE | `/api/projects/{project_id}/members/{user_id}` | `204` with an empty body                |
+| DELETE | `/api/projects/{project_id}`                    | `204` with an empty body                |
 
 Path IDs must be positive integers. All endpoints require an
 `Authorization: Bearer <token>` header. The server derives the caller from the token.
@@ -123,3 +124,19 @@ with role `manager`. Otherwise it removes the membership and permanently deletes
 all tasks assigned to that member in the project, regardless of status. If a
 remaining task was parented to a deleted task, it is retained as a top-level task.
 The operation returns `204`.
+
+## Deleting a project
+
+DELETE `/api/projects/{project_id}` removes the project itself. Only a manager of the
+project may call it; anyone else receives `403` and an unknown project `404`.
+
+The server deletes, in one transaction: the project row, every membership, every task
+in the project and its attachments, the project's sprints, reviews, stored chat
+summaries, reminder settings and notifications, and the stored messages read from the
+connected channel. Nothing is retained for the project after the call. The connected
+Discord server or Telegram group is not changed; UniFlow only stops reading it.
+
+The response is `204` with an empty body. `409` is returned when the project cannot be
+deleted yet, with a `detail` explaining why; the frontend shows that sentence as-is.
+After a `204` the frontend resets the active project scope, because the deleted project
+can no longer be the selected one.
