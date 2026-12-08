@@ -1,8 +1,18 @@
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { Button, Icon } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { formatResourceLabel } from '@/utils/task';
-import { FIELD, LOCKED_NOTE, ROWS } from './editFields';
+import {
+  FIELD,
+  LOCKED_NOTE,
+  ROWS,
+  stageFiles,
+  type AttachmentMode,
+  type StagedFile,
+} from './editFields';
+// The same stylesheet the creation modal uses, so a file row, a badge and the dropzone
+// look identical whether a file is attached while creating a task or while editing one.
+import './taskCreation.css';
 
 /**
  * The chrome every editable region of the task modal shares.
@@ -249,6 +259,159 @@ export function TaskLinkList({
         );
       })}
     </ul>
+  );
+}
+
+/**
+ * The files attached in this draft but not uploaded yet.
+ *
+ * Deliberately the row the creation modal shows for the same thing, badge included: a file
+ * waiting to go to Backblaze B2 should not look like one of two different things depending
+ * on which dialog attached it.
+ */
+export function StagedFileList({
+  files,
+  busy,
+  onRemove,
+}: {
+  files: StagedFile[];
+  busy?: boolean;
+  onRemove: (file: StagedFile) => void;
+}) {
+  if (files.length === 0) return null;
+
+  return (
+    <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+      {files.map((item) => (
+        <li key={item.id} className="task-resource-item">
+          <div className="task-resource-item-info">
+            <Icon name="paperclip" size={13} className="shrink-0 text-amber" />
+            <span className="task-resource-name">{item.name}</span>
+            <span className="task-resource-meta">{item.size}</span>
+            <span className="task-resource-badge b2-badge">New file</span>
+          </div>
+          <button
+            type="button"
+            className="task-resource-remove-btn"
+            aria-label={`Remove file ${item.name}`}
+            title="Remove this file"
+            disabled={busy}
+            onClick={() => onRemove(item)}
+          >
+            <Icon name="close" size={13} />
+          </button>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+/**
+ * The two buttons that choose between pasting a link and picking a file.
+ *
+ * Same pair, same order, same icons as on the creation modal, so "add an attachment" is one
+ * gesture across the app rather than one per screen.
+ */
+export function AttachmentModeToggle({
+  mode,
+  busy,
+  onMode,
+}: {
+  mode: AttachmentMode;
+  busy?: boolean;
+  onMode: (mode: AttachmentMode) => void;
+}) {
+  return (
+    <div className="task-resource-actions" role="toolbar" aria-label="Add attachments">
+      <button
+        type="button"
+        className={cn('task-resource-icon-btn', mode === 'link' && 'active')}
+        aria-pressed={mode === 'link'}
+        disabled={busy}
+        // Not "Add link": that is the button in the field below, and a screen reader
+        // should not hear the same name for choosing the field and for using it.
+        title="Attach a link"
+        aria-label="Attach a link"
+        onClick={() => onMode('link')}
+      >
+        <Icon name="link" size={15} />
+      </button>
+      <button
+        type="button"
+        className={cn('task-resource-icon-btn', mode === 'file' && 'active')}
+        aria-pressed={mode === 'file'}
+        disabled={busy}
+        title="Attach a file"
+        aria-label="Attach a file"
+        onClick={() => onMode('file')}
+      >
+        <Icon name="paperclip" size={15} />
+      </button>
+    </div>
+  );
+}
+
+/**
+ * The file picker: a dropzone that opens the browser's file dialog when it is clicked.
+ *
+ * Only when it is clicked. The field used to open that dialog by itself as it appeared,
+ * which made choosing the paperclip one gesture instead of two but also threw the operating
+ * system's file browser over the modal before the person had asked for it. The creation
+ * modal never did that, so neither does this.
+ */
+export function AttachFileField({
+  busy,
+  onFiles,
+}: {
+  busy?: boolean;
+  onFiles: (files: StagedFile[]) => void;
+}) {
+  const input = useRef<HTMLInputElement | null>(null);
+  const open = () => input.current?.click();
+
+  return (
+    <div
+      className="task-file-dropzone-placeholder mt-2"
+      role="button"
+      tabIndex={busy ? -1 : 0}
+      aria-disabled={busy}
+      title="Click to browse files (stored on Backblaze B2)"
+      onClick={() => !busy && open()}
+      onKeyDown={(event) => {
+        if (busy) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          open();
+        }
+      }}
+    >
+      <input
+        ref={input}
+        type="file"
+        multiple
+        aria-label="Files to attach"
+        style={{ display: 'none' }}
+        onChange={(event) => {
+          const chosen = event.target.files;
+          if (chosen && chosen.length > 0) onFiles(stageFiles(chosen));
+          // Clearing the input lets the same file be picked again after a removal.
+          event.target.value = '';
+        }}
+      />
+      <div className="task-file-dropzone-inner">
+        <div className="task-file-dropzone-icon">
+          <Icon name="fileUp" size={18} />
+        </div>
+        <div className="task-file-dropzone-text">
+          <span className="task-file-primary-text">
+            <strong>Click to upload files</strong> or drag and drop
+          </span>
+          <span className="task-file-sub-text">
+            Files are uploaded to Backblaze B2 when you save
+          </span>
+        </div>
+      </div>
+    </div>
   );
 }
 

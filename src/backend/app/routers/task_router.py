@@ -1,5 +1,6 @@
 from typing import Optional, List
 from ..services.tasks.service import ManualTaskService
+from ..services.extraction.repository import ExtractionError
 from ..services.extraction.service import ExtractionService
 from ..services.feedback.service import FeedbackService
 from ..schemas.task import (
@@ -20,7 +21,20 @@ from ..schemas.assignment_feedback import (
 
 from ..utils.config import GEMINI_API_KEYS
 
-from fastapi import APIRouter, Depends, Request, HTTPException, Query, status
+from fastapi import (
+    APIRouter,
+    Depends,
+    Request,
+    HTTPException,
+    Query,
+    status,
+)
+from fastapi.exceptions import RequestValidationError
+
+# Starlette's own class: FastAPI's UploadFile is a subclass of it, so the instances a form
+# actually yields would fail an isinstance check against the subclass.
+from starlette.datastructures import UploadFile as FormFile
+from pydantic import ValidationError
 from google import genai
 from dotenv import load_dotenv
 from ..utils.auth_token import get_current_user_id
@@ -182,25 +196,103 @@ def promote_extracted_task_router(
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
+async def read_extracted_task_edit(
+    request: Request,
+) -> tuple[ExtractedTaskResponse, list[FormFile]]:
+    """The edited candidate, from either a JSON body or a multipart form.
+
+    Attaching a file needs multipart, so the edit route takes the same shape manual task
+    creation does: the candidate as a JSON string in a ``task`` field, plus any number of
+    ``files`` parts. A plain JSON body still works for a client that attaches no file, so
+    nothing that spoke to this route before has to change.
+    """
+    content_type = request.headers.get("content-type", "")
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        raw = form.get("task")
+        if not isinstance(raw, str):
+            raise RequestValidationError(
+                [
+                    {
+                        "loc": ("body", "task"),
+                        "msg": "The task field must carry the candidate as JSON.",
+                        "type": "value_error.missing",
+                    }
+                ]
+            )
+        files = [item for item in form.getlist("files") if isinstance(item, FormFile)]
+        payload = raw
+    else:
+        payload = await request.body()
+        files = []
+
+    try:
+        return ExtractedTaskResponse.model_validate_json(payload), files
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+
+
+# The body is read by hand, so it is described by hand too: without this the route would
+# show up in /docs and in the generated client with no body at all.
+EDIT_EXTRACTED_TASK_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            # Inlined rather than referenced: the route reads the body itself, so
+            # ExtractedTaskResponse is no longer registered as a component schema.
+            "application/json": {"schema": ExtractedTaskResponse.model_json_schema()},
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "task": {
+                            "type": "string",
+                            "description": "The candidate as a JSON object, serialised.",
+                        },
+                        "files": {
+                            "type": "array",
+                            "items": {"type": "string", "format": "binary"},
+                            "description": "Files to upload and attach to the candidate.",
+                        },
+                    },
+                    "required": ["task"],
+                }
+            },
+        },
+    }
+}
+
+
 @router.post(
     "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}",
     summary="Edit an extracted task",
+    openapi_extra=EDIT_EXTRACTED_TASK_BODY,
 )
-def edit_extracted_task_router(
+async def edit_extracted_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
-    task: ExtractedTaskResponse,
+    request: Request,
     extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
+    task, files = await read_extracted_task_edit(request)
     try:
-        success = extraction_service.edit_extracted_task(task)
+        success = extraction_service.edit_extracted_task(task, files=files)
         if not success:
             raise HTTPException(
                 status_code=500, detail="Failed to edit extracted task."
             )
         return {"success": True, "message": "Extracted task edited successfully."}
 
+    except ExtractionError as exc:
+        # A storage or database integration failure keeps its own status, so a failed
+        # upload reads as 502 rather than a generic 500.
+        logger.error(
+            f"Error editing extracted task {task_id} for user {user_id} in project {project_id}: {exc.detail}"
+        )
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
+    except HTTPException:
+        raise
     except Exception as e:
         logger.error(
             f"Error editing extracted task {task_id} for user {user_id} in project {project_id}: {e}"

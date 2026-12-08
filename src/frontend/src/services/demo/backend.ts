@@ -637,7 +637,8 @@ export function createDemoBackend() {
         return reply(200, { success: true, task_id: candidate.id });
       }
       if (req.method === 'POST') {
-        const { title, description, due_date, user_id, sprint_id, purpose_id } = await req.json();
+        const { title, description, due_date, user_id, sprint_id, purpose_id, attachments } =
+          await req.json();
         Object.assign(candidate, {
           title: String(title ?? candidate.title),
           description: String(description ?? ''),
@@ -645,6 +646,13 @@ export function createDemoBackend() {
           user_id: typeof user_id === 'number' ? user_id : null,
           sprint_id: typeof sprint_id === 'number' ? sprint_id : null,
           purpose_id: typeof purpose_id === 'number' ? purpose_id : null,
+          // The edit replaces the candidate's whole attachment list, so the demo keeps
+          // what it is sent instead of dropping it. A save that attaches files goes out as
+          // multipart, which this JSON-only demo server does not read — the same as manual
+          // task creation with files.
+          attachments: Array.isArray(attachments)
+            ? attachments.filter((link): link is string => typeof link === 'string')
+            : (candidate.attachments ?? []),
         });
         return reply(200, { success: true });
       }

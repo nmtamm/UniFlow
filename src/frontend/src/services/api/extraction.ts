@@ -107,6 +107,11 @@ export interface UpdateExtractedTaskInput {
   dueDate?: string | null;
   /** The full list the candidate should end up with; the server replaces, not patches. */
   resources?: string[];
+  /**
+   * Files to upload with this save, as on manual task creation: the server streams each
+   * one to Backblaze B2 and appends its stored key to the candidate's attachments.
+   */
+  files?: File[];
 }
 
 export async function updateExtractedTask(
@@ -122,7 +127,7 @@ export async function updateExtractedTask(
       | 'sprint_id'
       | 'resources'
     >
-  >,
+  > & { files?: File[] },
   project_id: number,
   user_id: number,
 ): Promise<any> {
@@ -145,7 +150,7 @@ export async function updateExtractedTask(
   if (updates.purpose_id !== undefined) task.purpose_id = updates.purpose_id;
   if (updates.sprint_id !== undefined) task.sprint_id = updates.sprint_id;
   if (updates.resources !== undefined) task.resources = updates.resources;
-  await editExtractedTask(user_id, project_id, task);
+  await editExtractedTask(user_id, project_id, task, updates.files);
 }
 
 export async function discardExtractedTask(
@@ -235,10 +240,19 @@ export async function extractTaskRequest(user_id: number, server_id: number): Pr
   return response.data;
 }
 
+/**
+ * Save a candidate, with any files attached in the same request.
+ *
+ * Links and files reach the candidate the way they reach a manual task: the candidate
+ * itself travels as a JSON string in a `task` part and each file as a `files` part, so one
+ * request carries both and the server uploads the files to Backblaze B2 before writing.
+ * With no file to send the body stays plain JSON, which is what this route always took.
+ */
 export async function editExtractedTask(
   user_id: number,
   project_id: number,
   task: ExtractedTask,
+  files?: File[],
 ): Promise<void> {
   const refined_task = {
     id: task.id,
@@ -250,13 +264,29 @@ export async function editExtractedTask(
     sprint_id: task.sprint_id,
     // The server replaces the candidate's whole resource list with this field, so always
     // send the full list: leaving it out of a body that had links would clear them.
+    // Files sent alongside are appended to it, not counted in it.
     attachments: task.resources ?? [],
   };
-  const response = await axios.post(
-    `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task.id}`,
-    refined_task,
-    sessionConfig(),
-  );
+  const url = `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task.id}`;
+  const config = sessionConfig();
+
+  let response;
+  if (files && files.length > 0) {
+    const form = new FormData();
+    form.append('task', JSON.stringify(refined_task));
+    files.forEach((file) => form.append('files', file));
+    response = await axios.post(url, form, {
+      ...config,
+      headers: {
+        ...config.headers,
+        // Let Axios/browser generate the multipart boundary.
+        'Content-Type': undefined,
+      },
+    });
+  } else {
+    response = await axios.post(url, refined_task, config);
+  }
+
   if (!response.data.success) {
     return fail(response.data.message || 'Failed to edit extracted task.');
   }

@@ -19,7 +19,9 @@ describe('Extraction to task board handoff', () => {
     // confirmed or discarded; the card in the list is only a preview.
     await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
     const candidate = await screen.findByRole('dialog');
-    await user.click(within(candidate).getByRole('button', { name: 'Confirm Prepare release notes' }));
+    await user.click(
+      within(candidate).getByRole('button', { name: 'Confirm Prepare release notes' }),
+    );
     await waitFor(() =>
       expect(screen.queryByText('Prepare release notes')).not.toBeInTheDocument(),
     );
@@ -81,6 +83,73 @@ describe('Extraction to task board handoff', () => {
     );
   });
 
+  it('attaches a file to a candidate and uploads it with the saved link list', async () => {
+    const { post } = renderBoard({ path: '/extraction', showExtraction: true });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+
+    // A candidate takes files as well as links now, the way the manual task modal does.
+    await user.click(within(dialog).getByRole('button', { name: 'Attach a file' }));
+    const file = new File(['release checklist'], 'checklist.pdf', { type: 'application/pdf' });
+    await user.upload(within(dialog).getByLabelText('Files to attach'), file);
+
+    // Staged, not sent: the file is listed and Save is what uploads it.
+    expect(within(dialog).getByText('checklist.pdf')).toBeVisible();
+    expect(within(dialog).getByText('1 unsaved change')).toBeVisible();
+    expect(post).not.toHaveBeenCalled();
+
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    const [url, body] = post.mock.calls.at(-1)!;
+    expect(url).toMatch(/\/extracted-tasks\/15$/);
+    // One multipart request carries the candidate and the file together.
+    expect(body).toBeInstanceOf(FormData);
+    const form = body as FormData;
+    expect(JSON.parse(String(form.get('task')))).toMatchObject({
+      id: 15,
+      attachments: ['https://example.com/release'],
+    });
+    expect(form.getAll('files')).toEqual([file]);
+
+    // And the round trip shows up: the server stores an object key and signs it on the
+    // next read, which the dialog renders as the plain filename, not a signed URL.
+    expect(await within(dialog).findByRole('link', { name: 'checklist.pdf' })).toBeVisible();
+    expect(await screen.findByText('2 attachments')).toBeVisible();
+  });
+
+  it('keeps the body plain JSON when a save attaches no file', async () => {
+    const { post } = renderBoard({ path: '/extraction', showExtraction: true });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    await user.type(within(dialog).getByLabelText('Task title'), ' v2');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(post).toHaveBeenCalled());
+    expect(post.mock.calls.at(-1)![1]).not.toBeInstanceOf(FormData);
+  });
+
+  it('refuses to save a link that was typed but never added', async () => {
+    const { post } = renderBoard({ path: '/extraction', showExtraction: true });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const dialog = await screen.findByRole('dialog');
+    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    await user.selectOptions(within(dialog).getByLabelText('Assignee'), '8');
+    await user.type(within(dialog).getByLabelText('Link to add'), 'https://example.com/notes');
+    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+
+    // Silently dropping it is what the manual task modal already refuses to do.
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+      'Add or clear this link before saving.',
+    );
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('removes an attachment and adds one, and replaces the whole list in one request', async () => {
     const { post } = renderBoard({ path: '/extraction', showExtraction: true });
     const user = userEvent.setup();
@@ -94,9 +163,7 @@ describe('Extraction to task board handoff', () => {
     await user.type(within(dialog).getByLabelText('Link to add'), 'https://example.com/notes');
     await user.click(within(dialog).getByRole('button', { name: 'Add link' }));
     // Nothing is sent until Save, so the removed link is still on screen, struck through.
-    expect(
-      within(dialog).getByRole('link', { name: 'https://example.com/release' }),
-    ).toBeVisible();
+    expect(within(dialog).getByRole('link', { name: 'https://example.com/release' })).toBeVisible();
     await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
 
     expect(post).toHaveBeenCalledWith(

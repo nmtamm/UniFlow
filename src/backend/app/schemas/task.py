@@ -79,10 +79,16 @@ class ExtractedTaskResponse(BaseModel):
     id: int = Field(..., description="ID of the extracted task")
     title: str = Field(..., description="Title of the extracted task")
     description: str = Field(..., description="Description of the extracted task")
-    user_id: int = Field(
-        ..., description="ID of the user assigned to the extracted task"
+    # Both nullable, because `Temp_Extracted_Task` stores them that way: extraction often
+    # finds a task with nobody named and no date said out loud. Requiring them here made
+    # every save of such a candidate a 422 — including a save whose only purpose was to
+    # attach a file or to fill one of these two fields in.
+    user_id: int | None = Field(
+        None, description="ID of the user assigned to the extracted task, if any"
     )
-    due_date: str = Field(..., description="Due date of the extracted task")
+    due_date: str | None = Field(
+        None, description="Due date of the extracted task, if any"
+    )
     purpose_id: int | None = Field(
         ..., description="ID of the purpose associated with the extracted task"
     )

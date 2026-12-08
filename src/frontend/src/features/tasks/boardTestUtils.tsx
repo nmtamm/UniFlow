@@ -31,6 +31,10 @@ function task(id: number, title: string, status: TaskStatus, projectId = 1, user
   };
 }
 
+/** What a presigned Backblaze URL looks like, so attachment rows render as they really do. */
+const B2_HOST = 'https://s3.us-west-000.backblazeb2.com/uniflow';
+const B2_QUERY = '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=sig';
+
 export function renderBoard(
   options: {
     role?: 'manager' | 'member';
@@ -239,6 +243,24 @@ export function renderBoard(
       return response(legacyTaskApi ? { success: true } : { success: true, task_id: 16 });
     }
     if (path.endsWith('/extracted-tasks/15')) {
+      // A candidate's edit carries files when any were attached, so it arrives as a
+      // multipart form with the candidate itself as a JSON part — the same shape manual
+      // task creation uses. The server uploads each file, stores its Backblaze object key
+      // and hands back a presigned URL on the next read; the mock reproduces both halves,
+      // because the clean filename the dialog shows is derived from that URL.
+      if (data instanceof FormData) {
+        const parsed = JSON.parse(String(data.get('task'))) as Record<string, unknown>;
+        const uploaded = data.getAll('files').filter((item): item is File => item instanceof File);
+        Object.assign(candidate, parsed, {
+          attachments: [
+            ...((parsed.attachments as string[] | undefined) ?? []),
+            ...uploaded.map(
+              (file) => `${B2_HOST}/tasks/${'a1b2c3d4'.repeat(4)}_${file.name}${B2_QUERY}`,
+            ),
+          ],
+        });
+        return response({ success: true });
+      }
       Object.assign(candidate, body);
       return response({ success: true });
     }
@@ -307,6 +329,23 @@ export function renderBoard(
     if (addResource) {
       const taskId = Number(addResource[1]);
       const row = rows.find(({ id }) => id === taskId)!;
+      // The same route takes a pasted link as JSON and uploaded files as a multipart form,
+      // because the browser cannot know the object key a file is stored under. The mock
+      // reproduces both halves of an upload: the key is stored, and a read hands back a
+      // presigned URL, which is what the clean filename on screen is derived from.
+      if (data instanceof FormData) {
+        const created = data
+          .getAll('files')
+          .filter((item): item is File => item instanceof File)
+          .map((file, index) => ({
+            id: 500 + resourceRows.length + index,
+            task_id: taskId,
+            link: `${B2_HOST}/tasks/${'a1b2c3d4'.repeat(4)}_${file.name}${B2_QUERY}`,
+          }));
+        resourceRows.push(...created);
+        row.attachments = [...row.attachments, ...created.map(({ link }) => link)];
+        return Promise.resolve({ status: 201, data: created });
+      }
       const link = (data as { link: string }).link;
       const fresh = { id: 500 + resourceRows.length, task_id: taskId, link };
       resourceRows.push(fresh);

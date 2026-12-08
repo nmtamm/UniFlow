@@ -9,6 +9,8 @@ import { isTaskConflict, sprintManagementEnabled } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
 import { formatLong, today } from '@/utils/date';
 import { formatResourceLabel, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { stageFiles, type StagedFile } from './editFields';
+import { StagedFileList } from './editPanelParts';
 import { NewPurposeModal, NewSprintModal } from './SprintSetupModals';
 import { useBoardRefresh, useCreateTask, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
@@ -16,19 +18,6 @@ import './taskCreation.css';
 
 function defaultAssignee(members: Member[], memberId: number) {
   return members.find(({ id }) => id === memberId)?.id ?? members[0]?.id ?? 0;
-}
-
-interface AttachedFileItem {
-  id: string;
-  file: File;
-  name: string;
-  size: string;
-}
-
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function NewTaskModal({
@@ -82,7 +71,7 @@ export function NewTaskModal({
   const [link, setLink] = useState('');
   const [invalidLink, setInvalidLink] = useState('');
   const [resourceType, setResourceType] = useState<'link' | 'file'>('link');
-  const [attachedFiles, setAttachedFiles] = useState<AttachedFileItem[]>([]);
+  const [attachedFiles, setAttachedFiles] = useState<StagedFile[]>([]);
   const [setupModal, setSetupModal] = useState<'purpose' | 'sprint' | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
@@ -164,12 +153,7 @@ export function NewTaskModal({
     const files = event.target.files;
     if (!files || files.length === 0) return;
 
-    const newItems: AttachedFileItem[] = Array.from(files).map((f) => ({
-      id: `${f.name}-${f.size}-${Date.now()}-${Math.random()}`,
-      file: f,
-      name: f.name,
-      size: formatFileSize(f.size),
-    }));
+    const newItems = stageFiles(files);
 
     setAttachedFiles((prev) => [...prev, ...newItems]);
     showToast(`Attached ${newItems.length} file(s) for Backblaze upload.`, 'info');
@@ -645,8 +629,8 @@ export function NewTaskModal({
                         setTimeout(() => linkInputRef.current?.focus(), 50);
                       }
                     }}
-                    title="Add link"
-                    aria-label="Add link"
+                    title="Attach a link"
+                    aria-label="Attach a link"
                   >
                     <Icon name="link" size={15} />
                   </button>
@@ -658,8 +642,8 @@ export function NewTaskModal({
                       setInvalidLink('');
                       fileInputRef.current?.click();
                     }}
-                    title="Attach file"
-                    aria-label="Attach file"
+                    title="Attach a file"
+                    aria-label="Attach a file"
                   >
                     <Icon name="paperclip" size={15} />
                   </button>
@@ -721,6 +705,7 @@ export function NewTaskModal({
                     type="file"
                     multiple
                     style={{ display: 'none' }}
+                    aria-label="Files to attach"
                     onChange={handleFileSelect}
                   />
                   <div className="task-file-dropzone-inner">
@@ -769,27 +754,14 @@ export function NewTaskModal({
                     </div>
                   ))}
 
-                  {attachedFiles.map((item) => (
-                    <div key={item.id} className="task-resource-item">
-                      <div className="task-resource-item-info">
-                        <Icon name="paperclip" size={13} className="shrink-0 text-amber-600" />
-                        <span className="task-resource-name">{item.name}</span>
-                        <span className="task-resource-meta">{item.size}</span>
-                        <span className="task-resource-badge b2-badge">Backblaze File</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="task-resource-remove-btn"
-                        aria-label={`Remove ${item.name}`}
-                        onClick={() =>
-                          setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
-                        }
-                        title="Remove file"
-                      >
-                        <Icon name="close" size={13} />
-                      </button>
-                    </div>
-                  ))}
+                  {/* The same rows a candidate's edit panel shows for a staged file, so a
+                      file waiting to be uploaded reads the same wherever it was attached. */}
+                  <StagedFileList
+                    files={attachedFiles}
+                    onRemove={(item) =>
+                      setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
+                    }
+                  />
                 </div>
               )}
             </div>

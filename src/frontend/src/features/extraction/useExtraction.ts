@@ -196,6 +196,8 @@ export function useExtractedTaskActions() {
         sprint_id?: number | null;
         /** The whole list the candidate should end up with; the route replaces, not patches. */
         resources?: string[];
+        /** Files to upload with this save; the server appends their stored keys. */
+        files?: File[];
       }) => api.extraction.updateExtractedTask(v.id, v, Number(scope), user_id),
     ),
     setAssignee: useExtractionMutation((v: { id: number; assigneeid: number }) =>

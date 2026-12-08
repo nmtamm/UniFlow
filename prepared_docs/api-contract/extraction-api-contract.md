@@ -40,6 +40,14 @@ If extraction throws for every configured API key, the endpoint still returns
 The current response does not return the candidate array. Fetch candidates using
 the GET endpoint below.
 
+One known limit of what this step stores, worth knowing when a candidate comes
+back with fewer attachments than the chat message had:
+`Temp_Extracted_Task_Resource.url` is `NVARCHAR(255)`, and a chat attachment URL
+can be longer. The `INSERT` then fails, the error is only logged, and the
+candidate is saved without that one attachment. Files uploaded through the edit
+endpoint are not affected — their stored object key is capped at 255 characters
+by the storage backend.
+
 ## List extracted tasks
 
 ### `GET /api/{user_id}/projects/{project_id}/extracted-tasks`
@@ -66,11 +74,37 @@ Returns an array of staged task objects:
 database connection is unavailable or reading fails, the current router returns
 an internal-server error; an empty array means no candidates were found.
 
+An attachment that was uploaded as a file is **stored** as its Backblaze B2
+object key (`tasks/<uuid-hex>_<name>`, with whitespace in the name replaced by
+`_` and the whole key capped at 255 characters), not as a URL — the same value a
+manual task's resource row holds. This endpoint signs each such key into a presigned
+URL valid for seven days before returning it, so every entry of `attachments` is
+openable as it stands. A link someone pasted is already a URL and is returned
+unchanged. If signing fails the raw key is returned rather than failing the whole
+list.
+
+Because the edit endpoint below *replaces* the whole list with what the client
+sends, a presigned URL that comes back in an edit is turned into its object key
+again before anything is written. The key is read out of the URL's own path — a
+URL counts as one of ours only if it carries an `X-Amz-Signature` or
+`X-Amz-Algorithm` parameter *and* a `tasks/<uuid-hex>_…` path segment — so the
+edit costs no extra read, and a link someone pasted is never mistaken for a key.
+A client therefore does not have to track which attachment is a file and which is
+a link: send back exactly what this endpoint returned.
+
+That mapping is also what keeps the stored value short:
+`Temp_Extracted_Task_Resource.url` is `NVARCHAR(255)`, which an object key fits
+comfortably and a presigned URL does not. A value too long for the column makes
+the edit fail with `500` rather than being stored truncated.
+
 ## Edit an extracted task
 
 ### `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{task_id}`
 
-Request body (`ExtractedTaskResponse`):
+Takes either a JSON body or a multipart form, so a candidate accepts links and
+files the same way manual task creation does.
+
+JSON body (`ExtractedTaskResponse`), for a save that attaches no file:
 
 ```json
 {
@@ -84,6 +118,34 @@ Request body (`ExtractedTaskResponse`):
   "attachments": ["https://example.com/spec.pdf"]
 }
 ```
+
+Multipart form (`multipart/form-data`), for a save that uploads files:
+
+| part | type | notes |
+| --- | --- | --- |
+| `task` | string | required; the JSON object above, serialised |
+| `files` | file | repeatable; each part is uploaded and attached |
+
+`user_id` and `due_date` are both nullable, because the columns are:
+extraction regularly finds a task with nobody named and no date said out loud,
+and a save whose whole purpose is to attach a file to such a candidate, or to
+fill one of those two fields in, must not be refused.
+
+`title` is **not** truncated by this route, and `[Temp_Extracted_Task].[title]`
+is `NVARCHAR(100)`: a longer title is a truncation error from the driver and the
+route answers `500`. The web client keeps within it by capping its title input at
+100 characters; another client has to do the same until the repository cuts the
+value the way the task create path already does.
+
+The server streams every named `files` part to Backblaze B2 **before** writing,
+and appends each resulting object key to `attachments`. So `attachments` carries
+the links the candidate keeps, and the files are added to it — a file does not
+need an entry there. A part with no filename is skipped, which is what a browser
+sends for a file input that was never used.
+
+The upload happens first on purpose: a storage failure answers `502` with
+`Failed to upload file '<name>' to storage.` and leaves the candidate exactly as
+it was, rather than saving the fields and losing the attachment.
 
 Success (`200`):
 
@@ -101,7 +163,15 @@ of the candidate's whole resource list, not a patch, so omitting it from a body
 that previously carried links clears them. Send the full list the candidate
 should end up with. The links are written to `Temp_Extracted_Task_Resource` on
 the same cursor and in the same transaction as the task fields, so a failure
-leaves neither changed. An empty list is a real value and removes every link.
+leaves neither changed. An empty list is a real value and removes every link —
+except that files uploaded in the same request are still appended, so an empty
+`attachments` with one `files` part means "drop every link, keep this file".
+
+Duplicates collapse and blank entries are dropped, so saving the same list twice
+cannot double a link.
+
+Removing an attachment removes the candidate's reference to it; the object itself
+is left in the bucket, as it is when a manual task's resource is removed.
 
 ## Promote a candidate
 
@@ -109,7 +179,9 @@ leaves neither changed. An empty list is a real value and removes every link.
 
 No request body is read. The route loads the staged task by `{task_id}`, creates
 a regular task from it, removes its staged resources, and deletes the staged
-record.
+record. The candidate's attachments move across **as stored** — an object key
+stays an object key — so an uploaded file keeps working as a resource of the new
+task, which signs it on read the same way. (A presigned URL would have expired.)
 
 Success (`200`):
 

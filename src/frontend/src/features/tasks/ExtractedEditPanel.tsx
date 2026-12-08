@@ -4,8 +4,16 @@ import { useMembers, useScopePurposes, useScopeSprints } from '@/hooks/useWorksp
 import { useToast } from '@/hooks/useToast';
 import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
-import { AddLinkField, EditSection, TaskLinkList, type LinkRow } from './editPanelParts';
-import { FIELD, TERMS, isWebLink } from './editFields';
+import {
+  AddLinkField,
+  AttachFileField,
+  AttachmentModeToggle,
+  EditSection,
+  StagedFileList,
+  TaskLinkList,
+  type LinkRow,
+} from './editPanelParts';
+import { FIELD, TERMS, isWebLink, type AttachmentMode, type StagedFile } from './editFields';
 
 interface Draft {
   title: string;
@@ -40,6 +48,10 @@ const emptyDraft = (task: ExtractedTask): Draft => ({
  * The attachments Gemini extracted used to be dropped on the floor at this point — the list
  * arrived from the server and nothing rendered it, and the edit body had no field to send it
  * back in. Both are now carried through.
+ *
+ * A candidate also takes files, not only links, exactly as the manual task modal does: the
+ * files are staged here and uploaded by the server on Save, in the same request that writes
+ * the link list. Nothing leaves the browser before Save, so Cancel still undoes everything.
  */
 export function ExtractedEditPanel({
   task,
@@ -58,6 +70,8 @@ export function ExtractedEditPanel({
     sprint_id: number | null;
     dueDate: string | null;
     resources: string[];
+    /** Staged files; the server uploads them and appends them to the list above. */
+    files: File[];
   }) => Promise<boolean>;
 }) {
   const { data: members = [] } = useMembers(task.projectId);
@@ -69,6 +83,8 @@ export function ExtractedEditPanel({
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(task));
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
+  const [mode, setMode] = useState<AttachmentMode>('link');
+  const [files, setFiles] = useState<StagedFile[]>([]);
   const firstField = useRef<HTMLInputElement | null>(null);
 
   // Someone else's confirm or a refetch can change the candidate underneath an open modal.
@@ -90,13 +106,22 @@ export function ExtractedEditPanel({
     (draft.sprintId !== task.sprint_id ? 1 : 0) +
     (draft.dueDate !== task.dueDate ? 1 : 0) +
     stored.filter((url) => !draft.resources.includes(url)).length +
-    draft.resources.filter((url) => !stored.includes(url)).length;
+    draft.resources.filter((url) => !stored.includes(url)).length +
+    // A staged file is an unsaved change like any other, so Save turns on for a draft
+    // whose only change is an attached file.
+    files.length;
 
-  const stopEditing = () => {
-    setEditing(false);
+  const clearDraft = () => {
     setDraft(emptyDraft(task));
     setLink('');
     setLinkError('');
+    setMode('link');
+    setFiles([]);
+  };
+
+  const stopEditing = () => {
+    setEditing(false);
+    clearDraft();
   };
 
   const stageLink = () => {
@@ -120,6 +145,13 @@ export function ExtractedEditPanel({
       showToast('Task title cannot be empty.', 'warn');
       return;
     }
+    // Same guard as the manual task modal: a link typed but never added would otherwise be
+    // dropped without a word when Save goes through.
+    if (link.trim()) {
+      setMode('link');
+      setLinkError('Add or clear this link before saving.');
+      return;
+    }
     const saved = await onSave({
       title,
       description: draft.description.trim(),
@@ -128,8 +160,15 @@ export function ExtractedEditPanel({
       sprint_id: draft.sprintId,
       dueDate: draft.dueDate,
       resources: draft.resources,
+      files: files.map((item) => item.file),
     });
-    if (saved) setEditing(false);
+    if (saved) {
+      // The uploaded files come back as attachments on the refetched candidate, so the
+      // staged copies have to go or they would show twice.
+      setEditing(false);
+      setFiles([]);
+      setMode('link');
+    }
   };
 
   // While editing, a link the person took out is kept on screen struck through until Save,
@@ -156,9 +195,7 @@ export function ExtractedEditPanel({
       dirty={dirty}
       busy={saving}
       onStart={() => {
-        setDraft(emptyDraft(task));
-        setLink('');
-        setLinkError('');
+        clearDraft();
         setEditing(true);
       }}
       onCancel={stopEditing}
@@ -175,6 +212,9 @@ export function ExtractedEditPanel({
             value={draft.title}
             disabled={saving}
             aria-label="Task title"
+            // [title] is NVARCHAR(100) in the database; stopping here beats a save that
+            // comes back as a server error.
+            maxLength={100}
             onChange={(e) => setDraft((c) => ({ ...c, title: e.target.value }))}
             className={FIELD}
           />
@@ -275,7 +315,19 @@ export function ExtractedEditPanel({
       <div className={cn(editing ? 'mt-3 border-t border-border pt-3' : 'mt-2.5')}>
         {/* Only while editing, when there are detail fields above to tell it apart from.
             Reading, the attachments are the section's only content and the heading has it. */}
-        {editing && <h4 className="m-0 text-[12px] font-semibold text-muted">Attachments</h4>}
+        {editing && (
+          <div className="task-resource-header">
+            <h4 className="m-0 text-[12px] font-semibold text-muted">Attachments</h4>
+            <AttachmentModeToggle
+              mode={mode}
+              busy={saving}
+              onMode={(next) => {
+                setMode(next);
+                if (next === 'file') setLinkError('');
+              }}
+            />
+          </div>
+        )}
         <TaskLinkList
           rows={linkRows}
           editing={editing}
@@ -290,25 +342,40 @@ export function ExtractedEditPanel({
             setDraft((current) => ({ ...current, resources: [...current.resources, row.link] }))
           }
         />
-        {linkRows.length === 0 && (
+        {editing && (
+          <StagedFileList
+            files={files}
+            busy={saving}
+            onRemove={(item) =>
+              setFiles((current) => current.filter((staged) => staged.id !== item.id))
+            }
+          />
+        )}
+        {linkRows.length === 0 && files.length === 0 && (
           <p className={cn('m-0 text-[12.5px] text-muted', editing && 'mt-1')}>
             {editing
-              ? 'No attachments yet. Paste the first link below.'
+              ? 'No attachments yet. Paste a link or attach a file below.'
               : 'Nothing was attached in the chat.'}
           </p>
         )}
-        {editing && (
-          <AddLinkField
-            value={link}
-            error={linkError}
-            busy={saving}
-            onChange={(value) => {
-              setLink(value);
-              if (linkError) setLinkError('');
-            }}
-            onAdd={stageLink}
-          />
-        )}
+        {editing &&
+          (mode === 'link' ? (
+            <AddLinkField
+              value={link}
+              error={linkError}
+              busy={saving}
+              onChange={(value) => {
+                setLink(value);
+                if (linkError) setLinkError('');
+              }}
+              onAdd={stageLink}
+            />
+          ) : (
+            <AttachFileField
+              busy={saving}
+              onFiles={(chosen) => setFiles((current) => [...current, ...chosen])}
+            />
+          ))}
       </div>
     </EditSection>
   );

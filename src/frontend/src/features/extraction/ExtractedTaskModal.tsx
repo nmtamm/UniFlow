@@ -43,10 +43,17 @@ export function ExtractedTaskModal({
     sprint_id: number | null;
     dueDate: string | null;
     resources: string[];
+    files: File[];
   }) => {
     try {
       await updateTask.mutateAsync({ ...changes, id: task.id });
-      showToast(`Saved changes to "${changes.title}".`, 'success');
+      const uploaded = changes.files.length;
+      showToast(
+        uploaded > 0
+          ? `Saved changes to "${changes.title}" and uploaded ${uploaded} file${uploaded > 1 ? 's' : ''}.`
+          : `Saved changes to "${changes.title}".`,
+        'success',
+      );
       return true;
     } catch {
       showToast('Failed to update task details.', 'warn');

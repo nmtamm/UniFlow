@@ -80,6 +80,17 @@ export function countByStatus(tasks: Task[]): Record<TaskStatus, number> {
 }
 
 /**
+ * A file's size in the shortest unit that still reads precisely, for the rows that list a
+ * file waiting to be uploaded. Shared so a task's creation modal and a candidate's edit
+ * panel label the same file identically.
+ */
+export function formatFileSize(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+/**
  * Extract a readable filename for S3/Backblaze/file attachment URLs (stripping query params
  * and the UUID prefix added during upload), while leaving regular web links untouched.
  */

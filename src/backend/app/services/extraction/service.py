@@ -10,6 +10,13 @@ from ...schemas.project import AutoServiceStatus
 from ..database_services import DatabaseServices
 from ..external_services import ExternalServices
 from ..messaging.service import MessagingService
+from .attachments import (
+    display_attachment,
+    merge_attachments,
+    restore_attachment_key,
+    upload_attachments,
+)
+from .repository import ExtractionError
 
 
 class ExtractionBackend(Protocol):
@@ -41,10 +48,32 @@ class ExtractionService:
         self.external_services = ExternalServices()
 
     def get_extracted_tasks(self, project_id: int) -> Optional[list[dict[str, Any]]]:
-        return self.backend.get_extracted_tasks(project_id)
+        """Every candidate of a project, with its attachments ready to open.
+
+        An uploaded file is stored as a Backblaze object key, so it is signed here the
+        same way a manual task's resources are in ManualTaskService.list_resources. A
+        link someone pasted is already a URL and passes through untouched.
+        """
+        tasks = self.backend.get_extracted_tasks(project_id)
+        if not tasks:
+            return tasks
+        for task in tasks:
+            task["attachments"] = [
+                display_attachment(value, self.presign_attachment)
+                for value in task.get("attachments") or []
+            ]
+        return tasks
 
     def get_extracted_task(self, task_id: int) -> Optional[TaskResponse]:
+        """One candidate with its attachments exactly as stored.
+
+        Deliberately unsigned: this is what promotion copies into the task's own
+        resources, and a presigned URL expires while an object key does not.
+        """
         return self.backend.get_extracted_task(task_id)
+
+    def presign_attachment(self, object_key: str) -> str:
+        return self.external_services.backblaze.get_backblaze_url(object_key)
 
     def delete_extracted_task_resource(self, task_id: int) -> bool:
         return self.backend.delete_extracted_task_resource(task_id)
@@ -52,7 +81,28 @@ class ExtractionService:
     def delete_extracted_task(self, task_id: int) -> bool:
         return self.backend.delete_extracted_task(task_id)
 
-    def edit_extracted_task(self, task: ExtractedTaskResponse) -> bool:
+    def edit_extracted_task(
+        self, task: ExtractedTaskResponse, files: Optional[list] = None
+    ) -> bool:
+        """Save a candidate, uploading any newly attached files first.
+
+        The route replaces the candidate's whole attachment list, so the list that
+        arrives is the list that is kept — minus the signing the read path added, plus
+        the keys of the files sent with this request. Uploading before the write means a
+        storage failure leaves the candidate untouched rather than half-saved.
+
+        No read of the candidate is needed to undo that signing: a presigned URL carries
+        its own object key in its path. See ``attachments.restore_attachment_key``.
+        """
+        kept = [restore_attachment_key(value) for value in task.attachments or []]
+        uploaded = upload_attachments(
+            files,
+            self.external_services.backblaze.upload_stream_to_backblaze,
+            lambda filename, exc: ExtractionError(
+                502, f"Failed to upload file '{filename}' to storage."
+            ),
+        )
+        task.attachments = merge_attachments(kept, uploaded)
         return self.backend.edit_extracted_task(task)
 
     async def auto_extract_task(self, client, project_id: int):
