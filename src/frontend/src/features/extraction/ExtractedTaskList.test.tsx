@@ -22,6 +22,10 @@ describe('Extraction to task board handoff', () => {
     await user.click(
       within(candidate).getByRole('button', { name: 'Confirm Prepare release notes' }),
     );
+    // Confirming creates a task and tells a person about it, so it asks first — the same
+    // step the board takes before it accepts that task, further down this test.
+    const promote = await screen.findByRole('dialog', { name: 'Confirm this task?' });
+    await user.click(within(promote).getByRole('button', { name: 'Confirm task' }));
     await waitFor(() =>
       expect(screen.queryByText('Prepare release notes')).not.toBeInTheDocument(),
     );
@@ -51,6 +55,40 @@ describe('Extraction to task board handoff', () => {
       undefined,
       expect.anything(),
     );
+  });
+
+  it('asks before discarding a candidate, and does nothing if the question is cancelled', async () => {
+    const { del } = renderBoard({ path: '/extraction', showExtraction: true });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const candidate = await screen.findByRole('dialog');
+    await user.click(
+      within(candidate).getByRole('button', { name: 'Discard Prepare release notes' }),
+    );
+
+    // Cancelling leaves the candidate exactly where it was, dialog included.
+    const first = await screen.findByRole('dialog', { name: 'Discard this candidate?' });
+    await user.click(within(first).getByRole('button', { name: 'Cancel' }));
+    expect(del).not.toHaveBeenCalled();
+    expect(
+      await within(await screen.findByRole('dialog')).findByRole('button', {
+        name: 'Discard Prepare release notes',
+      }),
+    ).toBeVisible();
+
+    await user.click(
+      within(await screen.findByRole('dialog')).getByRole('button', {
+        name: 'Discard Prepare release notes',
+      }),
+    );
+    const second = await screen.findByRole('dialog', { name: 'Discard this candidate?' });
+    await user.click(within(second).getByRole('button', { name: 'Discard candidate' }));
+
+    expect(del).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/extracted-tasks\/15$/),
+      expect.anything(),
+    );
+    expect(await screen.findByText('No tasks waiting for review')).toBeVisible();
   });
 
   it('shows the attachments a candidate was extracted with, and sends them back on save', async () => {

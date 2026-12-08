@@ -1,10 +1,12 @@
+import { useState } from 'react';
 import { Button } from '@/components/ui';
 import { ExtractedEditPanel, TaskModalFrame, viewFromExtractedTask } from '@/features/tasks';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
-import { useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
+import { useMemberLookup, useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
+import { CandidateConfirmModal, type CandidateDecision } from './CandidateConfirmModal';
 import { useExtractedTaskActions } from './useExtraction';
 
 /**
@@ -30,6 +32,10 @@ export function ExtractedTaskModal({
   const sprints = useScopeSprints(task.projectId);
   const { updateTask, setConfirmed, discardTask } = useExtractedTaskActions();
   const showToast = useToast();
+  const memberOf = useMemberLookup(task.projectId);
+  // Which decision is waiting on an answer. The board hides a task's dialog while its
+  // confirmation is up rather than stacking two dialogs, and so does this.
+  const [pending, setPending] = useState<CandidateDecision | null>(null);
 
   const view = viewFromExtractedTask(task, { purposes, sprints });
   const projectName = projects.find((project) => project.id === task.projectId)?.name;
@@ -61,33 +67,47 @@ export function ExtractedTaskModal({
     }
   };
 
-  const confirm = () => {
+  const askConfirm = () => {
     if (!task.assigneeId) {
       showToast('Please select an assignee before confirming this task.', 'warn');
       return;
     }
+    setPending('confirm');
+  };
+
+  const confirm = () =>
     setConfirmed.mutate(task, {
       onSuccess: () => {
+        setPending(null);
         showToast(`Confirmed "${task.title}". It now waits for the assignee to accept.`, 'success');
         onClose();
       },
-      onError: (error) => showToast(`Failed to confirm task: ${error.message}`, 'warn'),
+      onError: (error) => {
+        setPending(null);
+        showToast(`Failed to confirm task: ${error.message}`, 'warn');
+      },
     });
-  };
 
   const discard = () =>
     discardTask.mutate(task.id, {
       onSuccess: () => {
+        setPending(null);
         showToast(`Discarded candidate task "${task.title}".`, 'info');
         onClose();
       },
+      onError: (error) => {
+        setPending(null);
+        showToast(`Failed to discard task: ${error.message}`, 'warn');
+      },
     });
 
-  return (
+  const assignee = memberOf(task.assigneeId);
+
+  const frame = (
     <TaskModalFrame
       view={view}
       projectName={projectName}
-      open={open}
+      open={open && !pending}
       onClose={onClose}
       statusLabel={{ label: 'Extracted candidate', tone: 'klein' }}
       plan={
@@ -115,37 +135,68 @@ export function ExtractedTaskModal({
       }
       busy={busy}
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Close
-          </Button>
-          {isManager && (
-            <>
-              <Button
-                variant="red"
-                size="sm"
-                icon="trash"
-                disabled={busy}
-                aria-label={`Discard ${task.title}`}
-                onClick={discard}
-              >
-                Discard
+        // Laid out like a board task's dialog: the header's X and Escape close this, so the
+        // left slot holds the destructive choice — here discarding the candidate — and the
+        // one that moves it forward sits on the right. A viewer who can do neither gets no
+        // footer rather than an empty bar.
+        isManager ? (
+          <>
+            {/*
+              The Close button this slot used to hold, kept for the same reason as the board
+              dialog's: the header's X and Escape already close this, and Discard reads as
+              the left-hand choice opposite Confirm.
+
+              <Button variant="ghost" onClick={onClose}>
+                Close
               </Button>
-              <Button
-                variant="primary"
-                size="sm"
-                icon="check"
-                aria-label={`Confirm ${task.title}`}
-                title={task.assigneeId ? undefined : 'Choose an assignee first'}
-                disabled={!task.assigneeId || busy}
-                onClick={confirm}
-              >
-                Confirm
-              </Button>
-            </>
-          )}
-        </>
+            */}
+            <Button
+              variant="red"
+              size="sm"
+              icon="trash"
+              disabled={busy}
+              aria-label={`Discard ${task.title}`}
+              onClick={() => setPending('discard')}
+            >
+              Discard
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon="check"
+              aria-label={`Confirm ${task.title}`}
+              title={task.assigneeId ? undefined : 'Choose an assignee first'}
+              disabled={!task.assigneeId || busy}
+              onClick={askConfirm}
+            >
+              Confirm
+            </Button>
+          </>
+        ) : undefined
       }
     />
+  );
+
+  return (
+    <>
+      {frame}
+      {pending && (
+        <CandidateConfirmModal
+          decision={pending}
+          title={task.title}
+          candidateId={task.id}
+          projectName={projectName}
+          dueDate={task.dueDate}
+          sprint={view.sprint}
+          assigneeName={assignee?.fullName || assignee?.name || null}
+          attachments={task.resources?.length ?? 0}
+          busy={busy}
+          onConfirm={pending === 'discard' ? discard : confirm}
+          onClose={() => {
+            if (!busy) setPending(null);
+          }}
+        />
+      )}
+    </>
   );
 }

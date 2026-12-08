@@ -104,6 +104,7 @@ export function renderBoard(
   };
   candidate.attachments = ['https://example.com/release'];
   let promoted = false;
+  let discarded = false;
   const feedbackRows = feedback.map((entry) => ({ ...entry }));
   // Resource rows carry the id that removing a link needs; the task's attachments stay in step.
   const resourceRows = rows.flatMap((row) =>
@@ -133,7 +134,7 @@ export function renderBoard(
         { id: 2, name: 'Second Project', platform: 'Telegram' },
       ]);
     if (path === '/api/7/projects/1/extracted-tasks') {
-      return response(promoted ? [] : [candidate]);
+      return response(promoted || discarded ? [] : [candidate]);
     }
     if (path.endsWith('/member-ids')) return response([7, 8]);
     if (path.endsWith('/role')) return response(path.includes('/projects/2/') ? 'member' : role);
@@ -419,6 +420,10 @@ export function renderBoard(
       const row = rows.find(({ id }) => id === taskId)!;
       row.attachments = row.attachments.filter((link) => link !== gone.link);
       return Promise.resolve({ status: 204, data: undefined });
+    }
+    if (path.match(/^\/api\/\d+\/projects\/\d+\/extracted-tasks\/15$/)) {
+      discarded = true;
+      return Promise.resolve({ status: 200, data: { success: true } });
     }
     return Promise.reject(new Error(`Unexpected DELETE ${url}`));
   });
