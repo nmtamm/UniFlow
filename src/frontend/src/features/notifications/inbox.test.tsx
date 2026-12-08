@@ -39,6 +39,32 @@ const scopeFeedback: TaskFeedback = {
   proposedDueDate: null,
 };
 
+it('marks only the clicked task notification as read', async () => {
+  const { post } = renderBoard({
+    path: '/notifications',
+    showNotifications: true,
+    scope: 'ALL',
+    extraNotifications: [
+      reminderCard({ event: 'assigned', note: 'Assignment notification' }),
+      reminderCard({ id: 901, event: 'task_updated', note: 'Same task update' }),
+      reminderCard({ id: 902, task_id: 4, event: 'assigned', note: 'Another task assignment' }),
+      reminderCard({ id: 903, task_id: 1, project_id: 2, event: 'assigned', note: 'Other project' }),
+    ],
+  });
+  const clicked = await screen.findByRole('button', { name: /Assignment notification/ });
+  expect(screen.getAllByLabelText('Unread')).toHaveLength(4);
+  post.mockResolvedValueOnce({ data: { success: true } });
+
+  await userEvent.click(clicked);
+
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/\/api\/7\/projects\/1\/notifications\/900\/mark-read$/),
+    undefined,
+    expect.anything(),
+  );
+  expect(await screen.findByText('Build project board', { selector: 'h2' })).toBeVisible();
+});
+
 it('shows performance review reminders without tasks in All, with their unread status', async () => {
   const reminder = reminderCard({
     task_id: null,

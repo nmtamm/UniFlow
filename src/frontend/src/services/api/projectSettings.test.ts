@@ -4,7 +4,9 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { apiRoot } from './client';
 import {
   addProjectMember,
+  addProjectMembers,
   getProjectSettings,
+  listPlatformMembers,
   listSettingsMembers,
   removeProjectMember,
   settingsError,
@@ -27,7 +29,7 @@ const settings: ProjectSettingsResponse = {
   extract_interval_minutes: 30,
   auto_summary_enabled: true,
   summary_interval_minutes: 60,
-  max_messages_per_run: 200,
+  max_messages_per_llm_run: 200,
   llm_cooldown_minutes: 30,
   reminder_interval_minutes: 1440,
 };
@@ -35,12 +37,14 @@ const manager = {
   user_id: 7,
   username: 'manager',
   fullname: 'Minh Tâm',
+  messaging_account_id: '1007',
   role: 'manager',
 } satisfies ProjectMemberResponse;
 const member = {
   user_id: 12,
   username: 'duy',
   fullname: null,
+  messaging_account_id: '1012',
   role: 'member',
 } satisfies ProjectMemberResponse;
 
@@ -99,7 +103,7 @@ describe('Project settings REST adapter', () => {
       data: {
         ...settings,
         auto_summary_enabled: false,
-        max_messages_per_run: 80,
+        max_messages_per_llm_run: 80,
         llm_cooldown_minutes: 45,
       },
     });
@@ -119,7 +123,7 @@ describe('Project settings REST adapter', () => {
     });
     expect(patch).toHaveBeenCalledWith(
       settingsUrl,
-      { auto_summary_enabled: false, max_messages_per_run: 80, llm_cooldown_minutes: 45 },
+      { auto_summary_enabled: false, max_messages_per_llm_run: 80, llm_cooldown_minutes: 45 },
       auth,
     );
   });
@@ -128,22 +132,67 @@ describe('Project settings REST adapter', () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: [manager, member] });
 
     expect(await listSettingsMembers(1)).toEqual([
-      { userId: 7, username: 'manager', fullName: 'Minh Tâm', role: 'manager' },
-      { userId: 12, username: 'duy', fullName: null, role: 'member' },
+      {
+        userId: 7,
+        username: 'manager',
+        messagingAccountId: '1007',
+        fullName: 'Minh Tâm',
+        role: 'manager',
+      },
+      {
+        userId: 12,
+        username: 'duy',
+        messagingAccountId: '1012',
+        fullName: null,
+        role: 'member',
+      },
     ]);
     expect(get).toHaveBeenCalledWith(membersUrl, auth);
+  });
+
+  it('fetches platform accounts and posts a batch of selected members', async () => {
+    const accounts = [{ id: '1012', name: 'duy', roles: ['Member'] }];
+    const get = vi.spyOn(axios, 'get').mockResolvedValueOnce({ data: accounts });
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({
+      status: 201,
+      data: [member],
+    });
+
+    await expect(listPlatformMembers(1)).resolves.toEqual(accounts);
+    await expect(
+      addProjectMembers(1, [{ username: ' duy ', messagingAccountId: '1012' }]),
+    ).resolves.toEqual([
+      {
+        userId: 12,
+        username: 'duy',
+        messagingAccountId: '1012',
+        fullName: null,
+        role: 'member',
+      },
+    ]);
+    expect(get).toHaveBeenCalledWith(`${apiRoot}/projects/1/platform-members`, auth);
+    expect(post).toHaveBeenCalledWith(
+      `${membersUrl}/batch`,
+      { members: [{ username: 'duy', messaging_account_id: '1012' }] },
+      auth,
+    );
   });
 
   it('posts a trimmed username and maps the 201 response', async () => {
     const post = vi.spyOn(axios, 'post').mockResolvedValue({ status: 201, data: member });
 
-    expect(await addProjectMember(1, ' duy ')).toEqual({
+    expect(await addProjectMember(1, ' duy ', '1012')).toEqual({
       userId: 12,
       username: 'duy',
+      messagingAccountId: '1012',
       fullName: null,
       role: 'member',
     });
-    expect(post).toHaveBeenCalledWith(membersUrl, { username: 'duy' }, auth);
+    expect(post).toHaveBeenCalledWith(
+      membersUrl,
+      { username: 'duy', messaging_account_id: '1012' },
+      auth,
+    );
   });
 
   it('sends DELETE and resolves a 204 without a response body', async () => {
@@ -167,7 +216,7 @@ describe('Project settings REST adapter', () => {
 
   it.each([
     [409, 'A project with that name already exists.', { name: 'Existing project' }],
-    [422, 'max_messages_per_run must be between 1 and 200.', { maxMessagesPerRun: 201 }],
+    [422, 'max_messages_per_llm_run must be between 1 and 200.', { maxMessagesPerRun: 201 }],
   ])('preserves the PATCH error and message for HTTP %i', async (status, detail, draft) => {
     const error = responseError(status, { detail });
     vi.spyOn(axios, 'patch').mockRejectedValue(error);
@@ -180,23 +229,18 @@ describe('Project settings REST adapter', () => {
     const error = responseError(409, { detail: 'This account is already a project member.' });
     vi.spyOn(axios, 'post').mockRejectedValue(error);
 
-    await expect(addProjectMember(1, 'duy')).rejects.toBe(error);
+    await expect(addProjectMember(1, 'duy', '1012')).rejects.toBe(error);
     expect(settingsError(error, 'Fallback')).toBe('This account is already a project member.');
   });
 
-  it('preserves the error response requiring open tasks to be transferred', async () => {
-    const conflict = {
-      detail: "Transfer this member's open project tasks before removing them.",
-      code: 'open_tasks_require_transfer',
-      open_task_count: 3,
-    };
-    const error = responseError(409, conflict);
-    vi.spyOn(axios, 'delete').mockRejectedValue(error);
+  it('removes a project member without requiring task transfer', async () => {
+    vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204 });
 
-    await expect(removeProjectMember(1, 12)).rejects.toMatchObject({
-      response: { status: 409, data: conflict },
-    });
-    expect(settingsError(error, 'Fallback')).toBe(conflict.detail);
+    await expect(removeProjectMember(1, 12)).resolves.toBeUndefined();
+    expect(axios.delete).toHaveBeenCalledWith(
+      expect.stringContaining('/projects/1/members/12'),
+      expect.any(Object),
+    );
   });
 });
 
@@ -212,11 +256,20 @@ it('uses sample data for all five operations while live API access is disabled',
   const before = await getProjectSettings(1);
   const saved = await updateProjectSettings(1, { maxMessagesPerRun: 80 });
   expect(saved).toEqual({ ...before, maxMessagesPerRun: 80 });
+  const reminderSaved = await updateProjectSettings(1, { reminderIntervalMinutes: 30 });
+  expect(reminderSaved.reminderIntervalMinutes).toBe(30);
+  await expect(updateProjectSettings(1, { reminderIntervalMinutes: 29 })).rejects.toMatchObject({
+    response: { status: 422 },
+  });
 
   const initialTeam = await listSettingsMembers(1);
-  const added = await addProjectMember(1, 'duy');
-  expect(await listSettingsMembers(1)).toContainEqual(added);
-  await removeProjectMember(1, added.userId);
+  const platformMembers = await listPlatformMembers(1);
+  expect(platformMembers.map(({ id }) => id)).toContain('1012');
+  const addedMembers = await addProjectMembers(1, [
+    { username: 'duy', messagingAccountId: '1012' },
+  ]);
+  expect(await listSettingsMembers(1)).toContainEqual(addedMembers[0]);
+  await removeProjectMember(1, addedMembers[0].userId);
   expect(await listSettingsMembers(1)).toEqual(initialTeam);
   http.forEach((method) => expect(method).not.toHaveBeenCalled());
 });

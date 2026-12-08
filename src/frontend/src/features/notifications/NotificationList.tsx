@@ -96,7 +96,7 @@ const TASK_EVENT: Record<
   submitted_for_review: { icon: 'review', tone: 'is-task', text: 'submitted a task for review' },
   task_updated: { icon: 'update', tone: 'is-task', text: 'updated the task' },
   'rework-requested': { icon: 'refresh', tone: 'is-task', text: 'requested rework on the task' },
-  completed: { icon: 'check', tone: 'is-task', text: 'completed the task' },
+  completed: { icon: 'check', tone: 'is-completed', text: 'completed the task' },
   reminder: { icon: 'alert', tone: 'is-reminder', text: 'is waiting for your check-in' },
   reminder_resent: {
     icon: 'alertTriangle',
@@ -106,6 +106,9 @@ const TASK_EVENT: Record<
   reply: {
     icon: 'reply', tone: 'is-feedback', text: 'replied to your feedback'
   },
+  summary_created: {
+    icon: 'lightbulb', tone: 'is-summary', text: 'created a summary for the project'
+  }
 };
 
 /** Reminder cards open the check-in prompt instead of the task board. */
@@ -146,10 +149,9 @@ function InboxCard({ item }: { item: InboxEntry }) {
 
   const open = () => {
     if (item.kind === 'performance_review') return;
-    if (item.unread) markRead.mutate();
+    if (item.unread) markRead.mutate(item.id);
     if (isReminder(item)) {
-      openModal({ id: 'checkIn', taskId: item.taskId });
-      return;
+      openModal({ id: 'checkIn', taskId: item.taskId ?? undefined });
     }
     navigate(
       `/tasks?taskId=${item.taskId}&projectId=${item.projectId}${item.feedbackId ? `&feedback=${item.feedbackId}` : ''}`,

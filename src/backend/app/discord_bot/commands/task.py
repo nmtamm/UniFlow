@@ -1,10 +1,9 @@
 import discord
 from discord.ext import commands
 from ...discord_bot.client import client
-from ...services.tasks.repository import TaskRepository
 from ...services.tasks.service import ManualTaskService
 
-task_service = ManualTaskService(backend=TaskRepository())
+task_service = ManualTaskService()
 
 
 @client.event

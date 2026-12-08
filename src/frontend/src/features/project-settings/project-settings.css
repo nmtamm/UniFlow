@@ -206,7 +206,7 @@
   background: white;
 }
 
-.project-rule-switch input:checked + .project-rule-switch-track {
+.project-rule-switch input:checked+.project-rule-switch-track {
   justify-content: flex-end;
   background: var(--primary);
 }
@@ -416,6 +416,76 @@
   padding-inline-start: 17px;
 }
 
-.settings-help-content li + li {
+.settings-help-content li+li {
   margin-top: 6px;
+}
+
+.settings-platform-notice {
+  margin-bottom: 16px;
+  padding: 12px 14px;
+  color: var(--ink-secondary);
+  background: var(--primary-light);
+  border: 1px solid var(--primary-border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  line-height: 1.55;
+}
+
+.settings-platform-notice-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.settings-platform-badge {
+  padding: 2px 7px;
+  color: var(--primary-deep);
+  background: var(--clay-card);
+  border: 1px solid var(--primary-border-strong);
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+
+.settings-platform-steps {
+  display: grid;
+  gap: 6px;
+  margin: 0;
+  padding-inline-start: 18px;
+}
+
+.settings-platform-steps li::marker {
+  color: var(--primary-deep);
+  font-weight: 700;
+}
+
+.settings-platform-steps strong {
+  color: var(--ink);
+  font-weight: 650;
+}
+
+.settings-platform-notice code {
+  padding: 1px 5px;
+  color: var(--primary-deep);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font-size: 12px;
+  font-weight: 650;
+}
+
+.settings-platform-notice kbd {
+  padding: 0 5px;
+  color: var(--ink);
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  font: 550 12px var(--sans);
 }

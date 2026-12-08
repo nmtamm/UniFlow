@@ -22,9 +22,11 @@ from ...utils.config import (
     DISCORD_TOKEN_ENDPOINT,
     DISCORD_USER_GUILDS_ENDPOINT,
     TELEGRAM_BOT_URL,
+    TELEGRAM_BOT_SERVER_URL,
 )
 from ..database_services import DatabaseServices
 from ..external_services import ExternalServices
+from ...discord_bot.commands.messaging import send_discord_message
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -205,6 +207,57 @@ class MessagingService:
     def get_telegram_chat(self, payload_token: str):
         return self.backend.get_telegram_chat(payload_token)
 
+    def get_telegram_admins(self, chat_id: str):
+        bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
+        if not bot_token:
+            raise HTTPException(
+                status_code=503,
+                detail="Telegram member lookup is not configured.",
+            )
+
+        try:
+            response = requests.get(
+                f"https://api.telegram.org/bot{bot_token}/getChatAdministrators",
+                params={"chat_id": chat_id},
+                timeout=10,
+            )
+            response.raise_for_status()
+            payload = response.json()
+        except (requests.RequestException, ValueError) as exc:
+            logger.warning(
+                "Telegram administrator lookup failed for chat_id %s", chat_id
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to retrieve Telegram group administrators.",
+            ) from exc
+
+        if not payload.get("ok"):
+            logger.warning(
+                "Telegram rejected administrator lookup for chat_id %s", chat_id
+            )
+            raise HTTPException(
+                status_code=502,
+                detail="Unable to retrieve Telegram group administrators.",
+            )
+
+        admins = []
+        for admin in payload.get("result", []):
+            user = admin.get("user", {})
+            if user.get("is_bot"):
+                continue
+            name = " ".join(
+                part for part in (user.get("first_name"), user.get("last_name")) if part
+            ) or user.get("username")
+            admins.append(
+                {
+                    "id": str(user["id"]),
+                    "name": name or "Telegram user",
+                    "roles": [admin["status"]],
+                }
+            )
+        return admins
+
     def delete_temp_discord_servers(self, user_id: int):
         return self.backend.delete_temp_discord_servers(user_id)
 
@@ -251,9 +304,28 @@ class MessagingService:
                     f"No previous extraction time found for server {server_id}. Fetching all messages."
                 )
 
+            # Get project id
+            project_id = self.database_services.projects.get_project_id(server_id)
+
             messages_data = []
             for channel in guild.text_channels:
+
+                # Get private channel for this project
+                private_channel_ids = (
+                    self.database_services.projects.get_private_channel_ids(project_id)
+                )
+
+                # Skip channels that are in the private channel list
+                if private_channel_ids and str(channel.id) in private_channel_ids:
+                    logging.info(
+                        "Skipping private channel: %s (ID: %s)",
+                        channel.name,
+                        channel.id,
+                    )
+                    continue
+
                 logging.info(f"Channel: {channel.name}, ID: {channel.id}")
+
                 refined_channel = client.get_channel(channel.id)
                 if refined_channel is None:
                     logging.warning(f"Channel {channel.name} not found or not cached.")
@@ -342,3 +414,59 @@ class MessagingService:
         except Exception as e:
             logger.error(f"Error retrieving message for chat_id {chat_id}: {e}")
             raise HTTPException(status_code=500, detail="Internal Server Error")
+
+    async def notify_task_assigned(
+        self,
+        server_id: str,
+        messaging_account_id: str,
+        username: str,
+        content: str,
+        user_id: int,
+        project_id: int,
+        platform: str,
+        private_channel_id: str | None = None,
+    ):
+        if platform == "Discord":
+            await send_discord_message(
+                server_id=server_id,
+                project_id=project_id,
+                messaging_account_id=messaging_account_id,
+                username=username,
+                message=content,
+                user_id=user_id,
+                private_channel_id=private_channel_id,
+            )
+        elif platform == "Telegram":
+            # Create a body for the request to the Telegram bot server
+            body = {
+                "server_id": server_id,
+                "username": username,
+                "private_channel_id": private_channel_id,
+                "message": content,
+            }
+            response = requests.post(
+                f"{TELEGRAM_BOT_SERVER_URL}/stream",
+                json=body,
+            )
+            logger.info(
+                "Notification sent to Telegram for user_id: %s, status_code: %s, response: %s",
+                user_id,
+                response.status_code,
+                response.text,
+            )
+            if response.status_code == 200:
+                # Update private_channel_id in the response.json is not None
+                response_data = response.json()
+                if isinstance(response_data, dict) and response_data.get("private_channel_id"):
+                    self.database_services.update_private_channel_id(
+                        user_id=user_id,
+                        project_id=project_id,
+                        private_channel_id=response_data["private_channel_id"],
+                    )
+            else:
+                logger.error(
+                    "Failed to send notification to Telegram for user_id: %s, status_code: %s, response: %s",
+                    user_id,
+                    response.status_code,
+                    response.text,
+                )

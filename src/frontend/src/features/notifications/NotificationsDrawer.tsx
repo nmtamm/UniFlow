@@ -57,11 +57,11 @@ export function NotificationsDrawer() {
           className="notif-item unread notif-item-action"
           onClick={() => openCheckIn(checkIn.taskId)}
         >
-          <span className={cn('notif-dot', checkIn.isResent && 'warn')} aria-hidden="true" />
+          {/* <span className={cn('notif-dot', checkIn.isResent && 'warn')} aria-hidden="true" /> */}
           <div style={{ flex: 1 }}>
-            <div className="notif-title">
+            {/* <div className="notif-title">
               {checkIn.isResent ? 'Check-in reminder resent' : 'Inactivity check-in required'}
-            </div>
+            </div> */}
             <div className="notif-body">{checkIn.content}</div>
             <div className="row-between" style={{ marginTop: 8 }}>
               <span className="notif-time">Assigned {checkIn.assignedAgo}</span>

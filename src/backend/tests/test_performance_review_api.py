@@ -4,18 +4,22 @@ import io
 import json
 import unittest
 import zipfile
-from unittest.mock import MagicMock
+from types import SimpleNamespace
+from unittest.mock import MagicMock, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
+from google.genai.errors import APIError
 
 from app.main import app
 from app.routers.performance_review_router import (
+    generate_ai_report,
     get_cycle_tracking,
     get_performance_review_service,
     update_review_task_weight,
 )
 from app.schemas.performance_review import (
+    AiReportRequest,
     CycleTrackingSnapshotResponse,
     MemberAssignmentResponse,
     PeerEvaluationReportResponse,
@@ -30,12 +34,14 @@ from app.schemas.performance_review import (
     SendReminderResponse,
     UpdateTaskWeightRequest,
     UpdateWeightResponse,
+    UpsertReviewReportRequest,
     UpsertReviewResponse,
 )
 from app.services.performance_review.repository import (
     PerformanceReviewError,
     PerformanceReviewRepository,
 )
+from app.services.performance_review import service as performance_review_service
 from app.services.performance_review.service import PerformanceReviewService
 from app.utils.auth_token import create_access_token
 
@@ -214,6 +220,55 @@ class PerformanceReviewWeightPermissionsTest(unittest.TestCase):
         self.repo.update_task_weight.assert_not_called()
 
 
+class PerformanceReviewSkippedAssignmentRepositoryTest(unittest.TestCase):
+    def setUp(self):
+        self.conn = MagicMock(autocommit=True)
+        self.cursor = self.conn.cursor.return_value
+        self.repo = PerformanceReviewRepository(connection_factory=lambda: self.conn)
+
+    def test_skipped_self_and_peer_reviews_reject_draft_saves_and_submissions(self):
+        for kind, caller_id in (("self", 1), ("peer", 2)):
+            for submit in (False, True):
+                with self.subTest(kind=kind, submit=submit):
+                    self.cursor.reset_mock()
+                    self.cursor.fetchone.side_effect = [("cycle-test1",), (True,)]
+                    body = UpsertReviewReportRequest(
+                        targetUserId="1", kind=kind, markdown="My draft", submit=submit
+                    )
+                    with self.assertRaises(PerformanceReviewError) as error:
+                        self.repo.upsert_review(1, "cycle-test1", kind, caller_id, body)
+
+                    self.assertEqual(error.exception.status_code, 409)
+                    self.assertEqual(self.cursor.execute.call_count, 2)
+                    self.assertIn("WITH (UPDLOCK)", self.cursor.execute.call_args.args[0])
+                    self.assertFalse(self.conn.autocommit)
+        self.conn.commit.assert_not_called()
+
+    def test_active_assignment_still_accepts_submission(self):
+        self.cursor.fetchone.side_effect = [("cycle-test1",), (False,)]
+        self.cursor.rowcount = 1
+        body = UpsertReviewReportRequest(
+            targetUserId="1", kind="peer", markdown="My draft", submit=True
+        )
+
+        result = self.repo.upsert_review(1, "cycle-test1", "peer", 2, body)
+
+        self.assertTrue(result.submitted)
+        self.assertIn("UPDATE [Performance_Peer_Assignment]", self.cursor.execute.call_args.args[0])
+        self.conn.commit.assert_called_once()
+
+    def test_skipped_self_review_rejects_task_weight_change(self):
+        self.cursor.fetchone.side_effect = [("cycle-test1",), (1,), (True,)]
+        body = UpdateTaskWeightRequest(taskId=101, role="self", weight="heavy")
+
+        with self.assertRaises(PerformanceReviewError) as error:
+            self.repo.update_task_weight(1, "cycle-test1", "1", 1, body)
+
+        self.assertEqual(error.exception.status_code, 409)
+        self.assertEqual(self.cursor.execute.call_count, 3)
+        self.conn.commit.assert_not_called()
+
+
 class PerformanceReviewReminderRepositoryTest(unittest.TestCase):
     def setUp(self):
         self.conn = MagicMock()
@@ -379,15 +434,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertEqual(pub.status_code, 200)
         self.assertEqual(pub.json()["rating"], 5)
 
-    def test_ai_fallback_and_exports(self):
-        ai = self.client.post(
-            "/api/projects/1/performance-cycles/cycle-test1/ai/report",
-            headers=self.headers,
-            json={"targetUserId": "1", "kind": "manager", "mode": "generate", "draftText": ""},
-        )
-        self.assertEqual(ai.status_code, 200)
-        self.assertIn("Doan Tuan Anh", ai.json()["markdown"])
-
+    def test_exports(self):
         md = self.client.get(
             "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=markdown",
             headers=self.headers,
@@ -423,3 +470,269 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.repo.list_cycles.side_effect = PerformanceReviewError(403, "Forbidden")
         resp = self.client.get("/api/projects/1/performance-cycles", headers=self.headers)
         self.assertEqual(resp.status_code, 403)
+
+
+class PerformanceReviewAiReportTest(unittest.TestCase):
+    def setUp(self):
+        self.snapshot = _sample_snapshot()
+        self.repo = MagicMock()
+        self.repo.get_tracking.return_value = self.snapshot
+        self.ai_client = MagicMock()
+        self.service = PerformanceReviewService(backend=self.repo, ai_client=self.ai_client)
+        self.service.database_services.projects = MagicMock()
+        self.service.database_services.projects.get_role.return_value = "Manager"
+
+    def request_ai_report(self, mode="generate", draft_text="", *, kind="manager", caller_id=4):
+        body = AiReportRequest(targetUserId="1", kind=kind, mode=mode, draftText=draft_text)
+        return generate_ai_report(1, "cycle-test1", body=body, caller_id=caller_id, service=self.service)
+
+    def mock_configured_gemini(self, outcomes, *, key_count=None):
+        self.service.ai_client = None
+        if key_count is None:
+            key_count = len(outcomes)
+        keys = [f"test-key-{index}" for index in range(1, key_count + 1)]
+        self.enterContext(patch.object(performance_review_service, "GEMINI_API_KEYS", keys))
+        client_factory = self.enterContext(patch.object(performance_review_service.genai, "Client"))
+        clients = []
+        for outcome in outcomes:
+            client = MagicMock()
+            client.__enter__.return_value = client
+            client.models.generate_content.side_effect = [outcome]
+            clients.append(client)
+        client_factory.side_effect = clients
+        return client_factory, clients
+
+    def test_ai_rejects_unauthorized_callers_before_loading_tracking(self):
+        cases = [(None, "manager", 4), ("Member", "manager", 1), ("Member", "self", 2)]
+        for role, kind, caller_id in cases:
+            with self.subTest(role=role, kind=kind, caller_id=caller_id):
+                self.service.database_services.projects.get_role.return_value = role
+                with self.assertRaises(HTTPException) as error:
+                    self.request_ai_report("polish", "My draft", kind=kind, caller_id=caller_id)
+
+                self.assertEqual(error.exception.status_code, 403)
+                self.service.database_services.projects.get_role.assert_called_with(caller_id, 1)
+                self.repo.get_tracking.assert_not_called()
+                self.ai_client.models.generate_content.assert_not_called()
+
+    def test_ai_requires_an_assignment_of_the_requested_kind_and_target(self):
+        self.service.database_services.projects.get_role.return_value = "Member"
+        with self.assertRaises(HTTPException) as wrong_kind:
+            self.request_ai_report(kind="peer", caller_id=3)
+        self.assertEqual(wrong_kind.exception.status_code, 403)
+
+        peer_assignment = self.snapshot.memberAssignments[0].model_copy(
+            update={"id": "3", "isSelf": False}
+        )
+        self.snapshot.memberAssignments = [peer_assignment]
+        with self.assertRaises(HTTPException) as wrong_target:
+            self.request_ai_report(kind="peer", caller_id=2)
+        self.assertEqual(wrong_target.exception.status_code, 403)
+
+        with self.assertRaises(HTTPException) as no_self_assignment:
+            self.request_ai_report(kind="self", caller_id=1)
+        self.assertEqual(no_self_assignment.exception.status_code, 403)
+        self.ai_client.models.generate_content.assert_not_called()
+
+    def test_ai_allows_assigned_self_and_peer_reviews(self):
+        self.service.database_services.projects.get_role.return_value = "Member"
+        self.ai_client.models.generate_content.return_value = SimpleNamespace(text="# Gemini report")
+
+        self.assertEqual(self.request_ai_report(kind="self", caller_id=1).markdown, "# Gemini report")
+
+        peer_assignment = self.snapshot.memberAssignments[0].model_copy(update={"isSelf": False})
+        self.snapshot.memberAssignments = [peer_assignment]
+        response = self.request_ai_report("polish", "My draft", kind="peer", caller_id=2)
+        self.assertEqual(response.markdown, "# Gemini report")
+        self.repo.get_tracking.assert_called_with(1, "cycle-test1", 2)
+
+    def test_ai_rejects_skipped_self_and_peer_reviews_before_calling_gemini(self):
+        self.service.database_services.projects.get_role.return_value = "Member"
+        assignment = self.snapshot.memberAssignments[0]
+        for kind, caller_id in (("self", 1), ("peer", 2)):
+            self.snapshot.memberAssignments = [
+                assignment.model_copy(update={"isSelf": kind == "self", "skipped": True})
+            ]
+            for mode in ("generate", "polish"):
+                with self.subTest(kind=kind, mode=mode):
+                    with self.assertRaises(HTTPException) as error:
+                        self.request_ai_report(mode, "My draft", kind=kind, caller_id=caller_id)
+                    self.assertEqual(error.exception.status_code, 409)
+        self.ai_client.models.generate_content.assert_not_called()
+
+    def test_ai_denies_manager_evaluation_for_an_excluded_reviewee(self):
+        self.snapshot.reviewees[0].excluded = True
+
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report()
+
+        self.assertEqual(error.exception.status_code, 403)
+        self.ai_client.models.generate_content.assert_not_called()
+
+    def test_ai_modes_send_task_reviews_and_return_gemini_markdown(self):
+        generate_content = self.ai_client.models.generate_content
+        generate_content.return_value = SimpleNamespace(text="  # Gemini report\n")
+        tasks = self.snapshot.reviewees[0].tasks
+        tasks.append(
+            tasks[0].model_copy(update={"id": 102, "title": "Ship docs", "managerReview": ""})
+        )
+
+        for mode in ("generate", "polish"):
+            with self.subTest(mode=mode):
+                response = self.request_ai_report(mode, "My report draft")
+
+                self.assertEqual(response.markdown, "# Gemini report")
+                prompt = generate_content.call_args.kwargs["contents"]
+                self.assertIn(
+                    "Build Performance Review API | On-Time | weight=heavy\n"
+                    "  Manager's task review: Solid schema and endpoints.",
+                    prompt,
+                )
+                self.assertIn(
+                    "Ship docs | On-Time | weight=heavy\n"
+                    "  Manager's task review: No review recorded.",
+                    prompt,
+                )
+                if mode == "polish":
+                    self.assertIn("My report draft", prompt)
+
+    def test_ai_without_gemini_configuration_returns_service_unavailable(self):
+        client_factory, _ = self.mock_configured_gemini([])
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report()
+
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertEqual(error.exception.detail, "Gemini is not configured for performance reviews.")
+        client_factory.assert_not_called()
+
+    def test_ai_stops_at_first_successful_configured_key(self):
+        client_factory, clients = self.mock_configured_gemini(
+            [SimpleNamespace(text="# Report"), SimpleNamespace(text="Unused")]
+        )
+
+        self.assertEqual(self.request_ai_report().markdown, "# Report")
+
+        client_factory.assert_called_once_with(
+            api_key="test-key-1", http_options={"retry_options": {"attempts": 1}}
+        )
+        clients[0].models.generate_content.assert_called_once()
+        clients[1].models.generate_content.assert_not_called()
+
+    def test_ai_uses_next_keys_after_rate_limit_and_overload(self):
+        client_factory, clients = self.mock_configured_gemini(
+            [
+                APIError(429, {"status": "RESOURCE_EXHAUSTED"}),
+                APIError(503, {"status": "UNAVAILABLE"}),
+                SimpleNamespace(text="# Gemini report"),
+                SimpleNamespace(text="Unused"),
+            ]
+        )
+
+        response = self.request_ai_report("polish", "My draft")
+
+        self.assertEqual(response.markdown, "# Gemini report")
+        self.assertEqual(
+            [call.kwargs["api_key"] for call in client_factory.call_args_list],
+            ["test-key-1", "test-key-2", "test-key-3"],
+        )
+        first_request = clients[0].models.generate_content.call_args
+        for client in clients[:3]:
+            self.assertEqual(client.models.generate_content.call_args_list, [first_request])
+            client.__exit__.assert_called_once()
+        clients[3].models.generate_content.assert_not_called()
+
+    def test_ai_skips_an_explicitly_invalid_api_key(self):
+        invalid_key = APIError(400, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}})
+        client_factory, clients = self.mock_configured_gemini(
+            [
+                invalid_key,
+                APIError(503, {"status": "UNAVAILABLE"}),
+                SimpleNamespace(text="# Gemini report"),
+            ],
+            key_count=2,
+        )
+
+        self.assertEqual(self.request_ai_report().markdown, "# Gemini report")
+        self.assertEqual(
+            [call.kwargs["api_key"] for call in client_factory.call_args_list],
+            ["test-key-1", "test-key-2", "test-key-2"],
+        )
+        self.assertEqual(
+            clients[2].models.generate_content.call_args.kwargs["model"],
+            performance_review_service.GEMINI_MODELS[1],
+        )
+
+    def test_ai_uses_configured_model_order_after_all_keys_for_the_first_model_fail(self):
+        models = ["gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen"]
+        self.enterContext(patch.object(performance_review_service, "GEMINI_MODELS", models))
+        client_factory, clients = self.mock_configured_gemini(
+            [
+                APIError(429, {"status": "RESOURCE_EXHAUSTED"}),
+                APIError(503, {"status": "UNAVAILABLE"}),
+                APIError(404, {"status": "NOT_FOUND"}),
+                SimpleNamespace(text="# Gemini report"),
+            ],
+            key_count=2,
+        )
+
+        self.assertEqual(self.request_ai_report("polish", "My draft").markdown, "# Gemini report")
+        self.assertEqual(
+            [call.kwargs["api_key"] for call in client_factory.call_args_list],
+            ["test-key-1", "test-key-2", "test-key-1", "test-key-1"],
+        )
+        requests = [client.models.generate_content.call_args.kwargs for client in clients]
+        self.assertEqual(
+            [request["model"] for request in requests],
+            [models[0], models[0], models[1], models[2]],
+        )
+        self.assertTrue(all(request["contents"] == requests[0]["contents"] for request in requests))
+
+    def test_ai_returns_error_after_all_models_and_keys_fail(self):
+        self.enterContext(
+            patch.object(performance_review_service, "GEMINI_MODELS", ["gemini-4-argon", "gemini-4-neon"])
+        )
+        client_factory, clients = self.mock_configured_gemini(
+            [APIError(429, {"status": "RESOURCE_EXHAUSTED"}) for _ in range(20)],
+            key_count=10,
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report()
+
+        self.assertEqual(error.exception.status_code, 502)
+        self.assertEqual(client_factory.call_count, 20)
+        for client in clients:
+            client.models.generate_content.assert_called_once()
+
+    def test_ai_does_not_change_key_for_an_invalid_request(self):
+        invalid_request = APIError(400, {"status": "INVALID_ARGUMENT"})
+        client_factory, _ = self.mock_configured_gemini(
+            [invalid_request, SimpleNamespace(text="Unused")]
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report()
+
+        self.assertEqual(error.exception.status_code, 502)
+        client_factory.assert_called_once()
+
+    def test_ai_provider_failure_returns_error_without_markdown(self):
+        self.ai_client.models.generate_content.side_effect = RuntimeError("Provider failure")
+
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report()
+
+        self.assertEqual(error.exception.status_code, 502)
+        self.assertEqual(error.exception.detail, "Gemini could not complete the request. Please try again.")
+
+    def test_ai_empty_provider_response_returns_error_without_markdown(self):
+        client_factory, _ = self.mock_configured_gemini(
+            [SimpleNamespace(text="  \n"), SimpleNamespace(text="Unused")]
+        )
+
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report("polish", "My report draft")
+
+        self.assertEqual(error.exception.status_code, 502)
+        self.assertEqual(error.exception.detail, "Gemini returned no report. Please try again.")
+        client_factory.assert_called_once()

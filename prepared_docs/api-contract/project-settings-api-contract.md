@@ -6,13 +6,15 @@ The live endpoints require a server that implements this contract.
 
 ## Endpoints
 
-| Method | Path | Success |
-| --- | --- | --- |
-| GET | `/api/projects/{project_id}/settings` | `200` with the current configuration |
-| PATCH | `/api/projects/{project_id}/settings` | `200` with the full saved configuration |
-| GET | `/api/projects/{project_id}/members` | `200` with a list of members |
-| POST | `/api/projects/{project_id}/members` | `201` with the member just added |
-| DELETE | `/api/projects/{project_id}/members/{user_id}` | `204` with an empty body |
+| Method | Path                                           | Success                                 |
+| ------ | ---------------------------------------------- | --------------------------------------- |
+| GET    | `/api/projects/{project_id}/settings`          | `200` with the current configuration    |
+| PATCH  | `/api/projects/{project_id}/settings`          | `200` with the full saved configuration |
+| GET    | `/api/projects/{project_id}/members`           | `200` with a list of members            |
+| GET    | `/api/projects/{project_id}/platform-members`  | `200` with connected platform members   |
+| POST   | `/api/projects/{project_id}/members`           | `201` with the member just added        |
+| POST   | `/api/projects/{project_id}/members/batch`     | `201` with the members just added       |
+| DELETE | `/api/projects/{project_id}/members/{user_id}` | `204` with an empty body                |
 
 Path IDs must be positive integers. All endpoints require an
 `Authorization: Bearer <token>` header. The server derives the caller from the token.
@@ -35,7 +37,7 @@ GET and successful PATCH responses have the same shape.
   "extract_interval_minutes": 30,
   "auto_summary_enabled": false,
   "summary_interval_minutes": 60,
-  "max_messages_per_run": 200,
+  "max_messages_per_llm_run": 200,
   "llm_cooldown_minutes": 30,
   "reminder_interval_minutes": 1440
 }
@@ -49,16 +51,16 @@ configuration. Validation is atomic. If any field fails validation, the server
 returns `422` and applies no changes. An existing name in another project the
 caller manages returns `409`.
 
-| Field | Type | Rule |
-| --- | --- | --- |
-| `name` | string | 1–60 characters after trimming |
-| `auto_extract_enabled` | boolean | Enables scheduled task suggestions, default false |
-| `extract_interval_minutes` | integer | At least 30 |
-| `auto_summary_enabled` | boolean | Enables scheduled chat summaries, default false |
-| `summary_interval_minutes` | integer | At least 30 |
-| `max_messages_per_run` | integer | 1–200 messages per extraction or summary run, default 200 |
-| `llm_cooldown_minutes` | integer | At least 30 minutes between AI requests, shared by extraction and summarization |
-| `reminder_interval_minutes` | integer | At least 31, default 1440 (one day) |
+| Field                       | Type    | Rule                                                                            |
+| --------------------------- | ------- | ------------------------------------------------------------------------------- |
+| `name`                      | string  | 1–60 characters after trimming                                                  |
+| `auto_extract_enabled`      | boolean | Enables scheduled task suggestions, default false                               |
+| `extract_interval_minutes`  | integer | At least 30                                                                     |
+| `auto_summary_enabled`      | boolean | Enables scheduled chat summaries, default false                                 |
+| `summary_interval_minutes`  | integer | At least 30                                                                     |
+| `max_messages_per_llm_run`  | integer | 1–200 messages per extraction or summary run, default 200                       |
+| `llm_cooldown_minutes`      | integer | At least 30 minutes between AI requests, shared by extraction and summarization |
+| `reminder_interval_minutes` | integer | At least 30, default 1440 (one day)                                             |
 
 Intervals are stored in whole minutes up to 2,147,483,647. Turning an automation
 off preserves its configuration.
@@ -67,7 +69,7 @@ off preserves its configuration.
 PATCH /api/projects/1/settings
 Content-Type: application/json
 
-{ "auto_summary_enabled": false, "max_messages_per_run": 100 }
+{ "auto_summary_enabled": false, "max_messages_per_llm_run": 100 }
 ```
 
 Settings shared with the existing summary and reminder settings endpoints must
@@ -79,28 +81,45 @@ GET returns members ordered by role (managers first), then by username.
 
 ```json
 [
-  { "user_id": 7, "username": "manager", "fullname": "Minh Tâm", "role": "manager" },
-  { "user_id": 8, "username": "member", "fullname": null, "role": "member" }
+  { "user_id": 7, "username": "manager", "fullname": "Minh Tâm", "messaging_account_id": "123", "role": "manager" },
+  { "user_id": 8, "username": "member", "fullname": null, "messaging_account_id": "456", "role": "member" }
 ]
 ```
 
-POST accepts `{"username":"khang"}`. It trims whitespace and looks up the exact
-username case-insensitively. The response uses the same member shape with
-`role: "member"`. An unknown username returns `404`, existing membership returns
-`409`, and an invalid username returns `422`.
+The platform-members endpoint is manager-only. For Discord, it uses the project’s
+configured bot to retrieve server accounts. For Telegram, it calls the Telegram
+Bot API to retrieve the current group administrators; Telegram does not expose a
+complete group roster. Both responses use the shape
+`[{"id":"456","name":"member","roles":["Member"]}]`. The frontend excludes
+messaging account IDs already returned by GET members. If the bot token is not
+configured, the endpoint returns `503`; if Telegram cannot return the current
+administrator list, it returns `502`.
 
-DELETE returns `404` if the target is not in the project and `409` for a target
-with role `manager`. If the member still has open project tasks, it returns
-`409` with the following shape, and keeps the membership in place.
+POST accepts `{"username":"khang","messaging_account_id":"123456"}`.
+Both values are required, trimmed, and limited to 100 characters. The username is
+looked up exactly and case-insensitively. The messaging account ID is the member's
+account identifier on the project's Discord server or Telegram group. The response
+uses the same member shape with `role: "member"`. An unknown username returns
+`404`, existing membership returns `409`, and an invalid username or messaging
+account ID returns `422`.
+
+The batch endpoint accepts the same pair of fields for each selected account:
 
 ```json
 {
-  "detail": "Transfer this member's open project tasks before removing them.",
-  "code": "open_tasks_require_transfer",
-  "open_task_count": 3
+  "members": [
+    { "username": "khang", "messaging_account_id": "123456" },
+    { "username": "duy", "messaging_account_id": "789012" }
+  ]
 }
 ```
 
-After the manager transfers those tasks, DELETE can return `204`. Completed
-tasks, personal tasks and history remain intact. The frontend preview uses sample
-membership. The live transfer conflict is verified with simulated HTTP responses.
+The list must contain at least one member. All usernames are resolved and checked
+before any membership is written; any invalid or duplicate selection rolls back the
+entire batch. Added accounts receive the `member` project role.
+
+DELETE returns `404` if the target is not in the project and `409` for a target
+with role `manager`. Otherwise it removes the membership and permanently deletes
+all tasks assigned to that member in the project, regardless of status. If a
+remaining task was parented to a deleted task, it is retained as a top-level task.
+The operation returns `204`.

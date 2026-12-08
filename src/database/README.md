@@ -4,11 +4,14 @@ If you run with SSMS in Windows, get to the database name (e.g., UniFlowDB), rig
 ![alt text](img/drop_database.png)
 
 ## Create new database 
-Run [schema.sql](/src/backend/app/database/schema.sql)
+Run [schema.sql](schema.sql).
 
 ## Create or update triggers
-Run [trigger.sql](/src/backend/app/database/trigger.sql)
+Run [trigger.sql](trigger.sql).
 Run this script again after trigger changes so existing database triggers and the notification event constraint are updated. The script normalizes the legacy `rework_requested` event to `rework-requested`.
+
+## Set up Service Broker before starting the backend
+On a newly created database, run [service_broker.sql](service_broker.sql) after the schema and trigger scripts. It creates the queues, services, and triggers used by the notifications, project scheduler, and summary status workers. The script creates these queues and services unconditionally, so run it once per fresh database.
 
 ## Seed user data 
 Run [mock_data.sql](/src/backend/app/database/mock_data.sql). **DO NOT RUN EVERYTHING IN THIS SCRIPT**

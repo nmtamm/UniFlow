@@ -2,8 +2,135 @@ import { useIsMutating, useMutation, useQuery, useQueryClient } from '@tanstack/
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { api, mutationKeys, queryKeys, type Scenario6Key } from '@/services/api';
-import type { ExtractedTask } from '@/types';
+import type { ExtractedTask, ExtractionStatusResponse, JobStatus } from '@/types';
 import { pendingCount } from './logic';
+import { useMemo, useRef, useEffect } from 'react';
+import { useToast } from '@/hooks/useToast';
+import { extractTaskRequest } from '@/services/api/extraction';
+
+export function useExtractionStatus() {
+  const { isManager, member } = useRole();
+  const userId = member?.id;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
+
+  const { scope } = useProjectScope(userId);
+  const projectId = scope ? Number(scope) : 0;
+  const enabled = Number.isInteger(projectId) && projectId > 0;
+
+  const queryClient = useQueryClient();
+  const showToast = useToast();
+
+  const statusKey = useMemo(
+    () => queryKeys.extractionStatus(projectId),
+    [projectId],
+  );
+
+  const { data: jobStatus } = useQuery<ExtractionStatusResponse | null>({
+    queryKey: statusKey,
+    queryFn: () =>
+      queryClient.getQueryData<ExtractionStatusResponse>(statusKey) ?? null,
+    initialData: () =>
+      queryClient.getQueryData<ExtractionStatusResponse>(statusKey) ?? null,
+    enabled: false,
+    staleTime: Infinity,
+  });
+
+  // React to SSE / cache transitions (processing -> completed / failed)
+  const previousStatus = useRef<{
+    projectId: number | null;
+    status: JobStatus | null;
+  }>({
+    projectId: null,
+    status: null,
+  });
+
+  useEffect(() => {
+    const previous = previousStatus.current;
+    const currentStatus = jobStatus?.status ?? null;
+
+    if (previous.projectId !== projectId) {
+      previousStatus.current = { projectId, status: currentStatus };
+      return;
+    }
+
+    if (previous.status === 'processing' && currentStatus === 'completed') {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.extractedTasks,
+      });
+
+      showToast(
+        jobStatus?.message || 'Task extraction completed.',
+        'success',
+      );
+    }
+
+    if (previous.status === 'processing' && currentStatus === 'failed') {
+      showToast(
+        jobStatus?.message || 'Task extraction failed. Please try again later.',
+        'warn',
+      );
+    }
+
+    previousStatus.current = { projectId, status: currentStatus };
+  }, [
+    jobStatus?.status,
+    jobStatus?.message,
+    projectId,
+    queryClient,
+    showToast,
+  ]);
+
+  const extractMutation = useMutation({
+    mutationFn: (id: number) => extractTaskRequest(userId, id),
+    onSuccess: (response, id) => {
+      if (id !== projectId) return;
+
+      queryClient.setQueryData<ExtractionStatusResponse>(
+        queryKeys.extractionStatus(id),
+        (previous) => ({
+          project_id: id,
+          status: response.status,
+          message: response.message ?? previous?.message ?? null,
+        }),
+      );
+
+      // Show immediate feedback if the backend skipped/rejected or returned a message
+      if (response.message) {
+        showToast(response.message, 'info');
+      }
+    },
+    onError: (error) => {
+      console.error('Task extraction failed:', error);
+      showToast('Task extraction failed. Please try again later.', 'warn');
+    },
+  });
+
+  const isExtracting =
+    jobStatus?.status === 'processing' || extractMutation.isPending;
+
+  const triggerExtraction = () => {
+    if (!enabled || isExtracting) return;
+
+    if (!isManager) {
+      void queryClient.invalidateQueries({
+        queryKey: queryKeys.extractedTasks,
+      });
+      return;
+    }
+
+    extractMutation.mutate(projectId);
+  };
+
+  return {
+    isManager,
+    enabled,
+    extractionStatus: jobStatus?.status ?? null,
+    isExtracting,
+    triggerExtraction,
+  };
+}
 
 export function useVisibleExtractedTasks() {
   const { isManager, member } = useRole();
@@ -20,9 +147,6 @@ export function useVisibleExtractedTasks() {
       return api.extraction.listExtractedTasks(user_id, Number(scope))
     },
     enabled: isManager && Number(scope) > 0,
-    refetchInterval: 5000,
-    refetchIntervalInBackground: false,
-    // refetchOnWindowFocus: true,
   });
   return { ...query, tasks: isManager ? (query.data ?? []) : [] };
 }

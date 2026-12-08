@@ -28,12 +28,14 @@ export type TaskInboxEvent =
     | 'reminder'
     /** Any later prompt for the same task, after a missed or negative answer. */
     | 'reminder_resent'
-    | 'reply';
+    | 'reply'
+    | 'summary_created';
 
 interface InboxItemBase {
     id: number;
     recipientId: number;
     projectId: ProjectId;
+    taskId: number | null;
     /** Local date and time, 'YYYY-MM-DDTHH:MM'. */
     createdAt: string;
     unread: boolean;
@@ -43,7 +45,7 @@ interface InboxItemBase {
  * One card on the Notifications screen. Task cards are sent when a manager confirms an extracted
  * task (and when feedback on it is answered); feedback cards go only to the project's managers.
  */
-type TaskInboxItem = InboxItemBase & { taskId: number } & (
+type TaskInboxItem = InboxItemBase & (
     | { kind: 'task'; event: TaskInboxEvent; actorId: number | null; note: string | null; feedbackId?: number | null }
     /** `feedbackId` is null when the server could not name which feedback the card refers to. */
     | { kind: 'feedback'; feedbackId: number | null; actorId?: number | null; note?: string; reason?: FeedbackReason | null });

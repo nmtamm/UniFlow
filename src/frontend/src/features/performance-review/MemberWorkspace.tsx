@@ -70,14 +70,18 @@ export function MemberWorkspace({
     );
   }
 
-  const totalAssigned = sortedTargets.length;
-  const doneAssigned = sortedTargets.filter((t) => t.submitted).length;
+  const requiredTargets = sortedTargets.filter((t) => !t.skipped);
+  const totalAssigned = requiredTargets.length;
+  const doneAssigned = requiredTargets.filter((t) => t.submitted).length;
   const selfTarget = sortedTargets.find((t) => t.isSelf);
-  const peerTargets = sortedTargets.filter((t) => !t.isSelf);
+  const peerTargets = requiredTargets.filter((t) => !t.isSelf);
   const peerDoneCount = peerTargets.filter((t) => t.submitted).length;
   const memberPct = totalAssigned > 0 ? Math.round((doneAssigned / totalAssigned) * 100) : 0;
 
-  const currentText = drafts[activeTarget.id] ?? activeTarget.draftMarkdown;
+  const isSkipped = Boolean(activeTarget.skipped);
+  const currentText = isSkipped
+    ? activeTarget.draftMarkdown
+    : (drafts[activeTarget.id] ?? activeTarget.draftMarkdown);
   const points = activeTarget.isSelf
     ? calculateTaskPoints(activeTarget.tasks, 'selfWeight')
     : calculateTaskPoints(activeTarget.tasks, 'managerWeight');
@@ -92,18 +96,24 @@ export function MemberWorkspace({
         draftText: currentText,
       });
       setDrafts((prev) => ({ ...prev, [activeTarget.id]: markdown }));
+    } catch {
+      // The mutation shows the API error and the draft stays in the editor.
     } finally {
       setAiBusy(null);
     }
   };
 
   const handleSave = async (submit: boolean) => {
-    await onSaveReport({
-      targetUserId: activeTarget.id,
-      kind: activeTarget.isSelf ? 'self' : 'peer',
-      markdown: currentText,
-      submit,
-    });
+    try {
+      await onSaveReport({
+        targetUserId: activeTarget.id,
+        kind: activeTarget.isSelf ? 'self' : 'peer',
+        markdown: currentText,
+        submit,
+      });
+    } catch {
+      // The mutation shows the API error.
+    }
   };
 
   return (
@@ -128,7 +138,10 @@ export function MemberWorkspace({
             </div>
             <div className="ws-cycle-tracking-summary">
               <span>
-                Self: <strong>{selfTarget?.submitted ? '1/1' : '0/1'}</strong>
+                Self:{' '}
+                <strong>
+                  {selfTarget?.skipped ? 'Skipped' : selfTarget?.submitted ? '1/1' : '0/1'}
+                </strong>
               </span>
               <span>·</span>
               <span>
@@ -160,9 +173,11 @@ export function MemberWorkspace({
             <div className="ws-reviewees-bar">
               <div className="ws-section-label">Assigned Reviewees</div>
               <Tag tone={doneAssigned === totalAssigned ? 'green' : 'ghost'}>
-                {doneAssigned === totalAssigned
-                  ? 'All Submitted'
-                  : `${totalAssigned - doneAssigned} remaining`}
+                {totalAssigned === 0
+                  ? 'No reviews remaining'
+                  : doneAssigned === totalAssigned
+                    ? 'All Submitted'
+                    : `${totalAssigned - doneAssigned} remaining`}
               </Tag>
             </div>
             <div className="ws-reviewee-card-grid">
@@ -194,8 +209,8 @@ export function MemberWorkspace({
                     </div>
                     <div className="ws-reviewee-meta-row">
                       <div className="ws-status-chips">
-                        <span className={`ws-status-chip ${target.submitted ? 'done' : 'pending'}`}>
-                          {target.submitted ? 'Submitted' : 'Pending'}
+                        <span className={`ws-status-chip ${target.skipped ? '' : target.submitted ? 'done' : 'pending'}`}>
+                          {target.skipped ? 'Skipped' : target.submitted ? 'Submitted' : 'Pending'}
                         </span>
                         <span className="ws-status-chip">
                           {target.tasks.length} tasks · {target.stats.completion}
@@ -332,9 +347,14 @@ export function MemberWorkspace({
                                     key={opt.key}
                                     type="button"
                                     className={`weight-pill ${task.selfWeight === opt.key ? 'selected' : ''}`}
-                                    onClick={(ev) => {
+                                    disabled={isSkipped}
+                                    onClick={async (ev) => {
                                       ev.stopPropagation();
-                                      void onUpdateSelfWeight(activeTarget.id, task.id, opt.key);
+                                      try {
+                                        await onUpdateSelfWeight(activeTarget.id, task.id, opt.key);
+                                      } catch {
+                                        // The mutation shows the API error.
+                                      }
                                     }}
                                   >
                                     {opt.label}
@@ -380,9 +400,15 @@ export function MemberWorkspace({
                 {activeTarget.isSelf ? 'Self-Review Report' : `Peer Review for ${activeTarget.name}`}
               </h3>
               <p className="pr-card-subtitle">
-                You can use LLM-based features to help write your report. Click &ldquo;Generate new
-                report&rdquo; to generate a draft based on past tasks and manager reviews, or click
-                &ldquo;Polish my report&rdquo; to refine your draft ideas.
+                {isSkipped ? (
+                  'This review was skipped. You can still view your saved draft.'
+                ) : (
+                  <>
+                    You can use LLM-based features to help write your report. Click &ldquo;Generate
+                    new report&rdquo; to generate a draft based on past tasks and manager reviews,
+                    or click &ldquo;Polish my report&rdquo; to refine your draft ideas.
+                  </>
+                )}
               </p>
             </div>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -395,7 +421,7 @@ export function MemberWorkspace({
                     onClick={() => setEditorMode(mode)}
                   >
                     {mode === 'write'
-                      ? 'Edit Markdown'
+                      ? (isSkipped ? 'View Markdown' : 'Edit Markdown')
                       : mode === 'split'
                         ? 'Split View'
                         : 'Preview Markdown'}
@@ -406,7 +432,7 @@ export function MemberWorkspace({
                 variant="ghost"
                 size="sm"
                 icon="sparkles"
-                disabled={aiBusy !== null}
+                disabled={isSkipped || aiBusy !== null}
                 onClick={() => void handleAiAction('generate')}
               >
                 {aiBusy === 'generate' ? 'Generating...' : 'Generate new report'}
@@ -414,7 +440,7 @@ export function MemberWorkspace({
               <Button
                 variant="ghost"
                 size="sm"
-                disabled={aiBusy !== null}
+                disabled={isSkipped || aiBusy !== null}
                 onClick={() => void handleAiAction('polish')}
               >
                 {aiBusy === 'polish' ? 'Polishing...' : 'Polish my report'}
@@ -426,6 +452,7 @@ export function MemberWorkspace({
             <textarea
               className="report-textarea"
               value={currentText}
+              readOnly={isSkipped}
               onChange={(e) =>
                 setDrafts((prev) => ({ ...prev, [activeTarget.id]: e.target.value }))
               }
@@ -438,6 +465,7 @@ export function MemberWorkspace({
               <textarea
                 className="report-textarea"
                 value={currentText}
+                readOnly={isSkipped}
                 onChange={(e) =>
                   setDrafts((prev) => ({ ...prev, [activeTarget.id]: e.target.value }))
                 }
@@ -448,14 +476,24 @@ export function MemberWorkspace({
           )}
 
           <div className="pr-card-header">
-            <Tag tone={activeTarget.submitted ? 'green' : 'amber'}>
-              {activeTarget.submitted ? 'Submitted' : 'Draft'}
+            <Tag tone={isSkipped ? 'ghost' : activeTarget.submitted ? 'green' : 'amber'}>
+              {isSkipped ? 'Skipped' : activeTarget.submitted ? 'Submitted' : 'Draft'}
             </Tag>
             <div style={{ display: 'flex', gap: '0.5rem' }}>
-              <Button variant="ghost" size="sm" onClick={() => void handleSave(false)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                disabled={isSkipped}
+                onClick={() => void handleSave(false)}
+              >
                 Save Draft
               </Button>
-              <Button variant="primary" size="sm" onClick={() => void handleSave(true)}>
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={isSkipped}
+                onClick={() => void handleSave(true)}
+              >
                 {activeTarget.isSelf
                   ? activeTarget.submitted
                     ? 'Update Self-Review'

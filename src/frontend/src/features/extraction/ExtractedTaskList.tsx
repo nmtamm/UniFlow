@@ -9,10 +9,6 @@ import { DateBadge } from './DateBadge';
 import { byDueDate } from './logic';
 import { useExtractedTaskActions, useVisibleExtractedTasks } from './useExtraction';
 
-/**
- * The review list. Managers check each AI candidate and confirm it one by one; the assignee then
- * accepts it (or asks for an adjustment) before it moves to the task board.
- */
 export function ExtractedTaskList() {
   const { isManager } = useRole();
   const { tasks, isLoading, isError } = useVisibleExtractedTasks();

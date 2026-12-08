@@ -18,6 +18,8 @@ export const queryKeys = {
   extractedTasks: ['extraction', 'tasks'] as const,
   summaries: ['extraction', 'summaries'] as const,
   summarySettings: (projectId: number) => ['extraction', 'summary-settings', projectId] as const,
+  reminderSettings: (projectId: number) =>
+    ['notifications', 'reminder-settings', projectId] as const,
   /** The real backend's stored summary for one project (summary-api-contract.md). */
   projectSummary: (projectId: number) => ['projects', 'summary', projectId] as const,
   projectCheckpoints: (projectId: number) => ['projects', 'summary', 'checkpoints', projectId] as const,
@@ -35,6 +37,7 @@ export const queryKeys = {
   performanceCycles: (projectId: number) => ['performance-review', 'cycles', projectId] as const,
   performanceTracking: (projectId: number, cycleId: string) =>
     ['performance-review', 'tracking', projectId, cycleId] as const,
+  extractionStatus: (projectId: number) => ['extraction', 'status', projectId] as const,
 };
 
 export const mutationKeys = {

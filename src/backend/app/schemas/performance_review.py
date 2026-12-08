@@ -153,6 +153,7 @@ class MemberAssignmentResponse(BaseModel):
     name: str
     isSelf: bool
     submitted: bool
+    skipped: bool = False
     stats: RevieweeStatsResponse
     tasks: list[ReviewEvidenceTaskResponse]
     draftMarkdown: str

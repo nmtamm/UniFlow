@@ -56,7 +56,8 @@ BEGIN
             ROLLBACK TRANSACTION;
         END
     END
-END;GO
+END;
+GO
 
 
 -- BR: Manager chỉ có thể cập nhật trực tiếp status của children task sâu nhất từ in-review -> done.
@@ -442,6 +443,7 @@ BEGIN
         WHERE i.[latest_reminder_time] <> d.[latest_reminder_time];
     END;
 END;
+GO
 
 
 -- BR: Khi gửi reminder cho Performance Cycle -> Tạo 1 notification chung và gán unread cho từng reviewer
@@ -504,6 +506,44 @@ BEGIN
     CROSS JOIN inserted AS i
     WHERE i.[cycle_id] = @CycleId
       AND i.[reviewer_id] IS NOT NULL;
+END;
+GO
+
+
+-- BR: Xoá các task thuộc project và user khi Project_Member bị xoá.
+-- Giữ task của thành viên khác và bỏ liên kết cha của chúng trước khi xoá.
+CREATE OR ALTER TRIGGER trg_Project_Member_DeleteTasks
+ON [Project_Member]
+AFTER DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
+
+    INSERT INTO @TaskIds ([id])
+    SELECT t.[id]
+    FROM [Task] AS t
+    INNER JOIN deleted AS d
+        ON d.[project_id] = t.[project_id]
+       AND d.[user_id] = t.[user_id];
+
+    UPDATE child
+    SET child.[parent_task_id] = NULL
+    FROM [Task] AS child
+    INNER JOIN @TaskIds AS removed_parent
+        ON removed_parent.[id] = child.[parent_task_id]
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM @TaskIds AS removed_child
+        WHERE removed_child.[id] = child.[id]
+    );
+
+    DELETE FROM [Performance_Task_Weight]
+    WHERE [task_id] IN (SELECT [id] FROM @TaskIds);
+
+    DELETE FROM [Task]
+    WHERE [id] IN (SELECT [id] FROM @TaskIds);
 END;
 GO
 

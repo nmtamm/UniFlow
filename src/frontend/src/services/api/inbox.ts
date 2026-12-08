@@ -2,7 +2,7 @@ import axios from 'axios';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { FeedbackReason, InboxEntry, ManagedTask, TaskFeedback } from '@/types';
 import { ApiError, apiRoot, sessionConfig } from './client';
-import { markAllRead, readNotifications } from './notifications';
+import { readNotifications } from './notifications';
 import { getBoardTask } from './tasks';
 
 export interface TaskDetail {
@@ -46,16 +46,20 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
     if (item.event === 'performance_review_reminder') {
       return [{ ...notification, kind: 'performance_review', taskId: null }];
     }
-    if (
-      item.task_id === null ||
-      item.event === 'project_summary' ||
-      item.event === 'summary_created'
-    )
-      return [];
+    if (item.event === 'project_summary') return [];
+    let title = item.task_title
+    if (title === null && item.event === 'summary_created') {
+      title = "New project summary arrived"
+    }
+    else if (title === null) {
+      title = "Unknown task"
+    }
     const base = {
       ...notification,
       taskId: item.task_id,
-      taskTitle: item.task_title ?? 'This task',
+      createdAt: item.created_at,
+      unread: item.unread,
+      taskTitle: title,
       dueDate: item.due_date,
       actorId: item.actor_id,
     };
@@ -118,10 +122,6 @@ async function listAllFeedback(): Promise<TaskFeedback[]> {
 export async function listTaskFeedback(taskId: number): Promise<TaskFeedback[]> {
   const all = await listAllFeedback();
   return all.filter((item) => item.taskId === taskId);
-}
-
-export function markInboxRead(userId: number, projectId: number): Promise<void> {
-  return markAllRead(userId, projectId);
 }
 
 export async function getTaskDetail(

@@ -107,7 +107,9 @@ export function useInboxActions(projectId: number) {
   type FeedbackAction = Parameters<typeof api.inbox.answerFeedback>[0];
   type FeedbackTarget = Pick<FeedbackAction, 'taskId' | 'feedbackId' | 'note'>;
 
-  const markRead = useInboxMutation(() => api.inbox.markInboxRead(memberId, projectId));
+  const markRead = useInboxMutation((notificationId: number) =>
+    api.notifications.markRead(memberId, projectId, notificationId),
+  );
   const accept = useInboxMutation((taskId: number) =>
     api.tasks.acceptBoardTask(taskId, { userId: memberId, projectId }),
   );
@@ -137,7 +139,7 @@ export function useMarkInboxAllRead() {
   const mark = useInboxMutation(async () => {
     const projects = new Set(unread.map((item) => item.projectId));
     await Promise.all(
-      [...projects].map((projectId) => api.inbox.markInboxRead(memberId, projectId)),
+      [...projects].map((projectId) => api.notifications.markAllRead(memberId, projectId)),
     );
   });
   return { run: () => mark.mutateAsync(), unread: unread.length };

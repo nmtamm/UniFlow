@@ -162,7 +162,7 @@ describe('project settings screen', () => {
       extract_interval_minutes: 30,
       auto_summary_enabled: false,
       summary_interval_minutes: 60,
-      max_messages_per_run: 190,
+      max_messages_per_llm_run: 190,
       llm_cooldown_minutes: 45,
       reminder_interval_minutes: 1440,
     };
@@ -170,7 +170,7 @@ describe('project settings screen', () => {
       .spyOn(axios, 'get')
       .mockResolvedValueOnce({ data: response })
       .mockResolvedValue({ data: [] });
-    const savedLimits = { max_messages_per_run: 80, llm_cooldown_minutes: 60 };
+    const savedLimits = { max_messages_per_llm_run: 80, llm_cooldown_minutes: 60 };
     const patch = vi
       .spyOn(axios, 'patch')
       .mockResolvedValue({ data: { ...response, ...savedLimits } });
@@ -303,7 +303,7 @@ describe('project settings screen', () => {
     expect(interval).toHaveValue(30);
   });
 
-  it('admits exactly 30 minutes for extraction but not for reminders', async () => {
+  it('admits exactly 30 minutes for extraction and reminders', async () => {
     renderSettings();
     await userEvent.click(await screen.findByRole('switch', { name: 'Task suggestions' }));
     const interval = await screen.findByLabelText('Check for new messages every');
@@ -316,9 +316,14 @@ describe('project settings screen', () => {
     await userEvent.click(screen.getByLabelText('Unit for check for inactive tasks every'));
     await userEvent.click(screen.getByRole('option', { name: 'minutes' }));
     await userEvent.clear(reminder);
-    await userEvent.type(reminder, '30');
-    expect(await screen.findByText('Reminders must be at least 31 minutes.')).toBeInTheDocument();
+    await userEvent.type(reminder, '29');
+    expect(await screen.findByText('Reminders must be at least 30 minutes.')).toBeInTheDocument();
     expect(within(savebar()).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+
+    await userEvent.clear(reminder);
+    await userEvent.type(reminder, '30');
+    expect(screen.queryByText('Reminders must be at least 30 minutes.')).not.toBeInTheDocument();
+    expect(within(savebar()).getByRole('button', { name: 'Save changes' })).toBeEnabled();
   });
 
   it('discards every pending change at once', async () => {
@@ -338,35 +343,93 @@ describe('project settings screen', () => {
     expect(screen.getByRole('switch', { name: 'Chat summaries' })).not.toBeChecked();
   });
 
-  it('adds someone by username without touching the save bar', async () => {
+  it('selects a new platform member, reviews the assignment, and adds them', async () => {
     renderSettings();
     await screen.findByText('5 members');
 
-    await userEvent.type(screen.getByLabelText('UniFlow username'), 'duy');
     await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Select project members' }),
+    ).toBeInTheDocument();
 
-    expect(await screen.findByText('Quang Duy joined the project.')).toBeInTheDocument();
+    const memberCheckbox = screen.getByRole('checkbox', { name: 'Add duy' });
+    const memberRow = memberCheckbox.closest<HTMLElement>('.participant-row');
+    if (!memberRow) throw new Error('Selected member row was not rendered.');
+    await userEvent.click(memberCheckbox);
+    await userEvent.type(within(memberRow!).getByPlaceholderText('Enter username'), 'duy');
+    await userEvent.click(await screen.findByRole('button', { name: 'duy' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review assignments →' }));
+    expect(
+      await screen.findByText('1 member will be added with the following assignments.'),
+    ).toBeInTheDocument();
+
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm assignments →' }));
+    expect(await screen.findByText('1 member added to the project.')).toBeInTheDocument();
     expect(await screen.findByText('6 members')).toBeInTheDocument();
     expect(noSavebar()).not.toBeInTheDocument();
   });
 
-  it('explains why an unknown username cannot be added', async () => {
-    renderSettings();
-    await screen.findByText('5 members');
-
-    await userEvent.type(screen.getByLabelText('UniFlow username'), 'nobody');
-    await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
-
-    expect(await screen.findByRole('alert')).toHaveTextContent('No account is named nobody.');
+  it('does not offer platform members already in the project', async () => {
+    const listPlatformMembers = vi
+      .spyOn(api.projectSettings, 'listPlatformMembers')
+      .mockResolvedValue([
+        { id: '1007', name: 'manager' },
+        { id: '1008', name: 'member' },
+        { id: '1009', name: 'khang' },
+        { id: '1010', name: 'ngoc' },
+        { id: '1011', name: 'phat' },
+      ]);
+    try {
+      renderSettings();
+      await screen.findByText('5 members');
+      await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
+      expect(
+        await screen.findByText('No new members were found in this Discord server.'),
+      ).toBeInTheDocument();
+      expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+    } finally {
+      listPlatformMembers.mockRestore();
+    }
   });
 
-  it('confirms before removing someone, and says what happens to their tasks', async () => {
+  it('adds a current Telegram administrator through the member review flow', async () => {
+    renderSettings(2);
+    await screen.findByText('5 members');
+
+    expect(await screen.findByRole('note')).toHaveTextContent(
+      'Only current Telegram group administrators are available to add.',
+    );
+    await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
+    expect(
+      await screen.findByRole('heading', { name: 'Select project members' }),
+    ).toBeInTheDocument();
+
+    const adminCheckbox = screen.getByRole('checkbox', { name: 'Add duy' });
+    const adminRow = adminCheckbox.closest<HTMLElement>('.participant-row');
+    if (!adminRow) throw new Error('Telegram administrator row was not rendered.');
+    expect(adminRow).toHaveTextContent('administrator');
+    await userEvent.click(adminCheckbox);
+    await userEvent.type(within(adminRow).getByPlaceholderText('Enter username'), 'duy');
+    await userEvent.click(await screen.findByRole('button', { name: 'duy' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Review assignments →' }));
+    expect(
+      await screen.findByText('1 member will be added with the following assignments.'),
+    ).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Confirm assignments →' }));
+
+    expect(await screen.findByText('1 member added to the project.')).toBeInTheDocument();
+    expect(await screen.findByText('6 members')).toBeInTheDocument();
+  });
+
+  it('confirms that removing someone also deletes all of their project tasks', async () => {
     renderSettings();
     await screen.findByText('Thu Linh');
 
     await userEvent.click(screen.getByRole('button', { name: 'Remove Thu Linh' }));
     const dialog = await screen.findByRole('dialog');
-    expect(dialog).toHaveTextContent('becomes unassigned');
+    expect(dialog).toHaveTextContent(
+      'All of their project tasks will be permanently deleted, regardless of status.',
+    );
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Remove' }));
     expect(await screen.findByText('Thu Linh was removed from the project.')).toBeInTheDocument();

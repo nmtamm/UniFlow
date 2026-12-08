@@ -4,12 +4,14 @@ import type {
   ProjectSettings,
   ProjectSettingsDraft,
   ProjectSettingsMember,
+  SocialAccount,
 } from '@/types';
 import { apiRoot as API_URL, sessionConfig } from './client';
 import {
   toProjectSettings,
   toProjectSettingsMember,
   type ProjectMemberResponse,
+  type ProjectMemberAssignment,
   type ProjectSettingsErrorResponse,
   type ProjectSettingsPatch,
   type ProjectSettingsResponse,
@@ -18,6 +20,8 @@ import {
   mockAddProjectMember,
   mockGetProjectSettings,
   mockListProjectMembers,
+  mockListPlatformMembers,
+  mockAddProjectMembers,
   mockPatchProjectSettings,
   mockRemoveProjectMember,
   mockSearchUsernames,
@@ -42,16 +46,16 @@ export function toSettingsPatch(draft: Partial<ProjectSettingsDraft>): ProjectSe
     patch.auto_extract_enabled = draft.autoExtractEnabled;
   }
   if (draft.extractIntervalMinutes !== undefined) {
-    patch.extract_interval_minutes = draft.extractIntervalMinutes;
+    patch.auto_extract_interval_minutes = draft.extractIntervalMinutes;
   }
   if (draft.autoSummaryEnabled !== undefined) {
     patch.auto_summary_enabled = draft.autoSummaryEnabled;
   }
   if (draft.summaryIntervalMinutes !== undefined) {
-    patch.summary_interval_minutes = draft.summaryIntervalMinutes;
+    patch.auto_summary_interval_minutes = draft.summaryIntervalMinutes;
   }
   if (draft.maxMessagesPerRun !== undefined) {
-    patch.max_messages_per_run = draft.maxMessagesPerRun;
+    patch.max_messages_per_llm_run = draft.maxMessagesPerRun;
   }
   if (draft.llmCooldownMinutes !== undefined) {
     patch.llm_cooldown_minutes = draft.llmCooldownMinutes;
@@ -95,31 +99,75 @@ export async function updateProjectSettings(
 }
 
 /** The project's members, managers first. */
-export async function listSettingsMembers(projectId: number): Promise<ProjectSettingsMember[]> {
+export async function listSettingsMembers(user_id: number, projectId: number): Promise<ProjectSettingsMember[]> {
   if (!projectSettingsApiEnabled()) {
     return (await mockListProjectMembers(projectId)).map(toProjectSettingsMember);
   }
   const { data } = await axios.get<ProjectMemberResponse[]>(
-    `${API_URL}/projects/${projectId}/members`,
+    `${API_URL}/${user_id}/projects/${projectId}/members`,
     sessionConfig(),
   );
-  return data.map(toProjectSettingsMember);
+  return data.map(toProjectSettingsMember).sort((a, b) => {
+    const aIsManager = a.role === 'manager';
+    const bIsManager = b.role === 'manager';
+
+    if (aIsManager !== bIsManager) {
+      return aIsManager ? -1 : 1;
+    }
+
+    return a.username.localeCompare(b.username);
+  });
+}
+
+/** Fetches the connected platform's members for a manager to add to this project. */
+export async function listPlatformMembers(projectId: number): Promise<SocialAccount[]> {
+  if (!projectSettingsApiEnabled()) {
+    return mockListPlatformMembers(projectId);
+  }
+  const { data } = await axios.get<SocialAccount[]>(
+    `${API_URL}/projects/${projectId}/platform-members`,
+    sessionConfig(),
+  );
+  return data;
 }
 
 /** Adds one account to the project as a member. */
 export async function addProjectMember(
   projectId: number,
   username: string,
+  messagingAccountId: string,
 ): Promise<ProjectSettingsMember> {
   if (!projectSettingsApiEnabled()) {
-    return toProjectSettingsMember(await mockAddProjectMember(projectId, username));
+    return toProjectSettingsMember(
+      await mockAddProjectMember(projectId, username, messagingAccountId),
+    );
   }
   const { data } = await axios.post<ProjectMemberResponse>(
     `${API_URL}/projects/${projectId}/members`,
-    { username: username.trim() },
+    { username: username.trim(), messaging_account_id: messagingAccountId },
     sessionConfig(),
   );
   return toProjectSettingsMember(data);
+}
+
+/** Adds a selected set of platform accounts atomically as project members. */
+export async function addProjectMembers(
+  projectId: number,
+  members: ProjectMemberAssignment[],
+): Promise<ProjectSettingsMember[]> {
+  const request = members.map(({ username, messagingAccountId }) => ({
+    username: username.trim(),
+    messaging_account_id: messagingAccountId,
+  }));
+  if (!projectSettingsApiEnabled()) {
+    return (await mockAddProjectMembers(projectId, members)).map(toProjectSettingsMember);
+  }
+  const { data } = await axios.post<ProjectMemberResponse[]>(
+    `${API_URL}/projects/${projectId}/members/batch`,
+    { members: request },
+    sessionConfig(),
+  );
+  return data.map(toProjectSettingsMember);
 }
 
 /** Removes one member. The server rejects removal while that member has open project tasks. */

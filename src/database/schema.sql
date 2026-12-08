@@ -48,12 +48,18 @@ BEGIN
         [max_messages_per_llm_run] INT NOT NULL DEFAULT 200,
         [latest_reminder_time] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         [reminder_interval_minutes] INT NOT NULL DEFAULT 1440,
+        [auto_summary_enabled] BIT NOT NULL DEFAULT 0,
+        [auto_extract_enabled] BIT NOT NULL DEFAULT 0,
+        [summarization_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
+        [extraction_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram')),
         CONSTRAINT [CK_Project_ReminderInterval] CHECK ([reminder_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoExtractInterval] CHECK ([auto_extract_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_LlmCooldownMinutes] CHECK ([llm_cooldown_minutes] >= 30),
-        CONSTRAINT [CK_Project_LlmMaxMessages] CHECK ([max_messages_per_llm_run] <= 200)
+        CONSTRAINT [CK_Project_LlmMaxMessages] CHECK ([max_messages_per_llm_run] <= 200),
+        CONSTRAINT [CK_Project_SummarizationStatus] CHECK ([summarization_status] IN ('idle', 'processing', 'failed', 'completed')),
+        CONSTRAINT [CK_Project_ExtractionStatus] CHECK ([extraction_status] IN ('idle', 'processing', 'failed', 'completed'))
     );
 END;
 GO
@@ -80,6 +86,7 @@ BEGIN
         [messaging_account_id] NVARCHAR(100) NOT NULL,
         [role_id] INT NOT NULL,
         [is_read_remind] BIT NOT NULL DEFAULT 1,
+        [private_channel_id] NVARCHAR(100) NULL,
         CONSTRAINT [PK_Project_Member] PRIMARY KEY ([project_id], [user_id]),
         CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
         CONSTRAINT [FK_Project_Member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
@@ -87,6 +94,9 @@ BEGIN
     );
 END;
 GO
+
+CREATE UNIQUE NONCLUSTERED INDEX IX_User_Private_Channel ON Project_Member(private_channel_id)
+WHERE private_channel_id IS NOT NULL;
 
 -- 6. Sprint Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Sprint')

@@ -1,6 +1,11 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
-import type { Project, ProjectSettings, ProjectSettingsDraft } from '@/types';
+import type {
+  Project,
+  ProjectSettings,
+  ProjectSettingsDraft,
+} from '@/types';
+import type { ProjectMemberAssignment } from '@/services/api/projectSettings';
 
 /** The project's current configuration. */
 export function useProjectSettings(projectId: number, previewProject?: Project) {
@@ -12,10 +17,10 @@ export function useProjectSettings(projectId: number, previewProject?: Project) 
 }
 
 /** The project's members, managers first. */
-export function useProjectSettingsMembers(projectId: number) {
+export function useProjectSettingsMembers(user_id: number, projectId: number) {
   return useQuery({
     queryKey: queryKeys.projectSettingsMembers(projectId),
-    queryFn: () => api.projectSettings.listSettingsMembers(projectId),
+    queryFn: () => api.projectSettings.listSettingsMembers(user_id, projectId),
     enabled: Number.isInteger(projectId) && projectId > 0,
   });
 }
@@ -55,11 +60,12 @@ export function useSaveProjectSettings(projectId: number) {
   });
 }
 
-/** Adds one account to the project by username. */
-export function useAddProjectMember(projectId: number) {
+/** Adds selected platform accounts in one server transaction. */
+export function useAddProjectMembers(projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (username: string) => api.projectSettings.addProjectMember(projectId, username),
+    mutationFn: (members: ProjectMemberAssignment[]) =>
+      api.projectSettings.addProjectMembers(projectId, members),
     networkMode: 'always',
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
@@ -81,7 +87,7 @@ export function useRemoveProjectMember(projectId: number) {
       queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.members });
       queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
-      // An unassigned task changes the board.
+      // Removing a member deletes their project tasks.
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
     },
   });

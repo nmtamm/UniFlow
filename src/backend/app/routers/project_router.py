@@ -1,19 +1,75 @@
 from ..services.projects.service import ProjectService
 from ..services.organization.service import OrganizationService
 from ..services.feedback.service import FeedbackService
-from ..schemas.project import ProjectMember, AddProjectRequest
+from ..schemas.project import (
+    AddProjectRequest,
+    AddProjectSettingsMemberRequest,
+    AddProjectSettingsMembersRequest,
+    ProjectMember,
+    ProjectSettingsMemberResponse,
+    ProjectSettingsPatch,
+    ProjectSettingsResponse,
+    UpdateServerIdRequest,
+)
 from ..schemas.task import TaskResponse, ExtractedTaskResponse
 from ..schemas.assignment_feedback import AssignmentFeedbackResponse
+from ..services.projects.repository import ProjectSettingsError
+from ..services.messaging.service import MessagingService
+from ..utils.auth_token import get_current_user_id
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
+from fastapi.exceptions import RequestValidationError
+from fastapi.routing import APIRoute
+from starlette.requests import Request
+from starlette.responses import JSONResponse, Response as StarletteResponse
+from typing import Annotated
 import logging
+import asyncio
 
-router = APIRouter(tags=["Project"])
+
+class ProjectSettingsValidationRoute(APIRoute):
+    """Return project-settings validation errors in the contract's error shape."""
+
+    def get_route_handler(self):
+        original_handler = super().get_route_handler()
+
+        async def handler(request: Request) -> StarletteResponse:
+            try:
+                return await original_handler(request)
+            except RequestValidationError as exc:
+                parts = request.url.path.strip("/").split("/")
+                if parts and parts[0] == "api":
+                    parts = parts[1:]
+                if (
+                    len(parts) < 3
+                    or parts[0] != "projects"
+                    or parts[2] not in {"settings", "members"}
+                ):
+                    raise
+                messages = "; ".join(
+                    f"{'.'.join(str(part) for part in error['loc'][1:])}: {error['msg']}"
+                    for error in exc.errors()
+                )
+                return JSONResponse(
+                    status_code=422,
+                    content={"detail": messages or "Invalid request."},
+                )
+
+        return handler
+
+
+router = APIRouter(
+    tags=["Project"],
+    route_class=ProjectSettingsValidationRoute,
+)
 logger = logging.getLogger(__name__)
 
 
 def get_project_service() -> ProjectService:
     return ProjectService()
+
+def get_messaging_service() -> MessagingService:
+    return MessagingService()
 
 
 def get_organization_service() -> OrganizationService:
@@ -22,6 +78,25 @@ def get_organization_service() -> OrganizationService:
 
 def get_feedback_service() -> FeedbackService:
     return FeedbackService()
+
+
+ProjectSettingsPathId = Annotated[int, Path(gt=0, le=2_147_483_647)]
+
+
+def execute_project_settings(operation):
+    try:
+        return operation()
+    except ProjectSettingsError as exc:
+        content = {"detail": exc.detail}
+        if exc.code is not None:
+            content["code"] = exc.code
+        return JSONResponse(status_code=exc.status_code, content=content)
+    except Exception:
+        logger.exception("Project settings request failed")
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Unable to process the project settings request."},
+        )
 
 
 @router.get("/{user_id}/projects", summary="Get projects for a user")
@@ -205,3 +280,163 @@ def check_project_existence_router(
         raise HTTPException(
             status_code=500, detail="Failed to check project existence."
         )
+
+
+@router.get(
+    "/projects/{project_id}/settings",
+    response_model=ProjectSettingsResponse,
+)
+def get_project_settings_router(
+    project_id: ProjectSettingsPathId,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    service: ProjectService = Depends(get_project_service),
+):
+    return execute_project_settings(lambda: service.get_settings(project_id, user_id))
+
+
+@router.patch(
+    "/projects/{project_id}/settings",
+    response_model=ProjectSettingsResponse,
+)
+def patch_project_settings_router(
+    project_id: ProjectSettingsPathId,
+    patch: ProjectSettingsPatch,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    service: ProjectService = Depends(get_project_service),
+):
+    return execute_project_settings(
+        lambda: service.update_settings(
+            project_id, user_id, patch.model_dump(exclude_unset=True)
+        )
+    )
+
+
+# @router.get(
+#     "{user_id}/projects/{project_id}/members",
+#     response_model=list[ProjectSettingsMemberResponse],
+# )
+# def get_managed_project_members_router(
+#     project_id: int,
+#     user_id: int,
+#     service: ProjectService = Depends(get_project_service),
+# ):
+#     return execute_project_settings(
+#         lambda: service.get_project_members(project_id)
+#     )
+
+
+@router.get(
+    "/projects/{project_id}/platform-members",
+    summary="Get messaging platform members not yet assigned to a project account",
+)
+async def get_project_platform_members_router(
+    project_id: ProjectSettingsPathId,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    service: ProjectService = Depends(get_project_service),
+    messaging: MessagingService = Depends(get_messaging_service),
+):
+    settings = execute_project_settings(
+        lambda: service.get_settings(project_id, user_id)
+    )
+    if isinstance(settings, JSONResponse):
+        return settings
+    try:
+        platform = settings["platform"].strip().lower()
+        if platform == "discord":
+            return await messaging.get_members(settings["server_id"])
+        if platform == "telegram":
+            return await asyncio.to_thread(
+                messaging.get_telegram_admins, settings["server_id"]
+            )
+        raise ProjectSettingsError(400, "Unsupported messaging platform.")
+    except ProjectSettingsError as exc:
+        return JSONResponse(status_code=exc.status_code, content={"detail": exc.detail})
+    except HTTPException as exc:
+        return JSONResponse(
+            status_code=exc.status_code, content={"detail": exc.detail}
+        )
+    except Exception:
+        logger.exception("Could not retrieve project platform members")
+        return JSONResponse(
+            status_code=500,
+            content={"detail": "Unable to retrieve project platform members."},
+        )
+
+
+@router.post(
+    "/projects/{project_id}/members",
+    response_model=ProjectSettingsMemberResponse,
+    status_code=status.HTTP_201_CREATED,
+)
+def add_managed_project_member_router(
+    project_id: ProjectSettingsPathId,
+    request: AddProjectSettingsMemberRequest,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    service: ProjectService = Depends(get_project_service),
+):
+    return execute_project_settings(
+        lambda: service.add_managed_project_member(
+            project_id,
+            user_id,
+            request.username,
+            request.messaging_account_id,
+        )
+    )
+
+
+@router.post(
+    "/projects/{project_id}/members/batch",
+    response_model=list[ProjectSettingsMemberResponse],
+    status_code=status.HTTP_201_CREATED,
+)
+def add_managed_project_members_router(
+    project_id: ProjectSettingsPathId,
+    request: AddProjectSettingsMembersRequest,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    service: ProjectService = Depends(get_project_service),
+):
+    return execute_project_settings(
+        lambda: service.add_managed_project_members(
+            project_id,
+            user_id,
+            [member.model_dump() for member in request.members],
+        )
+    )
+
+
+@router.delete(
+    "/projects/{project_id}/members/{target_user_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def remove_managed_project_member_router(
+    project_id: ProjectSettingsPathId,
+    target_user_id: ProjectSettingsPathId,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    service: ProjectService = Depends(get_project_service),
+):
+    result = execute_project_settings(
+        lambda: service.remove_managed_project_member(
+            project_id, user_id, target_user_id
+        )
+    )
+    if isinstance(result, JSONResponse):
+        return result
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/projects/update-server-id",
+    summary="Update the server ID of a project when a group is migrated to a supergroup",
+)
+def update_project_server_id_router(
+    payload: UpdateServerIdRequest,
+    service: ProjectService = Depends(get_project_service),
+):
+    try:
+        service.update_server_id(payload.old_server_id, payload.new_server_id)
+        return {"success": True, "message": "Server ID updated successfully."}
+    except Exception as e:
+        logger.error(
+            f"Error updating server ID from {payload.old_server_id} to {payload.new_server_id}: {e}"
+        )
+        raise HTTPException(status_code=500, detail="Failed to update server ID.")

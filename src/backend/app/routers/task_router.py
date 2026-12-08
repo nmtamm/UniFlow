@@ -1,14 +1,18 @@
 from typing import Optional, List
 from ..services.tasks.service import ManualTaskService
 from ..services.extraction.service import ExtractionService
-from ..services.tasks.repository import TaskRepository
 from ..services.feedback.service import FeedbackService
 from ..schemas.task import (
     ExtractedTaskResponse,
     TaskResponse,
     EditTaskRequest,
     TaskStatusUpdateRequest,
+    ExtractionStatusResponse,
 )
+from ..schemas.project import AutoServiceStatus
+
+from ..services.projects.service import ProjectService
+
 from ..schemas.assignment_feedback import (
     AssignmentFeedbackResponse,
     ReplyAssignmentFeedbackRequest,
@@ -43,35 +47,67 @@ def get_extraction_service() -> ExtractionService:
 @router.post(
     "/{user_id}/projects/{project_id}/extracted-tasks",
     summary="Request auto-extraction of tasks from messages",
+    response_model=ExtractionStatusResponse,
 )
 async def request_auto_extract_task_router(
     user_id: int,
     project_id: int,
     extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
-    # Run through each key in GEMINI_API_KEYS until a successful extraction occurs
-    for index, api_key in enumerate(GEMINI_API_KEYS):
-        try:
-            result = await extraction_service.auto_extract_task(
-                genai.Client(api_key=api_key), project_id
-            )
-            if result is not None:
-                return {
-                    "success": True,
-                    "message": "Tasks extracted successfully.",
-                }
-            else:
-                return {"success": False, "message": "No tasks extracted."}
-        except Exception as e:
-            logger.error(
-                f"Error during task extraction with GEMINI_API_KEY index {index}: {e}"
-            )
-            continue  # Try the next API key
-    # If all keys fail, raise an HTTPException
-    return {
-        "success": False,
-        "message": "Failed to extract tasks with all available GEMINI_API_KEYS.",
-    }
+    # Get current summarization status
+    project = ProjectService().get_project(project_id)
+    if project is None:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found."
+        )
+
+    # Check if LLM is enabled or not
+    if not ProjectService().llm_call_enabled(project_id):
+        logger.info(
+            "Extraction skipped for project %s due to LLM call restriction", project_id
+        )
+        return ExtractionStatusResponse(
+            project_id=project_id,
+            status=project.extraction_status,
+            message="Extraction skipped due to LLM call restriction.",
+        )
+
+    extraction_status = (
+        project.extraction_status
+        if project.extraction_status
+        else AutoServiceStatus.IDLE
+    )
+
+    if extraction_status == AutoServiceStatus.PROCESSING:
+        return ExtractionStatusResponse(
+            project_id=project_id,
+            status=extraction_status,
+            message="Extraction is already in progress.",
+        )
+    else:
+        for index, api_key in enumerate(GEMINI_API_KEYS):
+            try:
+                result = await extraction_service.auto_extract_task(
+                    genai.Client(api_key=api_key), project_id
+                )
+                if result is not None:
+                    return ExtractionStatusResponse(
+                        project_id=project_id,
+                        status=ProjectService()
+                        .get_project(project_id)
+                        .extraction_status,
+                        message="Extraction completed successfully.",
+                    )
+            except Exception as e:
+                logger.error(
+                    f"Error during task extraction with GEMINI_API_KEY index {index}: {e}"
+                )
+                continue  # Try the next API key
+        return ExtractionStatusResponse(
+            project_id=project_id,
+            status=AutoServiceStatus.FAILED,
+            message="Extraction failed after trying all API keys.",
+        )
 
 
 @router.get(
@@ -343,6 +379,7 @@ def accept_task_router(
     except Exception as e:
         logger.exception(f"Error in accept_task_router for task {task_id}: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
+
 
 @router.patch(
     "/{user_id}/projects/{project_id}/tasks/{task_id}/status",

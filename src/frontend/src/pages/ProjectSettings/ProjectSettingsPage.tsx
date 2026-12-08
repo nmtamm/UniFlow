@@ -9,6 +9,9 @@ import { projectSettingsApiEnabled } from '@/services/api/projectSettings';
 export function ProjectSettingsPage() {
   const { session } = useSession();
   const userId = session?.member.id ?? 0;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
   const { activeProject, isAll } = useProjectScope(userId);
   const preview = import.meta.env.MODE !== 'prototype' && !projectSettingsApiEnabled();
 
@@ -18,6 +21,7 @@ export function ProjectSettingsPage() {
       <div className="page-body narrow">
         {activeProject ? (
           <ProjectSettingsScreen
+            userId={userId}
             projectId={activeProject.id}
             previewProject={preview ? activeProject : undefined}
           />

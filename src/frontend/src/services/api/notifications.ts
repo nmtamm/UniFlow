@@ -79,5 +79,15 @@ export async function markAllRead(user_id: number, project_id: number): Promise<
     throw new Error(response.data.message || 'Failed to mark all notifications as read.');
 }
 
-// Inactivity check-ins live in ./reminders.ts, against
-// docs/api-contract/proactive-notification-api-contract.md.
+export async function markRead(
+  userId: number,
+  projectId: number,
+  notificationId: number,
+): Promise<void> {
+  const { data } = await axios.post<{ success?: boolean; message?: string }>(
+    `${API_URL}/${userId}/projects/${projectId}/notifications/${notificationId}/mark-read`,
+    undefined,
+    sessionConfig(),
+  );
+  if (!data.success) throw new Error(data.message || 'Failed to mark notification as read.');
+}

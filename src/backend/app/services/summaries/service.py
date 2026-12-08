@@ -12,6 +12,8 @@ from .repository import ProjectSummary, SummaryError, SummaryRepository, utc
 from ..database_services import DatabaseServices
 from ..messaging.service import MessagingService
 from ..external_services import ExternalServices
+from ..projects.service import ProjectService
+from ...schemas.project import AutoServiceStatus
 
 
 class SummaryMessage(TypedDict):
@@ -101,111 +103,30 @@ class SummaryService:
         return checkpoints
 
     def get_status(self, project_id: int):
-        # with self.backend.connection() as conn:
-        #     self.backend.get_project(conn, project_id)
-        return _job_status.get(
-            project_id,
-            {
-                "project_id": project_id,
-                "status": "idle",
-                "reason": None,
-                "latest_checkpoint_id": None,
-                "message": None,
-                "updated_at": datetime.now(timezone.utc),
-            },
-        )
-
-    # def get_settings(self, project_id: int):
-    #     with self.backend.connection() as conn:
-    #         project = self.backend.get_project(conn, project_id)
-    #     mem = _project_settings.get(project_id, {})
-    #     db_min_time = (
-    #         project.auto_summary_interval_minutes
-    #         if project.auto_summary_interval_minutes is not None
-    #         else 30
-    #     )
-    #     return {
-    #         "project_id": project_id,
-    #         "auto_summary_enabled": bool(mem.get("auto_summary_enabled", False)),
-    #         "min_time_minutes": (
-    #             mem.get("min_time_minutes", db_min_time)
-    #             if project.auto_summary_interval_minutes is None
-    #             else db_min_time
-    #         ),
-    #         "min_messages": int(mem.get("min_messages", 10)),
-    #     }
-
-    # def update_settings(self, project_id: int, settings: dict):
-    #     min_time = max(0, int(settings.get("min_time_minutes", 30)))
-    #     with self.backend.connection() as conn:
-    #         self.backend.get_project(conn, project_id)
-    #         self.backend.save_min_time(conn, project_id, min_time)
-    #     data = {
-    #         "project_id": project_id,
-    #         "auto_summary_enabled": bool(settings.get("auto_summary_enabled", False)),
-    #         "min_time_minutes": min_time,
-    #         "min_messages": max(1, int(settings.get("min_messages", 10))),
-    #     }
-    #     _project_settings[project_id] = data
-    #     return data
-
-    async def run_background_summarize(self, client, project_id: int):
-        now = datetime.now(timezone.utc)
-        _job_status[project_id] = {
-            "project_id": project_id,
-            "status": "processing",
-            "reason": None,
-            "latest_checkpoint_id": None,
-            "message": "AI is summarizing conversations in background...",
-            "updated_at": now,
-        }
-        try:
-            res = await self.summarize(client, project_id)
-            latest_id = None
-            try:
-                checkpoints = self.get_checkpoints(project_id)
-                if checkpoints:
-                    latest_id = checkpoints[-1]["id"]
-            except Exception:
-                pass
-
-            msg = "Conversation is up to date."
-
-            _job_status[project_id] = {
-                "project_id": project_id,
-                "status": "completed",
-                "reason": None,
-                "latest_checkpoint_id": latest_id,
-                "message": msg,
-                "updated_at": datetime.now(timezone.utc),
-            }
-        except Exception as exc:
-            _job_status[project_id] = {
-                "project_id": project_id,
-                "status": "failed",
-                "reason": "error",
-                "latest_checkpoint_id": None,
-                "message": str(exc),
-                "updated_at": datetime.now(timezone.utc),
-            }
+        return self.database_services.projects.get_project(
+            project_id
+        ).summarization_status
 
     async def summarize(self, client, project_id):
+        # Get project
+        project = self.database_services.projects.get_project(project_id)
+        if project is None:
+            raise ValueError(f"Project with ID {project_id} not found.")
+
         with self.backend.connection() as conn:
+            # Update the project summarization status to "processing"
+            self.database_services.projects.update_project_summarization_status(
+                project_id, AutoServiceStatus.PROCESSING
+            )
             with self.backend.locked(conn, project_id):
                 # Step 1: Get project platform
-                platform = self.database_services.projects.get_server_platform(
-                    project_id
-                )
+                platform = project.platform
 
                 if platform is None:
                     raise ValueError(f"Server with ID {project_id} not found.")
 
-                server_id = self.database_services.projects.get_project(
-                    project_id
-                ).server_id
-                latestTimestamp = self.database_services.projects.get_project(
-                    project_id
-                ).latest_summarization_time
+                server_id = project.server_id
+                latestTimestamp = project.latest_summarization_time
                 if platform == "Discord":
                     messages = await MessagingService().get_discord_messages(
                         server_id, latestTimestamp
@@ -217,7 +138,7 @@ class SummaryService:
                 else:
                     raise ValueError(f"Unsupported messaging platform: {platform}")
 
-                batch_size = 200
+                batch_size = project.max_messages_per_llm_run
                 total_summaries = []
                 for start in range(0, len(messages), batch_size):
                     batch_messages = messages[start : start + batch_size]
@@ -240,8 +161,13 @@ class SummaryService:
                     # Extend the total summaries list
                     total_summaries.append(summary)
 
-                # Update the latest extraction time for the project
+                # Update the latest summarization time for the project
                 self.database_services.projects.update_latest_summarization_time(
                     server_id
+                )
+
+                # Update the project summarization status to "completed"
+                self.database_services.projects.update_project_summarization_status(
+                    project_id, AutoServiceStatus.COMPLETED
                 )
                 return total_summaries

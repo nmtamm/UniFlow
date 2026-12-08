@@ -7,6 +7,7 @@ interface UsernameSearchProps {
     value: string;
     onChange: (username: string) => void;
     onValidChange: (isValid: boolean) => void;
+    searchUsernames?: (query: string) => Promise<string[]>;
 }
 
 export function UsernameSearch({
@@ -14,10 +15,12 @@ export function UsernameSearch({
     value,
     onChange,
     onValidChange,
+    searchUsernames,
 }: UsernameSearchProps) {
     const [debouncedUsername, setDebouncedUsername] = useState(value);
     const [isOpen, setIsOpen] = useState(false);
     const containerRef = useRef<HTMLDivElement>(null);
+    const onValidChangeRef = useRef(onValidChange);
 
     // Debounce the search input.
     useEffect(() => {
@@ -27,7 +30,7 @@ export function UsernameSearch({
     // Search usernames independently for each participant.
     const usernameQuery = useQuery({
         queryKey: ['discord', 'username', memberId, debouncedUsername],
-        queryFn: () => queryUsername(debouncedUsername),
+        queryFn: () => searchUsernames?.(debouncedUsername) ?? queryUsername(debouncedUsername),
         enabled: debouncedUsername.length >= 1 && isOpen,
     });
 
@@ -36,10 +39,13 @@ export function UsernameSearch({
         : usernameQuery.data?.usernames ?? [];
     const isValidUsername = usernameOptions.some(username => username === value.trim());
 
-    // Notify parent when change username
     useEffect(() => {
-        onValidChange(isValidUsername);
-    }, [isValidUsername, onValidChange]);
+        onValidChangeRef.current = onValidChange;
+    }, [onValidChange]);
+
+    useEffect(() => {
+        onValidChangeRef.current(isValidUsername);
+    }, [isValidUsername]);
 
     // Close dropdown when clicking outside.
     useEffect(() => {
@@ -70,6 +76,7 @@ export function UsernameSearch({
         <div
             className="username-search"
             ref={containerRef}
+            style={{ width: '100%' }}
         >
             <input
                 type="text"

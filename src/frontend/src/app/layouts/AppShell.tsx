@@ -11,6 +11,7 @@ import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
 import { ModalsProvider } from '../providers/ModalsProvider';
 import { ProjectScopeProvider } from '../providers/ProjectScopeProvider';
+import { useNotificationEvents } from '@/features/notifications/useNotifications';
 
 /** Signed-in layout: sidebar, page outlet, and the app-wide dialogs. */
 export function AppShell() {
@@ -37,6 +38,10 @@ function ShellLayout() {
   const inboxBadge = useInboxUnreadCount();
   // Raises the activity check-in by itself when the scheduler sends a reminder (UC 2.13).
   useCheckInPrompt();
+
+  // Subscribe to notification events to update the inbox badge in real-time.
+  useNotificationEvents();
+
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 

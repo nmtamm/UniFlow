@@ -1,7 +1,7 @@
 import unittest
 from unittest.mock import Mock
 
-# from app.services.messaging.repository import MessagingRepository
+from app.services.messaging.repository import MessagingRepository
 from app.services.database_services import DatabaseServices
 
 
@@ -10,7 +10,6 @@ class MessagingRepositoryTests(unittest.TestCase):
         connection = Mock()
         connection.cursor.return_value.fetchone.return_value = (23,)
         database_services = DatabaseServices()
-
         backend = database_services.messaging(connection_factory=lambda: connection)
 
         user_id = backend.get_user_id("messaging-user", "server-1")
@@ -33,7 +32,6 @@ class MessagingRepositoryTests(unittest.TestCase):
 
         connection.commit.assert_called_once_with()
         connection.close.assert_called_once_with()
-
 
 if __name__ == "__main__":
     unittest.main()

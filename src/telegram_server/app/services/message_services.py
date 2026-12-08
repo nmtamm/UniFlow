@@ -1,27 +1,19 @@
-from telegram import Update
-from telegram.ext import (
-    ApplicationBuilder,
-    ChatMemberHandler,
-    MessageHandler,
-    filters,
-    ContextTypes,
-)
+from telegram import Update, Bot
+from telegram.ext import ContextTypes
 import os
 from dotenv import load_dotenv
 import json
 from .database_services import save_message, save_attachment
 from .backblaze_services import backblaze_upload
 import logging
+import asyncio
+import requests
+from ..utils.config import BACKEND_URL
 
 logger = logging.getLogger(__name__)
 load_dotenv()
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
-
-saved_messages = []
-if os.path.exists("telegram_messages.json"):
-    with open("telegram_messages.json", "r", encoding="utf-8") as f:
-        saved_messages = json.load(f)
 
 
 async def handle_group_message(
@@ -32,6 +24,29 @@ async def handle_group_message(
     chat = update.effective_chat
 
     if message is None or chat is None:
+        return
+
+    # Handle group migration (when a group is upgraded to a supergroup)
+    if message.migrate_to_chat_id:
+        old_id = str(chat.id)
+        new_id = str(message.migrate_to_chat_id)
+        logger.info(f"Group '{chat.title}' migrated from {old_id} to {new_id}")
+
+        def notify_backend():
+            return requests.post(
+                f"{BACKEND_URL}/projects/update-server-id",
+                json={"old_server_id": old_id, "new_server_id": new_id},
+                timeout=10,
+            )
+
+        try:
+            response = await asyncio.to_thread(notify_backend)
+            if response.status_code != 200:
+                logger.error(
+                    f"Failed to notify backend about group migration: {response.text}"
+                )
+        except requests.RequestException as exc:
+            logger.error(f"Error notifying backend about group migration: {exc}")
         return
 
     attachments = []
@@ -62,35 +77,32 @@ async def handle_group_message(
         ],
     }
 
-    saved_messages.append(record)
+    # Save only the new message instead of re-saving all historical messages
+    await asyncio.to_thread(
+        save_message,
+        message_id=record["message_id"],
+        chat_id=record["chat_id"],
+        sender_id=record["user_id"],
+        content=record["text"],
+        timestamp=record["date"],
+    )
 
-    for message in saved_messages:
-        save_message(
-            message_id=message["message_id"],
-            chat_id=message["chat_id"],
-            sender_id=message["user_id"],
-            content=message["text"],
-            timestamp=message["date"],
-        )
-    for attachment in saved_messages[-1]["attachments"]:
-        print("file_id:", attachment["file_id"])
-    for attachment in saved_messages[-1]["attachments"]:
+    for attachment in record["attachments"]:
+        logger.info(f"Processing attachment file_id: {attachment['file_id']}")
         telegram_file = await context.bot.get_file(attachment["file_id"])
 
         os.makedirs("attachments", exist_ok=True)
-
-        # Use a filename with an extension when possible.
-        extension = ""
-
-        if attachment["file_type"] == "PhotoSize":
-            extension = ".jpg"
-
+        extension = ".jpg" if attachment["file_type"] == "PhotoSize" else ""
         file_path = os.path.join("attachments", f"{attachment['file_name']}{extension}")
 
         await telegram_file.download_to_drive(file_path)
+        logger.info(f"Downloaded: {file_path}")
 
-        print(f"Downloaded: {file_path}")
+        backblaze_url = await asyncio.to_thread(backblaze_upload, file_path)
+        logger.info(f"Uploaded to Backblaze: {backblaze_url}")
+        await asyncio.to_thread(save_attachment, record["message_id"], backblaze_url)
 
-        backblaze_url = backblaze_upload(file_path)
-        print(f"Uploaded to Backblaze: {backblaze_url}")
-        save_attachment(message["message_id"], backblaze_url)
+
+async def create_topic(bot: Bot, chat_id: int, topic_name: str):
+    topic = await bot.create_forum_topic(chat_id=chat_id, name=topic_name)
+    return topic.message_thread_id

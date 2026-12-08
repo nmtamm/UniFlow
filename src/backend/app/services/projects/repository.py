@@ -2,8 +2,9 @@
 
 import logging
 import pandas as pd
+from contextlib import contextmanager
 from ...database.database_connection import get_db_connection
-from ...schemas.project import ProjectMember, Project
+from ...schemas.project import ProjectMember, Project, AutoServiceStatus
 from ...schemas.purpose import Purpose
 from ...schemas.sprint import Sprint
 from typing import Optional
@@ -11,13 +12,41 @@ from typing import Optional
 logger = logging.getLogger(__name__)
 
 _PROJECT_UPDATE_COLUMNS = {
-    "latest_extraction_time": "[latest_extraction_time]",
+    "name": "[name]",
     "latest_summarization_time": "[latest_summarization_time]",
+    "latest_extraction_time": "[latest_extraction_time]",
     "auto_summary_interval_minutes": "[auto_summary_interval_minutes]",
-    "reminder_interval_minutes": "[reminder_interval_minutes]",
+    "auto_extract_interval_minutes": "[auto_extract_interval_minutes]",
+    "llm_cooldown_minutes": "[llm_cooldown_minutes]",
+    "max_messages_per_llm_run": "[max_messages_per_llm_run]",
     "latest_reminder_time": "[latest_reminder_time]",
+    "reminder_interval_minutes": "[reminder_interval_minutes]",
+    "auto_summary_enabled": "[auto_summary_enabled]",
+    "auto_extract_enabled": "[auto_extract_enabled]",
+    "summarization_status": "[summarization_status]",
+    "extraction_status": "[extraction_status]",
+    "server_id": "[server_id]",
 }
-_PROJECT_MEMBER_UPDATE_COLUMNS = {"is_read_remind": "[is_read_remind]"}
+_PROJECT_MEMBER_UPDATE_COLUMNS = {
+    "is_read_remind": "[is_read_remind]",
+    "private_channel_id": "[private_channel_id]",
+}
+
+
+class ProjectSettingsError(Exception):
+    """A project-settings failure with a safe HTTP status and response details."""
+
+    def __init__(
+        self,
+        status_code: int,
+        detail: str,
+        *,
+        code: str | None = None,
+    ):
+        super().__init__(detail)
+        self.status_code = status_code
+        self.detail = detail
+        self.code = code
 
 
 class ProjectRepository:
@@ -25,6 +54,359 @@ class ProjectRepository:
 
     def __init__(self, connection_factory=None):
         self.connection_factory = connection_factory or get_db_connection
+
+    @contextmanager
+    def settings_connection(self, transactional: bool = False):
+        conn = self.connection_factory()
+        if conn is None:
+            raise ProjectSettingsError(503, "Database is unavailable.")
+        try:
+            if transactional:
+                conn.autocommit = False
+            yield conn
+            if transactional:
+                conn.commit()
+        except Exception:
+            if transactional:
+                conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    @staticmethod
+    def _require_project_manager(cursor, project_id: int, user_id: int) -> None:
+        cursor.execute(
+            """
+            SELECT p.[id], r.[name]
+            FROM [Project] p
+            LEFT JOIN [Project_Member] pm
+                ON pm.[project_id] = p.[id] AND pm.[user_id] = ?
+            LEFT JOIN [Role] r ON r.[id] = pm.[role_id]
+            WHERE p.[id] = ?
+            """,
+            user_id,
+            project_id,
+        )
+        row = cursor.fetchone()
+        if row is None:
+            raise ProjectSettingsError(404, "Project not found.")
+        if row[1] is None or row[1].strip().lower() != "manager":
+            raise ProjectSettingsError(403, "You do not manage this project.")
+
+    @staticmethod
+    def _read_project_settings(cursor, project_id: int) -> dict | None:
+        cursor.execute(
+            """
+            SELECT p.[id], p.[name], p.[server_id], p.[platform],
+                p.[auto_extract_enabled], p.[auto_extract_interval_minutes],
+                p.[auto_summary_enabled], p.[auto_summary_interval_minutes],
+                p.[max_messages_per_llm_run], p.[llm_cooldown_minutes],
+                p.[reminder_interval_minutes],
+                (SELECT COUNT(*) FROM [Project_Member] pm
+                    WHERE pm.[project_id] = p.[id]) AS [member_count]
+            FROM [Project] p
+            WHERE p.[id] = ?
+            """,
+            project_id,
+        )
+        row = cursor.fetchone()
+        if row is None:
+            return None
+        return {
+            "project_id": row[0],
+            "name": row[1],
+            "server_id": row[2],
+            "platform": row[3],
+            "channel": None,
+            "auto_extract_enabled": bool(row[4]),
+            "auto_extract_interval_minutes": row[5],
+            "auto_summary_enabled": bool(row[6]),
+            "auto_summary_interval_minutes": row[7],
+            "max_messages_per_llm_run": row[8],
+            "llm_cooldown_minutes": row[9],
+            "reminder_interval_minutes": row[10],
+            "member_count": row[11],
+        }
+
+    def get_settings(self, project_id: int, user_id: int) -> dict:
+        project = self.get_project(project_id)
+        if project is None:
+            raise ProjectSettingsError(404, "Project not found.")
+
+        # Get project members
+        members = self.get_project_members(project_id)
+
+        return {
+            "project_id": project.id,
+            "name": project.name,
+            "server_id": project.server_id,
+            "platform": project.platform,
+            "channel": None,
+            "auto_extract_enabled": project.auto_extract_enabled,
+            "auto_extract_interval_minutes": project.auto_extract_interval_minutes,
+            "auto_summary_enabled": project.auto_summary_enabled,
+            "auto_summary_interval_minutes": project.auto_summary_interval_minutes,
+            "max_messages_per_llm_run": project.max_messages_per_llm_run,
+            "llm_cooldown_minutes": project.llm_cooldown_minutes,
+            "reminder_interval_minutes": project.reminder_interval_minutes,
+            "member_count": len(members),
+        }
+
+        # with self.settings_connection() as conn:
+        #     cursor = conn.cursor()
+        #     self._require_project_manager(cursor, project_id, user_id)
+        #     settings = self._read_project_settings(cursor, project_id)
+        #     if settings is None:
+        #         raise ProjectSettingsError(404, "Project not found.")
+        #     return settings
+
+    def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict:
+        with self.settings_connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            self._require_project_manager(cursor, project_id, user_id)
+
+            if "name" in updates:
+                cursor.execute(
+                    """
+                    SELECT TOP 1 p.[id]
+                    FROM [Project] p WITH (UPDLOCK, HOLDLOCK)
+                    JOIN [Project_Member] pm ON pm.[project_id] = p.[id]
+                    JOIN [Role] r ON r.[id] = pm.[role_id]
+                    WHERE pm.[user_id] = ? AND p.[id] <> ?
+                        AND LOWER(LTRIM(RTRIM(p.[name]))) = LOWER(?)
+                        AND LOWER(r.[name]) = 'manager'
+                    """,
+                    user_id,
+                    project_id,
+                    updates["name"],
+                )
+                if cursor.fetchone() is not None:
+                    raise ProjectSettingsError(
+                        409,
+                        "A project with this name already exists in your managed projects.",
+                        code="project_name_conflict",
+                    )
+
+            fields = list(updates)
+            if fields:
+                assignments = ", ".join(
+                    f"{_PROJECT_UPDATE_COLUMNS[field]} = ?" for field in fields
+                )
+                cursor.execute(
+                    f"UPDATE [Project] SET {assignments} WHERE [id] = ?",
+                    *(updates[field] for field in fields),
+                    project_id,
+                )
+
+            settings = self._read_project_settings(cursor, project_id)
+            if settings is None:
+                raise ProjectSettingsError(404, "Project not found.")
+            return settings
+
+    def get_managed_project_members(self, project_id: int, user_id: int) -> list[dict]:
+        with self.settings_connection() as conn:
+            cursor = conn.cursor()
+            self._require_project_manager(cursor, project_id, user_id)
+            cursor.execute(
+                """
+                SELECT pm.[user_id], u.[user_name], u.[fullname],
+                    pm.[messaging_account_id], LOWER(r.[name])
+                FROM [Project_Member] pm
+                JOIN [User] u ON u.[id] = pm.[user_id]
+                JOIN [Role] r ON r.[id] = pm.[role_id]
+                WHERE pm.[project_id] = ?
+                ORDER BY CASE WHEN LOWER(r.[name]) = 'manager' THEN 0 ELSE 1 END,
+                    u.[user_name]
+                """,
+                project_id,
+            )
+            return [
+                {
+                    "user_id": row[0],
+                    "username": row[1],
+                    "fullname": row[2],
+                    "messaging_account_id": str(row[3]),
+                    "role": row[4],
+                }
+                for row in cursor.fetchall()
+            ]
+
+    def add_managed_project_member(
+        self,
+        project_id: int,
+        user_id: int,
+        username: str,
+        messaging_account_id: str,
+    ) -> dict:
+        with self.settings_connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            self._require_project_manager(cursor, project_id, user_id)
+            cursor.execute(
+                """
+                SELECT [id], [user_name], [fullname]
+                FROM [User]
+                WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CI_AS = ?
+                """,
+                username,
+            )
+            user = cursor.fetchone()
+            if user is None:
+                raise ProjectSettingsError(404, "Username not found.")
+
+            cursor.execute(
+                """
+                SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [project_id] = ? AND [user_id] = ?
+                """,
+                project_id,
+                user[0],
+            )
+            if cursor.fetchone() is not None:
+                raise ProjectSettingsError(
+                    409, "This user is already a project member.", code="already_member"
+                )
+
+            cursor.execute("SELECT [id] FROM [Role] WHERE LOWER([name]) = 'member'")
+            role = cursor.fetchone()
+            if role is None:
+                raise ProjectSettingsError(500, "The member role is not configured.")
+            cursor.execute(
+                """
+                INSERT INTO [Project_Member]
+                    ([project_id], [user_id], [messaging_account_id], [role_id])
+                VALUES (?, ?, ?, ?)
+                """,
+                project_id,
+                user[0],
+                messaging_account_id,
+                role[0],
+            )
+            return {
+                "user_id": user[0],
+                "username": user[1],
+                "fullname": user[2],
+                "messaging_account_id": messaging_account_id,
+                "role": "member",
+            }
+
+    def add_managed_project_members(
+        self, project_id: int, user_id: int, members: list[dict]
+    ) -> list[dict]:
+        with self.settings_connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            self._require_project_manager(cursor, project_id, user_id)
+            cursor.execute("SELECT [id] FROM [Role] WHERE LOWER([name]) = 'member'")
+            role = cursor.fetchone()
+            if role is None:
+                raise ProjectSettingsError(500, "The member role is not configured.")
+
+            resolved_members = []
+            seen_user_ids = set()
+            seen_account_ids = set()
+            for member in members:
+                account_id = member["messaging_account_id"]
+                cursor.execute(
+                    """
+                    SELECT [id], [user_name], [fullname]
+                    FROM [User]
+                    WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CI_AS = ?
+                    """,
+                    member["username"],
+                )
+                user = cursor.fetchone()
+                if user is None:
+                    raise ProjectSettingsError(
+                        404, f"Username '{member['username']}' not found."
+                    )
+                if user[0] in seen_user_ids or account_id in seen_account_ids:
+                    raise ProjectSettingsError(
+                        409, "A selected member appears more than once."
+                    )
+                seen_user_ids.add(user[0])
+                seen_account_ids.add(account_id)
+
+                cursor.execute(
+                    """
+                    SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
+                    WHERE [project_id] = ? AND [user_id] = ?
+                    """,
+                    project_id,
+                    user[0],
+                )
+                if cursor.fetchone() is not None:
+                    raise ProjectSettingsError(
+                        409,
+                        "This user is already a project member.",
+                        code="already_member",
+                    )
+
+                cursor.execute(
+                    """
+                    SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
+                    WHERE [project_id] = ? AND [messaging_account_id] = ?
+                    """,
+                    project_id,
+                    account_id,
+                )
+                if cursor.fetchone() is not None:
+                    raise ProjectSettingsError(
+                        409,
+                        "This messaging account is already linked to a project member.",
+                        code="already_member",
+                    )
+                resolved_members.append((user, account_id))
+
+            for user, account_id in resolved_members:
+                cursor.execute(
+                    """
+                    INSERT INTO [Project_Member]
+                        ([project_id], [user_id], [messaging_account_id], [role_id])
+                    VALUES (?, ?, ?, ?)
+                    """,
+                    project_id,
+                    user[0],
+                    account_id,
+                    role[0],
+                )
+
+            return [
+                {
+                    "user_id": user[0],
+                    "username": user[1],
+                    "fullname": user[2],
+                    "messaging_account_id": account_id,
+                    "role": "member",
+                }
+                for user, account_id in resolved_members
+            ]
+
+    def remove_managed_project_member(
+        self, project_id: int, user_id: int, target_user_id: int
+    ) -> None:
+        with self.settings_connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            self._require_project_manager(cursor, project_id, user_id)
+            cursor.execute(
+                """
+                SELECT r.[name]
+                FROM [Project_Member] pm WITH (UPDLOCK, HOLDLOCK)
+                JOIN [Role] r ON r.[id] = pm.[role_id]
+                WHERE pm.[project_id] = ? AND pm.[user_id] = ?
+                """,
+                project_id,
+                target_user_id,
+            )
+            membership = cursor.fetchone()
+            if membership is None:
+                raise ProjectSettingsError(404, "Project member not found.")
+            if membership[0].strip().lower() == "manager":
+                raise ProjectSettingsError(409, "A project manager cannot be removed.")
+
+            cursor.execute(
+                "DELETE FROM [Project_Member] WHERE [project_id] = ? AND [user_id] = ?",
+                project_id,
+                target_user_id,
+            )
 
     def update_project_record(
         self,
@@ -237,9 +619,10 @@ class ProjectRepository:
                 cursor = conn.cursor()
                 cursor.execute(
                     """
-                    SELECT pm.user_id, u.user_name, u.fullname
+                    SELECT pm.user_id, u.user_name, u.fullname, pm.messaging_account_id, pm.private_channel_id, r.name
                     FROM Project_Member pm
                     JOIN [User] u ON pm.user_id = u.id
+                    JOIN Role r ON pm.role_id = r.id
                     WHERE pm.project_id = ?
                     """,
                     (project_id,),
@@ -249,6 +632,9 @@ class ProjectRepository:
                         "user_id": row[0],
                         "username": row[1],
                         "fullname": row[2],
+                        "messaging_account_id": row[3],
+                        "private_channel_id": row[4],
+                        "role": row[5],
                     }
                     for row in cursor.fetchall()
                 ]
@@ -482,14 +868,54 @@ class ProjectRepository:
         if conn:
             try:
                 cursor = conn.cursor()
-                cursor.execute(
-                    "UPDATE Project SET latest_extraction_time = ? WHERE server_id = ?",
-                    (latest_extraction_time, server_id),
+                self.update_project_record(
+                    cursor,
+                    {"latest_extraction_time": latest_extraction_time},
+                    server_id=server_id,
                 )
                 conn.commit()
             except Exception as e:
                 logger.error(
                     f"Error updating latest extraction time for server_id {server_id}: {e}"
+                )
+            finally:
+                conn.close()
+
+    def update_latest_summarization_time(self, server_id: str):
+        conn = self.connection_factory()
+        latest_summarization_time = pd.Timestamp.now(tz="UTC")
+        if conn:
+            try:
+                cursor = conn.cursor()
+                self.update_project_record(
+                    cursor,
+                    {"latest_summarization_time": latest_summarization_time},
+                    server_id=server_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating latest summarization time for server_id {server_id}: {e}"
+                )
+            finally:
+                conn.close()
+
+    def update_latest_reminder_time(self, server_id: str):
+        logger.info("Updating latest reminder time for server_id: %s", server_id)
+        conn = self.connection_factory()
+        latest_reminder_time = pd.Timestamp.now(tz="UTC")
+        if conn:
+            try:
+                cursor = conn.cursor()
+                self.update_project_record(
+                    cursor,
+                    {"latest_reminder_time": latest_reminder_time},
+                    server_id=server_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating latest reminder time for server_id {server_id}: {e}"
                 )
             finally:
                 conn.close()
@@ -631,55 +1057,148 @@ class ProjectRepository:
             finally:
                 conn.close()
 
-    def update_latest_summarization_time(self, server_id: str):
+    def get_project(self, project_id: int) -> Project | None:
+        # Get all projects in database
+        all_projects = self.get_all_projects()
+
+        # Return the project with the matching project_id
+        for project in all_projects:
+            if project.id == project_id:
+                return project
+        return None
+
+    def get_all_projects(self) -> list[Project] | None:
         conn = self.connection_factory()
-        latest_summarization_time = pd.Timestamp.now(tz="UTC")
+
         if conn:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    "UPDATE Project SET latest_summarization_time = ? WHERE server_id = ?",
-                    (latest_summarization_time, server_id),
+                    "SELECT id, name, server_id, platform, latest_summarization_time, latest_extraction_time, auto_summary_interval_minutes, auto_extract_interval_minutes, llm_cooldown_minutes, latest_reminder_time, reminder_interval_minutes, summarization_status, extraction_status, auto_summary_enabled, auto_extract_enabled, max_messages_per_llm_run FROM Project"
+                )
+                projects = [
+                    Project(
+                        id=row[0],
+                        name=row[1],
+                        server_id=row[2],
+                        platform=row[3],
+                        latest_summarization_time=(
+                            row[4].isoformat() if row[4] else None
+                        ),
+                        latest_extraction_time=row[5].isoformat() if row[5] else None,
+                        auto_summary_interval_minutes=row[6],
+                        auto_extract_interval_minutes=row[7],
+                        llm_cooldown_minutes=row[8],
+                        latest_reminder_time=row[9].isoformat() if row[9] else None,
+                        reminder_interval_minutes=row[10],
+                        summarization_status=(
+                            AutoServiceStatus(row[11]) if row[11] else None
+                        ),
+                        extraction_status=(
+                            AutoServiceStatus(row[12]) if row[12] else None
+                        ),
+                        auto_summary_enabled=row[13],
+                        auto_extract_enabled=row[14],
+                        max_messages_per_llm_run=row[15],
+                    )
+                    for row in cursor.fetchall()
+                ]
+                return projects
+            except Exception as e:
+                logger.error(f"Error retrieving all projects: {e}")
+            finally:
+                conn.close()
+
+    def update_project_summarization_status(
+        self, project_id: int, status: AutoServiceStatus
+    ):
+        conn = self.connection_factory()
+
+        if conn:
+            try:
+                self.update_project_record(
+                    conn.cursor(),
+                    {"summarization_status": status.value},
+                    project_id=project_id,
                 )
                 conn.commit()
             except Exception as e:
                 logger.error(
-                    f"Error updating latest summarization time for server_id {server_id}: {e}"
+                    f"Error updating summarization status for project_id {project_id}: {e}"
                 )
+                conn.rollback()
             finally:
                 conn.close()
 
-    def get_project(self, project_id: int):
+    def update_project_extraction_status(
+        self, project_id: int, status: AutoServiceStatus
+    ):
         conn = self.connection_factory()
 
         if conn:
             try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT id, name, server_id, platform, latest_summarization_time, latest_extraction_time, auto_summary_interval_minutes, auto_extract_interval_minutes, llm_cooldown_minutes, latest_reminder_time, reminder_interval_minutes FROM Project WHERE id = ?",
-                    (project_id,),
+                self.update_project_record(
+                    conn.cursor(),
+                    {"extraction_status": status.value},
+                    project_id=project_id,
                 )
-                row = cursor.fetchone()
-                if row is None:
-                    logger.info(f"No project found for project_id: {project_id}")
-                    return None
-                project = Project(
-                    id=row[0],
-                    name=row[1],
-                    server_id=row[2],
-                    platform=row[3],
-                    latest_summarization_time=row[4].isoformat() if row[4] else None,
-                    latest_extraction_time=row[5].isoformat() if row[5] else None,
-                    auto_summary_interval_minutes=row[6],
-                    auto_extract_interval_minutes=row[7],
-                    llm_cooldown_minutes=row[8],
-                    latest_reminder_time=row[9].isoformat() if row[9] else None,
-                    reminder_interval_minutes=row[10],
-                )
-                return project
+                conn.commit()
             except Exception as e:
                 logger.error(
-                    f"Error retrieving project for project_id {project_id}: {e}"
+                    f"Error updating extraction status for project_id {project_id}: {e}"
                 )
+                conn.rollback()
+            finally:
+                conn.close()
+
+    def update_private_channel_id(
+        self, user_id: int, project_id: int, private_channel_id: str
+    ):
+        conn = self.connection_factory()
+        if conn:
+            try:
+                self.update_project_member_record(
+                    conn.cursor(),
+                    {"private_channel_id": private_channel_id},
+                    user_id=user_id,
+                    project_id=project_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating private_channel_id for user_id {user_id} and project_id {project_id}: {e}"
+                )
+                conn.rollback()
+            finally:
+                conn.close()
+
+    def get_private_channel_ids(self, project_id: int) -> list[str] | None:
+        # Step 1: Get all project members for the given project_id
+        members = self.get_project_members(project_id)
+
+        # Step 2: Extract private_channel_id for each member
+        private_channel_ids = [
+            member["private_channel_id"]
+            for member in members
+            if member["private_channel_id"]
+        ]
+
+        return private_channel_ids
+
+    def update_server_id(self, old_server_id: str, new_server_id: str):
+        conn = self.connection_factory()
+        if conn:
+            try:
+                self.update_project_record(
+                    conn.cursor(),
+                    {"server_id": new_server_id},
+                    server_id=old_server_id,
+                )
+                conn.commit()
+            except Exception as e:
+                logger.error(
+                    f"Error updating server_id from {old_server_id} to {new_server_id}: {e}"
+                )
+                conn.rollback()
             finally:
                 conn.close()
