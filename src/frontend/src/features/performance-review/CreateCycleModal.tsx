@@ -133,6 +133,7 @@ export function CreateCycleModal({
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent
+        className="pr-clay-dialog"
         style={{ maxWidth: 780, maxHeight: '92vh', overflowY: 'auto' }}
         onEscapeKeyDown={(e) => {
           if (document.querySelector('[data-dtp-open]')) e.preventDefault();
@@ -155,17 +156,9 @@ export function CreateCycleModal({
               <input
                 id="cycle-name-input"
                 type="text"
+                className="pr-clay-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '0.88rem',
-                  color: 'var(--ink)',
-                  background: 'var(--clay-card, #ffffff)',
-                }}
               />
             </div>
 

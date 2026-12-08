@@ -267,7 +267,10 @@ class PerformanceReviewCycleLockRepositoryTest(unittest.TestCase):
                     self.cursor.reset_mock()
                     self.cursor.fetchone.side_effect = [self._cycle_row("manager_reviewing")]
                     body = UpsertReviewReportRequest(
-                        targetUserId="1", kind=kind, markdown="My draft", submit=submit
+                        targetUserId="1",
+                        kind=kind,
+                        markdown="My draft covering sprint deliverables, code reviews, and collaboration.",
+                        submit=submit,
                     )
                     with self.assertRaises(PerformanceReviewError) as error:
                         self.repo.upsert_review(1, "cycle-test1", kind, caller_id, body)
@@ -280,7 +283,10 @@ class PerformanceReviewCycleLockRepositoryTest(unittest.TestCase):
         self.cursor.fetchone.side_effect = [self._cycle_row("peer_reviewing"), (True,)]
         self.cursor.rowcount = 1
         body = UpsertReviewReportRequest(
-            targetUserId="1", kind="peer", markdown="My draft", submit=True
+            targetUserId="1",
+            kind="peer",
+            markdown="My draft covering sprint deliverables, code reviews, and collaboration.",
+            submit=True,
         )
 
         result = self.repo.upsert_review(1, "cycle-test1", "peer", 2, body)
@@ -556,7 +562,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
             json={
                 "targetUserId": "1",
                 "kind": "self",
-                "markdown": "# Self\nUpdated",
+                "markdown": "# Self\nUpdated review covering sprint deliverables, code reviews, and team collaboration.",
                 "submit": True,
             },
         )
@@ -955,3 +961,33 @@ class Screen1OperationsTest(unittest.TestCase):
         self.assertTrue(res.deleted)
         self.assertEqual(res.cycleId, "cycle-1")
         backend.delete_cycle.assert_called_once_with(1, "cycle-1")
+
+    def test_upsert_review_rejects_empty_submission_but_allows_empty_draft(self):
+        from pydantic import ValidationError
+        from app.schemas.performance_review import UpsertReviewReportRequest
+
+        draft = UpsertReviewReportRequest(
+            targetUserId="12", kind="self", markdown="   ", submit=False
+        )
+        self.assertFalse(draft.submit)
+
+        with self.assertRaises(ValidationError):
+            UpsertReviewReportRequest(
+                targetUserId="12", kind="self", markdown="   \n\t ", submit=True
+            )
+
+        with self.assertRaises(ValidationError):
+            UpsertReviewReportRequest(
+                targetUserId="12",
+                kind="self",
+                markdown="short review " + (" " * 60),
+                submit=True,
+            )
+
+        valid = UpsertReviewReportRequest(
+            targetUserId="12",
+            kind="self",
+            markdown="Delivered all sprint goals on time with clean tests and documentation.",
+            submit=True,
+        )
+        self.assertTrue(valid.submit)

@@ -12,6 +12,7 @@ import {
   serializeCycleDeadline,
   sortFinalReports,
   sortManagerReviewees,
+  sortMemberTasks,
   sortMemberWorkspaceTargets,
 } from './logic';
 
@@ -241,5 +242,45 @@ describe('performance review pure logic', () => {
     expect(summary.readyCount).toBe(2);
     expect(summary.pendingRevieweesCount).toBe(0);
     expect(summary.overallPct).toBe(100);
+  });
+
+  it('sorts member tasks by oldest, newest, on-time first, and pending first', () => {
+    const tasks: ReviewEvidenceTask[] = [
+      {
+        id: 1,
+        title: 'Late mid',
+        status: 'Late',
+        selfWeight: 'normal',
+        managerWeight: 'normal',
+        deadline: '2026-11-20',
+        completionTime: '2026-11-22',
+        managerReview: '',
+      },
+      {
+        id: 2,
+        title: 'Pending newest',
+        status: 'Pending',
+        selfWeight: 'light',
+        managerWeight: 'light',
+        deadline: '2026-11-28',
+        completionTime: '—',
+        managerReview: '',
+      },
+      {
+        id: 3,
+        title: 'On-time oldest',
+        status: 'On-Time',
+        selfWeight: 'heavy',
+        managerWeight: 'heavy',
+        deadline: '2026-11-12',
+        completionTime: '2026-11-11',
+        managerReview: '',
+      },
+    ];
+
+    expect(sortMemberTasks(tasks, 'oldest').map((t) => t.id)).toEqual([3, 1, 2]);
+    expect(sortMemberTasks(tasks, 'newest').map((t) => t.id)).toEqual([2, 1, 3]);
+    expect(sortMemberTasks(tasks, 'on_time_first').map((t) => t.id)).toEqual([3, 1, 2]);
+    expect(sortMemberTasks(tasks, 'pending_first').map((t) => t.id)).toEqual([2, 1, 3]);
   });
 });

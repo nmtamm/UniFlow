@@ -28,14 +28,24 @@ it('defaults to feature preview and preserves minutes, project isolation and rev
   expect(await api.listPerformanceCycles(43)).toEqual([]);
   expect(await api.listPerformanceCycles(42)).toEqual([cycle]);
   await expect(api.getPerformanceCycleTracking(43, cycle.id)).rejects.toThrow('not found');
+  await expect(
+    api.upsertPerformanceReviewReport(42, cycle.id, {
+      kind: 'peer',
+      targetUserId: '-1',
+      markdown: 'Too short',
+      submit: true,
+    }),
+  ).rejects.toThrow('at least 50 non-whitespace characters');
+  const validPeerReport =
+    'Saved peer report covering sprint deliverables, code reviews, and team collaboration.';
   await api.upsertPerformanceReviewReport(42, cycle.id, {
     kind: 'peer',
     targetUserId: '-1',
-    markdown: 'Saved peer report',
+    markdown: validPeerReport,
     submit: true,
   });
   const tracking = await api.getPerformanceCycleTracking(42, cycle.id);
-  expect(tracking.reviewees[0].peerReports[0].markdown).toBe('Saved peer report');
+  expect(tracking.reviewees[0].peerReports[0].markdown).toBe(validPeerReport);
   expect(tracking.reviewees[0].peersSubmittedCount).toBe(1);
   const extended = await api.resolvePerformanceCycleDeadline(42, cycle.id, {
     extendedDeadline: '2026-12-21T00:15:00+07:00',

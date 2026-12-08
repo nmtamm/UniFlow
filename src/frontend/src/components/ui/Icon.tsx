@@ -19,6 +19,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  Feather,
   FileText,
   FileUp,
   FilePenLine,
@@ -39,6 +40,7 @@ import {
   Pencil,
   Play,
   Plus,
+  Redo2,
   RefreshCw,
   RotateCcw,
   Server,
@@ -52,9 +54,11 @@ import {
   Tag,
   Trash,
   TriangleAlert,
+  Undo2,
   UserCheck,
   UserRound,
   Users,
+  Wand2,
   X,
 } from 'lucide-react';
 
@@ -129,6 +133,7 @@ const ICON_MAP = {
   edit: Pencil,
   externalLink: ExternalLink,
   eyeOff: EyeOff,
+  feather: Feather,
   download: Download,
   fileText: FileText,
   fileUp: FileUp,
@@ -147,6 +152,7 @@ const ICON_MAP = {
   planningList: PlanningListIcon,
   play: Play,
   plus: Plus,
+  redo: Redo2,
   refresh: RefreshCw,
   reply: MessageSquareReply,
   review: SquarePen,
@@ -160,10 +166,12 @@ const ICON_MAP = {
   summary: Summary,
   tag: Tag,
   trash: Trash,
+  undo: Undo2,
   update: FilePenLine,
   user: UserRound,
   userCheck: UserCheck,
   users: Users,
+  wand: Wand2,
 } as const satisfies Record<string, React.ComponentType<LucideProps>>;
 
 export type IconName = keyof typeof ICON_MAP;

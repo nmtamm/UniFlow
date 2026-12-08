@@ -379,3 +379,67 @@ export function stageSummaries(
     count: cycles.filter((cycle) => cycleStageFor(cycle, isManager) === key).length,
   }));
 }
+
+export type TaskSortMode = 'oldest' | 'newest' | 'on_time_first' | 'pending_first';
+
+export const TASK_SORT_OPTIONS: Array<{ value: TaskSortMode; label: string }> = [
+  { value: 'oldest', label: 'Oldest to newest' },
+  { value: 'newest', label: 'Newest to oldest' },
+  { value: 'on_time_first', label: 'On-time first' },
+  { value: 'pending_first', label: 'Pending first' },
+];
+
+function taskSortTimestamp(task: ReviewEvidenceTask): number | null {
+  const deadlineMs = Date.parse(task.deadline);
+  if (Number.isFinite(deadlineMs)) return deadlineMs;
+  const completedMs = Date.parse(task.completionTime);
+  return Number.isFinite(completedMs) ? completedMs : null;
+}
+
+function compareTasksByDate(a: ReviewEvidenceTask, b: ReviewEvidenceTask, descending = false): number {
+  const ta = taskSortTimestamp(a);
+  const tb = taskSortTimestamp(b);
+  if (ta !== null && tb !== null && ta !== tb) {
+    return descending ? tb - ta : ta - tb;
+  }
+  if (ta !== null && tb === null) return -1;
+  if (ta === null && tb !== null) return 1;
+  return descending ? b.id - a.id : a.id - b.id;
+}
+
+const ON_TIME_FIRST_RANK: Record<ReviewEvidenceTask['status'], number> = {
+  'On-Time': 0,
+  Late: 1,
+  Pending: 2,
+};
+
+const PENDING_FIRST_RANK: Record<ReviewEvidenceTask['status'], number> = {
+  Pending: 0,
+  Late: 1,
+  'On-Time': 2,
+};
+
+export const MIN_REVIEW_NON_WHITESPACE_CHARS = 50;
+
+export function countNonWhitespaceChars(text: string): number {
+  return text.replace(/\s+/g, '').length;
+}
+
+/** Sorts task evidence chips by chronological order or completion status. */
+export function sortMemberTasks(
+  tasks: ReviewEvidenceTask[],
+  mode: TaskSortMode,
+): ReviewEvidenceTask[] {
+  return [...tasks].sort((a, b) => {
+    if (mode === 'newest') return compareTasksByDate(a, b, true);
+    if (mode === 'on_time_first') {
+      const rankDiff = ON_TIME_FIRST_RANK[a.status] - ON_TIME_FIRST_RANK[b.status];
+      return rankDiff !== 0 ? rankDiff : compareTasksByDate(a, b, false);
+    }
+    if (mode === 'pending_first') {
+      const rankDiff = PENDING_FIRST_RANK[a.status] - PENDING_FIRST_RANK[b.status];
+      return rankDiff !== 0 ? rankDiff : compareTasksByDate(a, b, false);
+    }
+    return compareTasksByDate(a, b, false);
+  });
+}

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Button, Tag } from '@/components/ui';
+import { Button, Icon, Tag } from '@/components/ui';
 import type { CycleTrackingSnapshot, FinalReportExportFormat } from '@/types';
 import {
   RATING_LABELS,
   RATING_TONES,
   calculateTaskPoints,
   formatCycleDeadline,
+  formatCycleTimeSpan,
   getInitials,
   sortFinalReports,
 } from './logic';
@@ -82,9 +83,16 @@ export function FinalReport({
             <div>
               <h3 className="pr-card-title">{cycle.name}</h3>
               <div className="ws-cycle-meta">
-                <span>Time Span: {cycle.timeSpan}</span>
-                <span>•</span>
-                <span>Deadline: {formatCycleDeadline(cycle.deadline)}</span>
+                <span className="ws-meta-pill">
+                  <Icon name="calendarRange" size={13} className="ws-meta-icon" />
+                  <span className="ws-meta-label">Span</span>
+                  <span className="ws-meta-value">{formatCycleTimeSpan(cycle.timeSpan)}</span>
+                </span>
+                <span className="ws-meta-pill is-deadline">
+                  <Icon name="clock" size={13} className="ws-meta-icon" />
+                  <span className="ws-meta-label">Due</span>
+                  <span className="ws-meta-value">{formatCycleDeadline(cycle.deadline)}</span>
+                </span>
               </div>
             </div>
             <div className="ws-export-actions">

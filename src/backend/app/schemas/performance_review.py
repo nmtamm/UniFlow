@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, Optional
 
@@ -96,11 +97,26 @@ class UpdateTaskWeightRequest(BaseModel):
     weight: TaskWeight
 
 
+MIN_REVIEW_NON_WHITESPACE_CHARS = 50
+
+
 class UpsertReviewReportRequest(BaseModel):
     targetUserId: str
     kind: Literal["self", "peer"]
     markdown: str
     submit: bool = False
+
+    @model_validator(mode="after")
+    def validate_non_empty_submission(self):
+        if self.submit:
+            non_ws_len = len(re.sub(r"\s+", "", self.markdown))
+            if non_ws_len == 0:
+                raise ValueError("Review content cannot be empty when submitting.")
+            if non_ws_len < MIN_REVIEW_NON_WHITESPACE_CHARS:
+                raise ValueError(
+                    f"Review must contain at least {MIN_REVIEW_NON_WHITESPACE_CHARS} non-whitespace characters."
+                )
+        return self
 
 
 class PublishFinalReviewRequest(BaseModel):

@@ -1,19 +1,21 @@
 import { useEffect, useState } from 'react';
-import { Button, Tag } from '@/components/ui';
+import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import type {
   CycleTrackingSnapshot,
+  Member,
   ReviewEditorMode,
   RevieweeProgress,
   SendCycleReminderPayload,
   TaskWeight,
 } from '@/types';
+import { avatarColorFor, initialsFor } from '@/utils/account';
 import {
   RATING_LABELS,
   WEIGHT_POINTS,
   calculateTaskPoints,
   computeCycleProgress,
   formatCycleDeadline,
-  getInitials,
+  formatCycleTimeSpan,
   isManagerMember,
   resolveRevieweeStatus,
   sortManagerReviewees,
@@ -23,6 +25,7 @@ import { MarkdownPreview } from './MarkdownPreview';
 interface ManagerCalibrationProps {
   projectId: number;
   snapshot: CycleTrackingSnapshot;
+  members?: Member[];
   currentUserId: string;
   onReturnOverview: () => void;
   onSendReminder: (payload: SendCycleReminderPayload) => Promise<void>;
@@ -45,6 +48,7 @@ const WEIGHT_OPTIONS: Array<{ key: TaskWeight; label: string }> = [
 export function ManagerCalibration({
   projectId,
   snapshot,
+  members,
   currentUserId,
   onReturnOverview,
   onSendReminder,
@@ -73,6 +77,17 @@ export function ManagerCalibration({
     }
   }, [activeMembers, selectedId]);
 
+  const resolveAvatarMember = (target: { id: string; name: string }) => {
+    const matched = members?.find(
+      (m) => String(m.id) === target.id || m.fullName === target.name || m.name === target.name,
+    );
+    return {
+      name: matched?.fullName ?? target.name,
+      initials: matched?.initials ?? initialsFor(target.name),
+      avatarColor: matched?.avatarColor ?? avatarColorFor(target.name),
+    };
+  };
+
   const selected = activeMembers.find((m) => m.id === selectedId) ?? activeMembers[0];
   const isSelectedManager = Boolean(
     selected && (selected.role === 'manager' || selected.id === currentUserId),
@@ -81,13 +96,18 @@ export function ManagerCalibration({
   if (!selected) {
     return (
       <div className="pr-scope">
-        <div className="pr-page-header">
-          <h1 className="pr-page-title">Cycle Tracking & Calibration</h1>
-          <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
-            Return to cycle overview
-          </Button>
+        <div className="ws-sheet">
+          <header className="ws-sheet-header">
+            <h1 className="pr-page-title">
+              Cycle Tracking &amp; Calibration:{' '}
+              <span className="ws-cycle-name-accent">{cycle.name}</span>
+            </h1>
+            <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
+              Return to cycle overview
+            </Button>
+          </header>
+          <div className="ws-band-context">No active reviewees in this cycle.</div>
         </div>
-        <div className="pr-card">No active reviewees in this cycle.</div>
       </div>
     );
   }
@@ -156,23 +176,29 @@ export function ManagerCalibration({
 
   return (
     <div className="pr-scope">
-      <div className="pr-page-header">
-        <h1 className="pr-page-title">Cycle Tracking & Calibration</h1>
-        <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
-          Return to cycle overview
-        </Button>
-      </div>
-
       <div className="ws-sheet">
+        <header className="ws-sheet-header">
+          <h1 className="pr-page-title">
+            Cycle Tracking &amp; Calibration:{' '}
+            <span className="ws-cycle-name-accent">{cycle.name}</span>
+          </h1>
+          <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
+            Return to cycle overview
+          </Button>
+        </header>
         <section className="ws-band-top" aria-label="Cycle Tracking and Team Reviewees">
           <div className="pr-card-header">
-            <div>
-              <h3 className="pr-card-title">{cycle.name}</h3>
-              <div className="ws-cycle-meta">
-                <span>Time Span: {cycle.timeSpan}</span>
-                <span>•</span>
-                <span>Deadline: {formatCycleDeadline(cycle.deadline)}</span>
-              </div>
+            <div className="ws-cycle-meta">
+              <span className="ws-meta-pill">
+                <Icon name="calendarRange" size={13} className="ws-meta-icon" />
+                <span className="ws-meta-label">Span</span>
+                <span className="ws-meta-value">{formatCycleTimeSpan(cycle.timeSpan)}</span>
+              </span>
+              <span className="ws-meta-pill is-deadline">
+                <Icon name="clock" size={13} className="ws-meta-icon" />
+                <span className="ws-meta-label">Due</span>
+                <span className="ws-meta-value">{formatCycleDeadline(cycle.deadline)}</span>
+              </span>
             </div>
             <div className="ws-cycle-tracking-summary">
               <span>
@@ -251,8 +277,8 @@ export function ManagerCalibration({
                     }}
                   >
                     <div className="ws-reviewee-card-top">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                        <div className="ws-avatar-dot">{getInitials(member.name)}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+                        <Avatar member={resolveAvatarMember(member)} size="sm" />
                         <span className="ws-reviewee-card-name">{member.name}</span>
                       </div>
                       <Tag tone={badge.tone}>{badge.label}</Tag>
@@ -295,7 +321,7 @@ export function ManagerCalibration({
         <section className="ws-band-context" aria-label="Calibration Evidence">
           <div className="pr-card-header">
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <div className="ws-avatar-dot lg">{getInitials(selected.name)}</div>
+              <Avatar member={resolveAvatarMember(selected)} size="lg" />
               <div>
                 <h3 className="pr-card-title">{selected.name}</h3>
               </div>
@@ -552,7 +578,13 @@ export function ManagerCalibration({
                       <div key={pr.reviewerId} className="pr-card" style={{ boxShadow: 'none' }}>
                         <div className="pr-card-header has-divider">
                           <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                            <div className="ws-avatar-dot">{getInitials(pr.reviewerName)}</div>
+                            <Avatar
+                              member={resolveAvatarMember({
+                                id: pr.reviewerId,
+                                name: pr.reviewerName,
+                              })}
+                              size="sm"
+                            />
                             <strong>{pr.reviewerName}</strong>
                             <Tag tone="green">Submitted</Tag>
                           </div>
@@ -567,7 +599,13 @@ export function ManagerCalibration({
                     ) : (
                       <div key={pr.reviewerId} className="ws-pending-row">
                         <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-                          <div className="ws-avatar-dot">{getInitials(pr.reviewerName)}</div>
+                          <Avatar
+                            member={resolveAvatarMember({
+                              id: pr.reviewerId,
+                              name: pr.reviewerName,
+                            })}
+                            size="sm"
+                          />
                           <strong>{pr.reviewerName}</strong>
                           <Tag tone="amber">Pending Peer Review</Tag>
                         </div>
@@ -620,7 +658,8 @@ export function ManagerCalibration({
               <Button
                 variant="ghost"
                 size="sm"
-                icon="sparkles"
+                icon="wand"
+                className="ws-ai-btn-generate"
                 disabled={aiBusy !== null}
                 onClick={() => void handleAiAction('generate')}
               >
@@ -629,6 +668,8 @@ export function ManagerCalibration({
               <Button
                 variant="ghost"
                 size="sm"
+                icon="feather"
+                className="ws-ai-btn-polish"
                 disabled={aiBusy !== null}
                 onClick={() => void handleAiAction('polish')}
               >

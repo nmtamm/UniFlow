@@ -286,7 +286,7 @@ Response:
 
 ### 2.7 Upsert Self/Peer Review — `PUT .../reviews/{kind}` (`kind` = `"self"` or `"peer"`)
 Idempotent upsert so saving drafts or updating a submitted review never creates duplicate review records.
-The API returns `409 Conflict` when saving a draft or submitting a skipped assignment.
+The API returns `409 Conflict` when saving a draft or submitting a skipped assignment, and `422 Unprocessable Entity` when `submit: true` is sent with fewer than 50 non-whitespace characters in `markdown` (`submit: false` allows empty or short drafts).
 Request body (`UpsertReviewReportInput`):
 ```json
 {
