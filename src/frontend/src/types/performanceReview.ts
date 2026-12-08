@@ -103,7 +103,7 @@ export interface CycleTrackingSnapshot {
 
 export interface CreateCycleInput {
   name: string;
-  preset: ReviewCyclePreset;
+  preset?: ReviewCyclePreset;
   startDate: string;
   endDate: string;
   deadline: string;

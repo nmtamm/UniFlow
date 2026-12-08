@@ -5,6 +5,7 @@ import {
   RATING_LABELS,
   RATING_TONES,
   calculateTaskPoints,
+  formatCycleDeadline,
   getInitials,
   sortFinalReports,
 } from './logic';
@@ -83,7 +84,7 @@ export function FinalReport({
               <div className="ws-cycle-meta">
                 <span>Time Span: {cycle.timeSpan}</span>
                 <span>•</span>
-                <span>Deadline: {cycle.deadline}</span>
+                <span>Deadline: {formatCycleDeadline(cycle.deadline)}</span>
               </div>
             </div>
             <div className="ws-export-actions">

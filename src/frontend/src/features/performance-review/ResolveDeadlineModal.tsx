@@ -1,16 +1,17 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   Button,
-  DateInput,
   Dialog,
   DialogContent,
   DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DateTimePicker,
   Tag,
 } from '@/components/ui';
 import type { CycleTrackingSnapshot } from '@/types';
+import { cycleDeadlineInputValue, serializeCycleDeadline } from './logic';
 
 interface ResolveDeadlineModalProps {
   onClose: () => void;
@@ -33,7 +34,9 @@ export function ResolveDeadlineModal({
 }: ResolveDeadlineModalProps) {
   const [deadlineDraft, setDeadlineDraft] = useState<string>();
   const [skippedIds, setSkippedIds] = useState<string[]>([]);
-  const extendedDeadline = deadlineDraft ?? snapshot?.cycle.deadline ?? '';
+  const storedDeadline = snapshot?.cycle.deadline ?? '';
+  const extendedDeadline = deadlineDraft ?? cycleDeadlineInputValue(storedDeadline);
+  const deadline = deadlineDraft === undefined ? storedDeadline : serializeCycleDeadline(deadlineDraft);
   const pendingReviewers = snapshot?.pendingReviewers.filter((reviewer) => !reviewer.skipped) ?? [];
   const pendingIds = pendingReviewers.map((reviewer) => reviewer.id);
   const canSubmit = Boolean(snapshot) && !isSubmitting;
@@ -44,7 +47,12 @@ export function ResolveDeadlineModal({
 
   return (
     <Dialog open onOpenChange={(next) => !next && !isSubmitting && onClose()}>
-      <DialogContent style={{ maxWidth: 620 }}>
+      <DialogContent
+        style={{ maxWidth: 620 }}
+        onEscapeKeyDown={(e) => {
+          if (document.querySelector('[data-dtp-open]')) e.preventDefault();
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Resolve Overdue Deadlines</DialogTitle>
           <DialogDescription>
@@ -64,15 +72,10 @@ export function ResolveDeadlineModal({
         ) : snapshot ? (
           <div style={{ display: 'flex', flexDirection: 'column', gap: '1rem' }}>
             <div>
-              <div className="ws-section-label" style={{ marginBottom: '0.35rem' }}>
+              <label className="ws-section-label" htmlFor="extended-cycle-deadline">
                 Extended Deadline
-              </div>
-              <DateInput
-                label="Extended Deadline"
-                value={extendedDeadline}
-                onChange={setDeadlineDraft}
-                disabled={isSubmitting}
-              />
+              </label>
+              <DateTimePicker id="extended-cycle-deadline" mode="datetime" value={extendedDeadline} onChange={setDeadlineDraft} disabled={isSubmitting} />
             </div>
 
             <div>
@@ -130,10 +133,10 @@ export function ResolveDeadlineModal({
           </Button>
           <Button
             variant="primary"
-            disabled={!canSubmit || !extendedDeadline}
+            disabled={!canSubmit || !extendedDeadline || !deadline}
             onClick={() =>
               onSaveDeadline(
-                extendedDeadline,
+                deadline,
                 pendingIds.filter((id) => skippedIds.includes(id)),
               )
             }

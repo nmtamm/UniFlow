@@ -1,0 +1,66 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import * as api from './performanceReview';
+import { resetPerformanceReviewPreview } from './performanceReview.mock';
+
+afterEach(() => {
+  resetPerformanceReviewPreview();
+  vi.unstubAllGlobals();
+});
+
+it('defaults to feature preview and preserves minutes, project isolation and review state without network calls', async () => {
+  vi.stubEnv('VITE_PERFORMANCE_REVIEW', '');
+  const fetch = vi.fn();
+  vi.stubGlobal('fetch', fetch);
+  expect(api.performanceReviewApiEnabled()).toBe(false);
+  expect(await api.listPerformanceReviewMembers(7, 42)).toHaveLength(3);
+  const cycle = await api.createPerformanceCycle(42, {
+    name: 'Minute test',
+    startDate: '2026-11-06',
+    endDate: '2026-12-06',
+    deadline: '2026-12-20T14:35:00+07:00',
+    metrics: ['completion_rate'],
+    assignments: [{ revieweeId: '-1', peerIds: ['7'], excluded: false }],
+  });
+  expect(cycle.deadline).toBe('2026-12-20T07:35:00.000Z');
+  expect(await api.listPerformanceCycles(43)).toEqual([]);
+  expect(await api.listPerformanceCycles(42)).toEqual([cycle]);
+  await expect(api.getPerformanceCycleTracking(43, cycle.id)).rejects.toThrow('not found');
+  await api.upsertPerformanceReviewReport(42, cycle.id, {
+    kind: 'peer',
+    targetUserId: '-1',
+    markdown: 'Saved peer report',
+    submit: true,
+  });
+  const tracking = await api.getPerformanceCycleTracking(42, cycle.id);
+  expect(tracking.reviewees[0].peerReports[0].markdown).toBe('Saved peer report');
+  expect(tracking.reviewees[0].peersSubmittedCount).toBe(1);
+  const extended = await api.resolvePerformanceCycleDeadline(42, cycle.id, {
+    extendedDeadline: '2026-12-21T00:15:00+07:00',
+    skippedReviewerIds: ['self--1'],
+  });
+  expect(extended.deadline).toBe('2026-12-20T17:15:00.000Z');
+  expect((await api.getPerformanceCycleTracking(42, cycle.id)).pendingReviewers[0].skipped).toBe(
+    true,
+  );
+  await api.publishFinalPerformanceReview(42, cycle.id, '-1', { rating: 4, markdown: '# Final' });
+  expect((await api.getPerformanceCycleTracking(42, cycle.id)).cycle.status).toBe('completed');
+  const blob = await api.exportFinalPerformanceReport(42, cycle.id, '-1', 'markdown');
+  const exported = await new Promise((resolve) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result);
+    reader.readAsText(blob);
+  });
+  expect(exported).toBe('# Final');
+  expect(fetch).not.toHaveBeenCalled();
+});
+
+it('uses the real API when explicitly enabled, including exports', async () => {
+  vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'true');
+  const fetch = vi.fn().mockImplementation(async () => new Response('[]', { status: 200 }));
+  vi.stubGlobal('fetch', fetch);
+  expect(api.performanceReviewApiEnabled()).toBe(true);
+  expect(await api.listPerformanceCycles(42)).toEqual([]);
+  expect(fetch.mock.calls[0][0]).toContain('/api/projects/42/performance-cycles');
+  await api.exportFinalPerformanceReport(42, 'cycle-live', '7', 'pdf');
+  expect(fetch.mock.calls[1][0]).toContain('/cycle-live/reviewees/7/export?format=pdf');
+});

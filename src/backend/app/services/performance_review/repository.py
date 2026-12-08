@@ -83,9 +83,10 @@ class PerformanceReviewRepository:
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            from ...database.database_connection import get_db_connection
-
-            factory = get_db_connection
+            # DATABASE HANDOFF: uncomment these two lines after the deadline schema is approved.
+            # from ...database.database_connection import get_db_connection
+            # factory = get_db_connection
+            raise PerformanceReviewError(503, "Performance Review database integration is pending review.")
         conn = factory()
         if conn is None:
             raise PerformanceReviewError(503, "Database is unavailable.")
@@ -101,6 +102,10 @@ class PerformanceReviewRepository:
         if isinstance(value, date):
             return value.isoformat()
         return str(value)[:10]
+
+    @staticmethod
+    def _cycle_deadline_for_storage(value: datetime) -> datetime:
+        return value.astimezone(timezone.utc).replace(tzinfo=None, second=0, microsecond=0)
 
     @staticmethod
     def _fmt_span(start_str: str, end_str: str) -> str:
@@ -258,7 +263,7 @@ class PerformanceReviewRepository:
         name = str(cycle_row[2])
         start_str = self._fmt_date(cycle_row[4])
         end_str = self._fmt_date(cycle_row[5])
-        deadline_str = self._fmt_date(cycle_row[6])
+        deadline = cycle_row[6].replace(tzinfo=timezone.utc)
         status = str(cycle_row[7])
 
         cursor.execute(
@@ -305,7 +310,7 @@ class PerformanceReviewRepository:
             timeSpan=self._fmt_span(start_str, end_str),
             startDate=start_str,
             endDate=end_str,
-            deadline=deadline_str,
+            deadline=deadline,
             status=status,  # type: ignore[arg-type]
             targetCount=target_count,
             memberSubmitted=member_submitted,
@@ -347,7 +352,7 @@ class PerformanceReviewRepository:
                 body.preset,
                 body.startDate,
                 body.endDate,
-                body.deadline,
+                self._cycle_deadline_for_storage(body.deadline),
                 metrics_json,
                 caller_id,
             )
@@ -422,7 +427,10 @@ class PerformanceReviewRepository:
 
             self.update_performance_cycle_record(
                 cursor,
-                {"deadline": body.extendedDeadline, "status": "deadline_extended"},
+                {
+                    "deadline": self._cycle_deadline_for_storage(body.extendedDeadline),
+                    "status": "deadline_extended",
+                },
                 {"id": cycle_id, "project_id": project_id},
             )
             if body.skippedReviewerIds:

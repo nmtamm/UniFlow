@@ -1,4 +1,4 @@
-.pr-scope .pr-page-header {
+﻿.pr-scope .pr-page-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -679,50 +679,51 @@
   margin: 0;
 }
 
-/* 1. Time Span: Segmented Control */
-.create-cycle-modal .segmented-control {
-  display: flex;
-  width: 100%;
-  gap: 0.25rem;
-  background: var(--clay-subtle, var(--bg-subtle, #f1f5f9));
-  padding: 0.25rem;
-  border-radius: var(--radius-md, 8px);
-  border: 1px solid var(--border, #e2e8f0);
-  box-sizing: border-box;
-}
-
-.create-cycle-modal .seg-btn {
-  flex: 1 1 0;
-  padding: 0.5rem 0.2rem;
-  font-size: 0.8rem;
-  font-weight: 600;
-  border: none;
-  background: transparent;
-  color: var(--muted, #64748b);
-  border-radius: var(--radius-sm, 6px);
-  cursor: pointer;
-  transition: all 0.15s ease;
-  text-align: center;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  white-space: nowrap;
-}
-
-.create-cycle-modal .seg-btn:hover {
-  color: var(--ink, #0f172a);
-}
-
-.create-cycle-modal .seg-btn.active {
-  background: var(--clay-card, #ffffff);
-  color: var(--primary-accent, #2563eb);
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
-}
-
 .create-cycle-modal .input-row {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 1rem;
+}
+
+.cycle-deadline-input {
+  display: block;
+  width: 100%;
+  margin-top: 0.25rem;
+  padding: 0.45rem 0.65rem;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  line-height: 1.4;
+  color: var(--ink);
+  background: var(--clay-card, #fff);
+  color-scheme: light;
+  accent-color: var(--primary);
+}
+
+.cycle-deadline-input:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+  border-color: var(--primary-border-strong);
+}
+
+.cycle-deadline-input::-webkit-datetime-edit,
+.cycle-deadline-input::-webkit-datetime-edit-fields-wrapper {
+  font-family: inherit;
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.cycle-deadline-input::-webkit-calendar-picker-indicator {
+  cursor: pointer;
+  border-radius: 4px;
+  opacity: 0.7;
+}
+
+.cycle-deadline-input::-webkit-calendar-picker-indicator:hover {
+  opacity: 1;
+  background: var(--primary-light);
 }
 
 /* 3. Metric Toggle Group */

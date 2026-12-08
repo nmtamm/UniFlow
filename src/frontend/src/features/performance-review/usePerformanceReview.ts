@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
 import { ApiError } from '@/services/api/client';
+import { listPerformanceReviewMembers } from '@/services/api/performanceReview';
 import { useToast } from '@/hooks/useToast';
 import type {
   AiPerformanceReportInput,
@@ -33,7 +34,7 @@ export function useCycleTracking(projectId: number, cycleId: string | null, enab
 export function useProjectMembersForCycle(userId: number, projectId: number, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.projectMembers, userId, projectId],
-    queryFn: () => api.projects.listMembers(userId, projectId),
+    queryFn: () => listPerformanceReviewMembers(userId, projectId),
     enabled: enabled && userId > 0 && projectId > 0,
   });
 }

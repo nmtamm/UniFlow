@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from typing import Literal, Optional
-from pydantic import BaseModel, Field
+from datetime import date, datetime, time, timedelta, timezone
+from typing import Annotated, Literal, Optional
+
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field
 
 
 TaskWeight = Literal["light", "normal", "heavy"]
@@ -13,6 +15,21 @@ ReviewCycleStatus = Literal[
 ReviewCyclePreset = Literal["custom", "q1", "q2", "q3", "q4", "h1", "h2", "year"]
 CycleMetricKey = Literal["completion_rate", "on_time_rate", "calibrated_points"]
 MemberWorkloadStatus = Literal["normal", "low_tasks", "no_tasks"]
+
+
+def _parse_cycle_deadline(value: object) -> datetime:
+    if isinstance(value, datetime):
+        return value
+    if isinstance(value, str):
+        if len(value) == 10 and value[4] == "-" and value[7] == "-":
+            return datetime.combine(
+                date.fromisoformat(value), time(23, 59), timezone(timedelta(hours=7))
+            )
+        return datetime.fromisoformat(value)
+    raise ValueError("Enter an ISO 8601 deadline or a date in YYYY-MM-DD format.")
+
+
+CycleDeadlineInput = Annotated[AwareDatetime, BeforeValidator(_parse_cycle_deadline)]
 
 
 class CycleAssignmentInput(BaseModel):
@@ -26,7 +43,7 @@ class CreateCycleRequest(BaseModel):
     preset: ReviewCyclePreset = "custom"
     startDate: str
     endDate: str
-    deadline: str
+    deadline: CycleDeadlineInput
     metrics: list[CycleMetricKey] = Field(
         default_factory=lambda: ["completion_rate", "on_time_rate", "calibrated_points"]
     )
@@ -34,7 +51,7 @@ class CreateCycleRequest(BaseModel):
 
 
 class ResolveDeadlineRequest(BaseModel):
-    extendedDeadline: str
+    extendedDeadline: CycleDeadlineInput
     skippedReviewerIds: list[str] = Field(default_factory=list)
 
 
@@ -87,7 +104,7 @@ class ReviewCycleResponse(BaseModel):
     timeSpan: str
     startDate: str
     endDate: str
-    deadline: str
+    deadline: AwareDatetime
     status: ReviewCycleStatus
     targetCount: int
     memberSubmitted: bool

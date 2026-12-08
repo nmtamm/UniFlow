@@ -1,11 +1,11 @@
 import type {
   ReviewCycle,
-  ReviewCyclePreset,
   ReviewEvidenceTask,
   RevieweeProgress,
   RevieweeTrackingBadge,
   TaskWeight,
 } from '@/types';
+import { addDays, parseDate, toIsoDate } from '@/utils/date';
 
 export const WEIGHT_POINTS: Record<TaskWeight, number> = {
   light: 1,
@@ -161,44 +161,39 @@ export function computeCycleProgress(
   };
 }
 
-export function computeDeadlineFromEndDate(endDateIso: string): string {
-  if (!endDateIso) return '';
-  const dt = new Date(`${endDateIso}T00:00:00Z`);
-  if (Number.isNaN(dt.getTime())) return '';
-  dt.setUTCDate(dt.getUTCDate() + 7);
-  return dt.toISOString().slice(0, 10);
+export function buildDefaultCycleDates(now = new Date()) {
+  const endDate = addDays(toIsoDate(now), -1);
+  const end = parseDate(endDate);
+  const start = new Date(end.getFullYear(), end.getMonth(), 0);
+  start.setDate(Math.min(end.getDate(), start.getDate()));
+
+  return {
+    startDate: toIsoDate(start),
+    endDate,
+    deadline: `${addDays(endDate, 14)}T23:59`,
+  };
 }
 
-export function buildCyclePresetDates(
-  preset: ReviewCyclePreset,
-  fallbackStart: string,
-  fallbackEnd: string,
-  year = new Date().getFullYear(),
-): { startDate: string; endDate: string; deadline: string } {
-  const ranges: Record<Exclude<ReviewCyclePreset, 'custom'>, [string, string]> = {
-    q1: [`${year}-01-01`, `${year}-03-31`],
-    q2: [`${year}-04-01`, `${year}-06-30`],
-    q3: [`${year}-07-01`, `${year}-09-30`],
-    q4: [`${year}-10-01`, `${year}-12-31`],
-    h1: [`${year}-01-01`, `${year}-06-30`],
-    h2: [`${year}-07-01`, `${year}-12-31`],
-    year: [`${year}-01-01`, `${year}-12-31`],
-  };
+function localMinute(date: Date): string {
+  const hours = String(date.getHours()).padStart(2, '0');
+  const minutes = String(date.getMinutes()).padStart(2, '0');
+  return `${toIsoDate(date)}T${hours}:${minutes}`;
+}
 
-  if (preset === 'custom') {
-    return {
-      startDate: fallbackStart,
-      endDate: fallbackEnd,
-      deadline: computeDeadlineFromEndDate(fallbackEnd),
-    };
-  }
+export function cycleDeadlineInputValue(deadline: string): string {
+  const date = new Date(
+    /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? `${deadline}T23:59:00+07:00` : deadline,
+  );
+  return Number.isNaN(date.getTime()) ? '' : localMinute(date);
+}
 
-  const [startDate, endDate] = ranges[preset];
-  return {
-    startDate,
-    endDate,
-    deadline: computeDeadlineFromEndDate(endDate),
-  };
+export function serializeCycleDeadline(value: string): string {
+  const date = new Date(value);
+  return !Number.isNaN(date.getTime()) && localMinute(date) === value ? date.toISOString() : '';
+}
+
+export function formatCycleDeadline(deadline: string): string {
+  return cycleDeadlineInputValue(deadline).replace('T', ' · ') || deadline;
 }
 
 export function getInitials(name: string): string {

@@ -4,6 +4,7 @@ import io
 import json
 import unittest
 import zipfile
+from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 
@@ -20,6 +21,7 @@ from app.routers.performance_review_router import (
 )
 from app.schemas.performance_review import (
     AiReportRequest,
+    CreateCycleRequest,
     CycleTrackingSnapshotResponse,
     MemberAssignmentResponse,
     PeerEvaluationReportResponse,
@@ -46,6 +48,24 @@ from app.services.performance_review.service import PerformanceReviewService
 from app.utils.auth_token import create_access_token
 
 
+class PerformanceReviewDatabaseHandoffTest(unittest.TestCase):
+    def test_repository_waits_for_database_review_without_an_injected_connection(self):
+        with self.assertRaises(PerformanceReviewError) as error:
+            with PerformanceReviewRepository().connection():
+                self.fail("The unreviewed database integration should be disabled.")
+        self.assertEqual(error.exception.status_code, 503)
+
+    def test_final_storage_conversion_preserves_minutes_across_utc_midnight(self):
+        body = CreateCycleRequest(
+            name="Minute test", startDate="2026-11-06", endDate="2026-12-06",
+            deadline="2026-12-21T00:15:00+07:00",
+        )
+        self.assertEqual(
+            PerformanceReviewRepository._cycle_deadline_for_storage(body.deadline),
+            datetime(2026, 12, 20, 17, 15),
+        )
+
+
 def _sample_cycle(status: str = "peer_reviewing") -> ReviewCycleResponse:
     return ReviewCycleResponse(
         id="cycle-test1",
@@ -54,7 +74,7 @@ def _sample_cycle(status: str = "peer_reviewing") -> ReviewCycleResponse:
         timeSpan="01/10/2026 – 31/12/2026",
         startDate="2026-10-01",
         endDate="2026-12-31",
-        deadline="2027-01-07",
+        deadline="2027-01-07T16:59:00Z",
         status=status,
         targetCount=1,
         memberSubmitted=False,
@@ -361,6 +381,9 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.repo._require_project_role.return_value = "manager"
 
         self.service = PerformanceReviewService(backend=self.repo)
+        self.service.database_services.projects.get_role = MagicMock(
+            side_effect=lambda user_id, _project_id: "Manager" if user_id == 4 else "Member"
+        )
         app.dependency_overrides[get_performance_review_service] = lambda: self.service
         self.client = TestClient(app)
         self.headers = {"Authorization": f"Bearer {create_access_token(4)}"}
@@ -396,6 +419,32 @@ class PerformanceReviewApiTest(unittest.TestCase):
             },
         )
         self.assertEqual(create_resp.status_code, 201)
+        self.assertEqual(create_resp.json()["deadline"], "2027-01-07T16:59:00Z")
+        created = self.repo.create_cycle.call_args.args[-1]
+        self.assertEqual(
+            created.deadline.astimezone(timezone.utc),
+            datetime(2027, 1, 7, 16, 59, tzinfo=timezone.utc),
+        )
+
+    def test_extend_deadline_accepts_an_offset_and_rejects_a_naive_time(self):
+        route = "/api/projects/1/performance-cycles/cycle-test1/deadline"
+        invalid = self.client.patch(
+            route, headers=self.headers, json={"extendedDeadline": "2027-01-08T00:15"}
+        )
+        self.assertEqual(invalid.status_code, 422)
+        self.repo.resolve_deadline.assert_not_called()
+
+        extended = self.client.patch(
+            route,
+            headers=self.headers,
+            json={"extendedDeadline": "2027-01-08T00:15:00+07:00"},
+        )
+        self.assertEqual(extended.status_code, 200)
+        body = self.repo.resolve_deadline.call_args.args[-1]
+        self.assertEqual(
+            body.extendedDeadline.astimezone(timezone.utc),
+            datetime(2027, 1, 7, 17, 15, tzinfo=timezone.utc),
+        )
 
     def test_tracking_weights_reviews_publish(self):
         snap = self.client.get(

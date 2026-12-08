@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import type { ReviewCycle, ReviewEvidenceTask, RevieweeProgress } from '@/types';
 import {
   WEIGHT_POINTS,
-  buildCyclePresetDates,
+  buildDefaultCycleDates,
   calculateTaskPoints,
   computeCycleProgress,
+  cycleDeadlineInputValue,
+  formatCycleDeadline,
   resolveRevieweeStatus,
+  serializeCycleDeadline,
   sortFinalReports,
   sortManagerReviewees,
   sortMemberWorkspaceTargets,
@@ -153,7 +156,7 @@ describe('performance review pure logic', () => {
     ]);
   });
 
-  it('computes cycle progress and preset dates accurately', () => {
+  it('computes cycle progress accurately', () => {
     const summary = computeCycleProgress([
       makeMember({ id: 'a', hasSubmittedSelf: true, peers: ['b', 'c'], peersSubmittedCount: 2 }),
       makeMember({ id: 'b', hasSubmittedSelf: false, peers: ['a'], peersSubmittedCount: 0 }),
@@ -168,13 +171,47 @@ describe('performance review pure logic', () => {
       pendingRevieweesCount: 1,
       overallPct: 60,
     });
+  });
 
-    const q3 = buildCyclePresetDates('q3', '', '', 2026);
-    expect(q3).toEqual({
-      startDate: '2026-07-01',
-      endDate: '2026-09-30',
-      deadline: '2026-10-07',
+  it.each([
+    {
+      name: 'across New Year',
+      now: new Date(2027, 0, 1),
+      startDate: '2026-11-30',
+      endDate: '2026-12-31',
+      deadline: '2027-01-14T23:59',
+    },
+    {
+      name: 'after a non-leap February',
+      now: new Date(2026, 3, 1),
+      startDate: '2026-02-28',
+      endDate: '2026-03-31',
+      deadline: '2026-04-14T23:59',
+    },
+    {
+      name: 'after a leap February',
+      now: new Date(2028, 3, 1),
+      startDate: '2028-02-29',
+      endDate: '2028-03-31',
+      deadline: '2028-04-14T23:59',
+    },
+  ])('computes default cycle dates $name', ({ now, startDate, endDate, deadline }) => {
+    expect(buildDefaultCycleDates(now)).toEqual({
+      startDate,
+      endDate,
+      deadline,
     });
+  });
+
+  it('round trips a deadline near local midnight and interprets legacy dates as Vietnam time', () => {
+    const utcDeadline = new Date(2026, 11, 20, 0, 15).toISOString();
+    expect(serializeCycleDeadline('2026-12-20T00:15')).toBe(utcDeadline);
+    expect(cycleDeadlineInputValue(utcDeadline)).toBe('2026-12-20T00:15');
+    expect(formatCycleDeadline(utcDeadline)).toBe('2026-12-20 · 00:15');
+    expect(cycleDeadlineInputValue('2026-12-20')).toBe(
+      cycleDeadlineInputValue('2026-12-20T16:59:00Z'),
+    );
+    expect(serializeCycleDeadline('')).toBe('');
   });
 
   it('handles manager review flow without self-review', () => {

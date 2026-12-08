@@ -4,6 +4,33 @@ Defines the HTTP API contract, expected business logic, and current frontend/bac
 
 All endpoints are project-scoped under `/api/projects/{project_id}/performance-cycles`, where `project_id` is the positive integer primary key in `[Project]`.
 
+## Deadline handoff for database review
+
+The team database update is pending review. The backend contains the final UTC datetime logic. The database connection inside the Performance Review repository is commented out pending approval. With no injected connection factory, the repository returns HTTP 503 with a pending-review message. Other project and authorization repositories still use their existing database connections.
+
+`VITE_PERFORMANCE_REVIEW` defaults to `false`, including when unset. In this mode, only the Performance Review API adapter and its member picker use an in-memory preview. The current signed-in account and two sample members form the preview team. Cycles are isolated by project, and changes survive navigating between screens within the same browser session. Reloading clears preview data. Other features keep their existing transports.
+
+The preview supports creating cycles, listing, tracking, deadline extension, skipping, review drafts/submissions, calibration and Markdown export. AI output is sample text and reminder results are simulated counts. Preview reminders do not send Discord messages or create real Inbox notifications. PDF and DOCX exports require the real API and return an explicit unsupported-preview error here. New preview cycles start with no task evidence. These preview checks cover frontend state and transport routing. Real evidence queries, permissions, notification delivery and document exports require integration testing against the completed database.
+
+| File and line | Database handoff |
+| --- | --- |
+| `src/database/schema.sql:367` | Final definition is `deadline DATETIME2(0) NOT NULL`, stored in UTC. `start_date` and `end_date` remain `DATE`. Fresh database creation uses this definition. |
+| `src/backend/app/services/performance_review/repository.py:87` | Uncomment the import of `get_db_connection`. |
+| `src/backend/app/services/performance_review/repository.py:88` | Uncomment `factory = get_db_connection` and remove the pending-review `raise` on line 89. This enables the final repository SQL for all Performance Review operations. |
+| `src/backend/app/services/performance_review/repository.py:107` | Final `_cycle_deadline_for_storage` converts timezone-aware input to UTC, at minute precision, for SQL Server. Both create and extend call this method. |
+| `src/backend/app/services/performance_review/repository.py:266` | Final read attaches UTC to the stored datetime. API responses retain hours and minutes. |
+| Existing team database | The database owner must convert the column and legacy data together. A legacy date expires at 23:59 Vietnam time, equivalent to 16:59 UTC on the same date. Apply this conversion once, coordinate with backend deployment and prevent old-backend writes during conversion. No migration script is retained. |
+
+### Activation and removal of the temporary preview
+
+1. Proofread this contract and update every target database with the final schema and UTC data conversion. Verify existing deadline values after conversion.
+2. Uncomment the repository connection lines above and remove the pending-review exception. Start the updated backend.
+3. Set `VITE_PERFORMANCE_REVIEW=true` in the frontend environment and restart Vite, or rebuild the production frontend. Run create, list, tracking and extension checks against the actual team database. A request of `2026-12-20T14:35:00+07:00` must return `2026-12-20T07:35:00Z`. A deadline of `2026-12-21T00:15:00+07:00` must return `2026-12-20T17:15:00Z`. Reload the page and confirm the selected local minute is preserved. Legacy deadlines must still display as 23:59 Vietnam time.
+4. Verify manager/member access, evidence tasks, draft/submit, skips, publishing, reminders/Inbox delivery and PDF/DOCX/Markdown exports with the real backend.
+5. Once integration checks pass, the temporary VITE mode can be removed. Delete `performanceReview.mock.ts`, remove preview branches and imports from `performanceReview.ts`, and make the member picker call `listMembers` directly again. Remove `VITE_PERFORMANCE_REVIEW` from environment examples and deployed configuration, and update the mode-specific tests. Keep the final UTC backend and SQL definitions.
+
+The entry point is `src/frontend/src/services/api/performanceReview.ts:17`. The preview state is in `src/frontend/src/services/api/performanceReview.mock.ts`. The environment example is `src/frontend/.env.example:14`. Earlier full-precision SQL checks used a disposable database and do not certify deployment to the team database.
+
 ---
 
 ## 1. Required Endpoints
@@ -37,7 +64,7 @@ Returns `ReviewCycle[]`:
     "timeSpan": "01/07/2026 – 30/09/2026",
     "startDate": "2026-07-01",
     "endDate": "2026-09-30",
-    "deadline": "2026-10-07",
+    "deadline": "2026-10-07T07:35:00Z",
     "status": "peer_reviewing",
     "targetCount": 4,
     "memberSubmitted": false,
@@ -55,7 +82,7 @@ Request body (`CreateCycleInput`):
   "preset": "q3",
   "startDate": "2026-07-01",
   "endDate": "2026-09-30",
-  "deadline": "2026-10-07",
+  "deadline": "2026-10-07T14:35:00+07:00",
   "metrics": ["completion_rate", "on_time_rate", "calibrated_points"],
   "assignments": [
     { "revieweeId": "12", "peerIds": ["15", "18"], "excluded": false }
@@ -64,16 +91,19 @@ Request body (`CreateCycleInput`):
 ```
 Response: `201 Created` / `200 OK` returning the created `ReviewCycle`.
 
+`startDate` and `endDate` use `YYYY-MM-DD`. The API accepts a deadline with an ISO 8601 timezone offset, stores it at minute precision, and returns it in UTC. Date-only deadlines from older clients are interpreted as 23:59 Vietnam time (UTC+07:00) on that date.
+
 ### 2.3 Resolve Deadline / Skip Pending
 - **`PATCH .../deadline`** (`ResolveDeadlineInput`):
   ```json
-  { "extendedDeadline": "2026-10-14", "skippedReviewerIds": ["rev-1"] }
+  { "extendedDeadline": "2026-10-14T16:59:00Z", "skippedReviewerIds": ["rev-1"] }
   ```
 - **`POST .../skip-pending`**:
   ```json
   { "reviewerIds": ["rev-1", "rev-2"] }
   ```
 Both return the updated `ReviewCycle`.
+`extendedDeadline` uses the same format and date-only compatibility rules as `deadline`.
 
 ### 2.4 Get Cycle Tracking — `GET /api/projects/{project_id}/performance-cycles/{cycle_id}/tracking`
 Returns `CycleTrackingSnapshot`:

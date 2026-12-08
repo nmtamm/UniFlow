@@ -204,9 +204,8 @@ export function PerformanceReviewPage() {
             />
           )}
 
-          {isManager && (
+          {isManager && createOpen && (
             <CreateCycleModal
-              open={createOpen}
               onClose={() => setCreateOpen(false)}
               members={membersQuery.data ?? []}
               isSubmitting={mutations.createCycle.isPending}

@@ -379,7 +379,7 @@ BEGIN
         [preset] VARCHAR(20) NOT NULL DEFAULT 'custom',
         [start_date] DATE NOT NULL,
         [end_date] DATE NOT NULL,
-        [deadline] DATE NOT NULL,
+        [deadline] DATETIME2(0) NOT NULL, -- UTC
         [status] VARCHAR(30) NOT NULL DEFAULT 'peer_reviewing',
         [metrics_json] NVARCHAR(MAX) NOT NULL DEFAULT '["completion_rate","on_time_rate","calibrated_points"]',
         [created_by] INT NULL,

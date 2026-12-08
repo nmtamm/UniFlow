@@ -1,4 +1,4 @@
-import { useState } from 'react';
+﻿import { useState } from 'react';
 import {
   Button,
   Dialog,
@@ -7,34 +7,20 @@ import {
   DialogFooter,
   DialogHeader,
   DialogTitle,
+  DateTimePicker,
 } from '@/components/ui';
-import type {
-  CreateCycleInput,
-  CycleMetricKey,
-  Member,
-  ReviewCyclePreset,
-} from '@/types';
+import type { CreateCycleInput, CycleMetricKey, Member } from '@/types';
 import { avatarColorFor, initialsFor } from '@/utils/account';
-import { buildCyclePresetDates, computeDeadlineFromEndDate } from './logic';
+import { buildDefaultCycleDates, serializeCycleDeadline } from './logic';
 
 interface CreateCycleModalProps {
-  open: boolean;
   onClose: () => void;
   members: Member[];
   isSubmitting: boolean;
   onLaunch: (input: CreateCycleInput) => Promise<void>;
 }
 
-const PRESET_OPTIONS: Array<{ key: ReviewCyclePreset; label: string }> = [
-  { key: 'custom', label: 'Custom Range' },
-  { key: 'q1', label: 'Q1' },
-  { key: 'q2', label: 'Q2' },
-  { key: 'q3', label: 'Q3' },
-  { key: 'q4', label: 'Q4' },
-  { key: 'h1', label: 'H1' },
-  { key: 'h2', label: 'H2' },
-  { key: 'year', label: 'Full Year' },
-];
+const DEFAULT_CYCLE_NAME = 'Performance Review Cycle';
 
 const METRIC_OPTIONS: Array<{ key: CycleMetricKey; label: string }> = [
   { key: 'completion_rate', label: 'Task Completion Rate' },
@@ -43,18 +29,14 @@ const METRIC_OPTIONS: Array<{ key: CycleMetricKey; label: string }> = [
 ];
 
 export function CreateCycleModal({
-  open,
   onClose,
   members,
   isSubmitting,
   onLaunch,
 }: CreateCycleModalProps) {
-  const initial = buildCyclePresetDates('q3', '2026-07-01', '2026-09-30', 2026);
-  const [name, setName] = useState('Q3 2026 Performance Review');
-  const [preset, setPreset] = useState<ReviewCyclePreset>('q3');
-  const [startDate, setStartDate] = useState(initial.startDate);
-  const [endDate, setEndDate] = useState(initial.endDate);
-  const [deadline, setDeadline] = useState(initial.deadline);
+  const [name, setName] = useState(DEFAULT_CYCLE_NAME);
+  const [dates, setDates] = useState(buildDefaultCycleDates);
+  const deadline = serializeCycleDeadline(dates.deadline);
   const [metrics, setMetrics] = useState<CycleMetricKey[]>([
     'completion_rate',
     'on_time_rate',
@@ -63,16 +45,6 @@ export function CreateCycleModal({
   const [excludedIds, setExcludedIds] = useState<Record<string, boolean>>({});
   const [peerMap, setPeerMap] = useState<Record<string, string[]>>({});
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
-
-  const applyPreset = (next: ReviewCyclePreset) => {
-    setPreset(next);
-    if (next !== 'custom') {
-      const dates = buildCyclePresetDates(next, startDate, endDate);
-      setStartDate(dates.startDate);
-      setEndDate(dates.endDate);
-      setDeadline(dates.deadline);
-    }
-  };
 
   const toggleMetric = (key: CycleMetricKey) => {
     setMetrics((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -103,10 +75,8 @@ export function CreateCycleModal({
 
   const handleSubmit = async () => {
     await onLaunch({
-      name: name.trim() || 'Performance Review Cycle',
-      preset,
-      startDate,
-      endDate,
+      name: name.trim() || DEFAULT_CYCLE_NAME,
+      ...dates,
       deadline,
       metrics,
       assignments: members.map((m) => ({
@@ -119,8 +89,13 @@ export function CreateCycleModal({
   };
 
   return (
-    <Dialog open={open} onOpenChange={(next) => !next && onClose()}>
-      <DialogContent style={{ maxWidth: 780, maxHeight: '92vh', overflowY: 'auto' }}>
+    <Dialog open onOpenChange={(next) => !next && onClose()}>
+      <DialogContent
+        style={{ maxWidth: 780, maxHeight: '92vh', overflowY: 'auto' }}
+        onEscapeKeyDown={(e) => {
+          if (document.querySelector('[data-dtp-open]')) e.preventDefault();
+        }}
+      >
         <div className="pr-scope create-cycle-modal" onClick={() => setOpenDropdownId(null)}>
           <DialogHeader style={{ paddingBottom: '0.75rem', borderBottom: '1px solid var(--border)' }}>
             <DialogTitle style={{ fontSize: '1.15rem', fontWeight: 700 }}>Create Review Cycle</DialogTitle>
@@ -155,84 +130,34 @@ export function CreateCycleModal({
             {/* 1. Time Span */}
             <div className="form-group">
               <label className="form-label">1. Time Span</label>
-              <div className="segmented-control">
-                {PRESET_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.key}
-                    type="button"
-                    className={`seg-btn ${preset === opt.key ? 'active' : ''}`}
-                    onClick={(e) => {
-                      e.stopPropagation();
-                      applyPreset(opt.key);
-                    }}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
               <div className="input-row" style={{ marginTop: '0.4rem' }}>
                 <div>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>Start Date:</span>
-                  <input
-                    type="date"
-                    value={startDate}
-                    onChange={(e) => {
-                      setStartDate(e.target.value);
-                      setDeadline(computeDeadlineFromEndDate(endDate));
-                    }}
-                    style={{
-                      width: '100%',
-                      marginTop: '0.25rem',
-                      padding: '0.45rem 0.65rem',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      fontSize: '0.82rem',
-                      color: 'var(--ink)',
-                      background: 'var(--clay-card, #ffffff)',
-                    }}
-                  />
+                  <label
+                    htmlFor="cycle-start-date"
+                    style={{ fontSize: '0.75rem', color: 'var(--muted)' }}
+                  >
+                    Start Date
+                  </label>
+                  <DateTimePicker id="cycle-start-date" mode="date" value={dates.startDate} onChange={(startDate) => setDates({ ...dates, startDate })} />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.75rem', color: 'var(--muted)' }}>End Date:</span>
-                  <input
-                    type="date"
-                    value={endDate}
-                    onChange={(e) => {
-                      setEndDate(e.target.value);
-                      setDeadline(computeDeadlineFromEndDate(e.target.value));
-                    }}
-                    style={{
-                      width: '100%',
-                      marginTop: '0.25rem',
-                      padding: '0.45rem 0.65rem',
-                      border: '1px solid var(--border)',
-                      borderRadius: 'var(--radius-sm)',
-                      fontSize: '0.82rem',
-                      color: 'var(--ink)',
-                      background: 'var(--clay-card, #ffffff)',
-                    }}
-                  />
+                  <label
+                    htmlFor="cycle-end-date"
+                    style={{ fontSize: '0.75rem', color: 'var(--muted)' }}
+                  >
+                    End Date
+                  </label>
+                  <DateTimePicker id="cycle-end-date" mode="date" value={dates.endDate} onChange={(endDate) => setDates({ ...dates, endDate })} />
                 </div>
               </div>
             </div>
 
             {/* 2. Submission Deadline */}
             <div className="form-group">
-              <label className="form-label">2. Submission Deadline</label>
-              <input
-                type="date"
-                value={deadline}
-                onChange={(e) => setDeadline(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.45rem 0.65rem',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '0.82rem',
-                  color: 'var(--ink)',
-                  background: 'var(--clay-card, #ffffff)',
-                }}
-              />
+              <label className="form-label" htmlFor="cycle-deadline">
+                2. Submission Deadline
+              </label>
+              <DateTimePicker id="cycle-deadline" mode="datetime" value={dates.deadline} onChange={(deadline) => setDates({ ...dates, deadline })} />
             </div>
 
             {/* 3. METRICS */}
@@ -475,7 +400,7 @@ export function CreateCycleModal({
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={isSubmitting} onClick={() => void handleSubmit()}>
+            <Button variant="primary" disabled={isSubmitting || !deadline} onClick={() => void handleSubmit()}>
               Launch Review Cycle
             </Button>
           </DialogFooter>

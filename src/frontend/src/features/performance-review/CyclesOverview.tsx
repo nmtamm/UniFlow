@@ -1,5 +1,6 @@
 import { Button, EmptyState, Tag } from '@/components/ui';
 import type { ReviewCycle } from '@/types';
+import { formatCycleDeadline } from './logic';
 
 interface CyclesOverviewProps {
   isManager: boolean;
@@ -80,7 +81,7 @@ export function CyclesOverview({
                     </td>
                     <td style={{ textAlign: 'center', whiteSpace: 'nowrap' }}>{cycle.timeSpan}</td>
                     <td style={{ textAlign: 'center' }}>
-                      <span>{cycle.deadline}</span>
+                      <span>{formatCycleDeadline(cycle.deadline)}</span>
                       {memberOverdue && (
                         <span style={{ marginLeft: '0.45rem' }}>
                           <Tag tone="red">Overdue</Tag>

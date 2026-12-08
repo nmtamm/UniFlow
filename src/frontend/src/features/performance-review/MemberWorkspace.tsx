@@ -9,6 +9,7 @@ import type {
 import {
   WEIGHT_POINTS,
   calculateTaskPoints,
+  formatCycleDeadline,
   getInitials,
   sortMemberWorkspaceTargets,
 } from './logic';
@@ -133,7 +134,7 @@ export function MemberWorkspace({
               <div className="ws-cycle-meta">
                 <span>Time Span: {cycle.timeSpan}</span>
                 <span>•</span>
-                <span>Deadline: {cycle.deadline}</span>
+                <span>Deadline: {formatCycleDeadline(cycle.deadline)}</span>
               </div>
             </div>
             <div className="ws-cycle-tracking-summary">
