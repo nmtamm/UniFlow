@@ -147,10 +147,7 @@ function confirmCreatedTask(
  * Unified API to create any task (Official or Personal).
  * Both use the same backend endpoint POST /projects/{projectId}/tasks with required project_id.
  */
-export async function createTask(
-  input: CreateTaskInput,
-  userId: number
-): Promise<Task> {
+export async function createTask(input: CreateTaskInput, userId: number): Promise<Task> {
   const config = sessionConfig();
 
   const formData = new FormData();
@@ -158,8 +155,7 @@ export async function createTask(
   const task = {
     id: null,
     title: input.title,
-    description:
-      input.description?.trim() || (input.isRework ? '' : input.title),
+    description: input.description?.trim() || (input.isRework ? '' : input.title),
     assigned_time: null,
     due_date: input.dueDate,
     personal: Boolean(input.personal),
@@ -193,15 +189,10 @@ export async function createTask(
         // Let Axios/browser generate the multipart boundary.
         'Content-Type': undefined,
       },
-    }
+    },
   );
 
-  confirmCreatedTask(
-    response,
-    input.projectId,
-    Boolean(input.personal),
-    input.assigneeId
-  );
+  confirmCreatedTask(response, input.projectId, Boolean(input.personal), input.assigneeId);
 
   return toTask(response.data);
 }
@@ -324,7 +315,7 @@ export async function updateTaskMetadata(
 /**
  * A task's resource links, each with the id that removing one requires. The board's task
  * endpoints only return the URLs, so an edit view has to read this.
- * Corresponds to backend GET /api/tasks/{task_id}/resources
+ * Corresponds to backend GET /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources
  */
 export async function listTaskResources(
   taskId: number,
@@ -332,15 +323,18 @@ export async function listTaskResources(
   projectId: number,
 ): Promise<TaskResource[]> {
   requireTaskEdit();
-  const { data } = await axios.get<TaskResource[]>(`${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources`, {
-    ...sessionConfig()
-  });
+  const { data } = await axios.get<TaskResource[]>(
+    `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources`,
+    {
+      ...sessionConfig(),
+    },
+  );
   return data ?? [];
 }
 
 /**
  * Attach a resource link to an existing task.
- * Corresponds to backend POST /api/tasks/{task_id}/resources
+ * Corresponds to backend POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources
  */
 export async function addTaskResource(
   taskId: number,
@@ -359,7 +353,7 @@ export async function addTaskResource(
 
 /**
  * Remove an attached resource from a task.
- * Corresponds to backend DELETE /api/tasks/{task_id}/resources/{resource_id}
+ * Corresponds to backend DELETE /api/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}
  */
 export async function removeTaskResource(
   taskId: number,
@@ -368,9 +362,12 @@ export async function removeTaskResource(
   projectId: number,
 ): Promise<void> {
   requireTaskEdit();
-  await axios.delete(`${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources/${resourceId}`, {
-    ...sessionConfig()
-  });
+  await axios.delete(
+    `${API_URL}/${userId}/projects/${projectId}/tasks/${taskId}/resources/${resourceId}`,
+    {
+      ...sessionConfig(),
+    },
+  );
 }
 
 /**

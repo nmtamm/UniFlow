@@ -171,7 +171,7 @@ export function renderBoard(
       const tasks = rows.filter((row) => row.project_id === Number(taskPath[1]));
       return response(taskPath[2] ? tasks.find((row) => row.id === Number(taskPath[2])) : tasks);
     }
-    const resourceList = path.match(/^\/api\/tasks\/(\d+)\/resources$/);
+    const resourceList = path.match(/^\/api\/\d+\/projects\/\d+\/tasks\/(\d+)\/resources$/);
     if (resourceList) {
       const taskId = Number(resourceList[1]);
       return response(resourceRows.filter((row) => row.task_id === taskId));
@@ -221,7 +221,20 @@ export function renderBoard(
       return response({ success: Boolean(row) });
     }
     if (path.endsWith('/extracted-tasks/15/promote')) {
-      if (!promoted) rows.push({ ...candidate, id: 16 });
+      if (!promoted) {
+        const fresh = { ...candidate, id: 16 };
+        rows.push(fresh);
+        // A promoted task's links have to exist for the resources endpoint too, not only in
+        // its attachments: the two are one list on the server, and an edit view reads the
+        // endpoint because that is the only place the id for removing a link comes from.
+        resourceRows.push(
+          ...fresh.attachments.map((link, index) => ({
+            id: 400 + fresh.id * 10 + index,
+            task_id: fresh.id,
+            link,
+          })),
+        );
+      }
       promoted = true;
       return response(legacyTaskApi ? { success: true } : { success: true, task_id: 16 });
     }
@@ -290,7 +303,7 @@ export function renderBoard(
       }
       return response({ success: true, message: 'Task edited successfully.' });
     }
-    const addResource = path.match(/^\/api\/tasks\/(\d+)\/resources$/);
+    const addResource = path.match(/^\/api\/\d+\/projects\/\d+\/tasks\/(\d+)\/resources$/);
     if (addResource) {
       const taskId = Number(addResource[1]);
       const row = rows.find(({ id }) => id === taskId)!;
@@ -356,7 +369,7 @@ export function renderBoard(
       rows.splice(index, 1);
       return Promise.resolve({ status: 204, data: undefined });
     }
-    const dropResource = path.match(/^\/api\/tasks\/(\d+)\/resources\/(\d+)$/);
+    const dropResource = path.match(/^\/api\/\d+\/projects\/\d+\/tasks\/(\d+)\/resources\/(\d+)$/);
     if (dropResource) {
       const taskId = Number(dropResource[1]);
       const index = resourceRows.findIndex(

@@ -571,9 +571,11 @@ describe('Editing a saved task', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(post).toHaveBeenLastCalledWith(
-      expect.stringMatching(/\/api\/tasks\/2\/resources$/),
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/2\/resources$/),
       { link: 'https://docs.example.com/spec' },
-      expect.objectContaining({ params: { user_id: 7 } }),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: expect.stringContaining('Bearer ') }),
+      }),
     );
     expect(await screen.findByText('Saved the change.')).toBeVisible();
   });
@@ -609,8 +611,10 @@ describe('Editing a saved task', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: `Remove link ${label}` }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(del).toHaveBeenLastCalledWith(
-      expect.stringMatching(/\/api\/tasks\/2\/resources\/500$/),
-      expect.objectContaining({ params: { user_id: 7 } }),
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/2\/resources\/500$/),
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: expect.stringContaining('Bearer ') }),
+      }),
     );
   });
 
