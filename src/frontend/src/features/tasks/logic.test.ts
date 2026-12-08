@@ -6,6 +6,7 @@ import {
   canEditTaskMetadata,
   canEditTaskResources,
   canMoveTask,
+  editLinkRows,
   filterBoardTasks,
   groupTasks,
   type BoardViewer,
@@ -64,9 +65,9 @@ describe('task board rules', () => {
     const projectTasks = { ...DEFAULT_FILTERS, assigneeId: 'PROJECT' as const };
     expect(ids(filterBoardTasks(list, manager, projectTasks))).toEqual([1, 2, 3, 4, 6]);
     expect(ids(filterBoardTasks(list, member, projectTasks))).toEqual([1, 2, 3, 4, 6]);
-    expect(
-      ids(filterBoardTasks(list, member, { ...DEFAULT_FILTERS, assigneeId: 1 })),
-    ).toEqual([2, 6]);
+    expect(ids(filterBoardTasks(list, member, { ...DEFAULT_FILTERS, assigneeId: 1 }))).toEqual([
+      2, 6,
+    ]);
     const owner = { ...member, memberId: 2 };
     expect(ids(filterBoardTasks(list, owner, { ...DEFAULT_FILTERS, assigneeId: 2 }))).toContain(5);
     expect(ids(filterBoardTasks(list, owner, projectTasks))).toContain(5);
@@ -126,10 +127,18 @@ describe('task board rules', () => {
     expect(canMoveTask(task({}), 'in-review', manager, [])).toBe(false);
     expect(canMoveTask(task({}), 'on-going', member, [])).toBe(true);
     expect(canMoveTask(task({ assigneeId: 2 }), 'on-going', member, [])).toBe(false);
-    expect(canMoveTask(task({ assigneeId: 2, status: 'to-do' }), 'on-going', manager, [])).toBe(false);
-    expect(canMoveTask(task({ assigneeId: 2, status: 'on-going' }), 'in-review', manager, [])).toBe(false);
-    expect(canMoveTask(task({ assigneeId: 1, status: 'to-do' }), 'on-going', manager, [])).toBe(true);
-    expect(canMoveTask(task({ assigneeId: 1, status: 'on-going' }), 'in-review', manager, [])).toBe(true);
+    expect(canMoveTask(task({ assigneeId: 2, status: 'to-do' }), 'on-going', manager, [])).toBe(
+      false,
+    );
+    expect(canMoveTask(task({ assigneeId: 2, status: 'on-going' }), 'in-review', manager, [])).toBe(
+      false,
+    );
+    expect(canMoveTask(task({ assigneeId: 1, status: 'to-do' }), 'on-going', manager, [])).toBe(
+      true,
+    );
+    expect(canMoveTask(task({ assigneeId: 1, status: 'on-going' }), 'in-review', manager, [])).toBe(
+      true,
+    );
     expect(canMoveTask(task({ status: 'on-going' }), 'to-do', manager, [])).toBe(false);
     expect(canMoveTask(review, 'done', member, [])).toBe(false);
     expect(canMoveTask({ ...review, isPersonal: true }, 'done', member, [])).toBe(true);
@@ -201,5 +210,53 @@ describe('task board rules', () => {
       );
       expect(canEditTaskResources({ ...personal, assigneeId: 2 }, manager)).toBe(false);
     }
+  });
+});
+
+describe('editLinkRows', () => {
+  const saved = [
+    { id: 500, link: 'https://spec.example.com/a' },
+    { id: 501, link: 'https://spec.example.com/b' },
+  ];
+
+  it('lists the saved links first, then the ones staged in this draft', () => {
+    expect(editLinkRows(saved, ['https://new.example.com'], [])).toEqual([
+      { key: 'saved-500', link: 'https://spec.example.com/a', marked: false, id: 500 },
+      { key: 'saved-501', link: 'https://spec.example.com/b', marked: false, id: 501 },
+      { key: 'new-https://new.example.com', link: 'https://new.example.com', staged: true },
+    ]);
+  });
+
+  it('draws a just-saved link once, not twice, while the draft still holds it', () => {
+    // The state one render after Save: the refetch has brought the new link back from the
+    // server, and the draft has not been cleared yet. The link belongs to the server now.
+    const afterSave = [...saved, { id: 502, link: 'https://new.example.com' }];
+    const rows = editLinkRows(afterSave, ['https://new.example.com'], []);
+    expect(rows.filter(({ link }) => link === 'https://new.example.com')).toEqual([
+      { key: 'saved-502', link: 'https://new.example.com', marked: false, id: 502 },
+    ]);
+    expect(rows).toHaveLength(3);
+  });
+
+  it('drops only the adds that landed when a save failed halfway', () => {
+    const afterPartialSave = [...saved, { id: 502, link: 'https://first.example.com' }];
+    const rows = editLinkRows(
+      afterPartialSave,
+      ['https://first.example.com', 'https://second.example.com'],
+      [],
+    );
+    expect(rows.map(({ link }) => link)).toEqual([
+      'https://spec.example.com/a',
+      'https://spec.example.com/b',
+      'https://first.example.com',
+      'https://second.example.com',
+    ]);
+    expect(rows.filter(({ staged }) => staged)).toHaveLength(1);
+  });
+
+  it('marks a link the draft removed without dropping it from the list', () => {
+    const rows = editLinkRows(saved, [], [501]);
+    expect(rows).toHaveLength(2);
+    expect(rows[1]).toMatchObject({ id: 501, marked: true });
   });
 });

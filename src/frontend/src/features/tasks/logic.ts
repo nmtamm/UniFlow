@@ -1,4 +1,5 @@
 import type { ProjectId, Role, Task, TaskStatus } from '@/types';
+import type { LinkRow } from './editPanelParts';
 import { parseDate, TIME_GROUPS, timeGroupOf, today } from '@/utils/date';
 import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskBoardStore';
 
@@ -197,4 +198,33 @@ export function evaluationOwnsMove(
  */
 export function hasEvaluation(task: Task): boolean {
   return task.status === 'in-review' || task.status === 'done';
+}
+
+/**
+ * The link rows an open editor shows: the task's saved links first, then the ones typed into
+ * this draft and not sent yet.
+ *
+ * A staged add drops out the moment `saved` carries the same URL, and that guard is the
+ * whole point of the function. Saving invalidates the resources query and waits for the
+ * refetch *before* the panel leaves edit mode, so there is one render in which the server's
+ * copy of a just-saved link and the draft's own copy of it are both in hand; without the
+ * filter the link is drawn twice until the draft clears a moment later. It also covers a
+ * save that failed halfway, where the adds that did land stay in the draft until the retry.
+ */
+export function editLinkRows(
+  saved: readonly { id: number; link: string }[],
+  adds: readonly string[],
+  removals: readonly number[],
+): LinkRow[] {
+  return [
+    ...saved.map((row) => ({
+      key: `saved-${row.id}`,
+      link: row.link,
+      marked: removals.includes(row.id),
+      id: row.id,
+    })),
+    ...adds
+      .filter((link) => !saved.some((row) => row.link === link))
+      .map((link) => ({ key: `new-${link}`, link, staged: true })),
+  ];
 }

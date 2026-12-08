@@ -150,15 +150,7 @@ export function TaskEditPanel({
   const heading = !task.isPersonal && canPlan ? 'Plan and links' : 'Links';
 
   const linkRows: LinkRow[] = editing
-    ? [
-        ...saved.map((row) => ({
-          key: `saved-${row.id}`,
-          link: row.link,
-          marked: draft.removals.includes(row.id),
-          id: row.id,
-        })),
-        ...draft.adds.map((value) => ({ key: `new-${value}`, link: value, staged: true })),
-      ]
+    ? editLinkRows(saved, draft.adds, draft.removals)
     : readOnlyLinks.map((url) => ({ key: `read-${url}`, link: url }));
 
   return (
