@@ -42,6 +42,18 @@ export async function createPerformanceCycle(
   });
 }
 
+export async function deletePerformanceCycle(
+  projectId: number,
+  cycleId: string,
+): Promise<{ deleted: boolean; cycleId: string }> {
+  if (!performanceReviewApiEnabled()) {
+    return performanceReviewPreview.deletePerformanceCycle(projectId, cycleId);
+  }
+  return request<{ deleted: boolean; cycleId: string }>(`${cycleBase(projectId)}/${cycleId}`, {
+    method: 'DELETE',
+  });
+}
+
 export async function resolvePerformanceCycleDeadline(
   projectId: number,
   cycleId: string,

@@ -7,6 +7,7 @@ import {
   computeCycleProgress,
   cycleDeadlineInputValue,
   formatCycleDeadline,
+  formatCycleTimeSpan,
   resolveRevieweeStatus,
   serializeCycleDeadline,
   sortFinalReports,
@@ -207,7 +208,9 @@ describe('performance review pure logic', () => {
     const utcDeadline = new Date(2026, 11, 20, 0, 15).toISOString();
     expect(serializeCycleDeadline('2026-12-20T00:15')).toBe(utcDeadline);
     expect(cycleDeadlineInputValue(utcDeadline)).toBe('2026-12-20T00:15');
-    expect(formatCycleDeadline(utcDeadline)).toBe('2026-12-20 · 00:15');
+    expect(formatCycleDeadline(utcDeadline)).toBe('Dec 20th, 2026 · 00:15');
+    expect(formatCycleTimeSpan('06/11/2026 – 05/12/2026')).toBe('Nov 6th – Dec 5th, 2026');
+    expect(formatCycleTimeSpan('2026-12-01 – 2027-01-15')).toBe('Dec 1st, 2026 – Jan 15th, 2027');
     expect(cycleDeadlineInputValue('2026-12-20')).toBe(
       cycleDeadlineInputValue('2026-12-20T16:59:00Z'),
     );

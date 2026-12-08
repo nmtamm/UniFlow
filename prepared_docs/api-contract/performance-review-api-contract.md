@@ -14,7 +14,8 @@ The preview supports creating cycles, listing, tracking, deadline extension, ski
 
 | File and line | Database handoff |
 | --- | --- |
-| `src/database/schema.sql:367` | Final definition is `deadline DATETIME2(0) NOT NULL`, stored in UTC. `start_date` and `end_date` remain `DATE`. Fresh database creation uses this definition. |
+| `src/database/schema.sql:375` | Final definition is `deadline DATETIME2(0) NOT NULL`, stored in UTC. `start_date` and `end_date` remain `DATE`. All 4 child tables (`Performance_Reviewee`, `Performance_Peer_Assignment`, `Performance_Task_Weight`, `Performance_Cycle_Reminder`) define `FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE` (lines 410, 428, 445, 464), so `DELETE /performance-cycles/{cycle_id}` removes all cycle data atomically. |
+| `src/backend/app/services/performance_review/scheduler.py` | `PerformanceReviewScheduler` (`APScheduler` `AsyncIOScheduler`, UTC) is started in `src/backend/app/main.py` lifespan. It runs a 1-minute sweep and exact-minute deadline jobs to transition expired `peer_reviewing` cycles to `manager_reviewing`. While the DB handoff is pending (HTTP 503), sweeps skip cleanly without blocking startup. |
 | `src/backend/app/services/performance_review/repository.py:87` | Uncomment the import of `get_db_connection`. |
 | `src/backend/app/services/performance_review/repository.py:88` | Uncomment `factory = get_db_connection` and remove the pending-review `raise` on line 89. This enables the final repository SQL for all Performance Review operations. |
 | `src/backend/app/services/performance_review/repository.py:107` | Final `_cycle_deadline_for_storage` converts timezone-aware input to UTC, at minute precision, for SQL Server. Both create and extend call this method. |
@@ -37,8 +38,9 @@ The entry point is `src/frontend/src/services/api/performanceReview.ts:17`. The 
 
 | Method | Path | Role | Behavior |
 | :--- | :--- | :--- | :--- |
-| `GET` | `/api/projects/{project_id}/performance-cycles` | Manager, Member | List all performance review cycles in the project. |
-| `POST` | `/api/projects/{project_id}/performance-cycles` | Manager only | Create and launch a new review cycle with peer assignments and metrics. |
+| `GET` | `/api/projects/{project_id}/performance-cycles` | Manager, Member | List performance review cycles in the project (auto-transitions expired cycles to `manager_reviewing`; hides cycles with 0 assignments from non-manager members). |
+| `POST` | `/api/projects/{project_id}/performance-cycles` | Manager only | Create and launch a new review cycle with peer assignments and metrics (schedules exact-minute deadline transition). |
+| `DELETE` | `/api/projects/{project_id}/performance-cycles/{cycle_id}` | Manager only | Permanently delete a review cycle and cascade-remove all reviewees, peer assignments, task weights, and reminders. |
 | `PATCH` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/deadline` | Manager only | Extend the cycle deadline and/or skip specific pending reviewers. |
 | `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/skip-pending` | Manager only | Skip pending reviewers and advance the cycle to `manager_reviewing`. |
 | `GET` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/tracking` | Manager, Member | Return full cycle tracking snapshot (reviewees, tasks, self/peer/manager reports). |
@@ -72,7 +74,12 @@ Returns `ReviewCycle[]`:
   }
 ]
 ```
-Allowed `status` values: `"peer_reviewing" | "manager_reviewing" | "deadline_extended" | "completed"`.
+Allowed `status` values: `"peer_reviewing" | "manager_reviewing" | "completed"`.
+
+**Visibility & lifecycle rules:**
+- **Automatic deadline transition:** Before returning cycles (and continuously via `PerformanceReviewScheduler` using `APScheduler` `AsyncIOScheduler`), any cycle in `peer_reviewing` whose UTC `deadline <= now` is transitioned to `manager_reviewing`.
+- **100% submitted before deadline (`Ready for manager review`):** When all active reviewees and peer assignments are submitted (`hasPending: false`) before `deadline`, the cycle stays in `peer_reviewing` so members can still edit until the deadline or until the manager advances it to `manager_reviewing`.
+- **Member visibility:** Non-manager members only receive cycles where they are an included reviewee (`excluded = 0`) or assigned as a peer reviewer. Cycles with `0` assignments for that member are hidden from Screen 1.
 
 ### 2.2 Create Cycle — `POST /api/projects/{project_id}/performance-cycles`
 Request body (`CreateCycleInput`):
@@ -92,6 +99,19 @@ Request body (`CreateCycleInput`):
 Response: `201 Created` / `200 OK` returning the created `ReviewCycle`.
 
 `startDate` and `endDate` use `YYYY-MM-DD`. The API accepts a deadline with an ISO 8601 timezone offset, stores it at minute precision, and returns it in UTC. Date-only deadlines from older clients are interpreted as 23:59 Vietnam time (UTC+07:00) on that date.
+
+**Validation rules (`400` / `422`):**
+- At least one non-excluded reviewee (`excluded: false`) is required.
+- The project manager (`caller_id` or any user with `manager` role) cannot be assigned in `peerIds`.
+- `deadline` must be `>= (endDate + 1 day) 00:00` (`+07:00`) and strictly `> now` at minute precision.
+
+### 2.2.1 Delete Cycle — `DELETE /api/projects/{project_id}/performance-cycles/{cycle_id}`
+Manager-only endpoint (`403 Forbidden` for non-managers, `404 Not Found` if the cycle does not exist in `project_id`). Permanently deletes the cycle row in `[Performance_Cycle]`, cascading to `[Performance_Reviewee]`, `[Performance_Peer_Assignment]`, `[Performance_Task_Weight]`, and `[Performance_Cycle_Reminder]` via `ON DELETE CASCADE`, and cancels any pending `PerformanceReviewScheduler` job for that cycle.
+
+Response (`200 OK`):
+```json
+{ "deleted": true, "cycleId": "cycle-q3-2026" }
+```
 
 ### 2.3 Resolve Deadline / Skip Pending
 - **`PATCH .../deadline`** (`ResolveDeadlineInput`):

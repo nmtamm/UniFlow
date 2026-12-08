@@ -51,7 +51,7 @@ export function PerformanceReviewPage() {
   const membersQuery = useProjectMembersForCycle(
     member.id,
     projectId,
-    !isAll && isManager && createOpen,
+    !isAll && (activeScreen === 3 || (isManager && createOpen)),
   );
   const mutations = usePerformanceReviewMutations(projectId, selectedCycleId);
 
@@ -126,6 +126,14 @@ export function PerformanceReviewPage() {
                 setSelectedCycleId(cycleId);
                 setResolveProjectId(projectId);
               }}
+              onDeleteCycle={async (cycleId) => {
+                await mutations.deleteCycle.mutateAsync(cycleId);
+                if (selectedCycleId === cycleId) {
+                  setSelectedCycleId(null);
+                  setResolveProjectId(null);
+                }
+              }}
+              isDeletingCycle={mutations.deleteCycle.isPending}
             />
           )}
 
@@ -146,6 +154,7 @@ export function PerformanceReviewPage() {
           {!isManager && activeScreen === 3 && snapshot && (
             <MemberWorkspace
               snapshot={snapshot}
+              members={membersQuery.data ?? []}
               onReturnOverview={() => setActiveScreen(1)}
               onUpdateSelfWeight={async (userId, taskId, weight) => {
                 await mutations.updateWeight.mutateAsync({

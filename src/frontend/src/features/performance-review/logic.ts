@@ -216,8 +216,64 @@ export function serializeCycleDeadline(value: string): string {
   return !Number.isNaN(date.getTime()) && localMinute(date) === value ? date.toISOString() : '';
 }
 
+const SHORT_MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'] as const;
+
+function ordinalSuffix(day: number): string {
+  if (day >= 11 && day <= 13) return 'th';
+  switch (day % 10) {
+    case 1:
+      return 'st';
+    case 2:
+      return 'nd';
+    case 3:
+      return 'rd';
+    default:
+      return 'th';
+  }
+}
+
+function parseCycleDateToken(token: string): { year: number; month: number; day: number } | null {
+  const trimmed = token.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  if (isoMatch) {
+    return { year: Number(isoMatch[1]), month: Number(isoMatch[2]), day: Number(isoMatch[3]) };
+  }
+  const dmyMatch = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(trimmed);
+  if (dmyMatch) {
+    return { year: Number(dmyMatch[3]), month: Number(dmyMatch[2]), day: Number(dmyMatch[1]) };
+  }
+  return null;
+}
+
+function formatMonthDay(month: number, day: number): string {
+  const monthName = SHORT_MONTHS[month - 1];
+  if (!monthName) return '';
+  return `${monthName} ${day}${ordinalSuffix(day)}`;
+}
+
+export function formatCycleTimeSpan(timeSpan: string): string {
+  const parts = timeSpan.split(/\s*–\s*|\s+-\s+/);
+  if (parts.length !== 2) return timeSpan;
+  const start = parseCycleDateToken(parts[0]);
+  const end = parseCycleDateToken(parts[1]);
+  if (!start || !end) return timeSpan;
+  const startLabel = formatMonthDay(start.month, start.day);
+  const endLabel = formatMonthDay(end.month, end.day);
+  if (!startLabel || !endLabel) return timeSpan;
+  if (start.year === end.year) {
+    return `${startLabel} – ${endLabel}, ${end.year}`;
+  }
+  return `${startLabel}, ${start.year} – ${endLabel}, ${end.year}`;
+}
+
 export function formatCycleDeadline(deadline: string): string {
-  return cycleDeadlineInputValue(deadline).replace('T', ' · ') || deadline;
+  const local = cycleDeadlineInputValue(deadline);
+  if (!local) return deadline;
+  const [datePart, timePart] = local.split('T');
+  const parsed = datePart ? parseCycleDateToken(datePart) : null;
+  if (!parsed || !timePart) return local.replace('T', ' · ');
+  const label = formatMonthDay(parsed.month, parsed.day);
+  return label ? `${label}, ${parsed.year} · ${timePart}` : local.replace('T', ' · ');
 }
 
 export function getInitials(name: string): string {
@@ -228,4 +284,98 @@ export function getInitials(name: string): string {
     .join('')
     .slice(0, 2)
     .toUpperCase();
+}
+
+export type CycleStageKey =
+  | 'needs_action'
+  | 'peer_in_progress'
+  | 'ready_for_manager'
+  | 'waiting_others'
+  | 'manager_reviewing'
+  | 'completed';
+
+export interface CycleStageGroup {
+  key: CycleStageKey;
+  title: string;
+  hint: string;
+  tone: 'klein' | 'amber' | 'green' | 'ghost';
+  cycles: ReviewCycle[];
+}
+
+const STAGE_META: Record<CycleStageKey, Omit<CycleStageGroup, 'key' | 'cycles'>> = {
+  needs_action: {
+    title: 'Needs your review',
+    hint: 'You still have assigned reviews to submit in these cycles.',
+    tone: 'klein',
+  },
+  peer_in_progress: {
+    title: 'Peer review in progress',
+    hint: 'Some reviewers have not submitted yet.',
+    tone: 'amber',
+  },
+  ready_for_manager: {
+    title: 'Ready for manager review',
+    hint: 'Every self and peer review is in. You can move on to calibration.',
+    tone: 'green',
+  },
+  waiting_others: {
+    title: 'Submitted, waiting for others',
+    hint: 'You finished all of your reviews. The cycle is still open for teammates.',
+    tone: 'ghost',
+  },
+  manager_reviewing: {
+    title: 'In manager review',
+    hint: 'Reviews are locked while the manager calibrates and publishes ratings.',
+    tone: 'amber',
+  },
+  completed: {
+    title: 'Completed',
+    hint: 'Final reports are published.',
+    tone: 'green',
+  },
+};
+
+const STAGE_ORDER_MEMBER: CycleStageKey[] = [
+  'needs_action',
+  'waiting_others',
+  'manager_reviewing',
+  'completed',
+];
+const STAGE_ORDER_MANAGER: CycleStageKey[] = [
+  'peer_in_progress',
+  'ready_for_manager',
+  'manager_reviewing',
+  'completed',
+];
+
+export function cycleStageFor(cycle: ReviewCycle, isManager: boolean): CycleStageKey {
+  if (cycle.status === 'completed') return 'completed';
+  if (cycle.status === 'manager_reviewing') return 'manager_reviewing';
+  if (isManager) return cycle.hasPending ? 'peer_in_progress' : 'ready_for_manager';
+  return cycle.memberSubmitted ? 'waiting_others' : 'needs_action';
+}
+
+/** Groups cycles by lifecycle stage for the role, keeping the stage order and hiding empty groups. */
+export function groupCyclesByStage(cycles: ReviewCycle[], isManager: boolean): CycleStageGroup[] {
+  const order = isManager ? STAGE_ORDER_MANAGER : STAGE_ORDER_MEMBER;
+  return order
+    .map((key) => ({
+      key,
+      ...STAGE_META[key],
+      cycles: cycles.filter((cycle) => cycleStageFor(cycle, isManager) === key),
+    }))
+    .filter((group) => group.cycles.length > 0);
+}
+
+export function stageSummaries(
+  cycles: ReviewCycle[],
+  isManager: boolean,
+): Array<Pick<CycleStageGroup, 'key' | 'title' | 'tone'> & { count: number }> {
+  const order = isManager ? STAGE_ORDER_MANAGER : STAGE_ORDER_MEMBER;
+  return order.map((key) => ({
+    key,
+    title: STAGE_META[key].title,
+    tone: STAGE_META[key].tone,
+    count: cycles.filter((cycle) => cycleStageFor(cycle, isManager) === key).length,
+  }));
 }

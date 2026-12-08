@@ -9,9 +9,7 @@ from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_val
 
 
 TaskWeight = Literal["light", "normal", "heavy"]
-ReviewCycleStatus = Literal[
-    "peer_reviewing", "manager_reviewing", "deadline_extended", "completed"
-]
+ReviewCycleStatus = Literal["peer_reviewing", "manager_reviewing", "completed"]
 ReviewCyclePreset = Literal["custom", "q1", "q2", "q3", "q4", "h1", "h2", "year"]
 CycleMetricKey = Literal["completion_rate", "on_time_rate", "calibrated_points"]
 MemberWorkloadStatus = Literal["normal", "low_tasks", "no_tasks"]
@@ -220,6 +218,11 @@ class UpsertReviewResponse(BaseModel):
 class PublishReviewResponse(BaseModel):
     published: bool
     rating: int
+
+
+class DeleteCycleResponse(BaseModel):
+    deleted: bool = True
+    cycleId: str
 
 
 class AiReportResponse(BaseModel):

@@ -72,7 +72,14 @@ it('seeds sample cycles covering completed, active, and overdue calibration flow
   vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'false');
   seedPerformanceReviewPreview(42);
   const cycles = await api.listPerformanceCycles(42);
-  expect(cycles.map((c) => c.status)).toEqual(['completed', 'peer_reviewing', 'manager_reviewing']);
+  expect(cycles.map((c) => c.status)).toEqual([
+    'completed',
+    'peer_reviewing',
+    'manager_reviewing',
+    'peer_reviewing',
+    'completed',
+  ]);
+  expect(cycles.find((c) => c.id === 'preview-ready-42')?.hasPending).toBe(false);
   const active = await api.getPerformanceCycleTracking(42, 'preview-active-42');
   expect(active.reviewees.some((r) => r.status === 'low_tasks')).toBe(true);
   expect(active.pendingReviewers.length).toBeGreaterThan(0);

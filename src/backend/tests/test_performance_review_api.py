@@ -241,18 +241,31 @@ class PerformanceReviewWeightPermissionsTest(unittest.TestCase):
         self.repo.update_task_weight.assert_not_called()
 
 
-class PerformanceReviewSkippedAssignmentRepositoryTest(unittest.TestCase):
+class PerformanceReviewCycleLockRepositoryTest(unittest.TestCase):
     def setUp(self):
         self.conn = MagicMock(autocommit=True)
         self.cursor = self.conn.cursor.return_value
         self.repo = PerformanceReviewRepository(connection_factory=lambda: self.conn)
 
-    def test_skipped_self_and_peer_reviews_reject_draft_saves_and_submissions(self):
+    def _cycle_row(self, status: str):
+        return (
+            "cycle-test1",
+            1,
+            "Cycle",
+            "custom",
+            "2026-12-01",
+            "2026-12-08",
+            None,
+            status,
+            None,
+        )
+
+    def test_manager_reviewing_rejects_draft_saves_and_submissions(self):
         for kind, caller_id in (("self", 1), ("peer", 2)):
             for submit in (False, True):
                 with self.subTest(kind=kind, submit=submit):
                     self.cursor.reset_mock()
-                    self.cursor.fetchone.side_effect = [("cycle-test1",), (True,)]
+                    self.cursor.fetchone.side_effect = [self._cycle_row("manager_reviewing")]
                     body = UpsertReviewReportRequest(
                         targetUserId="1", kind=kind, markdown="My draft", submit=submit
                     )
@@ -260,13 +273,11 @@ class PerformanceReviewSkippedAssignmentRepositoryTest(unittest.TestCase):
                         self.repo.upsert_review(1, "cycle-test1", kind, caller_id, body)
 
                     self.assertEqual(error.exception.status_code, 409)
-                    self.assertEqual(self.cursor.execute.call_count, 2)
-                    self.assertIn("WITH (UPDLOCK)", self.cursor.execute.call_args.args[0])
                     self.assertFalse(self.conn.autocommit)
         self.conn.commit.assert_not_called()
 
-    def test_active_assignment_still_accepts_submission(self):
-        self.cursor.fetchone.side_effect = [("cycle-test1",), (False,)]
+    def test_peer_reviewing_accepts_submission_even_if_skipped_flag_is_set(self):
+        self.cursor.fetchone.side_effect = [self._cycle_row("peer_reviewing"), (True,)]
         self.cursor.rowcount = 1
         body = UpsertReviewReportRequest(
             targetUserId="1", kind="peer", markdown="My draft", submit=True
@@ -278,15 +289,14 @@ class PerformanceReviewSkippedAssignmentRepositoryTest(unittest.TestCase):
         self.assertIn("UPDATE [Performance_Peer_Assignment]", self.cursor.execute.call_args.args[0])
         self.conn.commit.assert_called_once()
 
-    def test_skipped_self_review_rejects_task_weight_change(self):
-        self.cursor.fetchone.side_effect = [("cycle-test1",), (1,), (True,)]
+    def test_manager_reviewing_rejects_self_task_weight_change(self):
+        self.cursor.fetchone.side_effect = [self._cycle_row("manager_reviewing"), (1,)]
         body = UpdateTaskWeightRequest(taskId=101, role="self", weight="heavy")
 
         with self.assertRaises(PerformanceReviewError) as error:
             self.repo.update_task_weight(1, "cycle-test1", "1", 1, body)
 
         self.assertEqual(error.exception.status_code, 409)
-        self.assertEqual(self.cursor.execute.call_count, 3)
         self.conn.commit.assert_not_called()
 
 
@@ -364,7 +374,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.repo = MagicMock()
         self.repo.list_cycles.return_value = [_sample_cycle()]
         self.repo.create_cycle.return_value = _sample_cycle()
-        self.repo.resolve_deadline.return_value = _sample_cycle("deadline_extended")
+        self.repo.resolve_deadline.return_value = _sample_cycle("peer_reviewing")
         self.repo.skip_pending.return_value = _sample_cycle("manager_reviewing")
         self.repo.get_tracking.return_value = _sample_snapshot()
         self.repo.send_reminders.return_value = SendReminderResponse(
@@ -673,12 +683,13 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         self.assertEqual(response.markdown, "# Gemini report")
         self.repo.get_tracking.assert_called_with(1, "cycle-test1", 2)
 
-    def test_ai_rejects_skipped_self_and_peer_reviews_before_calling_gemini(self):
+    def test_ai_rejects_member_reviews_when_cycle_is_manager_reviewing_before_calling_gemini(self):
         self.service.database_services.projects.get_role.return_value = "Member"
+        self.snapshot.cycle.status = "manager_reviewing"
         assignment = self.snapshot.memberAssignments[0]
         for kind, caller_id in (("self", 1), ("peer", 2)):
             self.snapshot.memberAssignments = [
-                assignment.model_copy(update={"isSelf": kind == "self", "skipped": True})
+                assignment.model_copy(update={"isSelf": kind == "self"})
             ]
             for mode in ("generate", "polish"):
                 with self.subTest(kind=kind, mode=mode):
@@ -863,3 +874,84 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 502)
         self.assertEqual(error.exception.detail, "Gemini returned no report. Please try again.")
         client_factory.assert_called_once()
+
+
+class Screen1OperationsTest(unittest.TestCase):
+    def test_advance_expired_cycles_updates_and_commits(self):
+        conn = MagicMock()
+        cursor = MagicMock()
+        cursor.rowcount = 2
+        conn.cursor.return_value = cursor
+        repo = PerformanceReviewRepository(connection_factory=lambda: conn)
+
+        updated = repo.advance_expired_cycles(
+            project_id=1,
+            now_utc=datetime(2026, 12, 20, 17, 0, tzinfo=timezone.utc),
+        )
+        self.assertEqual(updated, 2)
+        conn.commit.assert_called_once()
+        sql_text = cursor.execute.call_args[0][0]
+        self.assertIn("SET [status] = 'manager_reviewing'", sql_text)
+        self.assertIn("AND [status] = 'peer_reviewing'", sql_text)
+
+    def test_scheduler_handles_pending_db_503_gracefully(self):
+        from app.services.performance_review.scheduler import PerformanceReviewScheduler
+
+        scheduler = PerformanceReviewScheduler(repository=PerformanceReviewRepository())
+        self.assertEqual(scheduler._advance_sync(), 0)
+
+    def test_list_cycles_hides_unassigned_cycles_for_members_only(self):
+        conn = MagicMock()
+        cursor = MagicMock()
+        cursor.rowcount = 0
+        cycle_row = (
+            "cycle-1",
+            1,
+            "Sprint Review",
+            "custom",
+            "2026-11-01",
+            "2026-11-30",
+            datetime(2026, 12, 22, 16, 59),
+            "peer_reviewing",
+            "[]",
+        )
+        # First call: list cycles; second: reviewees (user 20 excluded); third: peer assignments (none for user 20)
+        cursor.fetchall.side_effect = [
+            [cycle_row],
+            [(10, False, False, False), (20, True, False, False)],
+            [(10, 11, False, False)],
+            # Repeat for manager call
+            [cycle_row],
+            [(10, False, False, False), (20, True, False, False)],
+            [(10, 11, False, False)],
+        ]
+        conn.cursor.return_value = cursor
+        repo = PerformanceReviewRepository(connection_factory=lambda: conn)
+
+        member_cycles = repo.list_cycles(1, caller_id=20, is_manager=False)
+        self.assertEqual(member_cycles, [])
+
+        manager_cycles = repo.list_cycles(1, caller_id=20, is_manager=True)
+        self.assertEqual(len(manager_cycles), 1)
+        self.assertEqual(manager_cycles[0].id, "cycle-1")
+
+    def test_delete_cycle_enforces_manager_role_and_deletes(self):
+        from app.schemas.performance_review import DeleteCycleResponse
+
+        backend = MagicMock()
+        backend.delete_cycle.return_value = DeleteCycleResponse(deleted=True, cycleId="cycle-1")
+        db_services = SimpleNamespace(
+            projects=SimpleNamespace(get_role=MagicMock(side_effect=["member", "manager"]))
+        )
+        svc = PerformanceReviewService(backend=backend)
+        svc.database_services = db_services
+
+        with self.assertRaises(PerformanceReviewError) as err:
+            svc.delete_cycle(1, "cycle-1", caller_id=20)
+        self.assertEqual(err.exception.status_code, 403)
+        backend.delete_cycle.assert_not_called()
+
+        res = svc.delete_cycle(1, "cycle-1", caller_id=1)
+        self.assertTrue(res.deleted)
+        self.assertEqual(res.cycleId, "cycle-1")
+        backend.delete_cycle.assert_called_once_with(1, "cycle-1")

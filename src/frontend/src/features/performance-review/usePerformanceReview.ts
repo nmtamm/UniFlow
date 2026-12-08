@@ -60,6 +60,17 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
     onError: (err: Error) => showToast(err.message || 'Failed to launch review cycle.', 'warn'),
   });
 
+  const deleteCycle = useMutation({
+    mutationFn: (targetCycleId: string) =>
+      api.performanceReview.deletePerformanceCycle(projectId, targetCycleId),
+    onSuccess: (_res, targetCycleId) => {
+      showToast('Review cycle deleted.', 'info');
+      void qc.invalidateQueries({ queryKey: queryKeys.performanceCycles(projectId) });
+      void qc.removeQueries({ queryKey: queryKeys.performanceTracking(projectId, targetCycleId) });
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to delete review cycle.', 'warn'),
+  });
+
   const resolveDeadline = useMutation({
     mutationFn: (args: { targetCycleId: string; input: ResolveDeadlineInput }) =>
       api.performanceReview.resolvePerformanceCycleDeadline(
@@ -160,10 +171,9 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
     mutationFn: (input: UpsertReviewReportInput) =>
       api.performanceReview.upsertPerformanceReviewReport(projectId, cycleId!, input),
     onSuccess: (_, vars) => {
-      showToast(
-        vars.submit ? 'Review submitted successfully!' : 'Draft saved.',
-        vars.submit ? 'success' : 'info',
-      );
+      if (vars.submit) {
+        showToast('Review submitted successfully!', 'success');
+      }
       invalidateAll();
     },
     onError: (err: Error) => {
@@ -222,6 +232,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
 
   return {
     createCycle,
+    deleteCycle,
     resolveDeadline,
     skipPending,
     sendReminder,

@@ -18,6 +18,7 @@ from ...schemas.performance_review import (
     AiReportResponse,
     CreateCycleRequest,
     CycleTrackingSnapshotResponse,
+    DeleteCycleResponse,
     PublishFinalReviewRequest,
     PublishReviewResponse,
     ResolveDeadlineRequest,
@@ -33,6 +34,7 @@ from ...schemas.performance_review import (
 from ...utils.config import GEMINI_API_KEYS, GEMINI_MODELS
 from ..database_services import DatabaseServices
 from .repository import PerformanceReviewError
+from .scheduler import get_performance_review_scheduler
 
 logger = logging.getLogger(__name__)
 
@@ -41,12 +43,16 @@ class PerformanceReviewBackend(Protocol):
     """Persistence operations required by performance-review use cases."""
 
     def list_cycles(
-        self, project_id: int, caller_id: int
+        self, project_id: int, caller_id: int, is_manager: bool = True
     ) -> list[ReviewCycleResponse]: ...
 
     def create_cycle(
         self, project_id: int, caller_id: int, body: CreateCycleRequest
     ) -> ReviewCycleResponse: ...
+
+    def delete_cycle(
+        self, project_id: int, cycle_id: str
+    ) -> DeleteCycleResponse: ...
 
     def resolve_deadline(
         self,
@@ -261,7 +267,8 @@ class PerformanceReviewService:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
         # Step 2: Delegate to backend to list cycles
-        return self.backend.list_cycles(project_id, caller_id)
+        is_manager = role.lower() == "manager"
+        return self.backend.list_cycles(project_id, caller_id, is_manager=is_manager)
 
     def create_cycle(
         self, project_id: int, caller_id: int, body: CreateCycleRequest
@@ -301,7 +308,28 @@ class PerformanceReviewService:
                         detail="Project manager cannot be assigned as a peer reviewer.",
                     )
 
-        return self.backend.create_cycle(project_id, caller_id, body)
+        cycle = self.backend.create_cycle(project_id, caller_id, body)
+        scheduler = get_performance_review_scheduler()
+        if scheduler is not None and cycle.status == "peer_reviewing":
+            scheduler.schedule_cycle_deadline(cycle.id, cycle.deadline)
+        return cycle
+
+    def delete_cycle(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+    ) -> DeleteCycleResponse:
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
+        result = self.backend.delete_cycle(project_id, cycle_id)
+        scheduler = get_performance_review_scheduler()
+        if scheduler is not None:
+            scheduler.cancel_cycle_deadline(cycle_id)
+        return result
 
     def resolve_deadline(
         self,
@@ -316,7 +344,14 @@ class PerformanceReviewService:
         except PerformanceReviewError as e:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
-        return self.backend.resolve_deadline(project_id, cycle_id, caller_id, body)
+        cycle = self.backend.resolve_deadline(project_id, cycle_id, caller_id, body)
+        scheduler = get_performance_review_scheduler()
+        if scheduler is not None:
+            if cycle.status == "peer_reviewing":
+                scheduler.schedule_cycle_deadline(cycle.id, cycle.deadline)
+            else:
+                scheduler.cancel_cycle_deadline(cycle.id)
+        return cycle
 
     def skip_pending(
         self,
@@ -488,8 +523,10 @@ class PerformanceReviewService:
             )
             if assignment is None:
                 raise PerformanceReviewError(403, "You are not assigned to this review.")
-            if assignment.skipped:
-                raise PerformanceReviewError(409, "This review was skipped and is now read-only.")
+            if snapshot.cycle.status in ("manager_reviewing", "completed"):
+                raise PerformanceReviewError(
+                    409, "This cycle is now in Manager Reviewing and is read-only."
+                )
 
         reviewee = next(
             (r for r in snapshot.reviewees if r.id == body.targetUserId), None
