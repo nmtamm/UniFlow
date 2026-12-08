@@ -5,6 +5,7 @@ import {
   buildDefaultCycleDates,
   calculateTaskPoints,
   computeCycleProgress,
+  countMemberTasksInPeriod,
   cycleDeadlineInputValue,
   formatCycleDeadline,
   formatCycleTimeSpan,
@@ -282,5 +283,20 @@ describe('performance review pure logic', () => {
     expect(sortMemberTasks(tasks, 'newest').map((t) => t.id)).toEqual([2, 1, 3]);
     expect(sortMemberTasks(tasks, 'on_time_first').map((t) => t.id)).toEqual([3, 1, 2]);
     expect(sortMemberTasks(tasks, 'pending_first').map((t) => t.id)).toEqual([2, 1, 3]);
+  });
+
+  it('counts non-personal tasks assigned to a member within [startDate, endDate]', () => {
+    const tasks = [
+      { assigneeId: 10, dueDate: '2026-11-01T10:00:00Z', isPersonal: false },
+      { assigneeId: 10, dueDate: '2026-11-15', isPersonal: false },
+      { assigneeId: 10, dueDate: '2026-11-20T18:00:00Z', isPersonal: true },
+      { assigneeId: 10, dueDate: '2026-12-01T10:00:00Z', isPersonal: false },
+      { assigneeId: 11, dueDate: '2026-11-10T10:00:00Z', isPersonal: false },
+      { assigneeId: null, dueDate: '2026-11-10T10:00:00Z', isPersonal: false },
+    ];
+
+    expect(countMemberTasksInPeriod(tasks, 10, '2026-11-01', '2026-11-30')).toBe(2);
+    expect(countMemberTasksInPeriod(tasks, 11, '2026-11-01', '2026-11-30')).toBe(1);
+    expect(countMemberTasksInPeriod(tasks, 10, '2026-12-02', '2026-12-01')).toBe(0);
   });
 });

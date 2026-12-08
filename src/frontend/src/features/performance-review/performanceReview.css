@@ -1445,6 +1445,17 @@
   box-shadow: var(--cd-shadow-input), 0 0 0 3px rgba(115, 87, 230, 0.16);
 }
 
+.create-cycle-modal .create-cycle-header {
+  padding-bottom: 0.75rem;
+  border-bottom: 1px solid rgba(115, 87, 230, 0.12);
+}
+
+.create-cycle-modal .create-cycle-footer {
+  margin-top: 1.5rem;
+  padding-top: 1rem;
+  border-top: 1px solid rgba(115, 87, 230, 0.12);
+}
+
 .create-cycle-modal .form-group {
   display: flex;
   flex-direction: column;
@@ -1573,24 +1584,69 @@
 }
 
 /* 4. Reviewees & Reviewers Table */
+.create-cycle-modal .create-cycle-table-tray {
+  background: #eceef8;
+  border: 1px solid rgba(255, 255, 255, 0.85);
+  border-radius: 20px;
+  box-shadow: var(--cd-shadow-input);
+  padding: 0.45rem;
+  overflow: visible;
+}
+
+.create-cycle-modal .create-cycle-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0 0.35rem;
+  background: transparent;
+}
+
+.create-cycle-modal .create-cycle-table thead th {
+  background: transparent;
+  border-bottom: 1px solid rgba(115, 87, 230, 0.1);
+  color: var(--cd-text-muted);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.05em;
+  padding: 0.45rem 0.75rem;
+}
+
+.create-cycle-modal .create-cycle-table tbody tr {
+  background: linear-gradient(155deg, #ffffff 0%, #faf9ff 100%);
+  box-shadow: 0 3px 10px rgba(78, 64, 120, 0.06);
+  transition: background 150ms ease;
+}
+
+.create-cycle-modal .create-cycle-table tbody td {
+  border-top: 1px solid rgba(255, 255, 255, 0.92);
+  border-bottom: 1px solid rgba(115, 87, 230, 0.07);
+  padding: 0.6rem 0.75rem;
+}
+
+.create-cycle-modal .create-cycle-table tbody td:first-child {
+  border-left: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 14px 0 0 14px;
+}
+
+.create-cycle-modal .create-cycle-table tbody td:last-child {
+  border-right: 1px solid rgba(255, 255, 255, 0.92);
+  border-radius: 0 14px 14px 0;
+}
+
 .create-cycle-modal .member-avatar-chip {
   display: flex;
   align-items: center;
   gap: 0.55rem;
 }
 
-.create-cycle-modal .avatar-circle {
-  width: 30px;
-  height: 30px;
-  border-radius: 10px;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  color: #ffffff;
-  font-size: 0.72rem;
+.create-cycle-modal .cycle-excluded-pill {
+  font-size: 0.66rem;
   font-weight: 700;
-  box-shadow: 0 4px 10px rgba(78, 64, 120, 0.18);
-  flex-shrink: 0;
+  padding: 0.14rem 0.45rem;
+  background: var(--cd-surface-soft);
+  border: 1px solid rgba(115, 87, 230, 0.16);
+  border-radius: 999px;
+  color: var(--cd-text-muted);
+  margin-left: 0.2rem;
 }
 
 .create-cycle-modal .info-tooltip-trigger {
@@ -1727,13 +1783,69 @@
   background: var(--cd-primary-50);
 }
 
-.create-cycle-modal .row-excluded {
+.create-cycle-modal .pr-clay-checkbox {
+  appearance: none;
+  -webkit-appearance: none;
+  width: 16px;
+  height: 16px;
+  border-radius: 6px;
   background: var(--cd-surface-soft);
+  border: 1.5px solid rgba(115, 87, 230, 0.28);
+  box-shadow: var(--cd-shadow-input);
+  display: inline-grid;
+  place-content: center;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: all 140ms ease;
+}
+
+.create-cycle-modal .pr-clay-checkbox::after {
+  content: '';
+  width: 8px;
+  height: 5px;
+  border-left: 2px solid #ffffff;
+  border-bottom: 2px solid #ffffff;
+  transform: rotate(-45deg) scale(0);
+  margin-top: -2px;
+  transition: transform 120ms ease;
+}
+
+.create-cycle-modal .pr-clay-checkbox:checked {
+  background: linear-gradient(145deg, var(--cd-primary-500) 0%, var(--cd-primary-600) 100%);
+  border-color: transparent;
+  box-shadow: 0 3px 8px rgba(104, 71, 232, 0.28);
+}
+
+.create-cycle-modal .pr-clay-checkbox:checked::after {
+  transform: rotate(-45deg) scale(1);
+}
+
+.create-cycle-modal .create-cycle-table tbody tr.row-excluded {
+  background: rgba(240, 241, 250, 0.72);
+  box-shadow: none;
 }
 
 /* Dim only the member info and reviewer cell; the Include button stays fully clickable-looking. */
 .create-cycle-modal .row-excluded td:not(:last-child) {
   opacity: 0.5;
+}
+
+.pr-clay-dialog .btn.cycle-exclude-btn:hover:not(:disabled) {
+  background: var(--cd-danger-bg);
+  color: var(--cd-danger-ink);
+  border-color: rgba(199, 59, 78, 0.25);
+}
+
+.pr-clay-dialog .btn.cycle-include-btn {
+  background: var(--cd-lavender-bg);
+  color: var(--cd-lavender-ink);
+  border-color: rgba(115, 87, 230, 0.24);
+  font-weight: 700;
+}
+
+.pr-clay-dialog .btn.cycle-include-btn:hover:not(:disabled) {
+  background: linear-gradient(155deg, #f3efff 0%, #e4dcff 100%);
+  color: var(--cd-primary-700);
 }
 
 .create-cycle-modal .cycle-empty-alert {
@@ -1760,6 +1872,17 @@
   box-shadow: none;
   opacity: 0.72;
   cursor: not-allowed;
+}
+
+.pr-clay-dialog .btn.ws-commit-btn {
+  font-size: 0.84rem;
+  font-weight: 700;
+  letter-spacing: -0.005em;
+  padding: 0.52rem 1.1rem;
+}
+
+.pr-clay-dialog .btn.ws-commit-btn svg {
+  stroke-width: 2.9;
 }
 
 .create-cycle-modal .cycle-deadline-error {

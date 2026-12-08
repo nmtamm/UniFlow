@@ -12,6 +12,7 @@ import {
   usePerformanceCycles,
   usePerformanceReviewMutations,
   useProjectMembersForCycle,
+  useProjectTasksForCycle,
 } from '@/features/performance-review';
 import { Button, EmptyState } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
@@ -52,6 +53,11 @@ export function PerformanceReviewPage() {
     member.id,
     projectId,
     !isAll && (activeScreen === 3 || activeScreen === 4 || (isManager && createOpen)),
+  );
+  const tasksQuery = useProjectTasksForCycle(
+    member.id,
+    projectId,
+    !isAll && isManager && createOpen,
   );
   const mutations = usePerformanceReviewMutations(projectId, selectedCycleId);
 
@@ -218,6 +224,7 @@ export function PerformanceReviewPage() {
             <CreateCycleModal
               onClose={() => setCreateOpen(false)}
               members={membersQuery.data ?? []}
+              tasks={tasksQuery.isSuccess ? tasksQuery.data : undefined}
               managerId={member.id}
               isSubmitting={mutations.createCycle.isPending}
               onLaunch={async (input) => {

@@ -8,6 +8,7 @@
   PublishFinalReviewInput,
   SendCycleReminderPayload,
   AiPerformanceReportInput,
+  Task,
 } from '@/types';
 import { useSessionStore } from '@/stores/sessionStore';
 import { ApiError } from './client';
@@ -1000,6 +1001,32 @@ export function previewMembers(): Member[] {
     current ?? makeMockMember(7, 'Manager'),
     makeMockMember(-1, 'hdhphat'),
     makeMockMember(-2, 'tthau'),
+  ];
+}
+
+export function previewProjectTasks(projectId: number): Task[] {
+  const members = previewMembers();
+  const findId = (name: string, fallback: number) =>
+    members.find((m) => isMemberNamed(m, name))?.id ?? fallback;
+  const managerId = findId('Manager', 7);
+  const phatId = findId('hdhphat', -1);
+  const hauId = findId('tthau', -2);
+  const dayOffset = (days: number) => {
+    const d = new Date();
+    d.setDate(d.getDate() + days);
+    return `${d.toISOString().slice(0, 10)}T17:00:00Z`;
+  };
+
+  return [
+    { id: 901, title: 'Sprint milestone planning', projectId, description: '', assigneeId: managerId, status: 'done', dueDate: dayOffset(-2), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 902, title: 'Architecture review sign-off', projectId, description: '', assigneeId: managerId, status: 'done', dueDate: dayOffset(-4), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 903, title: 'Release readiness checklist', projectId, description: '', assigneeId: managerId, status: 'in-review', dueDate: dayOffset(-6), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 904, title: 'Refactor Performance Review UI', projectId, description: '', assigneeId: phatId, status: 'done', dueDate: dayOffset(-2), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 905, title: 'Implement cycle deadline validator', projectId, description: '', assigneeId: phatId, status: 'done', dueDate: dayOffset(-5), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 906, title: 'Add unit tests for calibration', projectId, description: '', assigneeId: phatId, status: 'on-going', dueDate: dayOffset(-7), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 907, title: 'Sync API contract docs', projectId, description: '', assigneeId: phatId, status: 'done', dueDate: dayOffset(-9), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 908, title: 'Audit SQL migration scripts', projectId, description: '', assigneeId: hauId, status: 'done', dueDate: dayOffset(-3), purpose: null, sprint: null, isPersonal: false, parentId: null, childId: null, sprint_id: null, purpose_id: null },
+    { id: 909, title: 'Personal study notes', projectId, description: '', assigneeId: hauId, status: 'done', dueDate: dayOffset(-2), purpose: null, sprint: null, isPersonal: true, parentId: null, childId: null, sprint_id: null, purpose_id: null },
   ];
 }
 

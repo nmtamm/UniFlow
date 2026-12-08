@@ -11,8 +11,9 @@ import type {
   UpsertReviewReportInput,
 } from '@/types';
 import { apiRoot, request, sessionConfig } from './client';
-import { performanceReviewPreview, previewMembers } from './performanceReview.mock';
+import { performanceReviewPreview, previewMembers, previewProjectTasks } from './performanceReview.mock';
 import { listMembers } from './projects';
+import { listTasks } from './tasks';
 
 export function performanceReviewApiEnabled(): boolean {
   return import.meta.env.VITE_PERFORMANCE_REVIEW === 'true';
@@ -20,6 +21,10 @@ export function performanceReviewApiEnabled(): boolean {
 
 export async function listPerformanceReviewMembers(userId: number, projectId: number) {
   return performanceReviewApiEnabled() ? listMembers(userId, projectId) : structuredClone(previewMembers());
+}
+
+export async function listPerformanceReviewTasks(userId: number, projectId: number) {
+  return performanceReviewApiEnabled() ? listTasks(userId, projectId) : structuredClone(previewProjectTasks(projectId));
 }
 
 function cycleBase(projectId: number): string {

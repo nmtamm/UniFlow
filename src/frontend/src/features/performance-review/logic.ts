@@ -3,6 +3,7 @@ import type {
   ReviewEvidenceTask,
   RevieweeProgress,
   RevieweeTrackingBadge,
+  Task,
   TaskWeight,
 } from '@/types';
 import { addDays, parseDate, toIsoDate } from '@/utils/date';
@@ -420,9 +421,35 @@ const PENDING_FIRST_RANK: Record<ReviewEvidenceTask['status'], number> = {
 };
 
 export const MIN_REVIEW_NON_WHITESPACE_CHARS = 50;
+export const LOW_TASK_COUNT_THRESHOLD = 2;
 
 export function countNonWhitespaceChars(text: string): number {
   return text.replace(/\s+/g, '').length;
+}
+
+/** Counts non-personal project tasks assigned to a member whose due date falls within [startDate, endDate]. */
+export function countMemberTasksInPeriod(
+  tasks: Array<Pick<Task, 'assigneeId' | 'dueDate' | 'isPersonal'>>,
+  memberId: number | string,
+  startDate: string,
+  endDate: string,
+): number {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(startDate) || !/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    return 0;
+  }
+  if (startDate > endDate) return 0;
+  const targetId = String(memberId);
+  let count = 0;
+  for (const task of tasks) {
+    if (task.isPersonal || task.assigneeId === null) continue;
+    if (String(task.assigneeId) !== targetId) continue;
+    const dueDay = task.dueDate.slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dueDay)) continue;
+    if (dueDay >= startDate && dueDay <= endDate) {
+      count += 1;
+    }
+  }
+  return count;
 }
 
 /** Sorts task evidence chips by chronological order or completion status. */
