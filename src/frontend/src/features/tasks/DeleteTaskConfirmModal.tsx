@@ -83,7 +83,10 @@ export function DeleteTaskConfirmModal({
           )}
         </div>
 
-        <div className="flex items-start gap-2 rounded-lg border border-red-border bg-red-bg px-3 py-2 text-[12px] leading-relaxed text-red">
+        {/* This band read `bg-red-bg` before, which Tailwind never defined here (the red
+            scale is DEFAULT/light/border), so it had no background at all. `bg-red-light`
+            is the token it meant, and the candidate dialog's band now matches it. */}
+        <div className="flex items-start gap-2 rounded-lg border border-red-border bg-red-light px-3 py-2 text-[12px] leading-relaxed text-red">
           <Icon name="alertTriangle" size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
           <span>{note}</span>
         </div>

@@ -161,32 +161,48 @@ export function TaskModal({
         </>
       }
       footer={
-        <>
-          <Button variant="ghost" onClick={onClose}>
-            Close
-          </Button>
-          {canDelete && (
-            <Button
-              variant="red"
-              size="sm"
-              icon="trash"
-              disabled={busy}
-              onClick={() => onDelete?.(task)}
-            >
-              Delete task
-            </Button>
-          )}
-          {footerOwnsMove && (
-            <TaskStatusActions
-              task={task}
-              allTasks={allTasks}
-              viewer={viewer}
-              move={move}
-              busy={busy}
-              onRework={onRework}
-            />
-          )}
-        </>
+        // The dialog already closes from the header's X and from Escape, so the footer's
+        // left slot goes to the one action with no other way in: deleting. It is far from
+        // the moves that carry the task forward, on the right, because the footer spaces
+        // its children apart — and it asks before it does anything.
+        canDelete || footerOwnsMove ? (
+          <>
+            {/*
+              The Close button this slot used to hold. The header's X and Escape still close
+              the dialog, so nothing was lost by giving the slot to Delete task — kept here
+              in case the footer should carry a Close of its own again.
+
+              <Button variant="ghost" onClick={onClose}>
+                Close
+              </Button>
+            */}
+            {canDelete ? (
+              <Button
+                variant="red"
+                size="sm"
+                icon="trash"
+                disabled={busy}
+                onClick={() => onDelete?.(task)}
+              >
+                Delete task
+              </Button>
+            ) : (
+              // The footer spaces its children apart, so with nothing in the left slot the
+              // status actions would slide across into it.
+              <span />
+            )}
+            {footerOwnsMove && (
+              <TaskStatusActions
+                task={task}
+                allTasks={allTasks}
+                viewer={viewer}
+                move={move}
+                busy={busy}
+                onRework={onRework}
+              />
+            )}
+          </>
+        ) : undefined
       }
     />
   );
