@@ -494,3 +494,11 @@
     width: 44px;
   }
 }
+
+/* Why a field is locked, or what limits its choices. Sits under the control. */
+.task-field-hint {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}

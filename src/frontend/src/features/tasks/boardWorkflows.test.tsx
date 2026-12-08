@@ -71,7 +71,10 @@ describe('Request rework', () => {
       expect(form.getByText('Rework')).toBeVisible();
       expect(form.getByLabelText('Parent task details')).toHaveTextContent('Parent #4');
       expect(form.getByLabelText(/^Task title/)).toHaveValue('Rework task from task Review prototype');
-      expect(form.getByLabelText('Parent Task (if any)')).toBeDisabled();
+      // Rework picks its parent; the reviewed task is the default.
+      const parentField = form.getByLabelText(/^Parent Task/);
+      expect(parentField).toBeEnabled();
+      expect(parentField).toHaveTextContent('#4 · Review prototype');
       expect(form.getByLabelText('Personal task')).not.toBeChecked();
       expect(form.getByLabelText('Personal task')).toBeDisabled();
 
@@ -307,6 +310,8 @@ describe('New personal task', () => {
     await card('Build project board');
     await user.click(button('Create task'));
     const form = modal('Create task');
+    // A plain task cannot choose a parent: that is a rework request's job.
+    expect(form.getByLabelText(/^Parent Task/)).toBeDisabled();
     await user.type(form.getByLabelText(/^Task title/), 'Keep this title');
     await user.click(form.getByRole('button', { name: 'Create task' }));
     expect(await form.findByRole('alert')).toHaveTextContent('The project changed. Try again.');

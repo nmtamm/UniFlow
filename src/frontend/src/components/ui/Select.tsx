@@ -25,6 +25,8 @@ export interface SelectProps {
   size?: 'sm' | 'md';
   ariaLabel?: string;
   ariaLabelledBy?: string;
+  /** Id of a hint element describing the field, e.g. why it is locked. */
+  ariaDescribedBy?: string;
   className?: string;
   footerAction?: SelectFooterAction;
 }
@@ -41,6 +43,7 @@ export function Select({
   size = 'md',
   ariaLabel,
   ariaLabelledBy,
+  ariaDescribedBy,
   className,
   footerAction,
 }: SelectProps) {
@@ -59,6 +62,7 @@ export function Select({
         id={id}
         aria-label={ariaLabel}
         aria-labelledby={ariaLabelledBy}
+        aria-describedby={ariaDescribedBy}
         className={cn('ui-select-trigger', size === 'sm' && 'ui-select-trigger-sm', className)}
       >
         <span className="ui-select-value">

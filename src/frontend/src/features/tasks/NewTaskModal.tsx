@@ -87,6 +87,17 @@ export function NewTaskModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
   const isTargetManager = target?.role === 'manager';
+  // A parent may hold one rework child at a time, so a task that already has one is
+  // not offered. The task the request came from stays listed as the default choice.
+  const parentOptions = tasks
+    .filter(
+      (task) =>
+        task.projectId === target?.project.id &&
+        !task.isPersonal &&
+        task.status === 'in-review' &&
+        (task.childId === null || task.id === reworkFrom?.id),
+    )
+    .map((task) => ({ value: String(task.id), label: `#${task.id} · ${task.title}` }));
   const canCreateSetup = sprintManagementEnabled();
 
   // Shared title and description across Personal / Official / Rework modes
@@ -111,7 +122,7 @@ export function NewTaskModal({
 
   const canSubmit = Boolean(
     title.trim() &&
-    (!isReworkMode || description.trim()) &&
+    (!isReworkMode || (description.trim() && parentId)) &&
     target &&
     dueDate &&
     !isDateInvalid &&
@@ -188,7 +199,7 @@ export function NewTaskModal({
           isRework: isReworkMode,
           purposeId: purposeId || null,
           sprintId: sprintId || null,
-          parentId: parentId || null,
+          parentId: isReworkMode ? parentId || null : null,
           resources,
           files: attachedFiles.map((item) => item.file),
         });
@@ -591,26 +602,28 @@ export function NewTaskModal({
               </div>
               <div>
                 <span id={`${formId}-parent-label`} className="field-label">
-                  Parent Task (if any)
+                  Parent Task{isReworkMode && <span aria-hidden="true">*</span>}
                 </span>
                 <Select
                   id={`${formId}-parent`}
                   ariaLabelledBy={`${formId}-parent-label`}
+                  ariaDescribedBy={`${formId}-parent-hint`}
                   value={String(parentId)}
-                  disabled={isReworkMode}
+                  disabled={!isReworkMode}
                   onValueChange={(value) => {
-                    if (!isReworkMode) setParentId(Number(value));
+                    if (isReworkMode) setParentId(Number(value));
                   }}
-                  options={[
-                    { value: '0', label: 'None' },
-                    ...tasks
-                      .filter((task) => task.projectId === target?.project.id && !task.isPersonal)
-                      .map((task) => ({
-                        value: String(task.id),
-                        label: task.title,
-                      })),
-                  ]}
+                  options={
+                    isReworkMode
+                      ? parentOptions
+                      : [{ value: '0', label: 'None' }]
+                  }
                 />
+                <p id={`${formId}-parent-hint`} className="task-field-hint">
+                  {isReworkMode
+                    ? 'The task this rework answers. Only tasks in review that have no rework task yet.'
+                    : 'Set only when a task is sent back for rework.'}
+                </p>
               </div>
             </div>
 
