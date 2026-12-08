@@ -64,7 +64,19 @@ BEGIN
 END;
 GO
 
--- 4. Summary Table
+-- 4. Project_Api_Key table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Project_Api_Key')
+BEGIN
+    CREATE TABLE [Project_Api_Key] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [project_id] INT NOT NULL,
+        [api_key] NVARCHAR(500) NOT NULL,
+        CONSTRAINT [FK_Project_Api_Key_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+-- 5. Summary Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Summary')
 BEGIN
     CREATE TABLE [Summary] (
@@ -77,7 +89,7 @@ BEGIN
 END;
 GO
 
--- 5. Project_Member Table
+-- 6. Project_Member Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Project_Member')
 BEGIN
     CREATE TABLE [Project_Member] (
@@ -98,7 +110,7 @@ GO
 CREATE UNIQUE NONCLUSTERED INDEX IX_User_Private_Channel ON Project_Member(private_channel_id)
 WHERE private_channel_id IS NOT NULL;
 
--- 6. Sprint Table
+-- 7. Sprint Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Sprint')
 BEGIN
     CREATE TABLE [Sprint] (
@@ -114,7 +126,7 @@ BEGIN
 END;
 GO
 
--- 7. Purpose Table
+-- 8. Purpose Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Purpose')
 BEGIN
     CREATE TABLE [Purpose] (
@@ -126,7 +138,7 @@ BEGIN
 END;
 GO
 
--- 8. Task Table
+-- 9. Task Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Task')
 BEGIN
     CREATE TABLE [Task] (
@@ -158,7 +170,7 @@ BEGIN
 END;
 GO
 
--- 9. Resource Table
+-- 10. Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Resource')
 BEGIN
     CREATE TABLE [Resource] (
@@ -170,7 +182,7 @@ BEGIN
 END;
 GO
 
--- 10. Notification Table
+-- 11. Notification Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Notification')
 BEGIN
     CREATE TABLE [Notification] (
@@ -199,7 +211,7 @@ BEGIN
 END;
 GO
 
--- 11. Notification_User Table
+-- 12. Notification_User Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Notification_User')
 BEGIN
     CREATE TABLE [Notification_User] (
@@ -214,7 +226,7 @@ BEGIN
 END;
 GO
 
--- 12. Feedback Table
+-- 13. Feedback Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Feedback')
 BEGIN
     CREATE TABLE [Feedback] (
@@ -232,7 +244,7 @@ BEGIN
 END;
 GO
 
--- 13. Telegram_Message Table
+-- 14. Telegram_Message Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Telegram_Message')
 BEGIN
     CREATE TABLE [Telegram_Message] (
@@ -246,7 +258,7 @@ BEGIN
 END;
 GO
 
--- 14. Temporary Telegram Group Table
+-- 15. Temporary Telegram Group Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Group')
 BEGIN
     CREATE TABLE [Temp_Telegram_Group] (
@@ -260,7 +272,7 @@ BEGIN
 END;
 GO
 
--- 15. Temporary Discord Server Table
+-- 16. Temporary Discord Server Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Discord_Server')
 BEGIN
     CREATE TABLE [Temp_Discord_Server] (
@@ -273,7 +285,7 @@ BEGIN
 END;
 GO
 
--- 16. Temporary Telegram Resource Table
+-- 17. Temporary Telegram Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Resource')
 BEGIN
     CREATE TABLE [Temp_Telegram_Resource] (
@@ -285,7 +297,7 @@ BEGIN
 END;
 GO
 
--- 17. Temporary Extracted Task Table
+-- 18. Temporary Extracted Task Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task')
 BEGIN
     CREATE TABLE [Temp_Extracted_Task] (
@@ -307,7 +319,7 @@ BEGIN
 END;
 GO
 
--- 18. Temporary Extracted Task Resource Table
+-- 19. Temporary Extracted Task Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task_Resource')
 BEGIN
     CREATE TABLE [Temp_Extracted_Task_Resource] (
@@ -319,7 +331,7 @@ BEGIN
 END;
 GO
 
--- 19. Temporary Sprint Table
+-- 20. Temporary Sprint Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Sprint')
 BEGIN
     CREATE TABLE [Temp_Sprint] (
@@ -335,7 +347,7 @@ BEGIN
 END;
 GO
 
--- 20. Temporary Purpose Table
+-- 21. Temporary Purpose Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Purpose')
 BEGIN
     CREATE TABLE [Temp_Purpose] (

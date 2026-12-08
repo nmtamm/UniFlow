@@ -510,6 +510,97 @@ END;
 GO
 
 
+-- BR: Đặt lại giá trị cho các trường bị vi phạm trong Project khi không có API key
+-- Khi chỉnh sửa bảng Project
+CREATE OR ALTER TRIGGER trg_Project_EnforceNoApiKeyDefaults
+ON [Project]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF TRIGGER_NESTLEVEL() > 1
+        RETURN;
+
+    UPDATE p
+    SET
+        p.[auto_summary_interval_minutes] = CASE
+            WHEN p.[auto_summary_interval_minutes] < 30 THEN 1440
+            ELSE p.[auto_summary_interval_minutes]
+        END,
+        p.[auto_extract_interval_minutes] = CASE
+            WHEN p.[auto_extract_interval_minutes] < 30 THEN 1440
+            ELSE p.[auto_extract_interval_minutes]
+        END,
+        p.[llm_cooldown_minutes] = CASE
+            WHEN p.[llm_cooldown_minutes] < 30 THEN 30
+            ELSE p.[llm_cooldown_minutes]
+        END,
+        p.[max_messages_per_llm_run] = CASE
+            WHEN p.[max_messages_per_llm_run] > 200 THEN 200
+            ELSE p.[max_messages_per_llm_run]
+        END
+    FROM [Project] AS p
+    INNER JOIN inserted AS i
+        ON p.[id] = i.[id]
+    WHERE NOT EXISTS (
+        SELECT 1
+        FROM [Project_Api_Key] AS pak
+        WHERE pak.[project_id] = p.[id]
+    )
+    AND (
+        p.[auto_summary_interval_minutes] < 30
+        OR p.[auto_extract_interval_minutes] < 30
+        OR p.[llm_cooldown_minutes] < 30
+        OR p.[max_messages_per_llm_run] > 200
+    );
+END;
+GO
+-- Khi chỉnh sửa bảng Project_Api_Key
+CREATE OR ALTER TRIGGER trg_Project_Api_Key_AfterDeleteResetDefaults
+ON [Project_Api_Key]
+AFTER DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF TRIGGER_NESTLEVEL() > 1
+        RETURN;
+
+    UPDATE p
+    SET
+        p.[auto_summary_interval_minutes] = CASE
+            WHEN p.[auto_summary_interval_minutes] < 30 THEN 1440
+            ELSE p.[auto_summary_interval_minutes]
+        END,
+        p.[auto_extract_interval_minutes] = CASE
+            WHEN p.[auto_extract_interval_minutes] < 30 THEN 1440
+            ELSE p.[auto_extract_interval_minutes]
+        END,
+        p.[llm_cooldown_minutes] = CASE
+            WHEN p.[llm_cooldown_minutes] < 30 THEN 30
+            ELSE p.[llm_cooldown_minutes]
+        END,
+        p.[max_messages_per_llm_run] = CASE
+            WHEN p.[max_messages_per_llm_run] > 200 THEN 200
+            ELSE p.[max_messages_per_llm_run]
+        END
+    FROM [Project] AS p
+    WHERE p.[id] IN (SELECT DISTINCT [project_id] FROM deleted)
+      AND NOT EXISTS (
+          SELECT 1
+          FROM [Project_Api_Key] AS pak
+          WHERE pak.[project_id] = p.[id]
+      )
+      AND (
+          p.[auto_summary_interval_minutes] < 30
+          OR p.[auto_extract_interval_minutes] < 30
+          OR p.[llm_cooldown_minutes] < 30
+          OR p.[max_messages_per_llm_run] > 200
+      );
+END;
+GO
+
 -- BR: Xoá các task thuộc project và user khi Project_Member bị xoá.
 -- Giữ task của thành viên khác và bỏ liên kết cha của chúng trước khi xoá.
 CREATE OR ALTER TRIGGER trg_Project_Member_DeleteTasks
@@ -610,6 +701,9 @@ BEGIN
        OR [purpose_id] IN (
             SELECT [id] FROM [Purpose] WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
        );
+
+    DELETE FROM [Project_Api_Key]
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
 
     DELETE FROM [Summary]
     WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
