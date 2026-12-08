@@ -937,6 +937,50 @@
 }
 
 .create-cycle-modal .row-excluded {
-  opacity: 0.45;
   background: var(--clay-subtle, #f8fafc);
+}
+
+/* Dim only the member info and reviewer cell; the Include button stays fully clickable-looking. */
+.create-cycle-modal .row-excluded td:not(:last-child) {
+  opacity: 0.5;
+}
+
+.create-cycle-modal .cycle-empty-alert {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+  padding: 0.6rem 0.8rem;
+  border-radius: var(--radius-sm, 8px);
+  background: var(--red-light, #ffe4e8);
+  border: 1px solid var(--red-border, rgba(244, 63, 94, 0.25));
+  color: var(--red, #e11d48);
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+
+.create-cycle-modal .cycle-empty-alert svg {
+  flex-shrink: 0;
+}
+
+.create-cycle-modal .launch-cycle-btn:disabled {
+  background: var(--muted2, #94a3b8);
+  color: var(--on-accent, #ffffff);
+  box-shadow: none;
+  opacity: 0.75;
+  cursor: not-allowed;
+}
+
+.create-cycle-modal .cycle-deadline-error {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.25rem 0 0;
+  color: var(--red, #e11d48);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+
+.create-cycle-modal .cycle-deadline-error svg {
+  flex-shrink: 0;
 }

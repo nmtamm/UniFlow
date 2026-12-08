@@ -1,6 +1,9 @@
 import { afterEach, expect, it, vi } from 'vitest';
 import * as api from './performanceReview';
-import { resetPerformanceReviewPreview } from './performanceReview.mock';
+import {
+  resetPerformanceReviewPreview,
+  seedPerformanceReviewPreview,
+} from './performanceReview.mock';
 
 afterEach(() => {
   resetPerformanceReviewPreview();
@@ -63,4 +66,17 @@ it('uses the real API when explicitly enabled, including exports', async () => {
   expect(fetch.mock.calls[0][0]).toContain('/api/projects/42/performance-cycles');
   await api.exportFinalPerformanceReport(42, 'cycle-live', '7', 'pdf');
   expect(fetch.mock.calls[1][0]).toContain('/cycle-live/reviewees/7/export?format=pdf');
+});
+
+it('seeds sample cycles covering completed, active, and overdue calibration flows', async () => {
+  vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'false');
+  seedPerformanceReviewPreview(42);
+  const cycles = await api.listPerformanceCycles(42);
+  expect(cycles.map((c) => c.status)).toEqual(['completed', 'peer_reviewing', 'manager_reviewing']);
+  const active = await api.getPerformanceCycleTracking(42, 'preview-active-42');
+  expect(active.reviewees.some((r) => r.status === 'low_tasks')).toBe(true);
+  expect(active.pendingReviewers.length).toBeGreaterThan(0);
+  const overdue = await api.getPerformanceCycleTracking(42, 'preview-overdue-42');
+  expect(overdue.reviewees.some((r) => r.status === 'no_tasks')).toBe(true);
+  expect(overdue.reviewees.some((r) => r.isCalibrated)).toBe(true);
 });

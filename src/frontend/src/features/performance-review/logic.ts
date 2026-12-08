@@ -180,6 +180,30 @@ function localMinute(date: Date): string {
   return `${toIsoDate(date)}T${hours}:${minutes}`;
 }
 
+/**
+ * Validates Submission Deadline (`YYYY-MM-DDTHH:mm`):
+ * - Must be at least 00:00 on the day after `endDate`.
+ * - Must be strictly later than the current local minute.
+ */
+export function validateCycleDeadline(
+  deadline: string,
+  endDate: string,
+  now = new Date(),
+): string | null {
+  if (!deadline) return 'Submission deadline is required.';
+  if (/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
+    const minDate = addDays(endDate, 1);
+    if (deadline < `${minDate}T00:00`) {
+      return `Submission deadline must be at least ${minDate} 00:00 (after End Date).`;
+    }
+  }
+  const nowMinute = localMinute(now);
+  if (deadline <= nowMinute) {
+    return `Submission deadline must be later than current time (${nowMinute.replace('T', ' ')}).`;
+  }
+  return null;
+}
+
 export function cycleDeadlineInputValue(deadline: string): string {
   const date = new Date(
     /^\d{4}-\d{2}-\d{2}$/.test(deadline) ? `${deadline}T23:59:00+07:00` : deadline,

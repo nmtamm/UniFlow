@@ -272,6 +272,35 @@ class PerformanceReviewService:
         except PerformanceReviewError as e:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
+        if not any(not item.excluded for item in body.assignments):
+            raise PerformanceReviewError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="A cycle cannot be empty. Include at least one reviewee.",
+            )
+
+        for assignment in body.assignments:
+            if assignment.excluded:
+                continue
+            for raw_peer_id in assignment.peerIds:
+                if raw_peer_id == str(caller_id):
+                    raise PerformanceReviewError(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Project manager cannot be assigned as a peer reviewer.",
+                    )
+                try:
+                    peer_user_id = int(raw_peer_id)
+                except ValueError:
+                    continue
+                try:
+                    peer_role = self.database_services.projects.get_role(peer_user_id, project_id)
+                except Exception:
+                    peer_role = ""
+                if peer_role and peer_role.lower() == "manager":
+                    raise PerformanceReviewError(
+                        status_code=status.HTTP_400_BAD_REQUEST,
+                        detail="Project manager cannot be assigned as a peer reviewer.",
+                    )
+
         return self.backend.create_cycle(project_id, caller_id, body)
 
     def resolve_deadline(

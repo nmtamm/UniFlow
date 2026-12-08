@@ -1,4 +1,4 @@
-﻿import { useState } from 'react';
+﻿import { useEffect, useRef, useState } from 'react';
 import {
   Button,
   Dialog,
@@ -11,11 +11,12 @@ import {
 } from '@/components/ui';
 import type { CreateCycleInput, CycleMetricKey, Member } from '@/types';
 import { avatarColorFor, initialsFor } from '@/utils/account';
-import { buildDefaultCycleDates, serializeCycleDeadline } from './logic';
+import { buildDefaultCycleDates, serializeCycleDeadline, validateCycleDeadline } from './logic';
 
 interface CreateCycleModalProps {
   onClose: () => void;
   members: Member[];
+  managerId?: string | number;
   isSubmitting: boolean;
   onLaunch: (input: CreateCycleInput) => Promise<void>;
 }
@@ -31,6 +32,7 @@ const METRIC_OPTIONS: Array<{ key: CycleMetricKey; label: string }> = [
 export function CreateCycleModal({
   onClose,
   members,
+  managerId,
   isSubmitting,
   onLaunch,
 }: CreateCycleModalProps) {
@@ -45,6 +47,40 @@ export function CreateCycleModal({
   const [excludedIds, setExcludedIds] = useState<Record<string, boolean>>({});
   const [peerMap, setPeerMap] = useState<Record<string, string[]>>({});
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+  const [deadlineError, setDeadlineError] = useState<string | null>(null);
+  const [isDeadlineShaking, setIsDeadlineShaking] = useState(false);
+  const shakeTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    };
+  }, []);
+
+  const triggerDeadlineShake = (message: string) => {
+    setDeadlineError(message);
+    if (shakeTimerRef.current !== null) window.clearTimeout(shakeTimerRef.current);
+    setIsDeadlineShaking(true);
+    shakeTimerRef.current = window.setTimeout(() => {
+      setIsDeadlineShaking(false);
+      shakeTimerRef.current = null;
+    }, 550);
+  };
+
+  const handleDeadlineChange = (nextDeadline: string) => {
+    const err = validateCycleDeadline(nextDeadline, dates.endDate);
+    if (err) {
+      setDates((prev) => ({ ...prev, deadline: '' }));
+      triggerDeadlineShake(err);
+      return;
+    }
+    setDeadlineError(null);
+    setIsDeadlineShaking(false);
+    setDates((prev) => ({ ...prev, deadline: nextDeadline }));
+  };
+
+  const blockingDeadlineError = validateCycleDeadline(dates.deadline, dates.endDate);
+  const activeDeadlineError = deadlineError ?? blockingDeadlineError;
 
   const toggleMetric = (key: CycleMetricKey) => {
     setMetrics((prev) => (prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]));
@@ -73,7 +109,11 @@ export function CreateCycleModal({
     });
   };
 
+  const includedCount = members.filter((m) => !excludedIds[String(m.id)]).length;
+  const hasAssignees = includedCount > 0;
+
   const handleSubmit = async () => {
+    if (!hasAssignees || blockingDeadlineError) return;
     await onLaunch({
       name: name.trim() || DEFAULT_CYCLE_NAME,
       ...dates,
@@ -81,7 +121,9 @@ export function CreateCycleModal({
       metrics,
       assignments: members.map((m) => ({
         revieweeId: String(m.id),
-        peerIds: peerMap[String(m.id)] ?? [],
+        peerIds: (peerMap[String(m.id)] ?? []).filter(
+          (pid) => managerId === undefined || pid !== String(managerId),
+        ),
         excluded: Boolean(excludedIds[String(m.id)]),
       })),
     });
@@ -147,7 +189,17 @@ export function CreateCycleModal({
                   >
                     End Date
                   </label>
-                  <DateTimePicker id="cycle-end-date" mode="date" value={dates.endDate} onChange={(endDate) => setDates({ ...dates, endDate })} />
+                  <DateTimePicker
+                    id="cycle-end-date"
+                    mode="date"
+                    value={dates.endDate}
+                    onChange={(endDate) => {
+                      setDates((prev) => ({ ...prev, endDate }));
+                      if (!validateCycleDeadline(dates.deadline, endDate)) {
+                        setDeadlineError(null);
+                      }
+                    }}
+                  />
                 </div>
               </div>
             </div>
@@ -157,7 +209,24 @@ export function CreateCycleModal({
               <label className="form-label" htmlFor="cycle-deadline">
                 2. Submission Deadline
               </label>
-              <DateTimePicker id="cycle-deadline" mode="datetime" value={dates.deadline} onChange={(deadline) => setDates({ ...dates, deadline })} />
+              <DateTimePicker
+                id="cycle-deadline"
+                mode="datetime"
+                value={dates.deadline}
+                placeholder="-- --, ----, --:--"
+                shaking={isDeadlineShaking}
+                onChange={handleDeadlineChange}
+              />
+              {activeDeadlineError && (
+                <p className="cycle-deadline-error" role="alert">
+                  <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 8v4" />
+                    <path d="M12 16h.01" />
+                  </svg>
+                  <span>{activeDeadlineError}</span>
+                </p>
+              )}
             </div>
 
             {/* 3. METRICS */}
@@ -186,7 +255,14 @@ export function CreateCycleModal({
 
             {/* 4. REVIEWEES & REVIEWERS */}
             <div className="form-group">
-              <label className="form-label">4. REVIEWEES & REVIEWERS</label>
+              <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
+                <label className="form-label">4. REVIEWEES & REVIEWERS</label>
+                {members.length > 0 && (
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: hasAssignees ? 'var(--muted)' : 'var(--red)' }}>
+                    {includedCount} / {members.length} included
+                  </span>
+                )}
+              </div>
               {members.length === 0 ? (
                 <p style={{ fontSize: '0.82rem', color: 'var(--muted)', margin: 0 }}>
                   Project members will appear here once loaded from the backend.
@@ -211,14 +287,21 @@ export function CreateCycleModal({
                       {members.map((m) => {
                         const mid = String(m.id);
                         const isExcluded = Boolean(excludedIds[mid]);
-                        const availablePeers = members.filter((p) => p.id !== m.id);
+                        const availablePeers = members.filter(
+                          (p) =>
+                            p.id !== m.id &&
+                            (managerId === undefined || String(p.id) !== String(managerId)),
+                        );
                         const selectedPeers = peerMap[mid] ?? [];
                         const isOpen = openDropdownId === mid;
                         const isAllPeersSelected =
                           availablePeers.length > 0 &&
                           availablePeers.every((p) => selectedPeers.includes(String(p.id)));
 
-                        let peerSummary = 'Select reviewers...';
+                        let peerSummary =
+                          availablePeers.length === 0
+                            ? 'No peer reviewers available'
+                            : 'Select reviewers...';
                         if (selectedPeers.length > 0) {
                           const names = availablePeers
                             .filter((p) => selectedPeers.includes(String(p.id)))
@@ -280,7 +363,7 @@ export function CreateCycleModal({
                               <div className="reviewer-select-wrap">
                                 <button
                                   type="button"
-                                  disabled={isExcluded}
+                                  disabled={isExcluded || availablePeers.length === 0}
                                   className="reviewer-select-trigger"
                                   onClick={(e) => {
                                     e.stopPropagation();
@@ -393,6 +476,16 @@ export function CreateCycleModal({
                   </table>
                 </div>
               )}
+              {!hasAssignees && (
+                <div className="cycle-empty-alert" role="alert">
+                  <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden="true">
+                    <circle cx="12" cy="12" r="10" />
+                    <path d="M12 8v4" />
+                    <path d="M12 16h.01" />
+                  </svg>
+                  <span>A cycle cannot be empty. Include at least one reviewee to launch.</span>
+                </div>
+              )}
             </div>
           </div>
 
@@ -400,7 +493,12 @@ export function CreateCycleModal({
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button variant="primary" disabled={isSubmitting || !deadline} onClick={() => void handleSubmit()}>
+            <Button
+              variant="primary"
+              className="launch-cycle-btn"
+              disabled={isSubmitting || !deadline || !hasAssignees || Boolean(blockingDeadlineError)}
+              onClick={() => void handleSubmit()}
+            >
               Launch Review Cycle
             </Button>
           </DialogFooter>

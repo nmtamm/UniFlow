@@ -59,6 +59,7 @@ class PerformanceReviewDatabaseHandoffTest(unittest.TestCase):
         body = CreateCycleRequest(
             name="Minute test", startDate="2026-11-06", endDate="2026-12-06",
             deadline="2026-12-21T00:15:00+07:00",
+            assignments=[{"revieweeId": "1", "peerIds": [], "excluded": False}],
         )
         self.assertEqual(
             PerformanceReviewRepository._cycle_deadline_for_storage(body.deadline),
@@ -425,6 +426,83 @@ class PerformanceReviewApiTest(unittest.TestCase):
             created.deadline.astimezone(timezone.utc),
             datetime(2027, 1, 7, 16, 59, tzinfo=timezone.utc),
         )
+
+    def test_create_cycle_rejects_empty_or_all_excluded_assignments(self):
+        for assignments in ([], [{"revieweeId": "1", "peerIds": [], "excluded": True}]):
+            resp = self.client.post(
+                "/api/projects/1/performance-cycles",
+                headers=self.headers,
+                json={
+                    "name": "Empty Cycle",
+                    "startDate": "2027-01-01",
+                    "endDate": "2027-01-31",
+                    "deadline": "2027-02-14T23:59:00+07:00",
+                    "assignments": assignments,
+                },
+            )
+            self.assertEqual(resp.status_code, 422)
+            self.assertIn("A cycle cannot be empty.", resp.text)
+        self.repo.create_cycle.assert_not_called()
+
+    def test_create_cycle_rejects_manager_as_peer_reviewer(self):
+        resp = self.client.post(
+            "/api/projects/1/performance-cycles",
+            headers=self.headers,
+            json={
+                "name": "Manager Peer Cycle",
+                "startDate": "2027-01-01",
+                "endDate": "2027-01-31",
+                "deadline": "2027-02-14T23:59:00+07:00",
+                "assignments": [{"revieweeId": "1", "peerIds": ["4"], "excluded": False}],
+            },
+        )
+        self.assertEqual(resp.status_code, 400)
+        self.assertIn("manager", resp.text.lower())
+        self.repo.create_cycle.assert_not_called()
+
+    def test_create_cycle_validates_deadline_against_end_date_and_current_time(self):
+        # On or before End Date -> 422
+        on_end = self.client.post(
+            "/api/projects/1/performance-cycles",
+            headers=self.headers,
+            json={
+                "name": "Bad Deadline",
+                "startDate": "2027-01-01",
+                "endDate": "2027-01-31",
+                "deadline": "2027-01-31T23:59:00+07:00",
+                "assignments": [{"revieweeId": "1", "peerIds": [], "excluded": False}],
+            },
+        )
+        self.assertEqual(on_end.status_code, 422)
+
+        # In the past / not later than current time -> 422
+        past = self.client.post(
+            "/api/projects/1/performance-cycles",
+            headers=self.headers,
+            json={
+                "name": "Past Deadline",
+                "startDate": "2025-01-01",
+                "endDate": "2025-01-31",
+                "deadline": "2025-02-01T00:00:00+07:00",
+                "assignments": [{"revieweeId": "1", "peerIds": [], "excluded": False}],
+            },
+        )
+        self.assertEqual(past.status_code, 422)
+        self.repo.create_cycle.assert_not_called()
+
+        # 00:00 on the day after End Date (future) -> 201
+        ok = self.client.post(
+            "/api/projects/1/performance-cycles",
+            headers=self.headers,
+            json={
+                "name": "Midnight Next Day",
+                "startDate": "2027-01-01",
+                "endDate": "2027-01-31",
+                "deadline": "2027-02-01T00:00:00+07:00",
+                "assignments": [{"revieweeId": "1", "peerIds": [], "excluded": False}],
+            },
+        )
+        self.assertEqual(ok.status_code, 201)
 
     def test_extend_deadline_accepts_an_offset_and_rejects_a_naive_time(self):
         route = "/api/projects/1/performance-cycles/cycle-test1/deadline"

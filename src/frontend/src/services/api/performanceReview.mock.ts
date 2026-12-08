@@ -1,4 +1,4 @@
-import type {
+﻿import type {
   CreateCycleInput,
   CycleTrackingSnapshot,
   Member,
@@ -15,45 +15,636 @@ import { avatarColorFor, initialsFor } from '@/utils/account';
 
 // Feature-only preview state. Reloading the page starts a new preview session.
 const snapshots = new Map<string, CycleTrackingSnapshot>();
-const currentUserId = () => String(useSessionStore.getState().session?.member.id ?? 7);
+const seededProjects = new Set<number>();
+const currentMember = () => useSessionStore.getState().session?.member;
+const currentUserId = () => String(currentMember()?.id ?? 7);
 const key = (projectId: number, cycleId: string) => `${projectId}:${cycleId}`;
 
-export function previewMembers(): Member[] {
-  const current = useSessionStore.getState().session?.member;
-  const members = ['Alex', 'Sam'].map((name, index) => ({
-    id: -(index + 1),
+function isMemberNamed(member: Pick<Member, 'name' | 'fullName'> | undefined, target: string) {
+  if (!member) return false;
+  const t = target.toLowerCase();
+  return member.name.toLowerCase() === t || member.fullName.toLowerCase() === t;
+}
+
+function makeMockMember(id: number, name: string): Member {
+  return {
+    id,
     name,
     fullName: name,
     initials: initialsFor(name),
     avatarColor: avatarColorFor(name),
-  }));
-  return [
-    current ?? {
-      id: 7,
-      name: 'Manager',
-      fullName: 'Manager',
-      initials: 'MA',
-      avatarColor: avatarColorFor('Manager'),
+  };
+}
+
+function effectiveUserId(snapshot: CycleTrackingSnapshot): string {
+  const uid = currentUserId();
+  if (
+    snapshot.reviewees.some((r) => r.id === uid) ||
+    snapshot.pendingReviewers.some((p) => p.reviewerId === uid)
+  ) {
+    return uid;
+  }
+  const current = currentMember();
+  const matched = snapshot.reviewees.find(
+    (r) => isMemberNamed(current, r.name),
+  );
+  return matched ? matched.id : uid;
+}
+
+function ensureSeeded(projectId: number) {
+  if (import.meta.env.VITEST || seededProjects.has(projectId)) return;
+  seedPerformanceReviewPreview(projectId);
+}
+
+/** Populates realistic sample cycles covering every status and feature in preview mode. */
+export function seedPerformanceReviewPreview(projectId: number) {
+  seededProjects.add(projectId);
+  const current = currentMember();
+  const loggedInAsPhat = isMemberNamed(current, 'hdhphat');
+  const loggedInAsHau = isMemberNamed(current, 'tthau');
+
+  const meId = loggedInAsPhat || loggedInAsHau ? '-3' : String(current?.id ?? 7);
+  const meName =
+    loggedInAsPhat || loggedInAsHau ? 'Manager' : (current?.fullName ?? current?.name ?? 'Manager');
+  const phatId = loggedInAsPhat ? String(current!.id) : '-1';
+  const hauId = loggedInAsHau ? String(current!.id) : '-2';
+
+  const completedId = `preview-completed-${projectId}`;
+  const activeId = `preview-active-${projectId}`;
+  const overdueId = `preview-overdue-${projectId}`;
+
+  const completedSnapshot: CycleTrackingSnapshot = {
+    cycle: {
+      id: completedId,
+      projectId,
+      name: 'Q3 2026 Performance Review',
+      startDate: '2026-07-01',
+      endDate: '2026-09-30',
+      timeSpan: '2026-07-01 – 2026-09-30',
+      deadline: '2026-10-14T16:59:00.000Z',
+      status: 'completed',
+      targetCount: 3,
+      memberSubmitted: true,
+      hasPending: false,
     },
-    ...members,
+    reviewees: [
+      {
+        id: meId,
+        name: meName,
+        role: 'manager',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 3,
+        hasSubmittedSelf: true,
+        peers: [phatId, hauId],
+        peersSubmittedCount: 2,
+        defaultPoints: 7,
+        selfCalibratedPoints: 7,
+        isCalibrated: true,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 101,
+            title: 'Finalize API contract & sprint milestones',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: '2026-08-15',
+            completionTime: '2026-08-14',
+            managerReview: 'Clear architecture specs and timely unblocking.',
+          },
+          {
+            id: 102,
+            title: 'Coordinate cross-team release readiness',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-09-10',
+            completionTime: '2026-09-09',
+            managerReview: 'Smooth coordination across backend and frontend.',
+          },
+        ],
+        selfReportMarkdown:
+          '### Self-Review\n- Delivered Q3 roadmap milestones on schedule.\n- Improved PR review turnaround across the squad.',
+        peerReports: [
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: true,
+            submittedAt: '2026-10-10T09:15:00.000Z',
+            markdown: 'Very responsive during release crunch and clear on priorities.',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: true,
+            submittedAt: '2026-10-11T14:20:00.000Z',
+            markdown: 'Great mentorship on database schema migrations.',
+          },
+        ],
+        managerReportMarkdown:
+          '# Q3 2026 Final Review — ' +
+          meName +
+          '\n\n## Highlights\n- Consistent delivery across all Q3 milestones (100% on-time).\n- Strong technical leadership and unblocking.\n\n## Next Quarter Focus\n- Delegate routine triage to free time for Q4 architecture.',
+        finalRating: 5,
+      },
+      {
+        id: phatId,
+        name: 'hdhphat',
+        role: 'member',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 4,
+        hasSubmittedSelf: true,
+        peers: [meId, hauId],
+        peersSubmittedCount: 2,
+        defaultPoints: 8,
+        selfCalibratedPoints: 9,
+        isCalibrated: true,
+        stats: { completion: '100%', onTime: '75%' },
+        tasks: [
+          {
+            id: 103,
+            title: 'Implement task board filtering & keyboard shortcuts',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: '2026-08-20',
+            completionTime: '2026-08-19',
+            managerReview: 'Clean UX and solid unit tests.',
+          },
+          {
+            id: 104,
+            title: 'Refactor notification polling to WebSocket',
+            status: 'Late',
+            selfWeight: 'normal',
+            managerWeight: 'heavy',
+            deadline: '2026-09-18',
+            completionTime: '2026-09-20',
+            managerReview: 'Slightly late due to edge-case reconnection handling, high quality.',
+          },
+        ],
+        selfReportMarkdown:
+          '### Self-Review\n- Shipped board filtering and real-time notifications.\n- Working on earlier integration testing to avoid late merges.',
+        peerReports: [
+          {
+            reviewerId: meId,
+            reviewerName: meName,
+            submitted: true,
+            submittedAt: '2026-10-12T11:00:00.000Z',
+            markdown: 'Strong ownership on frontend features and great attention to detail.',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: true,
+            submittedAt: '2026-10-12T16:40:00.000Z',
+            markdown: 'Always helpful when debugging API payload mismatches.',
+          },
+        ],
+        managerReportMarkdown:
+          '# Q3 2026 Final Review — hdhphat\n\n## Highlights\n- High-impact frontend delivery, especially task board ergonomics.\n\n## Growth Areas\n- Flag scope creep 2–3 days earlier when edge cases appear.',
+        finalRating: 4,
+      },
+      {
+        id: hauId,
+        name: 'tthau',
+        role: 'member',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 3,
+        hasSubmittedSelf: true,
+        peers: [meId, phatId],
+        peersSubmittedCount: 2,
+        defaultPoints: 6,
+        selfCalibratedPoints: 6,
+        isCalibrated: true,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 105,
+            title: 'Automate Discord reminder scheduler',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-08-28',
+            completionTime: '2026-08-27',
+            managerReview: 'Reliable background job with clean logging.',
+          },
+        ],
+        selfReportMarkdown:
+          '### Self-Review\n- Stabilized bot reminder jobs and added retry coverage.',
+        peerReports: [
+          {
+            reviewerId: meId,
+            reviewerName: meName,
+            submitted: true,
+            submittedAt: '2026-10-11T08:30:00.000Z',
+            markdown: 'Dependable execution and thorough error handling.',
+          },
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: true,
+            submittedAt: '2026-10-13T10:05:00.000Z',
+            markdown: 'Easy to collaborate with on webhook payloads.',
+          },
+        ],
+        managerReportMarkdown:
+          '# Q3 2026 Final Review — tthau\n\n## Highlights\n- 100% on-time delivery across backend automation tasks.\n\n## Next Quarter Focus\n- Take ownership of integration test coverage.',
+        finalRating: 4,
+      },
+    ],
+    pendingReviewers: [],
+    memberAssignments: [],
+  };
+  refresh(completedSnapshot);
+  snapshots.set(key(projectId, completedId), completedSnapshot);
+
+  const activeSnapshot: CycleTrackingSnapshot = {
+    cycle: {
+      id: activeId,
+      projectId,
+      name: 'Nov 2026 Sprint & Delivery Review',
+      startDate: '2026-11-01',
+      endDate: '2026-11-30',
+      timeSpan: '2026-11-01 – 2026-11-30',
+      deadline: '2026-12-22T16:59:00.000Z',
+      status: 'peer_reviewing',
+      targetCount: 3,
+      memberSubmitted: false,
+      hasPending: true,
+    },
+    reviewees: [
+      {
+        id: meId,
+        name: meName,
+        role: 'manager',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 3,
+        hasSubmittedSelf: true,
+        peers: [phatId, hauId],
+        peersSubmittedCount: 1,
+        defaultPoints: 6,
+        selfCalibratedPoints: 6,
+        isCalibrated: false,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 201,
+            title: 'Design Performance Review calibration workflow',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: '2026-11-18',
+            completionTime: '2026-11-17',
+            managerReview: 'Well-structured evaluation flow.',
+          },
+        ],
+        selfReportMarkdown: '### Self-Review\n- Led sprint planning and unblocked PR reviews.',
+        peerReports: [
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: true,
+            submittedAt: '2026-12-05T10:15:00.000Z',
+            markdown: 'Clear direction and fast feedback on UI iterations.',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: false,
+            submittedAt: null,
+            markdown: '',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
+      {
+        id: phatId,
+        name: 'hdhphat',
+        role: 'member',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 4,
+        hasSubmittedSelf: true,
+        peers: [meId, hauId],
+        peersSubmittedCount: 1,
+        defaultPoints: 8,
+        selfCalibratedPoints: 9,
+        isCalibrated: false,
+        stats: { completion: '75%', onTime: '67%' },
+        tasks: [
+          {
+            id: 202,
+            title: 'Build DateTimePicker & unify modal styling',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: '2026-11-15',
+            completionTime: '2026-11-14',
+            managerReview: 'Consistent clay theme and keyboard accessibility.',
+          },
+          {
+            id: 203,
+            title: 'Add extraction attachment persistence',
+            status: 'Late',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-11-22',
+            completionTime: '2026-11-24',
+            managerReview: 'Resolved multipart upload edge cases.',
+          },
+          {
+            id: 204,
+            title: 'Optimize task board initial query cache',
+            status: 'Pending',
+            selfWeight: 'light',
+            managerWeight: 'normal',
+            deadline: '2026-11-29',
+            completionTime: '—',
+            managerReview: '',
+          },
+        ],
+        selfReportMarkdown:
+          '### Self-Review\n- Built reusable UI components and improved modal accessibility.\n- Continuing to optimize query caching.',
+        peerReports: [
+          {
+            reviewerId: meId,
+            reviewerName: meName,
+            submitted: false,
+            submittedAt: null,
+            markdown: '',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: true,
+            submittedAt: '2026-12-06T09:00:00.000Z',
+            markdown: 'Solid collaboration on API schema alignment and quick bug fixes.',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
+      {
+        id: hauId,
+        name: 'tthau',
+        role: 'member',
+        excluded: false,
+        status: 'low_tasks',
+        tasksCount: 2,
+        hasSubmittedSelf: false,
+        peers: [meId, phatId],
+        peersSubmittedCount: 1,
+        defaultPoints: 4,
+        selfCalibratedPoints: null,
+        isCalibrated: false,
+        stats: { completion: '100%', onTime: '50%' },
+        tasks: [
+          {
+            id: 205,
+            title: 'Configure Tailscale SQL health check',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-11-12',
+            completionTime: '2026-11-12',
+            managerReview: '',
+          },
+          {
+            id: 206,
+            title: 'Add project API key rotation trigger',
+            status: 'Late',
+            selfWeight: 'normal',
+            managerWeight: 'light',
+            deadline: '2026-11-25',
+            completionTime: '2026-11-26',
+            managerReview: '',
+          },
+        ],
+        selfReportMarkdown: '',
+        peerReports: [
+          {
+            reviewerId: meId,
+            reviewerName: meName,
+            submitted: true,
+            submittedAt: '2026-12-06T15:30:00.000Z',
+            markdown: 'Reliable backend diagnostics and clear documentation.',
+          },
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: false,
+            submittedAt: null,
+            markdown: '',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
+    ],
+    pendingReviewers: [
+      {
+        id: `peer-${meId}-${hauId}`,
+        revieweeId: meId,
+        revieweeName: meName,
+        reviewerId: hauId,
+        reviewerName: 'tthau',
+        type: 'Peer Review',
+        skipped: false,
+      },
+      {
+        id: `peer-${phatId}-${meId}`,
+        revieweeId: phatId,
+        revieweeName: 'hdhphat',
+        reviewerId: meId,
+        reviewerName: meName,
+        type: 'Peer Review',
+        skipped: false,
+      },
+      {
+        id: `self-${hauId}`,
+        revieweeId: hauId,
+        revieweeName: 'tthau',
+        reviewerId: hauId,
+        reviewerName: 'tthau',
+        type: 'Self-Review',
+        skipped: false,
+      },
+      {
+        id: `peer-${hauId}-${phatId}`,
+        revieweeId: hauId,
+        revieweeName: 'tthau',
+        reviewerId: phatId,
+        reviewerName: 'hdhphat',
+        type: 'Peer Review',
+        skipped: false,
+      },
+    ],
+    memberAssignments: [],
+  };
+  refresh(activeSnapshot);
+  snapshots.set(key(projectId, activeId), activeSnapshot);
+
+  const overdueSnapshot: CycleTrackingSnapshot = {
+    cycle: {
+      id: overdueId,
+      projectId,
+      name: 'Oct 2026 Overdue Calibration',
+      startDate: '2026-10-01',
+      endDate: '2026-10-31',
+      timeSpan: '2026-10-01 – 2026-10-31',
+      deadline: '2026-11-15T16:59:00.000Z',
+      status: 'manager_reviewing',
+      targetCount: 2,
+      memberSubmitted: false,
+      hasPending: true,
+    },
+    reviewees: [
+      {
+        id: phatId,
+        name: 'hdhphat',
+        role: 'member',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 3,
+        hasSubmittedSelf: true,
+        peers: [meId, hauId],
+        peersSubmittedCount: 2,
+        defaultPoints: 7,
+        selfCalibratedPoints: 7,
+        isCalibrated: true,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 301,
+            title: 'Deliver sprint retrospective analytics',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: '2026-10-24',
+            completionTime: '2026-10-23',
+            managerReview: 'Ready for calibration.',
+          },
+        ],
+        selfReportMarkdown: '### Self-Review\n- Delivered analytics ahead of schedule.',
+        peerReports: [
+          {
+            reviewerId: meId,
+            reviewerName: meName,
+            submitted: true,
+            submittedAt: '2026-11-10T11:00:00.000Z',
+            markdown: 'Very strong October sprint.',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: true,
+            submittedAt: '2026-11-11T13:00:00.000Z',
+            markdown: 'Clean charts and accurate metrics.',
+          },
+        ],
+        managerReportMarkdown:
+          '# Oct 2026 Review — hdhphat\n\n- Strong execution and 100% on-time delivery.',
+        finalRating: 5,
+      },
+      {
+        id: hauId,
+        name: 'tthau',
+        role: 'member',
+        excluded: false,
+        status: 'no_tasks',
+        tasksCount: 0,
+        hasSubmittedSelf: false,
+        peers: [meId, phatId],
+        peersSubmittedCount: 1,
+        defaultPoints: 0,
+        selfCalibratedPoints: null,
+        isCalibrated: false,
+        stats: { completion: '0%', onTime: '0%' },
+        tasks: [],
+        selfReportMarkdown: '',
+        peerReports: [
+          {
+            reviewerId: meId,
+            reviewerName: meName,
+            submitted: true,
+            submittedAt: '2026-11-12T09:30:00.000Z',
+            markdown: 'Supported cross-project infrastructure tasks.',
+          },
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: false,
+            submittedAt: null,
+            markdown: '',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
+    ],
+    pendingReviewers: [
+      {
+        id: `self-${hauId}-oct`,
+        revieweeId: hauId,
+        revieweeName: 'tthau',
+        reviewerId: hauId,
+        reviewerName: 'tthau',
+        type: 'Self-Review',
+        skipped: false,
+      },
+      {
+        id: `peer-${hauId}-${phatId}-oct`,
+        revieweeId: hauId,
+        revieweeName: 'tthau',
+        reviewerId: phatId,
+        reviewerName: 'hdhphat',
+        type: 'Peer Review',
+        skipped: false,
+      },
+    ],
+    memberAssignments: [],
+  };
+  refresh(overdueSnapshot);
+  snapshots.set(key(projectId, overdueId), overdueSnapshot);
+}
+
+export function previewMembers(): Member[] {
+  const current = currentMember();
+  if (isMemberNamed(current, 'hdhphat')) {
+    return [current!, makeMockMember(-3, 'Manager'), makeMockMember(-2, 'tthau')];
+  }
+  if (isMemberNamed(current, 'tthau')) {
+    return [current!, makeMockMember(-3, 'Manager'), makeMockMember(-1, 'hdhphat')];
+  }
+  return [
+    current ?? makeMockMember(7, 'Manager'),
+    makeMockMember(-1, 'hdhphat'),
+    makeMockMember(-2, 'tthau'),
   ];
 }
 
 function load(projectId: number, cycleId: string) {
+  ensureSeeded(projectId);
   const snapshot = snapshots.get(key(projectId, cycleId));
   if (!snapshot) throw new ApiError('Review cycle not found.', 404);
   return snapshot;
 }
 
 function refresh(snapshot: CycleTrackingSnapshot) {
+  const uid = effectiveUserId(snapshot);
   snapshot.cycle.hasPending = snapshot.pendingReviewers.some((item) => !item.skipped);
   snapshot.memberAssignments = snapshot.reviewees.flatMap((reviewee) => {
     if (reviewee.excluded) return [];
-    const isSelf = reviewee.id === currentUserId();
-    const peer = reviewee.peerReports.find((report) => report.reviewerId === currentUserId());
+    const isSelf = reviewee.id === uid;
+    const peer = reviewee.peerReports.find((report) => report.reviewerId === uid);
     if (!isSelf && !peer) return [];
     const pending = snapshot.pendingReviewers.find(
-      (item) => item.revieweeId === reviewee.id && item.reviewerId === currentUserId(),
+      (item) => item.revieweeId === reviewee.id && item.reviewerId === uid,
     );
     return [
       {
@@ -75,11 +666,10 @@ function refresh(snapshot: CycleTrackingSnapshot) {
 
 export const performanceReviewPreview = {
   async listPerformanceCycles(projectId: number) {
-    return structuredClone(
-      [...snapshots.values()]
-        .filter((item) => item.cycle.projectId === projectId)
-        .map((item) => item.cycle),
-    );
+    ensureSeeded(projectId);
+    const items = [...snapshots.values()].filter((item) => item.cycle.projectId === projectId);
+    items.forEach(refresh);
+    return structuredClone(items.map((item) => item.cycle));
   },
   async createPerformanceCycle(projectId: number, input: CreateCycleInput) {
     const id = crypto.randomUUID();
@@ -178,11 +768,12 @@ export const performanceReviewPreview = {
   },
   async sendPerformanceReviewReminder(input: SendCycleReminderPayload) {
     const snapshot = load(input.projectId, input.cycleId);
+    const uid = effectiveUserId(snapshot);
     const recipients = new Set(
       input.targets
         .filter(
           (target) =>
-            target.reviewerId !== currentUserId() &&
+            target.reviewerId !== uid &&
             snapshot.pendingReviewers.some(
               (item) =>
                 !item.skipped &&
@@ -218,9 +809,10 @@ export const performanceReviewPreview = {
     input: UpsertReviewReportInput,
   ) {
     const snapshot = load(projectId, cycleId);
+    const uid = effectiveUserId(snapshot);
     const reviewee = snapshot.reviewees.find((item) => item.id === input.targetUserId);
     const pending = snapshot.pendingReviewers.find(
-      (item) => item.revieweeId === input.targetUserId && item.reviewerId === currentUserId(),
+      (item) => item.revieweeId === input.targetUserId && item.reviewerId === uid,
     );
     if (!reviewee || !pending || pending.skipped) throw new ApiError('Review is unavailable.', 409);
     const updatedAt = new Date().toISOString();
@@ -228,7 +820,7 @@ export const performanceReviewPreview = {
       reviewee.selfReportMarkdown = input.markdown;
       reviewee.hasSubmittedSelf = input.submit;
     } else {
-      const peer = reviewee.peerReports.find((item) => item.reviewerId === currentUserId());
+      const peer = reviewee.peerReports.find((item) => item.reviewerId === uid);
       if (!peer) throw new ApiError('Review assignment not found.', 404);
       Object.assign(peer, {
         markdown: input.markdown,
@@ -265,10 +857,15 @@ export const performanceReviewPreview = {
     _cycleId: string,
     input: AiPerformanceReportInput,
   ) {
+    if (input.mode === 'polish' && input.draftText.trim()) {
+      return {
+        markdown: `${input.draftText.trim()}\n\n### Summary\n- Key deliverables were completed with clear communication and measurable impact.`,
+      };
+    }
     return {
       markdown:
-        input.draftText ||
-        '# Preview performance review\n\nDescribe achievements and areas to develop.',
+        input.draftText.trim() ||
+        '### Key Highlights\n- Delivered core sprint tasks on schedule and collaborated effectively across the team.\n\n### Areas for Growth\n- Surface potential blockers earlier during weekly check-ins.',
     };
   },
   async exportFinalPerformanceReport(
@@ -290,4 +887,5 @@ export const performanceReviewPreview = {
 
 export function resetPerformanceReviewPreview() {
   snapshots.clear();
+  seededProjects.clear();
 }

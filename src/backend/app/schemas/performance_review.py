@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, Optional
 
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_validator
 
 
 TaskWeight = Literal["light", "normal", "heavy"]
@@ -48,6 +48,26 @@ class CreateCycleRequest(BaseModel):
         default_factory=lambda: ["completion_rate", "on_time_rate", "calibrated_points"]
     )
     assignments: list[CycleAssignmentInput] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _require_non_empty_cycle(self) -> "CreateCycleRequest":
+        if not any(not item.excluded for item in self.assignments):
+            raise ValueError("A cycle cannot be empty. Include at least one reviewee.")
+        try:
+            end_d = date.fromisoformat(self.endDate)
+        except ValueError as exc:
+            raise ValueError("endDate must be in YYYY-MM-DD format.") from exc
+        min_after_end = datetime.combine(
+            end_d + timedelta(days=1), time(0, 0), timezone(timedelta(hours=7))
+        )
+        if self.deadline < min_after_end:
+            raise ValueError(
+                f"Submission deadline must be at least {(end_d + timedelta(days=1)).isoformat()} 00:00 (after End Date)."
+            )
+        now_minute = datetime.now(timezone.utc).replace(second=0, microsecond=0)
+        if self.deadline <= now_minute:
+            raise ValueError("Submission deadline must be later than the current time.")
+        return self
 
 
 class ResolveDeadlineRequest(BaseModel):

@@ -1,4 +1,4 @@
-import { useEffect, useId, useMemo, useRef, useState } from 'react';
+﻿import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import type { KeyboardEvent } from 'react';
 import { cn } from '@/utils/cn';
 import { monthGrid, monthName, toIsoDate, today } from '@/utils/date';
@@ -15,6 +15,8 @@ export interface DateTimePickerProps {
   id?: string;
   placeholder?: string;
   disabled?: boolean;
+  /** Plays an error shake + red border animation on the picker. */
+  shaking?: boolean;
   className?: string;
 }
 
@@ -58,6 +60,7 @@ export function DateTimePicker({
   id,
   placeholder,
   disabled = false,
+  shaking = false,
   className,
 }: DateTimePickerProps) {
   const autoId = useId();
@@ -68,7 +71,9 @@ export function DateTimePicker({
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(false);
 
-  const parsed = splitValue(value);
+  // Date-time mode edits a draft; it is committed (and validated by the parent) only on Done.
+  const [draft, setDraft] = useState(value);
+  const parsed = splitValue(mode === 'datetime' && open ? draft : value);
   const todayIso = today();
   const anchor = parsed.date || todayIso;
   const [view, setView] = useState(() => {
@@ -79,11 +84,14 @@ export function DateTimePicker({
 
   const cells = useMemo(() => monthGrid(view.year, view.month), [view]);
 
-  const emit = (date: string, hour: number, minute: number) =>
-    onChange(mode === 'datetime' ? `${date}T${pad(hour)}:${pad(minute)}` : date);
+  const emit = (date: string, hour: number, minute: number) => {
+    if (mode === 'datetime') setDraft(`${date}T${pad(hour)}:${pad(minute)}`);
+    else onChange(date);
+  };
 
   const openPopover = () => {
     if (disabled) return;
+    setDraft(value);
     const [y, m] = anchor.split('-').map(Number);
     setView({ year: y, month: m - 1 });
     setFocusDate(anchor);
@@ -166,7 +174,7 @@ export function DateTimePicker({
   return (
     <div
       ref={rootRef}
-      className={cn('dtp', className)}
+      className={cn('dtp', shaking && 'dtp-shaking', className)}
       data-dtp-open={open ? '' : undefined}
       onKeyDown={(e) => {
         if (e.key === 'Escape' && open) {
@@ -305,7 +313,10 @@ export function DateTimePicker({
               {mode === 'datetime' ? 'Now' : 'Today'}
             </button>
             {mode === 'datetime' && (
-              <button type="button" className="dtp-done" onClick={() => close()}>
+              <button type="button" className="dtp-done" onClick={() => {
+                  if (draft) onChange(draft);
+                  close();
+                }}>
                 Done
               </button>
             )}

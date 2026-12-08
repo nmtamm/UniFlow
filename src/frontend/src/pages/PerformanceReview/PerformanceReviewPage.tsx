@@ -208,6 +208,7 @@ export function PerformanceReviewPage() {
             <CreateCycleModal
               onClose={() => setCreateOpen(false)}
               members={membersQuery.data ?? []}
+              managerId={member.id}
               isSubmitting={mutations.createCycle.isPending}
               onLaunch={async (input) => {
                 const created = await mutations.createCycle.mutateAsync(input);
