@@ -3,6 +3,7 @@ import './ui.css';
 export { Avatar } from './Avatar';
 export { DateInput } from './DateInput';
 export { Button, type ButtonVariant, type ButtonSize, buttonVariants } from './Button';
+export { ConfirmPhrase } from './ConfirmPhrase';
 export { Icon, type IconName } from './Icon';
 export {
   Dialog,

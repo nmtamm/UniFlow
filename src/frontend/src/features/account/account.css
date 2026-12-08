@@ -137,11 +137,8 @@
   margin-top: 2px;
   color: var(--red);
 }
-.account-confirm-name {
-  font-family: var(--mono);
-  color: var(--ink);
-}
-#delete-account-form input:not([type='checkbox']) {
+/* Leaves the confirm field to its own rules, which set a monospaced face and padding. */
+#delete-account-form input:not([type='checkbox']):not(.confirm-phrase-input) {
   width: 100%;
   padding: 9px 12px;
 }

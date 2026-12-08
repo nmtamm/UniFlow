@@ -1,6 +1,6 @@
 import { useRef, useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
-import { Button, Icon, PasswordInput } from '@/components/ui';
+import { Button, ConfirmPhrase, Icon, PasswordInput } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { ApiError } from '@/services/api';
 import { useDeleteAccount } from './useAccount';
@@ -119,19 +119,14 @@ function DeleteAccountModal({
               : remove.error.message}
           </div>
         )}
-        <div>
-          <label className="field-label" htmlFor="delete-confirm-name">
-            Type <strong className="account-confirm-name">{name}</strong> to confirm
-          </label>
-          <input
-            id="delete-confirm-name"
-            type="text"
-            autoComplete="off"
-            disabled={remove.isPending}
-            value={typed}
-            onChange={(e) => setTyped(e.target.value)}
-          />
-        </div>
+        <ConfirmPhrase
+          id="delete-confirm-name"
+          label="account name"
+          phrase={name}
+          value={typed}
+          disabled={remove.isPending}
+          onChange={setTyped}
+        />
         <div>
           <label className="field-label" htmlFor="delete-password">
             Password
