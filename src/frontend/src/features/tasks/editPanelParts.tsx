@@ -1,0 +1,304 @@
+import { useState, type ReactNode } from 'react';
+import { Button, Icon } from '@/components/ui';
+import { cn } from '@/utils/cn';
+import { formatResourceLabel } from '@/utils/task';
+import { FIELD, LOCKED_NOTE, ROWS } from './editFields';
+
+/**
+ * The chrome every editable region of the task modal shares.
+ *
+ * A board task and an extracted candidate reach different endpoints — one has resource ids
+ * and three routes, the other replaces its whole link list in a single body — so they keep
+ * separate save logic. What they must not keep separate is how they look and behave: the
+ * same section frame, the same "2 unsaved changes" counter, the same Cancel that really
+ * undoes, the same struck-through link waiting for Save. That is what lives here.
+ */
+
+/**
+ * A card in the modal's right column that can be folded away.
+ *
+ * The evaluation and the feedback thread are both this, and both used to carry their own
+ * copy of the same hand-written button — ten lines of inline style each, which is also how
+ * they drifted apart from the rest of the dialog's styling.
+ */
+export function CollapsibleCard({
+  title,
+  defaultExpanded = true,
+  children,
+}: {
+  title: string;
+  defaultExpanded?: boolean;
+  children: ReactNode;
+}) {
+  const [expanded, setExpanded] = useState(defaultExpanded);
+
+  return (
+    <section className="manage-feedback" aria-label={title}>
+      <button
+        type="button"
+        onClick={() => setExpanded((value) => !value)}
+        aria-expanded={expanded}
+        className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left text-ink"
+      >
+        <h3 className="m-0">{title}</h3>
+        <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={16} />
+      </button>
+      {expanded && <div className="mt-2.5">{children}</div>}
+    </section>
+  );
+}
+
+function unsavedLabel(dirty: number): string {
+  if (dirty === 0) return 'No changes yet';
+  return dirty === 1 ? '1 unsaved change' : `${dirty} unsaved changes`;
+}
+
+/**
+ * Section frame with the read/edit switch and the save bar.
+ *
+ * Nothing is sent while editing, so Save is the only moment the task changes and Cancel is a
+ * real undo — which is why cancelling a dirty draft asks first.
+ */
+export function EditSection({
+  heading,
+  editing,
+  canEdit,
+  dirty,
+  busy,
+  locked,
+  saveLabel = 'Save changes',
+  onStart,
+  onCancel,
+  onSave,
+  children,
+}: {
+  heading: string;
+  editing: boolean;
+  canEdit: boolean;
+  dirty: number;
+  busy: boolean;
+  locked?: boolean;
+  saveLabel?: string;
+  onStart: () => void;
+  onCancel: () => void;
+  onSave: () => void;
+  children: ReactNode;
+}) {
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const cancel = () => {
+    setConfirmingCancel(false);
+    onCancel();
+  };
+
+  return (
+    <section
+      aria-label={heading}
+      className={cn(
+        'rounded-[11px] border p-3 transition-colors duration-150',
+        editing
+          ? 'border-[color:var(--primary-border-strong)] bg-[color:var(--primary-wash)]'
+          : 'border-border bg-clay-surface',
+      )}
+    >
+      <div className="flex items-center gap-2">
+        <h3 className="m-0 text-[13px] font-bold text-ink">{heading}</h3>
+        {editing && (
+          <span
+            aria-live="polite"
+            className={cn('text-[11.5px] font-semibold', dirty > 0 ? 'text-primary' : 'text-muted')}
+          >
+            {unsavedLabel(dirty)}
+          </span>
+        )}
+        {!editing && canEdit && (
+          <Button className="ml-auto" size="xs" icon="edit" onClick={onStart}>
+            Edit
+          </Button>
+        )}
+      </div>
+
+      {children}
+
+      {editing && (
+        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
+          {confirmingCancel ? (
+            <>
+              <span className="mr-auto text-[12.5px] font-semibold text-ink">
+                Discard your changes?
+              </span>
+              <Button size="xs" onClick={() => setConfirmingCancel(false)}>
+                Keep editing
+              </Button>
+              <Button size="xs" variant="red" onClick={cancel}>
+                Discard
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                size="xs"
+                disabled={busy}
+                onClick={() => (dirty > 0 ? setConfirmingCancel(true) : cancel())}
+              >
+                Cancel
+              </Button>
+              <Button
+                size="xs"
+                variant="primary"
+                disabled={dirty === 0 || busy}
+                spinning={busy}
+                onClick={onSave}
+              >
+                {busy ? 'Saving…' : saveLabel}
+              </Button>
+            </>
+          )}
+        </div>
+      )}
+
+      {!editing && locked && (
+        <p className="m-0 mt-3 flex items-start gap-1.5 text-[12.5px] text-muted">
+          <Icon name="lock" size={12} className="mt-0.5 shrink-0" />
+          <span>{LOCKED_NOTE}</span>
+        </p>
+      )}
+    </section>
+  );
+}
+
+/** One link in the editor. */
+export interface LinkRow {
+  /** Row identity for React; also tells a staged link from a stored one. */
+  key: string;
+  link: string;
+  /** Marked for removal: still shown, struck through, until Save. */
+  marked?: boolean;
+  /** The id the owning panel removes this link by, when it has one. */
+  id?: number;
+  /** Added in this draft and not sent yet, so removing it just drops it again. */
+  staged?: boolean;
+}
+
+/**
+ * The links of a task: read-only, or editable with removals staged until Save.
+ *
+ * Used for a board task's resources and for an extracted candidate's attachments alike, so
+ * the attachments a candidate was extracted with read exactly like the ones on the board.
+ */
+export function TaskLinkList({
+  rows,
+  editing,
+  loading,
+  busy,
+  onMark,
+  onUndo,
+}: {
+  rows: LinkRow[];
+  editing: boolean;
+  loading?: boolean;
+  busy?: boolean;
+  onMark?: (row: LinkRow) => void;
+  onUndo?: (row: LinkRow) => void;
+}) {
+  if (loading) return <p className="m-0 mt-1.5 text-[12.5px] text-muted">Loading links…</p>;
+
+  return (
+    <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">
+      {rows.map((row) => {
+        const { label, isFile } = formatResourceLabel(row.link);
+        return (
+          <li key={row.key} className={ROWS}>
+            <a
+              href={row.link}
+              target="_blank"
+              rel="noopener noreferrer"
+              title={row.link}
+              className={cn(
+                'inline-flex min-w-0 items-center gap-1.5 break-all text-[13px] hover:underline',
+                row.marked ? 'text-muted2 line-through' : 'text-primary',
+              )}
+            >
+              <Icon name={isFile ? 'paperclip' : 'externalLink'} size={12} className="shrink-0" />
+              {label}
+            </a>
+            {editing &&
+              (row.marked ? (
+                <Button
+                  size="xs"
+                  icon="rotateCcw"
+                  aria-label={`Keep link ${label}`}
+                  disabled={busy}
+                  onClick={() => onUndo?.(row)}
+                  className="w-full"
+                >
+                  Undo
+                </Button>
+              ) : (
+                <button
+                  type="button"
+                  aria-label={`Remove link ${label}`}
+                  title="Remove this link"
+                  disabled={busy}
+                  onClick={() => onMark?.(row)}
+                  className="inline-flex h-7 w-7 shrink-0 items-center justify-center justify-self-end rounded-md border border-transparent text-muted transition-colors hover:border-red-border hover:bg-red-light hover:text-red disabled:text-muted2"
+                >
+                  <Icon name="trash" size={12} />
+                </button>
+              ))}
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/** The "paste a link" row, with the validation message under it. */
+export function AddLinkField({
+  value,
+  error,
+  busy,
+  inputRef,
+  onChange,
+  onAdd,
+}: {
+  value: string;
+  error: string;
+  busy?: boolean;
+  inputRef?: (node: HTMLInputElement | null) => void;
+  onChange: (value: string) => void;
+  onAdd: () => void;
+}) {
+  return (
+    <>
+      <div className={cn(ROWS, 'mt-2')}>
+        <label>
+          <span className="sr-only">Link to add</span>
+          <input
+            type="url"
+            value={value}
+            placeholder="https://…"
+            aria-invalid={Boolean(error)}
+            disabled={busy}
+            ref={inputRef}
+            onChange={(event) => onChange(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                onAdd();
+              }
+            }}
+            className={FIELD}
+          />
+        </label>
+        <Button size="xs" disabled={busy || !value.trim()} onClick={onAdd} className="w-full">
+          Add link
+        </Button>
+      </div>
+      {error && (
+        <p role="alert" className="m-0 mt-1 text-[12.5px] font-semibold text-red">
+          {error}
+        </p>
+      )}
+    </>
+  );
+}

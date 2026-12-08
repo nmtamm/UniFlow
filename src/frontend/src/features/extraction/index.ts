@@ -2,6 +2,7 @@ import './extraction.css';
 
 export { AiSummaryModal } from './AiSummaryModal';
 export { ExtractedTaskList } from './ExtractedTaskList';
+export { ExtractedTaskModal } from './ExtractedTaskModal';
 export { AiSummaryButton, ExtractTasksButton } from './ExtractionActions';
 export { ExtractionDemoBar } from './ExtractionDemoBar';
 export { FetchMessagesButton } from './FetchMessagesButton';

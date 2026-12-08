@@ -1,223 +1,32 @@
-import { taskApiError } from '@/services/api/tasks';
-import type { Task } from '@/types';
-import { formatResourceLabel } from '@/utils/task';
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
-import {
-  Avatar,
-  Button,
-  DateInput,
-  EmptyState,
-  Icon,
-  Panel,
-  type IconName,
-  Tag,
-} from '@/components/ui';
-import { useProjectScope } from '@/hooks/useProjectScope';
-import { useSession } from '@/hooks/useSession';
+import { Avatar, Button, DateInput, Icon, type IconName, Tag } from '@/components/ui';
+import { FEEDBACK_STATUS, REASON_LABEL, useInboxActions } from '@/features/notifications';
 import { useToast } from '@/hooks/useToast';
 import {
-  useMemberLookup,
   useMembers,
+  useMemberLookup,
   useScopePurposes,
   useScopeSprints,
 } from '@/hooks/useWorkspace';
-import type { FeedbackReason, TaskFeedback, ManagedTask } from '@/types';
+import { taskApiError } from '@/services/api/tasks';
+import type { FeedbackReason, ManagedTask, TaskFeedback } from '@/types';
 import { cn } from '@/utils/cn';
-import { diffDays, formatLong, formatShort, today } from '@/utils/date';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
-import { FEEDBACK_STATUS, isManagerRole, REASON_LABEL } from './logic';
-import { useInboxActions, useProjectRoles, useTaskDetail } from './useInbox';
-
-function relativeDue(dueDate: string): string {
-  const days = diffDays(today(), dueDate);
-  if (days === 0) return 'Today';
-  if (days === 1) return 'Tomorrow';
-  if (days > 1) return `In ${days} days`;
-  return days === -1 ? '1 day overdue' : `${-days} days overdue`;
-}
+import { formatLong, formatShort } from '@/utils/date';
+import { CollapsibleCard } from './editPanelParts';
 
 /**
- * One task opened from a notification. The assignee can send feedback; managers of the project
- * see their members' feedback and resend the task or reject the feedback.
+ * A task's feedback thread, and the actions that answer it.
+ *
+ * This belongs to the task, not to the notification that linked to it: the same thread shows
+ * on the board's task modal, on a candidate promoted to `pending-accept`, and on the manage
+ * page a notification opens. It used to live in the notifications feature, which forced the
+ * task feature to import across a boundary for its own content.
+ *
+ * What the thread offers follows the task's status, not where it was opened from. While a
+ * task is `pending-accept` the assignee can accept it or ask for a change, and the manager
+ * answers by rejecting the feedback or editing the task and resending it. Once the task is
+ * on the board there is nothing to resend, so the manager replies instead.
  */
-export function ManageTask({
-  taskId,
-  projectId,
-  boardTask,
-  focusFeedbackId,
-  onDelete,
-  onClose,
-}: {
-  taskId: number;
-  projectId?: number;
-  boardTask?: Task;
-  focusFeedbackId: number | null;
-  onDelete?: (task: Task) => void;
-  onClose?: () => void;
-}) {
-  const session = useSession();
-  const user_id = session?.session?.member.id;
-  if (!user_id) {
-    throw new Error('User ID is not available in session');
-  }
-  const { projects } = useProjectScope(user_id);
-  const { data, isLoading, error } = useTaskDetail(taskId, projectId);
-  const detailProjectId = data?.task.projectId ?? projectId;
-  const memberOf = useMemberLookup(detailProjectId);
-  const { data: role } = useProjectRoles(user_id, detailProjectId ?? 0);
-  const purposes = useScopePurposes(detailProjectId ?? 0);
-  const sprints = useScopeSprints(detailProjectId ?? 0);
-  if (isLoading) return <div className="text-muted">Loading…</div>;
-  if (error || !data || (data.task.isPersonal && data.task.assigneeId !== user_id)) {
-    return (
-      <Panel>
-        <EmptyState title="Task not found">
-          {error?.message ?? 'This task no longer exists.'}
-        </EmptyState>
-      </Panel>
-    );
-  }
-
-  const { feedback } = data;
-  const task = {
-    ...data.task,
-    purpose:
-      purposes.find(({ id }) => id === data.task.purpose_id)?.description ??
-      boardTask?.purpose ??
-      null,
-    sprint: sprints.find(({ id }) => id === data.task.sprint_id)?.name ?? boardTask?.sprint ?? null,
-  };
-  const isManager = isManagerRole(role);
-  const assignee = memberOf(task.assigneeId);
-  const project = projects.find((p) => p.id === task.projectId);
-  const dueSoon = task.dueDate !== null && diffDays(today(), task.dueDate) <= 1;
-
-  return (
-    <div className="manage-layout">
-      <Panel className="manage-task">
-        <div className="manage-tags flex flex-wrap items-center gap-2">
-          {task.status && task.status !== 'pending-accept' ? (
-            <Tag tone={TASK_STATUS_TONE[task.status]}>{TASK_STATUS_LABEL[task.status]}</Tag>
-          ) : (
-            <Tag tone={task.memberReady ? 'green' : 'amber'}>
-              {task.memberReady ? 'Accepted' : 'Waiting for the assignee'}
-            </Tag>
-          )}
-          <Tag tone="ghost">{project?.name ?? task.projectId}</Tag>
-          {isManager && !task.isPersonal && task.status === 'pending-accept' && onDelete && (
-            <Button
-              variant="red"
-              size="xs"
-              icon="trash"
-              className="ml-auto"
-              onClick={() =>
-                onDelete(
-                  boardTask ?? {
-                    id: task.id,
-                    title: task.title,
-                    projectId: task.projectId,
-                    description: task.description,
-                    assigneeId: task.assigneeId,
-                    status: task.status ?? 'pending-accept',
-                    dueDate: task.dueDate ?? '',
-                    purpose: task.purpose,
-                    sprint: task.sprint,
-                    isPersonal: task.isPersonal ?? false,
-                    parentId: task.parentId ?? null,
-                    childId: null,
-                    resources: task.resources,
-                    sprint_id: task.sprint_id ?? null,
-                    purpose_id: task.purpose_id ?? null,
-                  },
-                )
-              }
-            >
-              Delete task
-            </Button>
-          )}
-        </div>
-        <h2 className="manage-title">{task.title}</h2>
-        {task.description && (
-          <p className="manage-desc whitespace-pre-line break-words">{task.description}</p>
-        )}
-
-        <div className={cn('manage-deadline', dueSoon && 'is-soon')}>
-          <Icon name="calendar" size={18} />
-          <div>
-            <span className="manage-deadline-date">
-              {task.dueDate ? formatLong(task.dueDate) : 'No deadline yet'}
-            </span>
-            {task.dueDate && (
-              <span className="manage-deadline-rel">{relativeDue(task.dueDate)}</span>
-            )}
-          </div>
-        </div>
-
-        <dl className="manage-details">
-          <div>
-            <dt>Assignee</dt>
-            <dd>
-              <Avatar member={assignee} />
-              {assignee?.fullName || assignee?.name || 'Unassigned'}
-            </dd>
-          </div>
-          {task.purpose && (
-            <div>
-              <dt>Purpose</dt>
-              <dd>{task.purpose}</dd>
-            </div>
-          )}
-          {task.sprint && (
-            <div>
-              <dt>Sprint</dt>
-              <dd>{task.sprint}</dd>
-            </div>
-          )}
-          {task.parentId != null && (
-            <div>
-              <dt>Parent task</dt>
-              <dd>{task.parentId}</dd>
-            </div>
-          )}
-        </dl>
-
-        {task.resources.length > 0 && (
-          <div className="manage-links">
-            <h3>Links</h3>
-            <ul>
-              {task.resources.map((url) => {
-                const { label, isFile } = formatResourceLabel(url);
-                return (
-                  <li key={url}>
-                    <a href={url} target="_blank" rel="noreferrer" title={url}>
-                      <Icon name={isFile ? 'paperclip' : 'link'} size={13} />
-                      {label}
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          </div>
-        )}
-      </Panel>
-
-      {task.status !== 'done' && (
-        <div className="manage-aside">
-          <TaskFeedbackSection
-            task={task}
-            feedback={feedback}
-            isManager={isManager}
-            user_id={user_id}
-            unavailable={data.feedbackUnavailable}
-            focusFeedbackId={focusFeedbackId}
-            onClose={onClose}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
 export function TaskFeedbackSection({
   task,
   feedback,
@@ -237,8 +46,6 @@ export function TaskFeedbackSection({
   defaultCollapsed?: boolean;
   onClose?: () => void;
 }) {
-  const feedbackTitleId = useId();
-  const [expanded, setExpanded] = useState(!defaultCollapsed);
   const isAssignee = task.assigneeId === user_id;
   const myFeedback = feedback.filter((item) => item.fromId === user_id);
   const orderedFeedback = [...(isManager ? feedback : myFeedback)].sort((a, b) => b.id - a.id);
@@ -248,7 +55,6 @@ export function TaskFeedbackSection({
     orderedFeedback[0];
   const history = orderedFeedback.filter((item) => item.id !== primaryFeedback?.id);
   const hasOpen = myFeedback.some((item) => item.status === 'open');
-  const canAccept = isAssignee && task.status === 'pending-accept';
   const canSendFeedback = isAssignee && !task.isPersonal && !unavailable && !hasOpen;
   const latestFeedback = orderedFeedback[0];
   const renderFeedback = (item: TaskFeedback) => (
@@ -263,66 +69,38 @@ export function TaskFeedbackSection({
   );
 
   return (
-    <section className="manage-feedback" aria-labelledby={feedbackTitleId}>
-      <button
-        type="button"
-        onClick={() => setExpanded((v) => !v)}
-        aria-expanded={expanded}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          justifyContent: 'space-between',
-          width: '100%',
-          background: 'transparent',
-          border: 0,
-          padding: 0,
-          cursor: 'pointer',
-          textAlign: 'left',
-          color: 'var(--ink)',
-        }}
-      >
-        <h3 id={feedbackTitleId} style={{ margin: 0 }}>
-          Feedback
-        </h3>
-        <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={16} />
-      </button>
-      {expanded && (
-        <div style={{ marginTop: 10 }}>
-          {unavailable && (
-            <p role="status" className="text-muted">
-              Task feedback could not be loaded.
-            </p>
-          )}
-          {primaryFeedback ? (
-            <ul>{renderFeedback(primaryFeedback)}</ul>
-          ) : (
-            !unavailable && <p className="text-muted">No feedback yet.</p>
-          )}
-          {history.length > 0 && (
-            <details className="feedback-history">
-              <summary>
-                <Icon name="chevronDown" size={13} />
-                <span>Show {history.length} more</span>
-                <span>Hide additional feedback</span>
-              </summary>
-              <ul>{history.map(renderFeedback)}</ul>
-            </details>
-          )}
-          {(canAccept || canSendFeedback) && (
-            <div className="feedback-compose">
-              <FeedbackComposer
-                taskId={task.id}
-                projectId={task.projectId}
-                canSendFeedback={canSendFeedback}
-                currentDue={task.dueDate}
-                canAccept={canAccept}
-                onClose={onClose}
-              />
-            </div>
-          )}
+    <CollapsibleCard title="Feedback" defaultExpanded={!defaultCollapsed}>
+      {unavailable && (
+        <p role="status" className="text-muted">
+          Task feedback could not be loaded.
+        </p>
+      )}
+      {primaryFeedback ? (
+        <ul>{renderFeedback(primaryFeedback)}</ul>
+      ) : (
+        !unavailable && <p className="text-muted">No feedback yet.</p>
+      )}
+      {history.length > 0 && (
+        <details className="feedback-history">
+          <summary>
+            <Icon name="chevronDown" size={13} />
+            <span>Show {history.length} more</span>
+            <span>Hide additional feedback</span>
+          </summary>
+          <ul>{history.map(renderFeedback)}</ul>
+        </details>
+      )}
+      {canSendFeedback && (
+        <div className="feedback-compose">
+          <FeedbackComposer
+            taskId={task.id}
+            projectId={task.projectId}
+            currentDue={task.dueDate}
+            onClose={onClose}
+          />
         </div>
       )}
-    </section>
+    </CollapsibleCard>
   );
 }
 
@@ -333,22 +111,25 @@ const REASON_ICONS = {
   other: 'chat',
 } as const satisfies Record<FeedbackReason, IconName>;
 
+/**
+ * The member's side of the thread: asking for a change.
+ *
+ * Accepting the task is not here. It is a status change like any other, so it lives in the
+ * modal footer with the rest of them — when this section offered it too, a pending task
+ * showed two Accept buttons.
+ */
 function FeedbackComposer({
   taskId,
   projectId,
-  canSendFeedback,
   currentDue,
-  canAccept,
   onClose,
 }: {
   taskId: number;
   projectId: number;
-  canSendFeedback: boolean;
   currentDue: string | null;
-  canAccept: boolean;
   onClose?: () => void;
 }) {
-  const { sendFeedback, accept } = useInboxActions(projectId);
+  const { sendFeedback } = useInboxActions(projectId);
   const showToast = useToast();
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState<FeedbackReason>('deadline');
@@ -374,40 +155,13 @@ function FeedbackComposer({
     );
   };
 
-  if (!open || !canSendFeedback) {
+  if (!open) {
     return (
-      <>
-        <div className="feedback-compose-actions">
-          {canAccept && (
-            <Button
-              variant="primary"
-              icon="check"
-              size="sm"
-              disabled={accept.isPending}
-              onClick={() =>
-                accept.mutate(taskId, {
-                  onSuccess: () => {
-                    showToast('Task accepted.', 'success');
-                    onClose?.();
-                  },
-                })
-              }
-            >
-              Accept task
-            </Button>
-          )}
-          {canSendFeedback && (
-            <Button variant="ghost" icon="chat" size="sm" onClick={() => setOpen(true)}>
-              Send feedback
-            </Button>
-          )}
-        </div>
-        {accept.isError && (
-          <p className="form-error" role="alert">
-            {taskApiError(accept.error, 'Could not accept the task. Try again.')}
-          </p>
-        )}
-      </>
+      <div className="feedback-compose-actions">
+        <Button variant="ghost" icon="chat" size="sm" onClick={() => setOpen(true)}>
+          Send feedback
+        </Button>
+      </div>
     );
   }
 
@@ -495,9 +249,9 @@ function FeedbackCard({
   const [mode, setMode] = useState<'idle' | 'resend' | 'reject' | 'reply'>('idle');
   const ref = useRef<HTMLLIElement>(null);
   const isOpen = feedback.status === 'open';
-  const isResent = feedback.status === 'resent';
-  const canReply = task.status !== 'pending-accept';
-  const canUpdateTask = task.status === 'pending-accept';
+  // A task that is still waiting to be accepted can be edited and resent; once it is on the
+  // board there is nothing to resend, so the manager replies instead.
+  const canResend = task.status === 'pending-accept';
 
   useEffect(() => {
     if (focused) ref.current?.scrollIntoView?.({ block: 'nearest' });
@@ -542,7 +296,7 @@ function FeedbackCard({
       {/* Manager actions: latest feedback only */}
       {canRespond && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
         <div className="feedback-actions">
-          {task.status !== 'pending-accept' ? (
+          {!canResend ? (
             <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
               {feedback.reply ? 'Edit reply' : 'Reply'}
             </Button>
@@ -568,26 +322,14 @@ function FeedbackCard({
       )}
 
       {/* Reply form */}
-      {canRespond && task.status !== 'pending-accept' && mode === 'reply' && (
-        <FeedbackReplyForm
-          feedback={feedback}
-          onClose={() => setMode('idle')}
-        />
+      {canRespond && !canResend && mode === 'reply' && (
+        <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
       )}
 
       {/* Reject / Resend form */}
-      {canRespond &&
-        task.status === 'pending-accept' &&
-        isOpen &&
-        (mode === 'reject' || mode === 'resend') && (
-          <AnswerForm
-            feedback={feedback}
-            task={task}
-            mode={mode}
-            onCancel={() => setMode('idle')}
-          />
-        )}
-
+      {canRespond && canResend && isOpen && (mode === 'reject' || mode === 'resend') && (
+        <AnswerForm feedback={feedback} task={task} mode={mode} onCancel={() => setMode('idle')} />
+      )}
     </li>
   );
 }

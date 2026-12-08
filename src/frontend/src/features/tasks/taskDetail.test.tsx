@@ -112,16 +112,22 @@ describe('Task board details', () => {
     const { post } = renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Second Project')).toBeVisible();
+    // Accepting is a forward move like any other, so it goes through the board's
+    // confirmation step rather than posting straight from the dialog.
     await userEvent.click(within(dialog).getByRole('button', { name: 'Accept task' }));
+    const confirm = await screen.findByRole('dialog');
+    await userEvent.click(within(confirm).getByRole('button', { name: 'Accept task' }));
     expect(post).toHaveBeenCalledWith(expect.stringContaining('/tasks/1/accept'), undefined, {
       headers: { Authorization: 'Bearer board-test-session' },
     });
-    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
+    // The task dialog stays open on its now-accepted task, as it does for every other
+    // status change; only the confirmation step closes.
     expect(
       await within(screen.getByRole('region', { name: 'To Do column' })).findByText(
         'Awaiting acceptance',
       ),
     ).toBeVisible();
+    expect(await screen.findByRole('dialog')).toBeVisible();
   });
 
   it('displays long S3/Backblaze attachment URLs as clean filenames in Task Detail', async () => {
@@ -340,9 +346,11 @@ describe('Consolidated task feedback', () => {
     );
   });
 
-  it('lets a manager delete a pending official task from TaskManageModal', async () => {
+  it('lets a manager delete a pending official task from the task dialog', async () => {
     const { del } = renderBoard({ path: '/tasks?taskId=11&projectId=1' });
-    const dialog = await screen.findByRole('dialog', { name: 'Task details' });
+    // Every task names itself in the dialog now, pending ones included; this one used to
+    // open a separate dialog titled "Task details".
+    const dialog = await screen.findByRole('dialog', { name: /Device rollout/ });
     await userEvent.click(await within(dialog).findByRole('button', { name: 'Delete task' }));
 
     const confirmDialog = await screen.findByRole('dialog', { name: 'Delete pending task?' });
@@ -356,7 +364,7 @@ describe('Consolidated task feedback', () => {
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
   });
 
-  it('lets the owner delete a personal task from TaskDetailModal', async () => {
+  it('lets the owner delete a personal task from the task dialog', async () => {
     const { del } = renderBoard({
       path: '/tasks?taskId=98&projectId=1',
       extraTasks: [

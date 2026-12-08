@@ -194,6 +194,8 @@ export function useExtractedTaskActions() {
         dueDate?: string | null;
         purpose_id?: number | null;
         sprint_id?: number | null;
+        /** The whole list the candidate should end up with; the route replaces, not patches. */
+        resources?: string[];
       }) => api.extraction.updateExtractedTask(v.id, v, Number(scope), user_id),
     ),
     setAssignee: useExtractionMutation((v: { id: number; assigneeid: number }) =>

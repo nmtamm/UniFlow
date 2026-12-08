@@ -1,0 +1,330 @@
+/*
+ * The task modal: its two columns, and the feedback thread in the right one.
+ *
+ * These rules used to sit in features/notifications/notifications.css, because the task's
+ * feedback thread was rendered by the notifications feature. The thread belongs to the task
+ * — the board modal, a pending task and the manage page all show the same one — so the
+ * styles moved with the components that use them. The `manage-` prefix is kept so the class
+ * names still match the markup and the history of these rules stays findable.
+ */
+
+.manage-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.manage-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.manage-feedback {
+  padding: 16px 18px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.manage-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.manage-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+/*
+ * Every control in a field, not only the textarea.
+ *
+ * This rule used to name `textarea` alone, so the inputs and selects of the resend form —
+ * the one a manager edits a pending task in — fell back to the browser's own widgets inside
+ * a dialog where every other control is themed. The box matches the FIELD class the left
+ * column uses; the label stays above the control rather than beside it, because this column
+ * is the narrow one.
+ */
+.manage-field input,
+.manage-field select,
+.manage-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.manage-field textarea {
+  resize: vertical;
+}
+
+.manage-field input:focus,
+.manage-field select:focus,
+.manage-field textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.manage-form-actions,
+.feedback-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.feedback-compose:not(:first-child) {
+  margin-top: 12px;
+}
+
+.feedback-compose-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.feedback-history {
+  margin-top: 4px;
+}
+
+.feedback-history summary {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 8px 2px;
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.feedback-history summary::-webkit-details-marker {
+  display: none;
+}
+
+.feedback-history summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.feedback-history[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.feedback-history:not([open]) summary span:last-child,
+.feedback-history[open] summary span:first-of-type {
+  display: none;
+}
+
+.manage-feedback ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.feedback-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: var(--radius-md);
+  background: var(--clay-surface);
+  border: 1px solid var(--border2);
+}
+
+.feedback-card.is-open {
+  border-left: 3px solid var(--amber);
+}
+
+.feedback-card.is-focused {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-focus);
+}
+
+.feedback-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.feedback-reason {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--surface2);
+  color: var(--ink-secondary);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.feedback-reason[data-reason='deadline'] {
+  background: var(--amber-light);
+  color: var(--amber-ink);
+}
+
+.feedback-reason[data-reason='scope'] {
+  background: var(--primary-light);
+  color: var(--primary-deep);
+}
+
+.feedback-reason-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.feedback-reason-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--clay-card);
+  color: var(--ink-secondary);
+  text-align: left;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.feedback-reason-option:hover {
+  background: var(--clay-surface);
+}
+
+.feedback-reason-option[aria-pressed='true'] {
+  border-color: var(--primary-border-strong);
+  background: var(--primary-light);
+  color: var(--primary-deep);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.feedback-reason-option[data-reason='deadline'][aria-pressed='true'] {
+  border-color: var(--amber-border);
+  background: var(--amber-light);
+  color: var(--amber-ink);
+}
+
+.feedback-reason-option:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.feedback-scope-field,
+.feedback-scope-request {
+  padding: 9px 10px;
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-sm);
+  background: var(--primary-tint);
+}
+
+.feedback-scope-field > label,
+.feedback-scope-request > strong {
+  color: var(--primary-deep);
+}
+
+.feedback-scope-hint {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+.feedback-scope-request {
+  display: grid;
+  gap: 3px;
+  font-size: 12px;
+}
+
+.feedback-head > .tag {
+  margin-left: auto;
+}
+
+.feedback-time {
+  margin-left: auto;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.feedback-message {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.55;
+  color: var(--ink-secondary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-proposal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--amber-ink);
+}
+
+.feedback-answer {
+  display: grid;
+  gap: 3px;
+  padding: 2px 0 2px 10px;
+  border-left: 2px solid var(--border);
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--ink-secondary);
+}
+
+.feedback-answer p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border2);
+}
+
+.manage-feedback h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+@media (max-width: 860px) {
+  .manage-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

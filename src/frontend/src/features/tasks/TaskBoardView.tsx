@@ -17,11 +17,10 @@ import {
   type GroupBy,
 } from './logic';
 import { NewSprintModal } from './SprintSetupModals';
-import { TaskManageModal } from './TaskManageModal';
 import { useBoard, useBoardMoves, useDeleteBoardTask, type MoveTask } from './useBoard';
 import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
 import { NewTaskModal } from './NewTaskModal';
-import { TaskDetailModal } from './TaskDetailModal';
+import { TaskModal } from './TaskModal';
 import { StatusConfirmModal, type ConfirmableStatus } from './StatusConfirmModal';
 import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
 import { useTaskSpotlight } from './useTaskSpotlight';
@@ -462,35 +461,24 @@ export function TaskBoardView() {
           ))}
       </div>
 
-      {taskId > 0 &&
-        (selectedTask?.status === 'pending-accept' ||
-          feedbackId ||
-          (!selectedTask && projectId > 0 && !isLoading)) ? (
-        <TaskManageModal
+      {/* Every status opens the same dialog: a pending task, a task in review and a task
+          reached from a notification differ in what they allow, not in what they look like. */}
+      {taskId > 0 && (selectedDisplayTask || (projectId > 0 && !isLoading)) && (
+        <TaskModal
+          task={selectedDisplayTask}
           taskId={taskId}
           projectId={selectedTask?.projectId ?? projectId}
-          boardTask={selectedTask}
+          allTasks={tasks}
+          project={selectedProject}
+          viewer={viewer}
+          move={requestMove}
+          busy={Boolean(selectedDisplayTask && optimistic[selectedDisplayTask.id])}
+          open={!reworkTask && !pendingMoveTask && !deleteTask}
           focusFeedbackId={feedbackId}
-          open={!deleteTask}
+          onRework={openRework}
           onDelete={requestDelete}
           onClose={() => updateTaskParams()}
         />
-      ) : (
-        selectedProject &&
-        selectedDisplayTask && (
-          <TaskDetailModal
-            task={selectedDisplayTask}
-            allTasks={tasks}
-            project={selectedProject}
-            viewer={viewer}
-            move={requestMove}
-            busy={Boolean(optimistic[selectedDisplayTask.id])}
-            open={!reworkTask && !pendingMoveTask && !deleteTask}
-            onRework={openRework}
-            onDelete={requestDelete}
-            onClose={() => updateTaskParams()}
-          />
-        )
       )}
       {deleteTask && (
         <DeleteTaskConfirmModal

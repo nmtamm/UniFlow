@@ -192,7 +192,11 @@ describe('role-based views', () => {
     expect(
       await screen.findByText('Write User Interview section in PA0 report'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Needs your review' })).toBeInTheDocument();
+    // One heading, with the count beside it; the queue no longer repeats it in a
+    // second, tracked-out subheading.
+    expect(
+      screen.getByRole('heading', { name: 'Review the tasks the AI found' }),
+    ).toBeInTheDocument();
 
     // Confirming a task moves it to "Waiting for the assignee"
     await userEvent.click(

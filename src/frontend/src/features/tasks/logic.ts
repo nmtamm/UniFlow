@@ -170,3 +170,31 @@ export function isCurrentWindow(
   const to = String(end).slice(0, 10);
   return from <= now && now <= to;
 }
+
+/**
+ * Whether the task modal's evaluation section will render the status change itself.
+ *
+ * The modal footer asks this before offering its own move actions, so an in-review task
+ * never shows two Approve buttons.
+ */
+export function evaluationOwnsMove(
+  task: Task,
+  viewer: BoardViewer,
+  tasks: Task[],
+  isManager: boolean,
+): boolean {
+  if (task.status !== 'in-review') return false;
+  if (isManager && !task.isPersonal) return true;
+  return task.isPersonal && canMoveTask(task, 'done', viewer, tasks);
+}
+
+/**
+ * Whether a task has an evaluation section at all.
+ *
+ * A finished task keeps the section even with no review text: the dialog's fields do not
+ * come and go with the status, and "no review was recorded" is an answer, where an empty
+ * column is just a gap.
+ */
+export function hasEvaluation(task: Task): boolean {
+  return task.status === 'in-review' || task.status === 'done';
+}

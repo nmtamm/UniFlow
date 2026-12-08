@@ -1,4 +1,5 @@
 import type { Task, TaskStatus, Tone } from '@/types';
+import { diffDays, today } from '@/utils/date';
 
 export const TASK_STATUSES: TaskStatus[] = [
   'pending-accept',
@@ -28,6 +29,29 @@ export const TASK_STATUS_TONE: Record<TaskStatus, Tone> = {
   'rework-requested': 'amber',
   done: 'green',
 };
+
+/**
+ * How far off a deadline is, in the words every task surface uses.
+ *
+ * One wording for the whole app: the board detail and the notification view each used to
+ * carry their own copy, and they disagreed ("Due today" against "Today") on the same task.
+ * A done task reports completion instead of a date, so a finished task never reads overdue.
+ */
+export function relativeDue(dueDate: string | null | undefined, status?: TaskStatus | null): string {
+  if (status === 'done') return 'Completed';
+  if (!dueDate) return '';
+  const days = diffDays(today(), dueDate);
+  if (days === 0) return 'Due today';
+  if (days === 1) return 'Due tomorrow';
+  if (days > 1) return `Due in ${days} days`;
+  return days === -1 ? '1 day overdue' : `${-days} days overdue`;
+}
+
+/** True when a task is due within a day and not finished, so a surface can mark it. */
+export function isDueUrgent(dueDate: string | null | undefined, status?: TaskStatus | null): boolean {
+  if (!dueDate || status === 'done') return false;
+  return diffDays(today(), dueDate) <= 1;
+}
 
 /**
  * A task concerns a member when it is assigned to them, or when it is the parent or the rework

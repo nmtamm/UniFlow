@@ -1,35 +1,24 @@
-import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Topbar } from '@/components/layout';
-import { Button } from '@/components/ui';
-import { ManageTask } from '@/features/notifications';
+import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 
+/**
+ * `/manage/:taskId` now sends the person to the task board with that task open.
+ *
+ * This route used to render its own copy of a task — a second layout, with a different set
+ * of fields from the board's dialog and no way to act on the task's status. Nothing links
+ * here any more (notifications go straight to `/tasks?taskId=…`), so rather than keep a
+ * second rendering of a task alive for old bookmarks, the route forwards to the one dialog
+ * every task opens in, carrying the focused feedback along.
+ */
 export function ManageTaskPage() {
-  const { taskId: taskIdParam } = useParams();
+  const { taskId } = useParams();
   const [searchParams] = useSearchParams();
 
-  const taskId = Number(taskIdParam);
-  const focusFeedbackId = searchParams.get('feedback')
-    ? Number(searchParams.get('feedback'))
-    : null;
-  const navigate = useNavigate();
-  return (
-    <div className="page">
-      <Topbar
-        title="Manage task"
-        actions={
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="chevronLeft"
-            onClick={() => navigate('/notifications')}
-          >
-            Notifications
-          </Button>
-        }
-      />
-      <div className="page-body summary-page">
-        <ManageTask taskId={taskId} focusFeedbackId={focusFeedbackId} />
-      </div>
-    </div>
-  );
+  const next = new URLSearchParams();
+  if (taskId) next.set('taskId', taskId);
+  const projectId = searchParams.get('projectId');
+  if (projectId) next.set('projectId', projectId);
+  const feedback = searchParams.get('feedback');
+  if (feedback) next.set('feedback', feedback);
+
+  return <Navigate to={`/tasks?${next.toString()}`} replace />;
 }

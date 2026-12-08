@@ -105,6 +105,8 @@ export interface UpdateExtractedTaskInput {
   purpose_id?: number | null;
   sprint_id?: number | null;
   dueDate?: string | null;
+  /** The full list the candidate should end up with; the server replaces, not patches. */
+  resources?: string[];
 }
 
 export async function updateExtractedTask(
@@ -112,7 +114,13 @@ export async function updateExtractedTask(
   updates: Partial<
     Pick<
       ExtractedTask,
-      'title' | 'description' | 'assigneeId' | 'dueDate' | 'purpose_id' | 'sprint_id'
+      | 'title'
+      | 'description'
+      | 'assigneeId'
+      | 'dueDate'
+      | 'purpose_id'
+      | 'sprint_id'
+      | 'resources'
     >
   >,
   project_id: number,
@@ -136,6 +144,7 @@ export async function updateExtractedTask(
   }
   if (updates.purpose_id !== undefined) task.purpose_id = updates.purpose_id;
   if (updates.sprint_id !== undefined) task.sprint_id = updates.sprint_id;
+  if (updates.resources !== undefined) task.resources = updates.resources;
   await editExtractedTask(user_id, project_id, task);
 }
 
@@ -239,6 +248,9 @@ export async function editExtractedTask(
     due_date: deadlineWithOffset(task.dueDate),
     purpose_id: task.purpose_id,
     sprint_id: task.sprint_id,
+    // The server replaces the candidate's whole resource list with this field, so always
+    // send the full list: leaving it out of a body that had links would clear them.
+    attachments: task.resources ?? [],
   };
   const response = await axios.post(
     `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task.id}`,

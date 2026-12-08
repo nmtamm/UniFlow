@@ -170,7 +170,14 @@ describe('Task feedback notifications', () => {
     );
     await user.click(within(form).getByRole('button', { name: 'Send feedback' }));
     expect(await within(panel).findByText('Which browsers should I test?')).toBeVisible();
-    expect(within(panel).getByRole('button', { name: 'Accept task' })).toBeVisible();
+    // Accepting is a status change, so it sits in the dialog footer with the others rather
+    // than inside the feedback panel. Re-query on each attempt: sending the feedback
+    // re-renders the dialog, which detaches an element captured before it.
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole('dialog')).getByRole('button', { name: 'Accept task' }),
+      ).toBeVisible(),
+    );
     expect(post).toHaveBeenCalledWith(
       expect.stringMatching(/\/api\/7\/projects\/2\/tasks\/1\/feedbacks$/),
       {
