@@ -80,7 +80,8 @@ Request body (`ExtractedTaskResponse`):
   "user_id": 12,
   "due_date": "2026-12-10T23:59:00",
   "purpose_id": 5,
-  "sprint_id": null
+  "sprint_id": null,
+  "attachments": ["https://example.com/spec.pdf"]
 }
 ```
 
@@ -93,6 +94,14 @@ Success (`200`):
 The repository updates the task identified by the body `id`. The route currently
 does not check that this ID matches the `{task_id}` path parameter or that the
 candidate belongs to `{project_id}`.
+
+`attachments` defaults to `[]` when the field is absent, so a client that never
+sends it keeps working — but note what that means: the field is a **replacement**
+of the candidate's whole resource list, not a patch, so omitting it from a body
+that previously carried links clears them. Send the full list the candidate
+should end up with. The links are written to `Temp_Extracted_Task_Resource` on
+the same cursor and in the same transaction as the task fields, so a failure
+leaves neither changed. An empty list is a real value and removes every link.
 
 ## Promote a candidate
 

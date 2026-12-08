@@ -89,6 +89,12 @@ class ExtractedTaskResponse(BaseModel):
     sprint_id: int | None = Field(
         ..., description="ID of the sprint associated with the extracted task"
     )
+    # Optional with a default so older clients that never sent the field keep working;
+    # when it is sent, it replaces the whole resource list for the candidate.
+    attachments: list[str] = Field(
+        default_factory=list,
+        description="Attachment URLs of the extracted task; replaces the stored list",
+    )
 
 
 class EditTaskRequest(BaseModel):

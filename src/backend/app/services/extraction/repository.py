@@ -434,6 +434,23 @@ class ExtractionRepository:
                         task.id,
                     )
                     return False
+
+                # Resources live in their own table, so the edit replaces the
+                # whole list on the same cursor: the task fields and the
+                # attachments commit together or not at all. An empty list is a
+                # real value (every link removed), so the delete is not skipped.
+                cursor.execute(
+                    "DELETE FROM Temp_Extracted_Task_Resource "
+                    "WHERE extracted_task_id = ?",
+                    (task.id,),
+                )
+                for url in task.attachments:
+                    cursor.execute(
+                        "INSERT INTO Temp_Extracted_Task_Resource "
+                        "(extracted_task_id, url) VALUES (?, ?)",
+                        (task.id, url),
+                    )
+
                 conn.commit()
                 return True
         except Exception as exc:
