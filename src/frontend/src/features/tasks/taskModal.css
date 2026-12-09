@@ -136,65 +136,369 @@
   display: none;
 }
 
-.manage-feedback ul {
-  list-style: none;
+/*
+ * Replaced by the flat thread below, kept for reference.
+ *
+ * The old thread drew a bordered grey card for every entry inside the panel's own white
+ * card, and coloured four things at once: an amber rail for an open item, an amber or blue
+ * chip for the reason, a toned Tag for the status and a blue tinted box around a scope
+ * request. In a column this narrow that read as boxes inside boxes rather than as a
+ * conversation.
+ *
+ * .manage-feedback ul {
+ *   list-style: none;
+ *   margin: 0;
+ *   padding: 0;
+ *   display: flex;
+ *   flex-direction: column;
+ *   gap: 10px;
+ * }
+ *
+ * .feedback-card {
+ *   display: flex;
+ *   flex-direction: column;
+ *   gap: 8px;
+ *   padding: 12px 14px;
+ *   border-radius: var(--radius-md);
+ *   background: var(--clay-surface);
+ *   border: 1px solid var(--border2);
+ * }
+ *
+ * .feedback-card.is-open {
+ *   border-left: 3px solid var(--amber);
+ * }
+ *
+ * .feedback-card.is-focused {
+ *   border-color: var(--primary);
+ *   box-shadow: var(--shadow-focus);
+ * }
+ *
+ * .feedback-head {
+ *   display: flex;
+ *   align-items: center;
+ *   flex-wrap: wrap;
+ *   gap: 6px;
+ *   font-size: 13px;
+ *   color: var(--ink);
+ * }
+ *
+ * .feedback-reason {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 4px;
+ *   padding: 2px 6px;
+ *   border-radius: var(--radius-sm);
+ *   background: var(--surface2);
+ *   color: var(--ink-secondary);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ * }
+ *
+ * .feedback-reason[data-reason='deadline'] {
+ *   background: var(--amber-light);
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-reason[data-reason='scope'] {
+ *   background: var(--primary-light);
+ *   color: var(--primary-deep);
+ * }
+ *
+ * .feedback-reason-options {
+ *   display: grid;
+ *   grid-template-columns: repeat(2, minmax(0, 1fr));
+ *   gap: 6px;
+ * }
+ *
+ * .feedback-reason-option {
+ *   display: flex;
+ *   align-items: center;
+ *   gap: 7px;
+ *   min-height: 38px;
+ *   padding: 6px 8px;
+ *   border: 1px solid var(--border);
+ *   border-radius: var(--radius-sm);
+ *   background: var(--clay-card);
+ *   color: var(--ink-secondary);
+ *   text-align: left;
+ *   font-weight: 600;
+ *   cursor: pointer;
+ * }
+ *
+ * .feedback-reason-option:hover {
+ *   background: var(--clay-surface);
+ * }
+ *
+ * .feedback-reason-option[aria-pressed='true'] {
+ *   border-color: var(--primary-border-strong);
+ *   background: var(--primary-light);
+ *   color: var(--primary-deep);
+ *   box-shadow: var(--shadow-card-sm);
+ * }
+ *
+ * .feedback-reason-option[data-reason='deadline'][aria-pressed='true'] {
+ *   border-color: var(--amber-border);
+ *   background: var(--amber-light);
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-reason-option:focus-visible {
+ *   outline: 2px solid var(--primary);
+ *   outline-offset: 2px;
+ * }
+ *
+ * .feedback-scope-field,
+ * .feedback-scope-request {
+ *   padding: 9px 10px;
+ *   border: 1px solid var(--primary-border);
+ *   border-radius: var(--radius-sm);
+ *   background: var(--primary-tint);
+ * }
+ *
+ * .feedback-scope-field > label,
+ * .feedback-scope-request > strong {
+ *   color: var(--primary-deep);
+ * }
+ *
+ * .feedback-scope-hint {
+ *   color: var(--ink-secondary);
+ *   font-size: 12px;
+ *   font-weight: 400;
+ * }
+ *
+ * .feedback-scope-request {
+ *   display: grid;
+ *   gap: 3px;
+ *   font-size: 12px;
+ * }
+ *
+ * .feedback-head > .tag {
+ *   margin-left: auto;
+ * }
+ *
+ * .feedback-time {
+ *   margin-left: auto;
+ *   font-size: 12px;
+ *   color: var(--muted);
+ * }
+ *
+ * .feedback-message {
+ *   margin: 0;
+ *   font-size: 13.5px;
+ *   line-height: 1.55;
+ *   color: var(--ink-secondary);
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ *
+ * .feedback-proposal {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 6px;
+ *   margin: 0;
+ *   font-size: 12.5px;
+ *   font-weight: 600;
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-answer {
+ *   display: grid;
+ *   gap: 3px;
+ *   padding: 2px 0 2px 10px;
+ *   border-left: 2px solid var(--border);
+ *   font-size: 12.5px;
+ *   line-height: 1.5;
+ *   color: var(--ink-secondary);
+ * }
+ *
+ * .feedback-answer p {
+ *   margin: 0;
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ */
+
+/* ── The thread ───────────────────────────────────────────────────────────────
+ *
+ * One surface, one accent. Entries sit straight on the panel, separated by a hairline
+ * instead of each getting its own card, and every entry carries its state once: the rail
+ * on its left edge and the word at the end of its first line, in the same colour. Blue is
+ * left to the one entry a notification linked to, so "this is the one you were sent to"
+ * stays the only thing competing with the state.
+ */
+.feedback-thread {
+  display: flex;
+  flex-direction: column;
+}
+
+.feedback-thread ul {
+  display: flex;
+  flex-direction: column;
   margin: 0;
   padding: 0;
+  list-style: none;
+}
+
+.feedback-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.feedback-entry {
   display: flex;
-  flex-direction: column;
   gap: 10px;
+  padding: 12px 2px 13px 13px;
+  border-left: 2px solid var(--border);
 }
 
-.feedback-card {
+.feedback-entry + .feedback-entry {
+  border-top: 1px solid var(--border2);
+}
+
+.feedback-entry[data-status='open'] {
+  border-left-color: var(--amber);
+}
+
+.feedback-entry[data-status='resent'] {
+  border-left-color: var(--green);
+}
+
+.feedback-entry[data-status='feedback_rejected'] {
+  border-left-color: var(--red);
+}
+
+/* The entry a notification pointed at. */
+.feedback-entry.is-focused {
+  background: var(--primary-tint);
+  border-radius: 0 var(--radius-md) var(--radius-md) 0;
+}
+
+.feedback-entry-body {
   display: flex;
+  flex: 1;
   flex-direction: column;
-  gap: 8px;
-  padding: 12px 14px;
-  border-radius: var(--radius-md);
-  background: var(--clay-surface);
-  border: 1px solid var(--border2);
-}
-
-.feedback-card.is-open {
-  border-left: 3px solid var(--amber);
-}
-
-.feedback-card.is-focused {
-  border-color: var(--primary);
-  box-shadow: var(--shadow-focus);
+  gap: 7px;
+  min-width: 0;
 }
 
 .feedback-head {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
+  gap: 4px 8px;
   font-size: 13px;
   color: var(--ink);
 }
 
+.feedback-head strong {
+  font-weight: 600;
+}
+
+/* Why they wrote, in the quietest voice that still carries its icon. */
 .feedback-reason {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 6px;
-  border-radius: var(--radius-sm);
-  background: var(--surface2);
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.feedback-state {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.feedback-entry[data-status='open'] .feedback-state {
+  color: var(--amber-ink);
+}
+
+.feedback-entry[data-status='resent'] .feedback-state {
+  color: var(--green);
+}
+
+.feedback-entry[data-status='feedback_rejected'] .feedback-state {
+  color: var(--red);
+}
+
+.feedback-message {
+  margin: 0;
   color: var(--ink-secondary);
+  font-size: 13.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* A scope request says what to change, so the message gets a label and nothing else. */
+.feedback-scope-request {
+  display: grid;
+  gap: 2px;
+}
+
+.feedback-scope-request > strong {
+  color: var(--muted);
   font-size: 11.5px;
   font-weight: 700;
 }
 
-.feedback-reason[data-reason='deadline'] {
-  background: var(--amber-light);
-  color: var(--amber-ink);
+.feedback-proposal {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
 }
 
-.feedback-reason[data-reason='scope'] {
-  background: var(--primary-light);
-  color: var(--primary-deep);
+.feedback-proposal svg {
+  color: var(--muted);
 }
 
+.feedback-proposal strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+/* The other voice in the thread: filled, not outlined, so it reads as an answer. */
+.feedback-answer {
+  display: grid;
+  gap: 2px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--clay-surface);
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+}
+
+/* On the tinted entry the surface fill would disappear, so the reply takes the card's white. */
+.feedback-entry.is-focused .feedback-answer {
+  background: var(--clay-card);
+}
+
+.feedback-answer > strong {
+  color: var(--muted);
+  font-size: 11.5px;
+  font-weight: 700;
+}
+
+.feedback-answer p {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* ── The member's side: asking for a change ───────────────────────────────────
+ *
+ * The four reasons stay a 2x2 picker, because that is the whole question the member has to
+ * answer and reading it as a list is slower than seeing it. Only the chosen one is coloured,
+ * and in the colour that reason carries in the thread above.
+ */
 .feedback-reason-options {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -212,11 +516,17 @@
   background: var(--clay-card);
   color: var(--ink-secondary);
   text-align: left;
+  font-size: 12.5px;
   font-weight: 600;
   cursor: pointer;
 }
 
+.feedback-reason-option svg {
+  color: var(--muted);
+}
+
 .feedback-reason-option:hover {
+  border-color: var(--border);
   background: var(--clay-surface);
 }
 
@@ -224,7 +534,10 @@
   border-color: var(--primary-border-strong);
   background: var(--primary-light);
   color: var(--primary-deep);
-  box-shadow: var(--shadow-card-sm);
+}
+
+.feedback-reason-option[aria-pressed='true'] svg {
+  color: currentcolor;
 }
 
 .feedback-reason-option[data-reason='deadline'][aria-pressed='true'] {
@@ -238,74 +551,11 @@
   outline-offset: 2px;
 }
 
-.feedback-scope-field,
-.feedback-scope-request {
-  padding: 9px 10px;
-  border: 1px solid var(--primary-border);
-  border-radius: var(--radius-sm);
-  background: var(--primary-tint);
-}
-
-.feedback-scope-field > label,
-.feedback-scope-request > strong {
-  color: var(--primary-deep);
-}
-
+/* A scope request needs the prompt, not a frame around it. */
 .feedback-scope-hint {
-  color: var(--ink-secondary);
+  color: var(--muted);
   font-size: 12px;
   font-weight: 400;
-}
-
-.feedback-scope-request {
-  display: grid;
-  gap: 3px;
-  font-size: 12px;
-}
-
-.feedback-head > .tag {
-  margin-left: auto;
-}
-
-.feedback-time {
-  margin-left: auto;
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.feedback-message {
-  margin: 0;
-  font-size: 13.5px;
-  line-height: 1.55;
-  color: var(--ink-secondary);
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.feedback-proposal {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  margin: 0;
-  font-size: 12.5px;
-  font-weight: 600;
-  color: var(--amber-ink);
-}
-
-.feedback-answer {
-  display: grid;
-  gap: 3px;
-  padding: 2px 0 2px 10px;
-  border-left: 2px solid var(--border);
-  font-size: 12.5px;
-  line-height: 1.5;
-  color: var(--ink-secondary);
-}
-
-.feedback-answer p {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
 }
 
 .feedback-form {

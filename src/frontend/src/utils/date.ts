@@ -71,6 +71,12 @@ export function formatShort(date?: string | null): string {
   return date.slice(0, 10);
 }
 
+/** "Oct 17, 2026": the whole date, short enough for a narrow column. */
+export function formatMedium(iso: string): string {
+  const date = parseDate(iso);
+  return `${MONTHS[date.getMonth()].slice(0, 3)} ${date.getDate()}, ${date.getFullYear()}`;
+}
+
 /** "Saturday, October 17, 2026" */
 export function formatLong(iso: string): string {
   const date = parseDate(iso);
