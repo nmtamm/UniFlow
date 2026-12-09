@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, Optional
 
@@ -9,9 +10,7 @@ from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_val
 
 
 TaskWeight = Literal["light", "normal", "heavy"]
-ReviewCycleStatus = Literal[
-    "peer_reviewing", "manager_reviewing", "deadline_extended", "completed"
-]
+ReviewCycleStatus = Literal["peer_reviewing", "manager_reviewing", "completed"]
 ReviewCyclePreset = Literal["custom", "q1", "q2", "q3", "q4", "h1", "h2", "year"]
 CycleMetricKey = Literal["completion_rate", "on_time_rate", "calibrated_points"]
 MemberWorkloadStatus = Literal["normal", "low_tasks", "no_tasks"]
@@ -98,11 +97,26 @@ class UpdateTaskWeightRequest(BaseModel):
     weight: TaskWeight
 
 
+MIN_REVIEW_NON_WHITESPACE_CHARS = 50
+
+
 class UpsertReviewReportRequest(BaseModel):
     targetUserId: str
     kind: Literal["self", "peer"]
     markdown: str
     submit: bool = False
+
+    @model_validator(mode="after")
+    def validate_non_empty_submission(self):
+        if self.submit:
+            non_ws_len = len(re.sub(r"\s+", "", self.markdown))
+            if non_ws_len == 0:
+                raise ValueError("Review content cannot be empty when submitting.")
+            if non_ws_len < MIN_REVIEW_NON_WHITESPACE_CHARS:
+                raise ValueError(
+                    f"Review must contain at least {MIN_REVIEW_NON_WHITESPACE_CHARS} non-whitespace characters."
+                )
+        return self
 
 
 class PublishFinalReviewRequest(BaseModel):
@@ -220,6 +234,11 @@ class UpsertReviewResponse(BaseModel):
 class PublishReviewResponse(BaseModel):
     published: bool
     rating: int
+
+
+class DeleteCycleResponse(BaseModel):
+    deleted: bool = True
+    cycleId: str
 
 
 class AiReportResponse(BaseModel):

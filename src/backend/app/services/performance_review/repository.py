@@ -11,6 +11,7 @@ from uuid import uuid4
 from ...schemas.performance_review import (
     CreateCycleRequest,
     CycleTrackingSnapshotResponse,
+    DeleteCycleResponse,
     MemberAssignmentResponse,
     PeerEvaluationReportResponse,
     PendingReviewerItemResponse,
@@ -255,9 +256,58 @@ class PerformanceReviewRepository:
             )
         return row
 
-    def _build_cycle_response(
+    @staticmethod
+    def _advance_expired_cycles_cursor(
+        cursor,
+        project_id: Optional[int] = None,
+        now_utc: Optional[datetime] = None,
+    ) -> int:
+        now_naive_utc = (
+            (now_utc or datetime.now(timezone.utc))
+            .astimezone(timezone.utc)
+            .replace(tzinfo=None, second=0, microsecond=0)
+        )
+        if project_id is not None:
+            cursor.execute(
+                """
+                UPDATE [Performance_Cycle]
+                SET [status] = 'manager_reviewing'
+                WHERE [project_id] = ?
+                  AND [status] = 'peer_reviewing'
+                  AND [deadline] <= ?
+                """,
+                project_id,
+                now_naive_utc,
+            )
+        else:
+            cursor.execute(
+                """
+                UPDATE [Performance_Cycle]
+                SET [status] = 'manager_reviewing'
+                WHERE [status] = 'peer_reviewing'
+                  AND [deadline] <= ?
+                """,
+                now_naive_utc,
+            )
+        return int(getattr(cursor, "rowcount", 0) or 0)
+
+    def advance_expired_cycles(
+        self,
+        project_id: Optional[int] = None,
+        now_utc: Optional[datetime] = None,
+    ) -> int:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            updated = self._advance_expired_cycles_cursor(
+                cursor, project_id=project_id, now_utc=now_utc
+            )
+            if updated > 0:
+                conn.commit()
+            return updated
+
+    def _build_cycle_response_with_visibility(
         self, cursor, cycle_row, caller_id: int
-    ) -> ReviewCycleResponse:
+    ) -> tuple[ReviewCycleResponse, bool]:
         cycle_id = str(cycle_row[0])
         project_id = int(cycle_row[1])
         name = str(cycle_row[2])
@@ -296,30 +346,46 @@ class PerformanceReviewRepository:
             (r for r in active_reviewees if int(r[0]) == caller_id), None
         )
         caller_peers = [p for p in peer_rows if int(p[1]) == caller_id]
-        if caller_reviewee is None and not caller_peers:
+        caller_has_assignment = caller_reviewee is not None or bool(caller_peers)
+        if not caller_has_assignment:
             member_submitted = False
         else:
             self_done = True if caller_reviewee is None else bool(caller_reviewee[2])
             peers_done = all(bool(p[2]) for p in caller_peers)
             member_submitted = self_done and peers_done
 
-        return ReviewCycleResponse(
-            id=cycle_id,
-            projectId=project_id,
-            name=name,
-            timeSpan=self._fmt_span(start_str, end_str),
-            startDate=start_str,
-            endDate=end_str,
-            deadline=deadline,
-            status=status,  # type: ignore[arg-type]
-            targetCount=target_count,
-            memberSubmitted=member_submitted,
-            hasPending=has_pending,
+        return (
+            ReviewCycleResponse(
+                id=cycle_id,
+                projectId=project_id,
+                name=name,
+                timeSpan=self._fmt_span(start_str, end_str),
+                startDate=start_str,
+                endDate=end_str,
+                deadline=deadline,
+                status=status,  # type: ignore[arg-type]
+                targetCount=target_count,
+                memberSubmitted=member_submitted,
+                hasPending=has_pending,
+            ),
+            caller_has_assignment,
         )
 
-    def list_cycles(self, project_id: int, caller_id: int) -> list[ReviewCycleResponse]:
+    def _build_cycle_response(
+        self, cursor, cycle_row, caller_id: int
+    ) -> ReviewCycleResponse:
+        response, _ = self._build_cycle_response_with_visibility(
+            cursor, cycle_row, caller_id
+        )
+        return response
+
+    def list_cycles(
+        self, project_id: int, caller_id: int, is_manager: bool = True
+    ) -> list[ReviewCycleResponse]:
         with self.connection() as conn:
             cursor = conn.cursor()
+            if self._advance_expired_cycles_cursor(cursor, project_id=project_id) > 0:
+                conn.commit()
             cursor.execute(
                 """
                 SELECT [id], [project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json]
@@ -330,7 +396,29 @@ class PerformanceReviewRepository:
                 project_id,
             )
             rows = cursor.fetchall()
-            return [self._build_cycle_response(cursor, row, caller_id) for row in rows]
+            result: list[ReviewCycleResponse] = []
+            for row in rows:
+                cycle, caller_has_assignment = (
+                    self._build_cycle_response_with_visibility(cursor, row, caller_id)
+                )
+                if is_manager or caller_has_assignment:
+                    result.append(cycle)
+            return result
+
+    def delete_cycle(self, project_id: int, cycle_id: str) -> DeleteCycleResponse:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            self._fetch_cycle_row(cursor, project_id, cycle_id)
+            cursor.execute(
+                """
+                DELETE FROM [Performance_Cycle]
+                WHERE [id] = ? AND [project_id] = ?
+                """,
+                cycle_id,
+                project_id,
+            )
+            conn.commit()
+            return DeleteCycleResponse(deleted=True, cycleId=cycle_id)
 
     def create_cycle(
         self, project_id: int, caller_id: int, body: CreateCycleRequest
@@ -429,7 +517,7 @@ class PerformanceReviewRepository:
                 cursor,
                 {
                     "deadline": self._cycle_deadline_for_storage(body.extendedDeadline),
-                    "status": "deadline_extended",
+                    "status": "peer_reviewing",
                 },
                 {"id": cycle_id, "project_id": project_id},
             )
@@ -825,10 +913,17 @@ class PerformanceReviewRepository:
             conn.commit()
             return SendReminderResponse(sentCount=recipient_count, cycleId=cycle_id)
 
+    @staticmethod
+    def _require_cycle_open_for_member(cycle_row) -> None:
+        if len(cycle_row) > 7 and cycle_row[7] in ("manager_reviewing", "completed"):
+            raise PerformanceReviewError(
+                409, "This cycle is now in Manager Reviewing and is read-only."
+            )
+
     def _require_editable_assignment(
         self, cursor, cycle_id: str, kind: str, target_uid: int, caller_id: int
     ) -> None:
-        # Hold the assignment lock until the write commits, so a concurrent skip cannot slip in.
+        # Hold the assignment lock until the write commits.
         if kind == "self":
             cursor.execute(
                 """
@@ -856,8 +951,6 @@ class PerformanceReviewRepository:
         assignment = cursor.fetchone()
         if assignment is None:
             raise missing_error
-        if assignment[0]:
-            raise PerformanceReviewError(409, "This review was skipped and is now read-only.")
 
     def update_task_weight(
         self,
@@ -891,6 +984,7 @@ class PerformanceReviewRepository:
                 )
 
             if body.role == "self":
+                self._require_cycle_open_for_member(cycle_row)
                 self._require_editable_assignment(cursor, cycle_id, "self", target_uid, caller_id)
 
             cursor.execute(
@@ -958,7 +1052,8 @@ class PerformanceReviewRepository:
         with self.connection() as conn:
             conn.autocommit = False
             cursor = conn.cursor()
-            self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            self._require_cycle_open_for_member(cycle_row)
             self._require_editable_assignment(cursor, cycle_id, kind, target_uid, caller_id)
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)

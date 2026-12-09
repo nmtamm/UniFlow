@@ -12,6 +12,7 @@ import {
   usePerformanceCycles,
   usePerformanceReviewMutations,
   useProjectMembersForCycle,
+  useProjectTasksForCycle,
 } from '@/features/performance-review';
 import { Button, EmptyState } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
@@ -51,13 +52,18 @@ export function PerformanceReviewPage() {
   const membersQuery = useProjectMembersForCycle(
     member.id,
     projectId,
+    !isAll && (activeScreen === 3 || activeScreen === 4 || (isManager && createOpen)),
+  );
+  const tasksQuery = useProjectTasksForCycle(
+    member.id,
+    projectId,
     !isAll && isManager && createOpen,
   );
   const mutations = usePerformanceReviewMutations(projectId, selectedCycleId);
 
   if (isAll) {
     return (
-      <div className="page">
+      <div className="page pr-page">
         <Topbar title="Performance review" />
         <div className="page-body">
           <div className="pr-scope">
@@ -94,7 +100,7 @@ export function PerformanceReviewPage() {
   };
 
   return (
-    <div className="page">
+    <div className="page pr-page">
       <Topbar
         title="Performance review"
         actions={
@@ -126,6 +132,14 @@ export function PerformanceReviewPage() {
                 setSelectedCycleId(cycleId);
                 setResolveProjectId(projectId);
               }}
+              onDeleteCycle={async (cycleId) => {
+                await mutations.deleteCycle.mutateAsync(cycleId);
+                if (selectedCycleId === cycleId) {
+                  setSelectedCycleId(null);
+                  setResolveProjectId(null);
+                }
+              }}
+              isDeletingCycle={mutations.deleteCycle.isPending}
             />
           )}
 
@@ -146,6 +160,7 @@ export function PerformanceReviewPage() {
           {!isManager && activeScreen === 3 && snapshot && (
             <MemberWorkspace
               snapshot={snapshot}
+              members={membersQuery.data ?? []}
               onReturnOverview={() => setActiveScreen(1)}
               onUpdateSelfWeight={async (userId, taskId, weight) => {
                 await mutations.updateWeight.mutateAsync({
@@ -167,6 +182,7 @@ export function PerformanceReviewPage() {
             <ManagerCalibration
               projectId={projectId}
               snapshot={snapshot}
+              members={membersQuery.data ?? []}
               currentUserId={String(member.id)}
               onReturnOverview={() => setActiveScreen(1)}
               onSendReminder={async (payload) => {
@@ -208,6 +224,7 @@ export function PerformanceReviewPage() {
             <CreateCycleModal
               onClose={() => setCreateOpen(false)}
               members={membersQuery.data ?? []}
+              tasks={tasksQuery.isSuccess ? tasksQuery.data : undefined}
               managerId={member.id}
               isSubmitting={mutations.createCycle.isPending}
               onLaunch={async (input) => {

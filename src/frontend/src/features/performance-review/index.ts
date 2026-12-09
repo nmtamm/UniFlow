@@ -12,4 +12,5 @@ export {
   usePerformanceCycles,
   usePerformanceReviewMutations,
   useProjectMembersForCycle,
+  useProjectTasksForCycle,
 } from './usePerformanceReview';

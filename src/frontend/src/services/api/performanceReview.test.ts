@@ -28,14 +28,24 @@ it('defaults to feature preview and preserves minutes, project isolation and rev
   expect(await api.listPerformanceCycles(43)).toEqual([]);
   expect(await api.listPerformanceCycles(42)).toEqual([cycle]);
   await expect(api.getPerformanceCycleTracking(43, cycle.id)).rejects.toThrow('not found');
+  await expect(
+    api.upsertPerformanceReviewReport(42, cycle.id, {
+      kind: 'peer',
+      targetUserId: '-1',
+      markdown: 'Too short',
+      submit: true,
+    }),
+  ).rejects.toThrow('at least 50 non-whitespace characters');
+  const validPeerReport =
+    'Saved peer report covering sprint deliverables, code reviews, and team collaboration.';
   await api.upsertPerformanceReviewReport(42, cycle.id, {
     kind: 'peer',
     targetUserId: '-1',
-    markdown: 'Saved peer report',
+    markdown: validPeerReport,
     submit: true,
   });
   const tracking = await api.getPerformanceCycleTracking(42, cycle.id);
-  expect(tracking.reviewees[0].peerReports[0].markdown).toBe('Saved peer report');
+  expect(tracking.reviewees[0].peerReports[0].markdown).toBe(validPeerReport);
   expect(tracking.reviewees[0].peersSubmittedCount).toBe(1);
   const extended = await api.resolvePerformanceCycleDeadline(42, cycle.id, {
     extendedDeadline: '2026-12-21T00:15:00+07:00',
@@ -72,7 +82,14 @@ it('seeds sample cycles covering completed, active, and overdue calibration flow
   vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'false');
   seedPerformanceReviewPreview(42);
   const cycles = await api.listPerformanceCycles(42);
-  expect(cycles.map((c) => c.status)).toEqual(['completed', 'peer_reviewing', 'manager_reviewing']);
+  expect(cycles.map((c) => c.status)).toEqual([
+    'completed',
+    'peer_reviewing',
+    'manager_reviewing',
+    'peer_reviewing',
+    'completed',
+  ]);
+  expect(cycles.find((c) => c.id === 'preview-ready-42')?.hasPending).toBe(false);
   const active = await api.getPerformanceCycleTracking(42, 'preview-active-42');
   expect(active.reviewees.some((r) => r.status === 'low_tasks')).toBe(true);
   expect(active.pendingReviewers.length).toBeGreaterThan(0);

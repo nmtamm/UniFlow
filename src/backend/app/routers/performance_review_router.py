@@ -12,6 +12,7 @@ from ..schemas.performance_review import (
     AiReportResponse,
     CreateCycleRequest,
     CycleTrackingSnapshotResponse,
+    DeleteCycleResponse,
     PublishFinalReviewRequest,
     PublishReviewResponse,
     ResolveDeadlineRequest,
@@ -73,6 +74,16 @@ def create_performance_cycle(
     service: Service,
 ):
     return execute(lambda: service.create_cycle(project_id, caller_id, body))
+
+
+@router.delete("/{cycle_id}", response_model=DeleteCycleResponse)
+def delete_performance_cycle(
+    project_id: int,
+    cycle_id: str,
+    caller_id: CurrentUserId,
+    service: Service,
+):
+    return execute(lambda: service.delete_cycle(project_id, cycle_id, caller_id))
 
 
 @router.patch("/{cycle_id}/deadline", response_model=ReviewCycleResponse)

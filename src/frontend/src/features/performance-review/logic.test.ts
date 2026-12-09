@@ -5,12 +5,15 @@ import {
   buildDefaultCycleDates,
   calculateTaskPoints,
   computeCycleProgress,
+  countMemberTasksInPeriod,
   cycleDeadlineInputValue,
   formatCycleDeadline,
+  formatCycleTimeSpan,
   resolveRevieweeStatus,
   serializeCycleDeadline,
   sortFinalReports,
   sortManagerReviewees,
+  sortMemberTasks,
   sortMemberWorkspaceTargets,
 } from './logic';
 
@@ -207,7 +210,9 @@ describe('performance review pure logic', () => {
     const utcDeadline = new Date(2026, 11, 20, 0, 15).toISOString();
     expect(serializeCycleDeadline('2026-12-20T00:15')).toBe(utcDeadline);
     expect(cycleDeadlineInputValue(utcDeadline)).toBe('2026-12-20T00:15');
-    expect(formatCycleDeadline(utcDeadline)).toBe('2026-12-20 · 00:15');
+    expect(formatCycleDeadline(utcDeadline)).toBe('Dec 20th, 2026 · 00:15');
+    expect(formatCycleTimeSpan('06/11/2026 – 05/12/2026')).toBe('Nov 6th – Dec 5th, 2026');
+    expect(formatCycleTimeSpan('2026-12-01 – 2027-01-15')).toBe('Dec 1st, 2026 – Jan 15th, 2027');
     expect(cycleDeadlineInputValue('2026-12-20')).toBe(
       cycleDeadlineInputValue('2026-12-20T16:59:00Z'),
     );
@@ -238,5 +243,60 @@ describe('performance review pure logic', () => {
     expect(summary.readyCount).toBe(2);
     expect(summary.pendingRevieweesCount).toBe(0);
     expect(summary.overallPct).toBe(100);
+  });
+
+  it('sorts member tasks by oldest, newest, on-time first, and pending first', () => {
+    const tasks: ReviewEvidenceTask[] = [
+      {
+        id: 1,
+        title: 'Late mid',
+        status: 'Late',
+        selfWeight: 'normal',
+        managerWeight: 'normal',
+        deadline: '2026-11-20',
+        completionTime: '2026-11-22',
+        managerReview: '',
+      },
+      {
+        id: 2,
+        title: 'Pending newest',
+        status: 'Pending',
+        selfWeight: 'light',
+        managerWeight: 'light',
+        deadline: '2026-11-28',
+        completionTime: '—',
+        managerReview: '',
+      },
+      {
+        id: 3,
+        title: 'On-time oldest',
+        status: 'On-Time',
+        selfWeight: 'heavy',
+        managerWeight: 'heavy',
+        deadline: '2026-11-12',
+        completionTime: '2026-11-11',
+        managerReview: '',
+      },
+    ];
+
+    expect(sortMemberTasks(tasks, 'oldest').map((t) => t.id)).toEqual([3, 1, 2]);
+    expect(sortMemberTasks(tasks, 'newest').map((t) => t.id)).toEqual([2, 1, 3]);
+    expect(sortMemberTasks(tasks, 'on_time_first').map((t) => t.id)).toEqual([3, 1, 2]);
+    expect(sortMemberTasks(tasks, 'pending_first').map((t) => t.id)).toEqual([2, 1, 3]);
+  });
+
+  it('counts non-personal tasks assigned to a member within [startDate, endDate]', () => {
+    const tasks = [
+      { assigneeId: 10, dueDate: '2026-11-01T10:00:00Z', isPersonal: false },
+      { assigneeId: 10, dueDate: '2026-11-15', isPersonal: false },
+      { assigneeId: 10, dueDate: '2026-11-20T18:00:00Z', isPersonal: true },
+      { assigneeId: 10, dueDate: '2026-12-01T10:00:00Z', isPersonal: false },
+      { assigneeId: 11, dueDate: '2026-11-10T10:00:00Z', isPersonal: false },
+      { assigneeId: null, dueDate: '2026-11-10T10:00:00Z', isPersonal: false },
+    ];
+
+    expect(countMemberTasksInPeriod(tasks, 10, '2026-11-01', '2026-11-30')).toBe(2);
+    expect(countMemberTasksInPeriod(tasks, 11, '2026-11-01', '2026-11-30')).toBe(1);
+    expect(countMemberTasksInPeriod(tasks, 10, '2026-12-02', '2026-12-01')).toBe(0);
   });
 });

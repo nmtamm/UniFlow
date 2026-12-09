@@ -11,8 +11,9 @@ import type {
   UpsertReviewReportInput,
 } from '@/types';
 import { apiRoot, request, sessionConfig } from './client';
-import { performanceReviewPreview, previewMembers } from './performanceReview.mock';
+import { performanceReviewPreview, previewMembers, previewProjectTasks } from './performanceReview.mock';
 import { listMembers } from './projects';
+import { listTasks } from './tasks';
 
 export function performanceReviewApiEnabled(): boolean {
   return import.meta.env.VITE_PERFORMANCE_REVIEW === 'true';
@@ -20,6 +21,10 @@ export function performanceReviewApiEnabled(): boolean {
 
 export async function listPerformanceReviewMembers(userId: number, projectId: number) {
   return performanceReviewApiEnabled() ? listMembers(userId, projectId) : structuredClone(previewMembers());
+}
+
+export async function listPerformanceReviewTasks(userId: number, projectId: number) {
+  return performanceReviewApiEnabled() ? listTasks(userId, projectId) : structuredClone(previewProjectTasks(projectId));
 }
 
 function cycleBase(projectId: number): string {
@@ -39,6 +44,18 @@ export async function createPerformanceCycle(
   return request<ReviewCycle>(cycleBase(projectId), {
     method: 'POST',
     body: JSON.stringify(input),
+  });
+}
+
+export async function deletePerformanceCycle(
+  projectId: number,
+  cycleId: string,
+): Promise<{ deleted: boolean; cycleId: string }> {
+  if (!performanceReviewApiEnabled()) {
+    return performanceReviewPreview.deletePerformanceCycle(projectId, cycleId);
+  }
+  return request<{ deleted: boolean; cycleId: string }>(`${cycleBase(projectId)}/${cycleId}`, {
+    method: 'DELETE',
   });
 }
 

@@ -3,7 +3,6 @@ export type TaskWeight = 'light' | 'normal' | 'heavy';
 export type ReviewCycleStatus =
   | 'peer_reviewing'
   | 'manager_reviewing'
-  | 'deadline_extended'
   | 'completed';
 
 export type ReviewCyclePreset = 'custom' | 'q1' | 'q2' | 'q3' | 'q4' | 'h1' | 'h2' | 'year';

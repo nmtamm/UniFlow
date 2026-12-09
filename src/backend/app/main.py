@@ -42,6 +42,10 @@ from .services.projects.listener import (
     extraction_status_worker,
 )
 from .services.projects.service import ProjectService
+from .services.performance_review.scheduler import (
+    PerformanceReviewScheduler,
+    set_performance_review_scheduler,
+)
 
 
 @asynccontextmanager
@@ -58,6 +62,10 @@ async def lifespan(app: FastAPI):
 
     project_scheduler = ProjectScheduler()
     project_scheduler.start()
+
+    pr_scheduler = PerformanceReviewScheduler()
+    pr_scheduler.start()
+    set_performance_review_scheduler(pr_scheduler)
 
     # Load existing projects from database
     projects = await asyncio.to_thread(ProjectService().get_all_projects)
@@ -151,6 +159,10 @@ async def lifespan(app: FastAPI):
     # Stop the project scheduler
     logger.info("Stopping project scheduler...")
     project_scheduler.shutdown()
+
+    logger.info("Stopping performance review scheduler...")
+    set_performance_review_scheduler(None)
+    pr_scheduler.shutdown()
 
     # Shutdown Discord client
     logger.info("Shutting down Discord client...")

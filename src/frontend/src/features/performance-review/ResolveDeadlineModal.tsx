@@ -48,6 +48,7 @@ export function ResolveDeadlineModal({
   return (
     <Dialog open onOpenChange={(next) => !next && !isSubmitting && onClose()}>
       <DialogContent
+        className="pr-clay-dialog pr-scope"
         style={{ maxWidth: 620 }}
         onEscapeKeyDown={(e) => {
           if (document.querySelector('[data-dtp-open]')) e.preventDefault();

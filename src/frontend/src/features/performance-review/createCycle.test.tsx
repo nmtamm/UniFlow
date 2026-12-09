@@ -98,7 +98,7 @@ it('opens a fresh cycle form with local dates and submits the edited deadline in
     });
   });
   await user.click(await screen.findByRole('button', { name: 'Return to cycle overview' }));
-  expect(await screen.findByText('2026-12-25 · 14:35')).toBeInTheDocument();
+  expect(await screen.findByText('Dec 25th, 2026 · 14:35')).toBeInTheDocument();
 });
 
 it('disables launching and shows an error when the cycle has no assignees', async () => {

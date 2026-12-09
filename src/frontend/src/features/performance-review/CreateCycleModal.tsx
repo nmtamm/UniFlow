@@ -1,5 +1,6 @@
 ﻿import { useEffect, useRef, useState } from 'react';
 import {
+  Avatar,
   Button,
   Dialog,
   DialogContent,
@@ -9,13 +10,19 @@ import {
   DialogTitle,
   DateTimePicker,
 } from '@/components/ui';
-import type { CreateCycleInput, CycleMetricKey, Member } from '@/types';
-import { avatarColorFor, initialsFor } from '@/utils/account';
-import { buildDefaultCycleDates, serializeCycleDeadline, validateCycleDeadline } from './logic';
+import type { CreateCycleInput, CycleMetricKey, Member, Task } from '@/types';
+import {
+  LOW_TASK_COUNT_THRESHOLD,
+  buildDefaultCycleDates,
+  countMemberTasksInPeriod,
+  serializeCycleDeadline,
+  validateCycleDeadline,
+} from './logic';
 
 interface CreateCycleModalProps {
   onClose: () => void;
   members: Member[];
+  tasks?: Task[];
   managerId?: string | number;
   isSubmitting: boolean;
   onLaunch: (input: CreateCycleInput) => Promise<void>;
@@ -32,6 +39,7 @@ const METRIC_OPTIONS: Array<{ key: CycleMetricKey; label: string }> = [
 export function CreateCycleModal({
   onClose,
   members,
+  tasks,
   managerId,
   isSubmitting,
   onLaunch,
@@ -133,15 +141,16 @@ export function CreateCycleModal({
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent
+        className="pr-clay-dialog"
         style={{ maxWidth: 780, maxHeight: '92vh', overflowY: 'auto' }}
         onEscapeKeyDown={(e) => {
           if (document.querySelector('[data-dtp-open]')) e.preventDefault();
         }}
       >
         <div className="pr-scope create-cycle-modal" onClick={() => setOpenDropdownId(null)}>
-          <DialogHeader style={{ paddingBottom: '0.75rem', borderBottom: '1px solid var(--border)' }}>
+          <DialogHeader className="create-cycle-header">
             <DialogTitle style={{ fontSize: '1.15rem', fontWeight: 700 }}>Create Review Cycle</DialogTitle>
-            <DialogDescription style={{ fontSize: '0.8rem', color: 'var(--muted)', marginTop: '0.2rem' }}>
+            <DialogDescription style={{ fontSize: '0.8rem', color: 'var(--cd-text-body)', marginTop: '0.2rem' }}>
               Define evaluation period, performance metrics, and peer reviewer assignments.
             </DialogDescription>
           </DialogHeader>
@@ -155,17 +164,9 @@ export function CreateCycleModal({
               <input
                 id="cycle-name-input"
                 type="text"
+                className="pr-clay-input"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                style={{
-                  width: '100%',
-                  padding: '0.5rem 0.75rem',
-                  border: '1px solid var(--border)',
-                  borderRadius: 'var(--radius-sm)',
-                  fontSize: '0.88rem',
-                  color: 'var(--ink)',
-                  background: 'var(--clay-card, #ffffff)',
-                }}
               />
             </div>
 
@@ -229,9 +230,9 @@ export function CreateCycleModal({
               )}
             </div>
 
-            {/* 3. METRICS */}
+            {/* 3. Metrics */}
             <div className="form-group">
-              <label className="form-label">3. METRICS</label>
+              <label className="form-label">3. Metrics</label>
               <div className="metric-toggle-group">
                 {METRIC_OPTIONS.map((opt) => {
                   const active = metrics.includes(opt.key);
@@ -253,29 +254,23 @@ export function CreateCycleModal({
               </div>
             </div>
 
-            {/* 4. REVIEWEES & REVIEWERS */}
+            {/* 4. Reviewees & Reviewers */}
             <div className="form-group">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                <label className="form-label">4. REVIEWEES & REVIEWERS</label>
+                <label className="form-label">4. Reviewees &amp; Reviewers</label>
                 {members.length > 0 && (
-                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: hasAssignees ? 'var(--muted)' : 'var(--red)' }}>
+                  <span style={{ fontSize: '0.75rem', fontWeight: 600, color: hasAssignees ? 'var(--cd-text-body)' : 'var(--cd-danger-ink)' }}>
                     {includedCount} / {members.length} included
                   </span>
                 )}
               </div>
               {members.length === 0 ? (
-                <p style={{ fontSize: '0.82rem', color: 'var(--muted)', margin: 0 }}>
+                <p style={{ fontSize: '0.82rem', color: 'var(--cd-text-muted)', margin: 0 }}>
                   Project members will appear here once loaded from the backend.
                 </p>
               ) : (
-                <div
-                  style={{
-                    border: '1px solid var(--border)',
-                    borderRadius: 'var(--radius-md)',
-                    overflow: 'visible',
-                  }}
-                >
-                  <table className="pr-table" style={{ fontSize: '0.82rem', overflow: 'visible' }}>
+                <div className="create-cycle-table-tray">
+                  <table className="pr-table create-cycle-table" style={{ fontSize: '0.82rem', overflow: 'visible' }}>
                     <thead>
                       <tr>
                         <th style={{ width: 220 }}>REVIEWEES</th>
@@ -309,25 +304,26 @@ export function CreateCycleModal({
                           peerSummary = `${selectedPeers.length} selected: ${names.join(', ')}`;
                         }
 
-                        const color = avatarColorFor(m.name);
-                        const initials = initialsFor(m.name);
-
-                        // Low tasks notice for demonstration if member has very few tasks
-                        const hasLowTasks = (m as any).tasksCount !== undefined && (m as any).tasksCount <= 2;
+                        const memberTasksCount =
+                          m.tasksCount !== undefined
+                            ? m.tasksCount
+                            : tasks !== undefined
+                              ? countMemberTasksInPeriod(tasks, m.id, dates.startDate, dates.endDate)
+                              : undefined;
+                        const hasLowTasks =
+                          memberTasksCount !== undefined && memberTasksCount <= LOW_TASK_COUNT_THRESHOLD;
 
                         return (
                           <tr key={mid} className={isExcluded ? 'row-excluded' : ''}>
                             <td>
                               <div className="member-avatar-chip">
-                                <span className="avatar-circle" style={{ background: color }}>
-                                  {initials}
-                                </span>
+                                <Avatar member={m} size="md" />
                                 <span
                                   style={{
                                     fontWeight: 600,
                                     fontSize: '0.85rem',
                                     textDecoration: isExcluded ? 'line-through' : 'none',
-                                    color: isExcluded ? 'var(--muted)' : 'var(--ink)',
+                                    color: isExcluded ? 'var(--cd-text-muted)' : 'var(--cd-text-main)',
                                   }}
                                 >
                                   {m.name}
@@ -339,21 +335,13 @@ export function CreateCycleModal({
                                   >
                                     i
                                     <span className="info-tooltip-content">
-                                      Notice: Member has minimal task count in this period. Performance synthesis will be qualitative-only.
+                                      Notice: Member has minimal task count ({memberTasksCount}{' '}
+                                      {memberTasksCount === 1 ? 'task' : 'tasks'}) in this period. Performance synthesis will be qualitative-only.
                                     </span>
                                   </span>
                                 )}
                                 {isExcluded && (
-                                  <span
-                                    style={{
-                                      fontSize: '0.65rem',
-                                      padding: '0.1rem 0.35rem',
-                                      background: 'var(--border)',
-                                      borderRadius: 'var(--radius-sm)',
-                                      color: 'var(--muted)',
-                                      marginLeft: '0.25rem',
-                                    }}
-                                  >
+                                  <span className="cycle-excluded-pill">
                                     Excluded
                                   </span>
                                 )}
@@ -422,6 +410,7 @@ export function CreateCycleModal({
                                       >
                                         <input
                                           type="checkbox"
+                                          className="pr-clay-checkbox"
                                           checked={isAllPeersSelected}
                                           onChange={() => toggleSelectAllPeers(mid, availablePeers)}
                                         />
@@ -444,6 +433,7 @@ export function CreateCycleModal({
                                           <label key={pid} className="reviewer-option-label">
                                             <input
                                               type="checkbox"
+                                              className="pr-clay-checkbox"
                                               checked={checked}
                                               onChange={() => togglePeer(mid, pid)}
                                             />
@@ -460,6 +450,7 @@ export function CreateCycleModal({
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                className={isExcluded ? 'cycle-include-btn' : 'cycle-exclude-btn'}
                                 onClick={(e) => {
                                   e.stopPropagation();
                                   setOpenDropdownId(null);
@@ -489,13 +480,15 @@ export function CreateCycleModal({
             </div>
           </div>
 
-          <DialogFooter style={{ marginTop: '1.5rem', paddingTop: '1rem', borderTop: '1px solid var(--border)' }}>
+          <DialogFooter className="create-cycle-footer">
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
             <Button
               variant="primary"
-              className="launch-cycle-btn"
+              icon="rocket"
+              iconSize={15}
+              className="launch-cycle-btn ws-commit-btn"
               disabled={isSubmitting || !deadline || !hasAssignees || Boolean(blockingDeadlineError)}
               onClick={() => void handleSubmit()}
             >
