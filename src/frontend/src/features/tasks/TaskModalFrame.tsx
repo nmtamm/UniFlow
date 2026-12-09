@@ -1,6 +1,6 @@
-import type { ReactNode } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Modal } from '@/components/modals';
-import { Avatar, Icon, Tag } from '@/components/ui';
+import { Avatar, Icon, Tag, type IconName } from '@/components/ui';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import { cn } from '@/utils/cn';
 import { formatLong } from '@/utils/date';
@@ -53,6 +53,7 @@ export function TaskModalFrame({
   const memberOf = useMemberLookup(view.projectId);
   const assignee = memberOf(view.assigneeId);
   const urgent = isDueUrgent(view.dueDate, view.status);
+  const relative = relativeDue(view.dueDate, view.status);
   const tag = statusLabel ?? {
     label: view.status ? TASK_STATUS_LABEL[view.status] : 'Candidate',
     tone: view.status ? TASK_STATUS_TONE[view.status] : ('ghost' as const),
@@ -79,69 +80,96 @@ export function TaskModalFrame({
       footer={footer}
     >
       <div className={cn('manage-layout', !aside && 'is-single')}>
-        <div className="flex min-w-0 flex-col gap-4">
-          {view.description ? (
-            <p className="m-0 text-[14px] leading-relaxed text-ink-secondary whitespace-pre-line break-words">
-              {view.description}
-            </p>
-          ) : (
-            <p className="m-0 text-[13px] italic text-muted">No description.</p>
-          )}
+        <div className="left">
+          {/*
+            One card for what the task *is*. The three sections were three loose blocks on
+            the dialog's surface, which read the description as stray text above the task
+            rather than as the first thing the task says about itself.
+          */}
+          <div className="overview">
+            <div className="ov-section">
+              <p className="ov-label">
+                <Icon name="menu" size={13} />
+                Description
+              </p>
+              <TaskDescription text={view.description} />
+            </div>
 
-          <div
-            className={cn(
-              'flex items-center gap-3 rounded-xl border px-3.5 py-3',
-              urgent
-                ? 'bg-red-light border-red-border text-red'
-                : 'bg-clay-surface border-border text-primary',
-            )}
-          >
-            <Icon name="calendar" size={18} />
-            <div className="flex flex-col">
-              <span className="text-[15px] font-bold text-ink">
-                {view.dueDate ? formatLong(view.dueDate) : 'No deadline yet'}
-              </span>
-              <span
-                className={cn('text-[12.5px] font-semibold', urgent ? 'text-red' : 'text-muted')}
-              >
-                {relativeDue(view.dueDate, view.status) || 'Nothing scheduled'}
-              </span>
+            <div className="ov-section">
+              <div className={cn('due', urgent && 'urgent')}>
+                <div className="due-icon">
+                  <Icon name="calendar" size={17} />
+                </div>
+                <div>
+                  <div className="due-date">
+                    {view.dueDate ? formatLong(view.dueDate) : 'No deadline yet'}
+                  </div>
+                  <div className="due-rel">Deadline</div>
+                </div>
+                {/*
+                  How far away the deadline is, as a tag rather than a second line: the date
+                  is the fact, the countdown is a reading of it. `relativeDue` is empty when
+                  there is no date at all, and reads "Completed" once the task is done.
+                */}
+                {relative && (
+                  <Tag tone={view.status === 'done' ? 'green' : urgent ? 'red' : 'klein'}>
+                    {relative}
+                  </Tag>
+                )}
+              </div>
+            </div>
+
+            <div className="ov-section">
+              <dl className="facts">
+                <Fact term="Assignee" icon="user">
+                  {view.assigneeId === null ? (
+                    'Unassigned'
+                  ) : (
+                    <span className="flex items-center gap-1.5">
+                      <Avatar member={assignee} />
+                      {assignee?.fullName || assignee?.name || 'Unknown member'}
+                      <span className="font-mono text-[12px] font-normal text-muted">
+                        #{view.assigneeId}
+                      </span>
+                    </span>
+                  )}
+                </Fact>
+                <Fact term="Purpose" icon="target">
+                  {view.purpose ?? 'No purpose'}
+                </Fact>
+                <Fact term="Sprint" icon="refresh">
+                  {view.sprint ?? 'No sprint'}
+                </Fact>
+                <Fact term="Personal" icon="lock">
+                  {view.isPersonal ? (
+                    'Yes'
+                  ) : (
+                    <>
+                      No <span className="sub">· visible to team</span>
+                    </>
+                  )}
+                </Fact>
+                {view.parentId !== null && (
+                  // A board task's parent is a task id. A candidate's is the reference the
+                  // extractor used to tie two proposals together in one batch, which is not
+                  // an id of anything yet — so it is not called one.
+                  <Fact
+                    term={view.kind === 'extracted' ? 'Parent reference' : 'Parent task'}
+                    icon="link"
+                  >
+                    <span className="font-mono">
+                      {view.kind === 'extracted' ? view.parentId : `#${view.parentId}`}
+                    </span>
+                  </Fact>
+                )}
+                {view.childId !== null && (
+                  <Fact term="Rework task" icon="redo">
+                    <span className="font-mono">#{view.childId}</span>
+                  </Fact>
+                )}
+              </dl>
             </div>
           </div>
-
-          <dl className="m-0 grid grid-cols-1 gap-x-5 gap-y-3.5 sm:grid-cols-2">
-            <Fact term="Assignee">
-              {view.assigneeId === null ? (
-                'Unassigned'
-              ) : (
-                <span className="flex items-center gap-1.5">
-                  <Avatar member={assignee} />
-                  {assignee?.fullName || assignee?.name || 'Unknown member'}
-                  <span className="font-mono text-[12px] font-normal text-muted">
-                    #{view.assigneeId}
-                  </span>
-                </span>
-              )}
-            </Fact>
-            <Fact term="Purpose">{view.purpose ?? 'No purpose'}</Fact>
-            <Fact term="Sprint">{view.sprint ?? 'No sprint'}</Fact>
-            <Fact term="Personal">{view.isPersonal ? 'Yes' : 'No'}</Fact>
-            {view.parentId !== null && (
-              // A board task's parent is a task id. A candidate's is the reference the
-              // extractor used to tie two proposals together in one batch, which is not an
-              // id of anything yet — so it is not called one.
-              <Fact term={view.kind === 'extracted' ? 'Parent reference' : 'Parent task'}>
-                <span className="font-mono">
-                  {view.kind === 'extracted' ? view.parentId : `#${view.parentId}`}
-                </span>
-              </Fact>
-            )}
-            {view.childId !== null && (
-              <Fact term="Rework task">
-                <span className="font-mono">#{view.childId}</span>
-              </Fact>
-            )}
-          </dl>
 
           {plan}
         </div>
@@ -157,11 +185,62 @@ export function TaskModalFrame({
   );
 }
 
-function Fact({ term, children }: { term: string; children: ReactNode }) {
+/**
+ * One field of the task.
+ *
+ * The icon is the field's own mark, not decoration: four fields of identical grey text read
+ * as a block to scan rather than four things to point at. `.facts` carries the typography,
+ * so a term's text is the only thing a caller chooses — and the text is what the tests, and
+ * anyone reading the dialog aloud, name the field by.
+ */
+function Fact({ term, icon, children }: { term: string; icon: IconName; children: ReactNode }) {
   return (
     <div>
-      <dt className="text-[12px] font-semibold text-muted">{term}</dt>
-      <dd className="m-0 mt-1 text-[13.5px] font-semibold text-ink break-words">{children}</dd>
+      <dt>
+        <Icon name={icon} size={12} />
+        {term}
+      </dt>
+      <dd>{children}</dd>
     </div>
+  );
+}
+
+/**
+ * The description, folded to four lines until asked.
+ *
+ * A long description used to push the deadline and the fields off the dialog's first screen.
+ * The button only appears when the text is really cut — measured, not guessed from its
+ * length, because where it wraps depends on the column's width.
+ */
+function TaskDescription({ text }: { text: string }) {
+  const [open, setOpen] = useState(false);
+  const [clamped, setClamped] = useState(false);
+  const paragraph = useRef<HTMLParagraphElement | null>(null);
+
+  // Layout effect, so the button is there on the first paint the person sees rather than
+  // appearing a frame later.
+  useLayoutEffect(() => {
+    const node = paragraph.current;
+    if (!node) return;
+    setClamped(node.scrollHeight > node.clientHeight + 1);
+  }, [text]);
+
+  // A description that was open stays open for the task it belongs to, but a different task
+  // opening in the same dialog starts folded again.
+  useEffect(() => setOpen(false), [text]);
+
+  if (!text) return <p className="desc is-empty">No description.</p>;
+
+  return (
+    <>
+      <p ref={paragraph} className={cn('desc', open && 'open')}>
+        {text}
+      </p>
+      {(clamped || open) && (
+        <button type="button" className="more" aria-expanded={open} onClick={() => setOpen(!open)}>
+          {open ? 'Show less' : 'Show more'}
+        </button>
+      )}
+    </>
   );
 }

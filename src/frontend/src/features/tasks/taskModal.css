@@ -19,6 +19,203 @@
   grid-template-columns: minmax(0, 1fr);
 }
 
+/*
+ * The task's own facts, as one card.
+ *
+ * Description, deadline and the field grid used to be three loose blocks on the modal's
+ * surface, which read the description as stray text above the task rather than as part of
+ * it. One card with dividers says they are one thing; the dividers keep them readable as
+ * three sections of it.
+ */
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.overview {
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card-sm);
+  overflow: hidden;
+}
+
+.ov-section {
+  padding: 14px 16px;
+}
+
+.ov-section + .ov-section {
+  border-top: 1px solid var(--border2);
+}
+
+.ov-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ov-label svg {
+  color: var(--muted2);
+}
+
+/*
+ * Clamped to four lines, because a long description pushed the deadline and the fields out
+ * of the dialog's first screen. `Show more` is only rendered when the text is actually cut;
+ * the component measures it rather than guessing from its length.
+ */
+.desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.desc.open {
+  display: block;
+}
+
+.desc.is-empty {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.more {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.more:hover {
+  color: var(--primary-deep);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* The deadline reads as a date first; how far away it is hangs off the end as a tag. */
+.due {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.due-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--primary-light);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.due-date {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.due-rel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+.due .tag {
+  margin-left: auto;
+}
+
+.due.urgent .due-icon {
+  background: var(--red-light);
+  color: var(--red);
+}
+
+.due.urgent .due-rel {
+  color: var(--red);
+}
+
+.facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 20px;
+}
+
+.facts dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.facts dt svg {
+  color: var(--muted2);
+}
+
+.facts dd {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.facts .sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* The footer's right-hand group: the modal bar spaces its children apart, so the actions
+   that belong together need a box of their own. */
+.modal-footer .footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.left-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.left-note svg {
+  flex-shrink: 0;
+}
+
 .manage-aside {
   display: flex;
   flex-direction: column;
@@ -116,17 +313,33 @@
   margin-top: 4px;
 }
 
+/*
+ * Reads as the button it behaves like: the dashed outline says the older feedback is still
+ * there and folded away, which a bare text link did not.
+ */
 .feedback-history summary {
   display: flex;
   align-items: center;
+  justify-content: center;
   gap: 6px;
-  width: fit-content;
-  padding: 8px 2px;
+  width: 100%;
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
   color: var(--primary);
   cursor: pointer;
   font-size: 12px;
   font-weight: 600;
   list-style: none;
+}
+
+.feedback-history summary:hover {
+  background: var(--primary-tint);
+  border-color: var(--primary-border);
+}
+
+.feedback-history summary svg {
+  transition: transform 0.16s ease;
 }
 
 .feedback-history summary::-webkit-details-marker {
