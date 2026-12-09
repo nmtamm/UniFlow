@@ -23,6 +23,8 @@ from ...schemas.performance_review import (
     PublishReviewResponse,
     ResolveDeadlineRequest,
     ReviewCycleResponse,
+    SaveManagerDraftRequest,
+    SaveManagerDraftResponse,
     SendCycleReminderRequest,
     SendReminderResponse,
     SkipPendingRequest,
@@ -99,6 +101,23 @@ class PerformanceReviewBackend(Protocol):
         caller_id: int,
         body: UpsertReviewReportRequest,
     ) -> UpsertReviewResponse: ...
+
+    def save_manager_draft(
+        self,
+        project_id: int,
+        cycle_id: str,
+        user_id: str,
+        caller_id: int,
+        body: SaveManagerDraftRequest,
+    ) -> SaveManagerDraftResponse:
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
+        return self.backend.save_manager_draft(
+            project_id, cycle_id, user_id, caller_id, body
+        )
 
     def publish_final_review(
         self,
@@ -366,7 +385,11 @@ class PerformanceReviewService:
         except PerformanceReviewError as e:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
-        return self.backend.skip_pending(project_id, cycle_id, caller_id, body)
+        cycle = self.backend.skip_pending(project_id, cycle_id, caller_id, body)
+        scheduler = get_performance_review_scheduler()
+        if scheduler is not None:
+            scheduler.cancel_cycle_deadline(cycle.id)
+        return cycle
 
     def get_tracking(
         self, project_id: int, cycle_id: str, caller_id: int
@@ -474,6 +497,23 @@ class PerformanceReviewService:
         # Step 2: Delegate to backend to upsert review
         return self.backend.upsert_review(project_id, cycle_id, kind, caller_id, body)
 
+    def save_manager_draft(
+        self,
+        project_id: int,
+        cycle_id: str,
+        user_id: str,
+        caller_id: int,
+        body: SaveManagerDraftRequest,
+    ) -> SaveManagerDraftResponse:
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
+        return self.backend.save_manager_draft(
+            project_id, cycle_id, user_id, caller_id, body
+        )
+
     def publish_final_review(
         self,
         project_id: int,
@@ -491,6 +531,20 @@ class PerformanceReviewService:
         return self.backend.publish_final_review(
             project_id, cycle_id, user_id, caller_id, body
         )
+
+    def complete_cycle(
+        self, project_id: int, cycle_id: str, caller_id: int
+    ) -> ReviewCycleResponse:
+        try:
+            self.require_manager(caller_id, project_id)
+        except PerformanceReviewError as e:
+            raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
+
+        cycle = self.backend.complete_cycle(project_id, cycle_id, caller_id)
+        scheduler = get_performance_review_scheduler()
+        if scheduler is not None:
+            scheduler.cancel_cycle_deadline(cycle.id)
+        return cycle
 
     def generate_ai_report(
         self,

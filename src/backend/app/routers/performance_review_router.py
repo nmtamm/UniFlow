@@ -17,6 +17,8 @@ from ..schemas.performance_review import (
     PublishReviewResponse,
     ResolveDeadlineRequest,
     ReviewCycleResponse,
+    SaveManagerDraftRequest,
+    SaveManagerDraftResponse,
     SendCycleReminderRequest,
     SendReminderResponse,
     SkipPendingRequest,
@@ -160,6 +162,22 @@ def upsert_review_report(
     )
 
 
+@router.put("/{cycle_id}/reviewees/{user_id}/draft", response_model=SaveManagerDraftResponse)
+def save_manager_draft(
+    project_id: int,
+    cycle_id: str,
+    user_id: str,
+    body: SaveManagerDraftRequest,
+    caller_id: CurrentUserId,
+    service: Service,
+):
+    return execute(
+        lambda: service.save_manager_draft(
+            project_id, cycle_id, user_id, caller_id, body
+        )
+    )
+
+
 @router.post("/{cycle_id}/reviewees/{user_id}/publish", response_model=PublishReviewResponse)
 def publish_final_review(
     project_id: int,
@@ -174,6 +192,16 @@ def publish_final_review(
             project_id, cycle_id, user_id, caller_id, body
         )
     )
+
+
+@router.post("/{cycle_id}/complete", response_model=ReviewCycleResponse)
+def complete_performance_cycle(
+    project_id: int,
+    cycle_id: str,
+    caller_id: CurrentUserId,
+    service: Service,
+):
+    return execute(lambda: service.complete_cycle(project_id, cycle_id, caller_id))
 
 
 @router.post("/{cycle_id}/ai/report", response_model=AiReportResponse)

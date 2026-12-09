@@ -6,6 +6,7 @@ import type {
   PublishFinalReviewInput,
   ResolveDeadlineInput,
   ReviewCycle,
+  SaveManagerDraftInput,
   SendCycleReminderPayload,
   UpdateTaskWeightInput,
   UpsertReviewReportInput,
@@ -139,6 +140,22 @@ export async function upsertPerformanceReviewReport(
   );
 }
 
+export async function saveManagerReviewDraft(
+  projectId: number,
+  cycleId: string,
+  userId: string,
+  input: SaveManagerDraftInput,
+): Promise<{ saved: boolean; updatedAt: string }> {
+  if (!performanceReviewApiEnabled()) return performanceReviewPreview.saveManagerReviewDraft(projectId, cycleId, userId, input);
+  return request<{ saved: boolean; updatedAt: string }>(
+    `${cycleBase(projectId)}/${cycleId}/reviewees/${userId}/draft`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(input),
+    },
+  );
+}
+
 export async function publishFinalPerformanceReview(
   projectId: number,
   cycleId: string,
@@ -153,6 +170,16 @@ export async function publishFinalPerformanceReview(
       body: JSON.stringify(input),
     },
   );
+}
+
+export async function completePerformanceCycle(
+  projectId: number,
+  cycleId: string,
+): Promise<ReviewCycle> {
+  if (!performanceReviewApiEnabled()) return performanceReviewPreview.completePerformanceCycle(projectId, cycleId);
+  return request<ReviewCycle>(`${cycleBase(projectId)}/${cycleId}/complete`, {
+    method: 'POST',
+  });
 }
 
 export async function generateAiPerformanceReport(

@@ -148,6 +148,11 @@ export interface PublishFinalReviewInput {
   markdown: string;
 }
 
+export interface SaveManagerDraftInput {
+  markdown: string;
+  rating?: number;
+}
+
 export interface AiPerformanceReportInput {
   targetUserId: string;
   kind: 'self' | 'peer' | 'manager';

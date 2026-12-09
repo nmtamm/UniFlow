@@ -52,7 +52,7 @@ export function PerformanceReviewPage() {
   const membersQuery = useProjectMembersForCycle(
     member.id,
     projectId,
-    !isAll && (activeScreen === 3 || activeScreen === 4 || (isManager && createOpen)),
+    !isAll && (activeScreen === 3 || activeScreen === 4 || activeScreen === 5 || (isManager && createOpen)),
   );
   const tasksQuery = useProjectTasksForCycle(
     member.id,
@@ -185,6 +185,21 @@ export function PerformanceReviewPage() {
               members={membersQuery.data ?? []}
               currentUserId={String(member.id)}
               onReturnOverview={() => setActiveScreen(1)}
+              onExtendDeadline={() => {
+                void queryClient.invalidateQueries({
+                  queryKey: queryKeys.performanceTracking(projectId, snapshot.cycle.id),
+                  exact: true,
+                  refetchType: 'none',
+                });
+                setResolveProjectId(projectId);
+              }}
+              onFinishPeerReview={async () => {
+                await mutations.skipPending.mutateAsync({
+                  targetCycleId: snapshot.cycle.id,
+                  reviewerIds: [],
+                });
+              }}
+              isFinishingPeerReview={mutations.skipPending.isPending}
               onSendReminder={async (payload) => {
                 await mutations.sendReminder.mutateAsync(payload);
               }}
@@ -198,13 +213,23 @@ export function PerformanceReviewPage() {
                 const res = await mutations.generateAiReport.mutateAsync(args);
                 return res.markdown;
               }}
+              onSaveDraft={async (userId, markdown, rating) => {
+                await mutations.saveManagerDraft.mutateAsync({
+                  userId,
+                  input: { markdown, rating },
+                });
+              }}
               onPublishReview={async (userId, rating, markdown) => {
                 await mutations.publishFinal.mutateAsync({
                   userId,
                   input: { rating, markdown },
                 });
+              }}
+              onCompleteCycle={async () => {
+                await mutations.completeCycle.mutateAsync(snapshot.cycle.id);
                 setActiveScreen(5);
               }}
+              isCompletingCycle={mutations.completeCycle.isPending}
             />
           )}
 
@@ -213,7 +238,8 @@ export function PerformanceReviewPage() {
               isManager={isManager}
               currentUserId={String(member.id)}
               snapshot={snapshot}
-              onReturn={() => setActiveScreen(isManager ? 4 : 1)}
+              members={membersQuery.data ?? []}
+              onReturn={() => setActiveScreen(1)}
               onExport={async (userId, format) => {
                 await mutations.exportReport.mutateAsync({ userId, format });
               }}
@@ -250,18 +276,6 @@ export function PerformanceReviewPage() {
                 mutations.resolveDeadline.mutate(
                   { targetCycleId: selectedCycleId, input: { extendedDeadline, skippedReviewerIds } },
                   { onSuccess: () => setResolveProjectId(null) },
-                );
-              }}
-              onSkipAll={(reviewerIds) => {
-                if (!resolveSnapshot || reviewerIds.length === 0) return;
-                mutations.skipPending.mutate(
-                  { targetCycleId: selectedCycleId, reviewerIds },
-                  {
-                    onSuccess: () => {
-                      setResolveProjectId(null);
-                      setActiveScreen(4);
-                    },
-                  },
                 );
               }}
             />

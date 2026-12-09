@@ -55,7 +55,12 @@ it('defaults to feature preview and preserves minutes, project isolation and rev
   expect((await api.getPerformanceCycleTracking(42, cycle.id)).pendingReviewers[0].skipped).toBe(
     true,
   );
-  await api.publishFinalPerformanceReview(42, cycle.id, '-1', { rating: 4, markdown: '# Final' });
+  const validFinalReport =
+    '# Final Performance Report — Strong delivery and reliable cross-team collaboration.';
+  await api.publishFinalPerformanceReview(42, cycle.id, '-1', { rating: 4, markdown: validFinalReport });
+  expect((await api.getPerformanceCycleTracking(42, cycle.id)).cycle.status).toBe('peer_reviewing');
+  await api.skipPendingPerformanceReviewers(42, cycle.id, []);
+  expect((await api.completePerformanceCycle(42, cycle.id)).status).toBe('completed');
   expect((await api.getPerformanceCycleTracking(42, cycle.id)).cycle.status).toBe('completed');
   const blob = await api.exportFinalPerformanceReport(42, cycle.id, '-1', 'markdown');
   const exported = await new Promise((resolve) => {
@@ -63,7 +68,7 @@ it('defaults to feature preview and preserves minutes, project isolation and rev
     reader.onload = () => resolve(reader.result);
     reader.readAsText(blob);
   });
-  expect(exported).toBe('# Final');
+  expect(exported).toBe(validFinalReport);
   expect(fetch).not.toHaveBeenCalled();
 });
 

@@ -6,6 +6,7 @@
   UpsertReviewReportInput,
   UpdateTaskWeightInput,
   PublishFinalReviewInput,
+  SaveManagerDraftInput,
   SendCycleReminderPayload,
   AiPerformanceReportInput,
   Task,
@@ -159,8 +160,8 @@ export function seedPerformanceReviewPreview(projectId: number) {
         status: 'normal',
         tasksCount: 4,
         hasSubmittedSelf: true,
-        peers: [meId, hauId],
-        peersSubmittedCount: 2,
+        peers: [hauId],
+        peersSubmittedCount: 1,
         defaultPoints: 8,
         selfCalibratedPoints: 9,
         isCalibrated: true,
@@ -191,14 +192,6 @@ export function seedPerformanceReviewPreview(projectId: number) {
           '### Key Contributions\n- Shipped **board filtering** and keyboard navigation (`J/K`, `/`) ahead of UX sign-off.\n- Migrated notification polling to **WebSocket** with exponential backoff.\n\n### Reflection\n- Working on earlier integration testing to catch payload edge cases before freeze.',
         peerReports: [
           {
-            reviewerId: meId,
-            reviewerName: meName,
-            submitted: true,
-            submittedAt: '2026-10-12T11:00:00.000Z',
-            markdown:
-              '### Peer Feedback\n- **Ownership:** Strong end-to-end ownership on frontend features and great attention to detail.\n- **Craft:** Clean component abstractions that teammates could reuse immediately.',
-          },
-          {
             reviewerId: hauId,
             reviewerName: 'tthau',
             submitted: true,
@@ -219,8 +212,8 @@ export function seedPerformanceReviewPreview(projectId: number) {
         status: 'normal',
         tasksCount: 3,
         hasSubmittedSelf: true,
-        peers: [meId, phatId],
-        peersSubmittedCount: 2,
+        peers: [phatId],
+        peersSubmittedCount: 1,
         defaultPoints: 6,
         selfCalibratedPoints: 6,
         isCalibrated: true,
@@ -240,14 +233,6 @@ export function seedPerformanceReviewPreview(projectId: number) {
         selfReportMarkdown:
           '### Key Contributions\n- Stabilized **Discord reminder jobs** and added dead-letter retry coverage.\n- Reduced duplicate webhook alerts to zero across 3 sprints.\n\n### Next Focus\n- Expand automated integration test coverage for scheduler edge cases.',
         peerReports: [
-          {
-            reviewerId: meId,
-            reviewerName: meName,
-            submitted: true,
-            submittedAt: '2026-10-11T08:30:00.000Z',
-            markdown:
-              '### Peer Feedback\n- **Reliability:** Dependable execution and thorough error handling.\n- **Delivery:** Hit every sprint deadline without regressions.',
-          },
           {
             reviewerId: phatId,
             reviewerName: 'hdhphat',
@@ -357,7 +342,7 @@ export function seedPerformanceReviewPreview(projectId: number) {
         status: 'normal',
         tasksCount: 5,
         hasSubmittedSelf: true,
-        peers: [meId, hauId],
+        peers: [hauId],
         peersSubmittedCount: 1,
         defaultPoints: 10,
         selfCalibratedPoints: 11,
@@ -419,13 +404,6 @@ export function seedPerformanceReviewPreview(projectId: number) {
           '### Self-Review\n- Built reusable UI components and improved modal accessibility.\n- Continuing to optimize query caching.',
         peerReports: [
           {
-            reviewerId: meId,
-            reviewerName: meName,
-            submitted: false,
-            submittedAt: null,
-            markdown: '',
-          },
-          {
             reviewerId: hauId,
             reviewerName: 'tthau',
             submitted: true,
@@ -444,8 +422,8 @@ export function seedPerformanceReviewPreview(projectId: number) {
         status: 'low_tasks',
         tasksCount: 5,
         hasSubmittedSelf: false,
-        peers: [meId, phatId],
-        peersSubmittedCount: 1,
+        peers: [phatId],
+        peersSubmittedCount: 0,
         defaultPoints: 9,
         selfCalibratedPoints: null,
         isCalibrated: false,
@@ -505,13 +483,6 @@ export function seedPerformanceReviewPreview(projectId: number) {
         selfReportMarkdown: '',
         peerReports: [
           {
-            reviewerId: meId,
-            reviewerName: meName,
-            submitted: true,
-            submittedAt: '2026-12-06T15:30:00.000Z',
-            markdown: 'Reliable backend diagnostics and clear documentation.',
-          },
-          {
             reviewerId: phatId,
             reviewerName: 'hdhphat',
             submitted: false,
@@ -530,15 +501,6 @@ export function seedPerformanceReviewPreview(projectId: number) {
         revieweeName: meName,
         reviewerId: hauId,
         reviewerName: 'tthau',
-        type: 'Peer Review',
-        skipped: false,
-      },
-      {
-        id: `peer-${phatId}-${meId}`,
-        revieweeId: phatId,
-        revieweeName: 'hdhphat',
-        reviewerId: meId,
-        reviewerName: meName,
         type: 'Peer Review',
         skipped: false,
       },
@@ -576,11 +538,67 @@ export function seedPerformanceReviewPreview(projectId: number) {
       timeSpan: '2026-10-01 – 2026-10-31',
       deadline: '2026-11-15T16:59:00.000Z',
       status: 'manager_reviewing',
-      targetCount: 2,
+      targetCount: 3,
       memberSubmitted: false,
       hasPending: true,
     },
     reviewees: [
+      {
+        id: meId,
+        name: meName,
+        role: 'manager',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 2,
+        hasSubmittedSelf: true,
+        peers: [phatId, hauId],
+        peersSubmittedCount: 1,
+        defaultPoints: 4,
+        selfCalibratedPoints: 4,
+        isCalibrated: false,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 304,
+            title: 'Coordinate October milestone sign-off & release readiness',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-10-25',
+            completionTime: '2026-10-24',
+            managerReview: 'Coordinated release sign-off across frontend and backend tracks.',
+          },
+          {
+            id: 305,
+            title: 'Review sprint capacity & unblock dependency handoffs',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-10-29',
+            completionTime: '2026-10-28',
+            managerReview: 'Kept cross-team handoffs smooth.',
+          },
+        ],
+        selfReportMarkdown: '',
+        peerReports: [
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: true,
+            submittedAt: '2026-11-12T08:40:00.000Z',
+            markdown: '### Peer Feedback\n- Clear milestone sequencing and quick blocker resolution.',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: false,
+            submittedAt: null,
+            markdown: '',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
       {
         id: phatId,
         name: 'hdhphat',
@@ -589,8 +607,8 @@ export function seedPerformanceReviewPreview(projectId: number) {
         status: 'normal',
         tasksCount: 3,
         hasSubmittedSelf: true,
-        peers: [meId, hauId],
-        peersSubmittedCount: 2,
+        peers: [hauId],
+        peersSubmittedCount: 1,
         defaultPoints: 7,
         selfCalibratedPoints: 7,
         isCalibrated: true,
@@ -630,13 +648,6 @@ export function seedPerformanceReviewPreview(projectId: number) {
         selfReportMarkdown: '### Self-Review\n- Delivered analytics ahead of schedule.',
         peerReports: [
           {
-            reviewerId: meId,
-            reviewerName: meName,
-            submitted: true,
-            submittedAt: '2026-11-10T11:00:00.000Z',
-            markdown: 'Very strong October sprint.',
-          },
-          {
             reviewerId: hauId,
             reviewerName: 'tthau',
             submitted: true,
@@ -656,7 +667,7 @@ export function seedPerformanceReviewPreview(projectId: number) {
         status: 'no_tasks',
         tasksCount: 0,
         hasSubmittedSelf: false,
-        peers: [meId, phatId],
+        peers: [phatId],
         peersSubmittedCount: 0,
         defaultPoints: 0,
         selfCalibratedPoints: null,
@@ -665,13 +676,6 @@ export function seedPerformanceReviewPreview(projectId: number) {
         tasks: [],
         selfReportMarkdown: 'Draft self-review notes before manager skipped.',
         peerReports: [
-          {
-            reviewerId: meId,
-            reviewerName: meName,
-            submitted: false,
-            submittedAt: null,
-            markdown: 'Draft notes on cross-project infrastructure support before manager skipped.',
-          },
           {
             reviewerId: phatId,
             reviewerName: 'hdhphat',
@@ -686,13 +690,13 @@ export function seedPerformanceReviewPreview(projectId: number) {
     ],
     pendingReviewers: [
       {
-        id: `peer-${hauId}-${meId}-oct`,
-        revieweeId: hauId,
-        revieweeName: 'tthau',
-        reviewerId: meId,
-        reviewerName: meName,
+        id: `peer-${meId}-${hauId}-oct`,
+        revieweeId: meId,
+        revieweeName: meName,
+        reviewerId: hauId,
+        reviewerName: 'tthau',
         type: 'Peer Review',
-        skipped: true,
+        skipped: false,
       },
       {
         id: `self-${hauId}-oct`,
@@ -701,7 +705,7 @@ export function seedPerformanceReviewPreview(projectId: number) {
         reviewerId: hauId,
         reviewerName: 'tthau',
         type: 'Self-Review',
-        skipped: true,
+        skipped: false,
       },
       {
         id: `peer-${hauId}-${phatId}-oct`,
@@ -710,7 +714,7 @@ export function seedPerformanceReviewPreview(projectId: number) {
         reviewerId: phatId,
         reviewerName: 'hdhphat',
         type: 'Peer Review',
-        skipped: true,
+        skipped: false,
       },
     ],
     memberAssignments: [],
@@ -728,11 +732,67 @@ export function seedPerformanceReviewPreview(projectId: number) {
       timeSpan: '2026-11-15 – 2026-12-05',
       deadline: '2026-12-18T16:59:00.000Z',
       status: 'peer_reviewing',
-      targetCount: 2,
+      targetCount: 3,
       memberSubmitted: true,
       hasPending: false,
     },
     reviewees: [
+      {
+        id: meId,
+        name: meName,
+        role: 'manager',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 2,
+        hasSubmittedSelf: true,
+        peers: [phatId, hauId],
+        peersSubmittedCount: 2,
+        defaultPoints: 4,
+        selfCalibratedPoints: 4,
+        isCalibrated: false,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 404,
+            title: 'Plan Sprint 2 review scope & calibration rubric',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-11-28',
+            completionTime: '2026-11-27',
+            managerReview: 'Aligned rubric across engineering tracks.',
+          },
+          {
+            id: 405,
+            title: 'Facilitate mid-sprint UI polish & API parity sync',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2026-12-04',
+            completionTime: '2026-12-03',
+            managerReview: 'Smooth FE/BE contract alignment.',
+          },
+        ],
+        selfReportMarkdown: '',
+        peerReports: [
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: true,
+            submittedAt: '2026-12-06T09:15:00.000Z',
+            markdown: '### Peer Review\n- Clear prioritization during Sprint 2 UI polish.',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: true,
+            submittedAt: '2026-12-06T14:20:00.000Z',
+            markdown: '### Peer Review\n- Helpful feedback on backend validation edge cases.',
+          },
+        ],
+        managerReportMarkdown: '',
+        finalRating: null,
+      },
       {
         id: phatId,
         name: 'hdhphat',
@@ -892,11 +952,58 @@ export function seedPerformanceReviewPreview(projectId: number) {
       timeSpan: '2026-04-01 – 2026-06-30',
       deadline: '2026-07-12T16:59:00.000Z',
       status: 'completed',
-      targetCount: 2,
+      targetCount: 3,
       memberSubmitted: true,
       hasPending: false,
     },
     reviewees: [
+      {
+        id: meId,
+        name: meName,
+        role: 'manager',
+        excluded: false,
+        status: 'normal',
+        tasksCount: 1,
+        hasSubmittedSelf: true,
+        peers: [phatId, hauId],
+        peersSubmittedCount: 2,
+        defaultPoints: 3,
+        selfCalibratedPoints: 3,
+        isCalibrated: true,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 503,
+            title: 'Establish Q2 engineering delivery cadence & architecture guardrails',
+            status: 'On-Time',
+            selfWeight: 'heavy',
+            managerWeight: 'heavy',
+            deadline: '2026-06-22',
+            completionTime: '2026-06-20',
+            managerReview: 'Set clear sprint rituals and architecture review checkpoints.',
+          },
+        ],
+        selfReportMarkdown: '',
+        peerReports: [
+          {
+            reviewerId: phatId,
+            reviewerName: 'hdhphat',
+            submitted: true,
+            submittedAt: '2026-07-08T11:30:00.000Z',
+            markdown: '### Peer Feedback\n- Strong technical direction and timely code reviews.',
+          },
+          {
+            reviewerId: hauId,
+            reviewerName: 'tthau',
+            submitted: true,
+            submittedAt: '2026-07-09T15:10:00.000Z',
+            markdown: '### Peer Feedback\n- Proactive in unblocking SQL Server setup issues.',
+          },
+        ],
+        managerReportMarkdown:
+          '# Q2 2026 Final Review — Manager\n\n## Summary\n- **Outstanding** delivery leadership and cross-team coordination in Q2.',
+        finalRating: 5,
+      },
       {
         id: phatId,
         name: 'hdhphat',
@@ -1173,16 +1280,18 @@ export const performanceReviewPreview = {
     snapshot.cycle.deadline = new Date(input.extendedDeadline).toISOString();
     snapshot.cycle.status = 'peer_reviewing';
     snapshot.pendingReviewers.forEach((item) => {
-      if (input.skippedReviewerIds.includes(item.id)) item.skipped = true;
+      item.skipped = input.skippedReviewerIds.includes(item.id);
     });
     refresh(snapshot);
     return structuredClone(snapshot.cycle);
   },
   async skipPendingPerformanceReviewers(projectId: number, cycleId: string, ids: string[]) {
     const snapshot = load(projectId, cycleId);
-    snapshot.pendingReviewers.forEach((item) => {
-      if (ids.includes(item.id)) item.skipped = true;
-    });
+    if (ids.length > 0) {
+      snapshot.pendingReviewers.forEach((item) => {
+        if (ids.includes(item.id)) item.skipped = true;
+      });
+    }
     snapshot.cycle.status = 'manager_reviewing';
     refresh(snapshot);
     return structuredClone(snapshot.cycle);
@@ -1212,7 +1321,28 @@ export const performanceReviewPreview = {
     userId: string,
     input: UpdateTaskWeightInput,
   ) {
-    const reviewee = load(projectId, cycleId).reviewees.find((item) => item.id === userId);
+    const snapshot = load(projectId, cycleId);
+    if (input.role === 'self' && snapshot.cycle.status !== 'peer_reviewing') {
+      throw new ApiError(
+        'This cycle is already in Manager Reviewing — task weights can no longer be edited.',
+        409,
+      );
+    }
+    if (input.role === 'manager') {
+      if (snapshot.cycle.status === 'peer_reviewing') {
+        throw new ApiError(
+          'Manager weight calibration unlocks once the cycle enters Manager Reviewing.',
+          409,
+        );
+      }
+      if (snapshot.cycle.status === 'completed') {
+        throw new ApiError(
+          'This cycle is already completed — task weights can no longer be edited.',
+          409,
+        );
+      }
+    }
+    const reviewee = snapshot.reviewees.find((item) => item.id === userId);
     const task = reviewee?.tasks.find((item) => item.id === input.taskId);
     if (!task || !reviewee) throw new ApiError('Task not found.', 404);
     if (input.role === 'manager') task.managerWeight = input.weight;
@@ -1270,6 +1400,23 @@ export const performanceReviewPreview = {
     refresh(snapshot);
     return { submitted: input.submit, updatedAt };
   },
+  async saveManagerReviewDraft(
+    projectId: number,
+    cycleId: string,
+    userId: string,
+    input: SaveManagerDraftInput,
+  ) {
+    const snapshot = load(projectId, cycleId);
+    if (snapshot.cycle.status !== 'manager_reviewing') {
+      throw new ApiError('Manager review drafts can only be saved during Manager Reviewing.', 409);
+    }
+    const reviewee = snapshot.reviewees.find((item) => item.id === userId);
+    if (!reviewee) throw new ApiError('Reviewee not found.', 404);
+    reviewee.managerReportMarkdown = input.markdown;
+    if (input.rating !== undefined) reviewee.finalRating = input.rating;
+    refresh(snapshot);
+    return { saved: true, updatedAt: new Date().toISOString() };
+  },
   async publishFinalPerformanceReview(
     projectId: number,
     cycleId: string,
@@ -1279,14 +1426,32 @@ export const performanceReviewPreview = {
     const snapshot = load(projectId, cycleId);
     const reviewee = snapshot.reviewees.find((item) => item.id === userId);
     if (!reviewee) throw new ApiError('Reviewee not found.', 404);
+    if (input.markdown.replace(/\s+/g, '').length < 50) {
+      throw new ApiError('Report must contain at least 50 non-whitespace characters.', 400);
+    }
     Object.assign(reviewee, {
       isCalibrated: true,
       finalRating: input.rating,
       managerReportMarkdown: input.markdown,
     });
-    if (snapshot.reviewees.filter((item) => !item.excluded).every((item) => item.isCalibrated))
-      snapshot.cycle.status = 'completed';
+    refresh(snapshot);
     return { published: true, rating: input.rating };
+  },
+  async completePerformanceCycle(projectId: number, cycleId: string) {
+    const snapshot = load(projectId, cycleId);
+    if (snapshot.cycle.status !== 'manager_reviewing') {
+      throw new ApiError('Cycle must be in Manager Reviewing before it can be finalized.', 409);
+    }
+    const remaining = snapshot.reviewees.filter((item) => !item.excluded && !item.isCalibrated);
+    if (remaining.length > 0) {
+      throw new ApiError(
+        `Cannot finalize cycle: ${remaining.length} reviewee(s) still need an official manager review.`,
+        400,
+      );
+    }
+    snapshot.cycle.status = 'completed';
+    refresh(snapshot);
+    return structuredClone(snapshot.cycle);
   },
   async generateAiPerformanceReport(
     _projectId: number,

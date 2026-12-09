@@ -22,6 +22,8 @@ from ...schemas.performance_review import (
     ReviewEvidenceTaskResponse,
     RevieweeProgressResponse,
     RevieweeStatsResponse,
+    SaveManagerDraftRequest,
+    SaveManagerDraftResponse,
     SendCycleReminderRequest,
     SendReminderResponse,
     SkipPendingRequest,
@@ -914,6 +916,12 @@ class PerformanceReviewRepository:
             return SendReminderResponse(sentCount=recipient_count, cycleId=cycle_id)
 
     @staticmethod
+    def _cycle_status(cycle_row) -> str:
+        if isinstance(cycle_row, dict):
+            return str(cycle_row.get("status") or "").strip()
+        return str(cycle_row[7] if len(cycle_row) > 7 else "").strip()
+
+    @staticmethod
     def _require_cycle_open_for_member(cycle_row) -> None:
         if len(cycle_row) > 7 and cycle_row[7] in ("manager_reviewing", "completed"):
             raise PerformanceReviewError(
@@ -986,6 +994,18 @@ class PerformanceReviewRepository:
             if body.role == "self":
                 self._require_cycle_open_for_member(cycle_row)
                 self._require_editable_assignment(cursor, cycle_id, "self", target_uid, caller_id)
+            else:
+                cycle_status = self._cycle_status(cycle_row)
+                if cycle_status == "peer_reviewing":
+                    raise PerformanceReviewError(
+                        409,
+                        "Manager weight calibration unlocks once the cycle enters Manager Reviewing.",
+                    )
+                if cycle_status == "completed":
+                    raise PerformanceReviewError(
+                        409,
+                        "This cycle is already completed — task weights can no longer be edited.",
+                    )
 
             cursor.execute(
                 """
@@ -1097,6 +1117,42 @@ class PerformanceReviewRepository:
                 .replace("+00:00", "Z"),
             )
 
+    def save_manager_draft(
+        self,
+        project_id: int,
+        cycle_id: str,
+        user_id: str,
+        caller_id: int,
+        body: SaveManagerDraftRequest,
+    ) -> SaveManagerDraftResponse:
+        target_uid = self._parse_int_id(user_id, "user_id")
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            if self._cycle_status(cycle_row) != "manager_reviewing":
+                raise PerformanceReviewError(
+                    409,
+                    "Manager review drafts can only be saved during Manager Reviewing.",
+                )
+
+            fields: dict[str, Any] = {"manager_markdown": body.markdown}
+            if body.rating is not None:
+                fields["final_rating"] = body.rating
+
+            updated = self.update_performance_reviewee_record(
+                cursor,
+                fields,
+                {"cycle_id": cycle_id, "user_id": target_uid},
+            )
+            if not updated:
+                raise PerformanceReviewError(404, "Reviewee not found in cycle.")
+
+            conn.commit()
+            return SaveManagerDraftResponse(
+                saved=True,
+                updatedAt=datetime.now(timezone.utc).isoformat().replace("+00:00", "Z"),
+            )
+
     def publish_final_review(
         self,
         project_id: int,
@@ -1108,7 +1164,9 @@ class PerformanceReviewRepository:
         target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            if self._cycle_status(cycle_row) == "completed":
+                raise PerformanceReviewError(409, "Completed cycles cannot be edited.")
 
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
             updated = self.update_performance_reviewee_record(
@@ -1124,6 +1182,24 @@ class PerformanceReviewRepository:
             if not updated:
                 raise PerformanceReviewError(404, "Reviewee not found in cycle.")
 
+            conn.commit()
+            return PublishReviewResponse(published=True, rating=body.rating)
+
+    def complete_cycle(
+        self,
+        project_id: int,
+        cycle_id: str,
+        caller_id: int,
+    ) -> ReviewCycleResponse:
+        with self.connection() as conn:
+            cursor = conn.cursor()
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            if self._cycle_status(cycle_row) != "manager_reviewing":
+                raise PerformanceReviewError(
+                    409,
+                    "Cycle must be in Manager Reviewing before it can be finalized.",
+                )
+
             cursor.execute(
                 """
                 SELECT COUNT(*)
@@ -1133,12 +1209,17 @@ class PerformanceReviewRepository:
                 cycle_id,
             )
             remaining = int(cursor.fetchone()[0])
-            if remaining == 0:
-                self.update_performance_cycle_record(
-                    cursor,
-                    {"status": "completed"},
-                    {"id": cycle_id, "project_id": project_id},
+            if remaining > 0:
+                raise PerformanceReviewError(
+                    400,
+                    f"Cannot finalize cycle: {remaining} reviewee(s) still need an official manager review.",
                 )
 
+            self.update_performance_cycle_record(
+                cursor,
+                {"status": "completed"},
+                {"id": cycle_id, "project_id": project_id},
+            )
             conn.commit()
-            return PublishReviewResponse(published=True, rating=body.rating)
+            updated_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            return self._build_cycle_response(cursor, updated_row, caller_id)
