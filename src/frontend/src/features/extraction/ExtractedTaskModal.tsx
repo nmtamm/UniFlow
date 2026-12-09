@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { Button } from '@/components/ui';
-import { ExtractedEditPanel, TaskModalFrame, viewFromExtractedTask } from '@/features/tasks';
+import {
+  ExtractedCandidatePanel,
+  ExtractedTaskEditModal,
+  TaskModalFrame,
+  viewFromExtractedTask,
+  type ExtractedTaskChanges,
+} from '@/features/tasks';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
@@ -15,7 +21,8 @@ import { useExtractedTaskActions } from './useExtraction';
  * It reads like a board task on purpose: the same header, the same field grid, the same
  * attachment rows, the same edit frame. What differs is what a candidate *is* — it has no
  * board status, so no status change and no feedback thread, and its actions are the two that
- * decide whether it becomes a task at all.
+ * decide whether it becomes a task at all. Edit opens the task form itself — the same one a
+ * task is written in — rather than a second, smaller set of fields inside this dialog.
  */
 export function ExtractedTaskModal({
   task,
@@ -36,21 +43,15 @@ export function ExtractedTaskModal({
   // Which decision is waiting on an answer. The board hides a task's dialog while its
   // confirmation is up rather than stacking two dialogs, and so does this.
   const [pending, setPending] = useState<CandidateDecision | null>(null);
+  // Editing happens in the task form, which replaces this dialog while it is open rather
+  // than stacking on top of it — the same rule the confirmation above follows.
+  const [editing, setEditing] = useState(false);
 
   const view = viewFromExtractedTask(task, { purposes, sprints });
   const projectName = projects.find((project) => project.id === task.projectId)?.name;
   const busy = updateTask.isPending || setConfirmed.isPending || discardTask.isPending;
 
-  const save = async (changes: {
-    title: string;
-    description: string;
-    assigneeId: number | null;
-    purpose_id: number | null;
-    sprint_id: number | null;
-    dueDate: string | null;
-    resources: string[];
-    files: File[];
-  }) => {
+  const save = async (changes: ExtractedTaskChanges) => {
     try {
       await updateTask.mutateAsync({ ...changes, id: task.id });
       const uploaded = changes.files.length;
@@ -107,31 +108,14 @@ export function ExtractedTaskModal({
     <TaskModalFrame
       view={view}
       projectName={projectName}
-      open={open && !pending}
+      open={open && !pending && !editing}
       onClose={onClose}
       statusLabel={{ label: 'Extracted candidate', tone: 'klein' }}
+      // One column, so the same width as the form that edits it rather than the board
+      // dialog's two-column width with nothing in the second column.
+      width={680}
       plan={
-        <ExtractedEditPanel
-          task={task}
-          canEdit={isManager}
-          saving={updateTask.isPending}
-          onSave={save}
-        />
-      }
-      aside={
-        <section className="manage-feedback" aria-label="Candidate">
-          <h3>Not on the board yet</h3>
-          <p className="m-0 text-[13px] leading-relaxed text-muted">
-            The AI proposed this task from your team's chat. Confirm it to send it to the assignee,
-            who can then accept it or ask for a change — the feedback thread and the review appear
-            here once it is a task.
-          </p>
-          {!task.assigneeId && (
-            <p className="m-0 mt-2 text-[12.5px] font-semibold text-amber">
-              No assignee was named in the chat. Choose one before confirming.
-            </p>
-          )}
-        </section>
+        <ExtractedCandidatePanel task={task} canEdit={isManager} onEdit={() => setEditing(true)} />
       }
       busy={busy}
       footer={
@@ -180,6 +164,16 @@ export function ExtractedTaskModal({
   return (
     <>
       {frame}
+      {editing && (
+        <ExtractedTaskEditModal
+          task={task}
+          projectName={projectName}
+          canEdit={isManager}
+          saving={updateTask.isPending}
+          onClose={() => setEditing(false)}
+          onSave={save}
+        />
+      )}
       {pending && (
         <CandidateConfirmModal
           decision={pending}
