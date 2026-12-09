@@ -2,17 +2,13 @@ import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import { Avatar, Button, DateInput, Icon, type IconName, Tag } from '@/components/ui';
 import { FEEDBACK_STATUS, REASON_LABEL, useInboxActions } from '@/features/notifications';
 import { useToast } from '@/hooks/useToast';
-import {
-  useMembers,
-  useMemberLookup,
-  useScopePurposes,
-  useScopeSprints,
-} from '@/hooks/useWorkspace';
+import { useMemberLookup } from '@/hooks/useWorkspace';
 import { taskApiError } from '@/services/api/tasks';
 import type { FeedbackReason, ManagedTask, TaskFeedback } from '@/types';
 import { cn } from '@/utils/cn';
 import { formatLong, formatShort } from '@/utils/date';
 import { CollapsibleCard } from './editPanelParts';
+import { ResendTaskModal } from './ResendTaskModal';
 
 /**
  * A task's feedback thread, and the actions that answer it.
@@ -64,6 +60,7 @@ export function TaskFeedbackSection({
       task={task}
       canAnswer={isManager}
       canRespond={isManager && item.id === latestFeedback?.id}
+      user_id={user_id}
       focused={item.id === focusFeedbackId}
     />
   );
@@ -235,12 +232,14 @@ function FeedbackCard({
   task,
   canAnswer,
   canRespond,
+  user_id,
   focused,
 }: {
   feedback: TaskFeedback;
   task: ManagedTask;
   canAnswer: boolean;
   canRespond: boolean;
+  user_id: number;
   focused: boolean;
 }) {
   const memberOf = useMemberLookup(task.projectId);
@@ -313,7 +312,7 @@ function FeedbackCard({
                   icon="refresh"
                   onClick={() => setMode('resend')}
                 >
-                  Resend Update
+                  Resend update
                 </Button>
               </>
             )
@@ -326,9 +325,19 @@ function FeedbackCard({
         <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
       )}
 
-      {/* Reject / Resend form */}
-      {canRespond && canResend && isOpen && (mode === 'reject' || mode === 'resend') && (
-        <AnswerForm feedback={feedback} task={task} mode={mode} onCancel={() => setMode('idle')} />
+      {/* Rejecting stays here, in the thread it answers. */}
+      {canRespond && canResend && isOpen && mode === 'reject' && (
+        <RejectForm feedback={feedback} task={task} onCancel={() => setMode('idle')} />
+      )}
+
+      {/* Resending reopens the Create task form, so it takes the whole dialog. */}
+      {canRespond && canResend && isOpen && mode === 'resend' && (
+        <ResendTaskModal
+          task={task}
+          feedback={feedback}
+          user_id={user_id}
+          onClose={() => setMode('idle')}
+        />
       )}
     </li>
   );
@@ -387,213 +396,66 @@ function FeedbackReplyForm({ feedback, onClose }: { feedback: TaskFeedback; onCl
   );
 }
 
-function AnswerForm({
+/**
+ * Rejecting a change request: the task stays as written, and the manager says why.
+ *
+ * It stays inline in the thread, because the answer is a sentence rather than a form. Resending
+ * instead reopens the Create task form in its own dialog (`ResendTaskModal`).
+ */
+function RejectForm({
   feedback,
   task,
-  mode,
   onCancel,
 }: {
   feedback: TaskFeedback;
   task: ManagedTask;
-  mode: 'resend' | 'reject';
   onCancel: () => void;
 }) {
-  const { resend, reject } = useInboxActions(task.projectId);
+  const { reject } = useInboxActions(task.projectId);
   const showToast = useToast();
-
-  // Workspace options
-  const { data: members = [] } = useMembers(task.projectId);
-  const purposes = useScopePurposes(task.projectId);
-  const sprints = useScopeSprints(task.projectId);
-
-  // Editable task fields
-  const [title, setTitle] = useState(task.title);
-  const [description, setDescription] = useState(task.description ?? '');
-  const [assigneeId, setAssigneeId] = useState<number | null>(task.assigneeId);
-  const [purposeId, setPurposeId] = useState<number | null>(task.purpose_id);
-  const [sprintId, setSprintId] = useState<number | null>(task.sprint_id);
-  const [dueDate, setDueDate] = useState<string | null>(feedback.proposedDueDate ?? task.dueDate);
   const [note, setNote] = useState('');
-
-  const pending = resend.isPending || reject.isPending;
-  const error = resend.error ?? reject.error;
-
-  // Synchronize when task data changes
-  useEffect(() => {
-    setTitle(task.title);
-    setDescription(task.description ?? '');
-    setAssigneeId(task.assigneeId);
-    setPurposeId(task.purpose_id);
-    setSprintId(task.sprint_id);
-    setDueDate(feedback.proposedDueDate ?? task.dueDate);
-  }, [
-    task.title,
-    task.description,
-    task.assigneeId,
-    task.purpose_id,
-    task.sprint_id,
-    task.dueDate,
-    feedback.proposedDueDate,
-  ]);
 
   const submit = (event: SubmitEvent) => {
     event.preventDefault();
-
-    if (mode === 'resend') {
-      if (!title.trim()) return;
-
-      if (!assigneeId) {
-        showToast('Please select an assignee.', 'warn');
-        return;
-      }
-
-      resend.mutate(
-        {
-          feedbackId: feedback.id,
-          taskId: task.id,
-          title: title.trim(),
-          description: description.trim(),
-          assigneeId,
-          purpose_id: purposeId,
-          sprint_id: sprintId,
-          dueDate,
-          note: note.trim(),
+    if (reject.isPending) return;
+    reject.mutate(
+      { feedbackId: feedback.id, taskId: task.id, note },
+      {
+        onSuccess: () => {
+          showToast(
+            task.status === 'pending-accept'
+              ? 'Feedback rejected. The task moved to To Do.'
+              : 'Feedback rejected.',
+            'info',
+          );
+          onCancel();
         },
-        {
-          onSuccess: () => {
-            showToast('Task updated and resent successfully.', 'success');
-            onCancel();
-          },
-        },
-      );
-    } else {
-      reject.mutate(
-        {
-          feedbackId: feedback.id,
-          taskId: task.id,
-          note,
-        },
-        {
-          onSuccess: () => {
-            showToast(
-              task.status === 'pending-accept'
-                ? 'Feedback rejected. The task moved to To Do.'
-                : 'Feedback rejected.',
-              'info',
-            );
-            onCancel();
-          },
-        },
-      );
-    }
+      },
+    );
   };
 
   return (
     <form className="feedback-form" onSubmit={submit}>
-      {mode === 'resend' && (
-        <>
-          <h4>Update task details</h4>
-
-          <label className="manage-field">
-            <span>Task title</span>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} required />
-          </label>
-
-          <label className="manage-field">
-            <span>Description</span>
-            <textarea
-              rows={3}
-              value={description}
-              onChange={(e) => setDescription(e.target.value)}
-            />
-          </label>
-
-          <label className="manage-field">
-            <span>Assignee</span>
-            <select
-              value={assigneeId ?? ''}
-              onChange={(e) => setAssigneeId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">Select assignee</option>
-              {members.map((m) => (
-                <option key={m.id} value={m.id}>
-                  {m.fullName || m.name || `Member #${m.id}`}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="manage-field">
-            <span>Purpose</span>
-            <select
-              value={purposeId ?? ''}
-              onChange={(e) => setPurposeId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">No purpose</option>
-              {purposes.map((p) => (
-                <option key={p.id} value={p.id}>
-                  {p.description}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="manage-field">
-            <span>Sprint</span>
-            <select
-              value={sprintId ?? ''}
-              onChange={(e) => setSprintId(e.target.value ? Number(e.target.value) : null)}
-            >
-              <option value="">No sprint</option>
-              {sprints.map((s) => (
-                <option key={s.id} value={s.id}>
-                  {s.name}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <div className="manage-field">
-            <span>Deadline</span>
-            <DateInput
-              label="Task deadline"
-              value={dueDate}
-              onChange={(v) => setDueDate(v || null)}
-            />
-          </div>
-
-          <div className="divider" />
-        </>
-      )}
-
-      <h4>{mode === 'resend' ? 'Reply to member' : 'Reason for rejection'}</h4>
+      <h4>Reason for rejection</h4>
 
       <label className="manage-field">
-        <span>{mode === 'resend' ? 'Note to member (optional)' : 'Note (optional)'}</span>
+        <span>Note (optional)</span>
         <textarea
           rows={3}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder={
-            mode === 'resend' ? 'Explain the changes made...' : 'Why the task stays as it is'
-          }
+          placeholder="Why the task stays as it is"
         />
       </label>
 
-      {error && <div className="form-error">{error.message}</div>}
+      {reject.error && <div className="form-error">{reject.error.message}</div>}
 
       <div className="feedback-actions">
         <Button variant="ghost" size="sm" onClick={onCancel}>
           Cancel
         </Button>
-
-        <Button
-          variant={mode === 'resend' ? 'primary' : 'red'}
-          size="sm"
-          type="submit"
-          disabled={pending || (mode === 'resend' && (!title.trim() || !assigneeId))}
-        >
-          {pending ? 'Saving...' : mode === 'resend' ? 'Update and resend task' : 'Reject feedback'}
+        <Button variant="red" size="sm" type="submit" disabled={reject.isPending}>
+          {reject.isPending ? 'Saving...' : 'Reject feedback'}
         </Button>
       </div>
     </form>

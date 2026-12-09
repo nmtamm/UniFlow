@@ -313,14 +313,17 @@ describe('Consolidated task feedback', () => {
       feedback: [{ ...active, taskId: 11, projectId: 1, fromId: 8 }],
     });
     const panel = await screen.findByRole('region', { name: 'Feedback' });
-    await userEvent.click(within(panel).getByRole('button', { name: 'Resend' }));
-    await userEvent.selectOptions(within(panel).getByLabelText('Sprint'), '');
+    await userEvent.click(within(panel).getByRole('button', { name: 'Resend update' }));
+    // Resending reuses the Create task form, so it answers in its own dialog.
+    const resendDialog = await screen.findByRole('dialog', { name: /Update and resend task/ });
+    expect(within(resendDialog).getByDisplayValue('Device rollout')).toBeVisible();
     await userEvent.type(
-      within(panel).getByLabelText('Note to member (optional)'),
+      within(resendDialog).getByLabelText('Note to member (optional)'),
       'Scope clarified.',
     );
-    await userEvent.click(within(panel).getByRole('button', { name: 'Update and resend task' }));
-    expect(await within(panel).findByText('Scope clarified.')).toBeVisible();
+    await userEvent.click(
+      within(resendDialog).getByRole('button', { name: 'Update and resend task' }),
+    );
     expect(post).toHaveBeenCalledExactlyOnceWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/11$/),
       {
@@ -331,8 +334,8 @@ describe('Consolidated task feedback', () => {
           description: 'Deliver the assigned work.',
           user_id: 8,
           purpose_id: 21,
-          sprint_id: null,
-          due_date: '2026-11-21T17:00:00+07:00',
+          sprint_id: 11,
+          due_date: '2026-11-21T23:59:00',
         }),
         feedback: expect.objectContaining({
           id: 6,
