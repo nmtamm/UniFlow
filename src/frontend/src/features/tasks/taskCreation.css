@@ -502,3 +502,78 @@
   font-size: 11px;
   line-height: 1.4;
 }
+
+/* Answering a change request: the Create task form, with the request it answers above it
+   and the note that goes back to the member below. */
+.resend-request {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary-border-strong);
+  border-radius: 12px;
+  background: var(--clay-surface);
+}
+
+.resend-request-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.resend-request-head strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.resend-request-reason {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.resend-request-message {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.resend-date-reset {
+  color: var(--primary);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The one field that is not part of the task: a message a person reads. */
+.resend-task .resend-note {
+  border-color: var(--amber-border);
+  background: var(--amber-light);
+}
+
+.resend-task .resend-note textarea {
+  background: var(--clay-card);
+}
+
+.resend-note-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--amber-ink);
+  font-size: 11.5px;
+}
+
+.resend-note-hint svg {
+  flex-shrink: 0;
+}
