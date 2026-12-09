@@ -6,6 +6,25 @@ import { api } from '@/services/api';
 
 afterEach(() => vi.restoreAllMocks());
 
+/**
+ * Open the candidate's edit form: the task form itself, which takes the dialog over while
+ * it is open rather than nesting inside the candidate's detail.
+ */
+async function openEditForm(user: ReturnType<typeof userEvent.setup>, detail: HTMLElement) {
+  await user.click(within(detail).getByRole('button', { name: 'Edit' }));
+  return screen.findByRole('dialog', { name: 'Edit extracted task' });
+}
+
+async function selectOption(
+  user: ReturnType<typeof userEvent.setup>,
+  form: HTMLElement,
+  label: string | RegExp,
+  optionLabel: string,
+) {
+  await user.click(within(form).getByLabelText(label));
+  await user.click(await screen.findByRole('option', { name: optionLabel }));
+}
+
 describe('Extraction to task board handoff', () => {
   it('supports the provided promotion API when it acknowledges success without an ID', async () => {
     renderBoard({ path: '/extraction', showExtraction: true, legacyTaskApi: true });
@@ -103,10 +122,10 @@ describe('Extraction to task board handoff', () => {
       await within(dialog).findByRole('link', { name: 'https://example.com/release' }),
     ).toBeVisible();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
-    await user.selectOptions(within(dialog).getByLabelText('Assignee'), '8');
-    await user.selectOptions(within(dialog).getByLabelText('Sprint'), '');
-    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    const form = await openEditForm(user, dialog);
+    await selectOption(user, form, /^Assignee/, 'Robin Tran');
+    await selectOption(user, form, 'Sprint', 'Unsprinted');
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
 
     expect(post).toHaveBeenCalledWith(
       expect.stringMatching(/\/extracted-tasks\/15$/),
@@ -126,35 +145,37 @@ describe('Extraction to task board handoff', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    const form = await openEditForm(user, dialog);
 
     // A candidate takes files as well as links now, the way the manual task modal does.
-    await user.click(within(dialog).getByRole('button', { name: 'Attach a file' }));
+    await user.click(within(form).getByRole('button', { name: 'Attach a file' }));
     const file = new File(['release checklist'], 'checklist.pdf', { type: 'application/pdf' });
-    await user.upload(within(dialog).getByLabelText('Files to attach'), file);
+    await user.upload(within(form).getByLabelText('Files to attach'), file);
 
     // Staged, not sent: the file is listed and Save is what uploads it.
-    expect(within(dialog).getByText('checklist.pdf')).toBeVisible();
-    expect(within(dialog).getByText('1 unsaved change')).toBeVisible();
+    expect(within(form).getByText('checklist.pdf')).toBeVisible();
+    expect(within(form).getByText('1 unsaved change')).toBeVisible();
     expect(post).not.toHaveBeenCalled();
 
-    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(post).toHaveBeenCalled());
     const [url, body] = post.mock.calls.at(-1)!;
     expect(url).toMatch(/\/extracted-tasks\/15$/);
     // One multipart request carries the candidate and the file together.
     expect(body).toBeInstanceOf(FormData);
-    const form = body as FormData;
-    expect(JSON.parse(String(form.get('task')))).toMatchObject({
+    const sent = body as FormData;
+    expect(JSON.parse(String(sent.get('task')))).toMatchObject({
       id: 15,
       attachments: ['https://example.com/release'],
     });
-    expect(form.getAll('files')).toEqual([file]);
+    expect(sent.getAll('files')).toEqual([file]);
 
-    // And the round trip shows up: the server stores an object key and signs it on the
-    // next read, which the dialog renders as the plain filename, not a signed URL.
-    expect(await within(dialog).findByRole('link', { name: 'checklist.pdf' })).toBeVisible();
+    // Saving closes the form and the candidate's detail shows the round trip: the server
+    // stores an object key and signs it on the next read, which renders as the plain
+    // filename, not a signed URL.
+    const detail = await screen.findByRole('dialog', { name: /Prepare release notes/ });
+    expect(await within(detail).findByRole('link', { name: 'checklist.pdf' })).toBeVisible();
     expect(await screen.findByText('2 attachments')).toBeVisible();
   });
 
@@ -163,9 +184,9 @@ describe('Extraction to task board handoff', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
-    await user.type(within(dialog).getByLabelText('Task title'), ' v2');
-    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    const form = await openEditForm(user, dialog);
+    await user.type(within(form).getByLabelText(/^Task title/), ' v2');
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(post).toHaveBeenCalled());
     expect(post.mock.calls.at(-1)![1]).not.toBeInstanceOf(FormData);
@@ -176,13 +197,13 @@ describe('Extraction to task board handoff', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
-    await user.selectOptions(within(dialog).getByLabelText('Assignee'), '8');
-    await user.type(within(dialog).getByLabelText('Link to add'), 'https://example.com/notes');
-    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    const form = await openEditForm(user, dialog);
+    await selectOption(user, form, /^Assignee/, 'Robin Tran');
+    await user.type(within(form).getByLabelText('Link to add'), 'https://example.com/notes');
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
 
     // Silently dropping it is what the manual task modal already refuses to do.
-    expect(await within(dialog).findByRole('alert')).toHaveTextContent(
+    expect(await within(form).findByRole('alert')).toHaveTextContent(
       'Add or clear this link before saving.',
     );
     expect(post).not.toHaveBeenCalled();
@@ -193,16 +214,16 @@ describe('Extraction to task board handoff', () => {
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
     const dialog = await screen.findByRole('dialog');
-    await user.click(within(dialog).getByRole('button', { name: 'Edit' }));
+    const form = await openEditForm(user, dialog);
 
     await user.click(
-      within(dialog).getByRole('button', { name: 'Remove link https://example.com/release' }),
+      within(form).getByRole('button', { name: 'Remove link https://example.com/release' }),
     );
-    await user.type(within(dialog).getByLabelText('Link to add'), 'https://example.com/notes');
-    await user.click(within(dialog).getByRole('button', { name: 'Add link' }));
+    await user.type(within(form).getByLabelText('Link to add'), 'https://example.com/notes');
+    await user.click(within(form).getByRole('button', { name: 'Add link' }));
     // Nothing is sent until Save, so the removed link is still on screen, struck through.
-    expect(within(dialog).getByRole('link', { name: 'https://example.com/release' })).toBeVisible();
-    await user.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    expect(within(form).getByRole('link', { name: 'https://example.com/release' })).toBeVisible();
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
 
     expect(post).toHaveBeenCalledWith(
       expect.stringMatching(/\/extracted-tasks\/15$/),
