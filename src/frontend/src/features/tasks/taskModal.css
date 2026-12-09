@@ -237,6 +237,83 @@
   gap: 14px;
 }
 
+.evaluation-form {
+  gap: 12px;
+}
+
+.evaluation-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.evaluation-decision .segmented {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.evaluation-form textarea {
+  min-height: 72px;
+}
+
+.evaluation-form .evaluation-submit {
+  min-height: 40px;
+  border-color: var(--green-border);
+  background: color-mix(in srgb, var(--green) 36%, var(--green-light));
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.evaluation-form .evaluation-submit[data-decision='rework'] {
+  border-color: var(--red-border);
+  background: color-mix(in srgb, var(--red) 36%, var(--red-light));
+}
+
+.evaluation-result {
+  display: grid;
+  gap: 7px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--clay-surface);
+}
+
+.evaluation-result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+}
+
+.evaluation-result-label {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.evaluation-result-header .tag-green {
+  color: color-mix(in srgb, var(--green) 40%, var(--ink));
+}
+
+.evaluation-result-header .tag-red {
+  color: color-mix(in srgb, var(--red) 50%, var(--ink));
+}
+
+.evaluation-note {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .manage-field {
   display: flex;
   flex-direction: column;
@@ -280,6 +357,12 @@
 .manage-field textarea:focus {
   outline: none;
   border-color: var(--primary);
+}
+
+.evaluation-form :is(button, textarea):focus-visible,
+.evaluation-result:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 
 .manage-form-actions,

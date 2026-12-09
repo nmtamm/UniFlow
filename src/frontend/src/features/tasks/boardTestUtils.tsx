@@ -48,6 +48,7 @@ export function renderBoard(
     showExtraction?: boolean;
     legacyTaskApi?: boolean;
     memberId?: number;
+    managerId?: number;
     extraTasks?: ReturnType<typeof task>[];
     sprints?: Array<{ id: number; name: string }>;
     purposes?: Array<{ id: number; description: string }>;
@@ -64,6 +65,7 @@ export function renderBoard(
     showExtraction = false,
     legacyTaskApi = false,
     memberId = 7,
+    managerId = role === 'manager' ? memberId : undefined,
     extraTasks = [],
     sprints = [{ id: 11, name: 'Sprint 1' }],
     purposes = [{ id: 21, description: 'Backend' }],
@@ -137,7 +139,12 @@ export function renderBoard(
       return response(promoted || discarded ? [] : [candidate]);
     }
     if (path.endsWith('/member-ids')) return response([7, 8]);
-    if (path.endsWith('/role')) return response(path.includes('/projects/2/') ? 'member' : role);
+    const rolePath = path.match(/^\/api\/(\d+)\/projects\/(\d+)\/role$/);
+    if (rolePath) {
+      return response(
+        rolePath[2] === '1' && Number(rolePath[1]) === managerId ? 'manager' : 'member',
+      );
+    }
     if (path.endsWith('/members'))
       return response([
         { user_id: 7, username: 'Alex', fullname: 'Alex Nguyen' },
@@ -375,7 +382,7 @@ export function renderBoard(
       if (payload.review !== undefined) row.review = payload.review;
       return response(row);
     }
-    const metadata = path.match(/^\/api\/tasks\/(\d+)$/);
+    const metadata = path.match(/^\/api\/(?:\d+\/projects\/\d+\/)?tasks\/(\d+)$/);
     if (metadata) {
       const row = rows.find(({ id }) => id === Number(metadata[1]))!;
       // The server refuses the edit once the task is under review or signed off.

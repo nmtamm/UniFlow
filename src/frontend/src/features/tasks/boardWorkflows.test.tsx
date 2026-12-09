@@ -12,21 +12,22 @@ const auth = { headers: { Authorization: 'Bearer board-test-session' } };
 const card = (title: string) => screen.findByRole('article', { name: `${title}. Open details` });
 const button = (name: string) => screen.getByRole('button', { name });
 const modal = (name: string) => within(screen.getByRole('dialog', { name }));
-const createPath = '/api/projects/1/tasks';
+const createReworkPath = '/api/7/projects/1/tasks';
 const proposalPath = '/api/projects/1/sprint-proposals';
 
 describe('Request rework', () => {
   it.each(['card', 'Task Detail'])(
-    'submits from %s via Create a rework task and keeps parent in review until final review',
+    'shows the submitted evaluation from %s and completes the parent after rework',
     async (source) => {
       const user = userEvent.setup();
-      const { get, post, rows } = renderBoard();
+      const { get, post, patch, rows } = renderBoard();
       const originalPost = post.getMockImplementation()!;
+      const originalPatch = patch.getMockImplementation()!;
       const parent = rows.find(({ id }) => id === 4)!;
       parent.user_id = 7;
       post.mockImplementation((url, ...args) => {
-        if (new URL(url).pathname !== createPath) return originalPost(url, ...args);
-        const body = args[0] as {
+        if (new URL(url).pathname !== createReworkPath) return originalPost(url, ...args);
+        const body = JSON.parse(String((args[0] as FormData).get('task'))) as {
           title: string;
           description: string;
           due_date: string;
@@ -43,7 +44,16 @@ describe('Request rework', () => {
           due_date: body.due_date,
         };
         rows.push(child);
+        parent.status = 'rework-requested';
         return Promise.resolve({ status: 201, data: child });
+      });
+      patch.mockImplementation(async (url, ...args) => {
+        const response = await originalPatch(url, ...args);
+        const payload = args[0] as { status?: string };
+        if (new URL(url).pathname.endsWith('/tasks/22/status') && payload.status === 'done') {
+          parent.status = 'done';
+        }
+        return response;
       });
 
       const parentCard = await card('Review prototype');
@@ -60,9 +70,9 @@ describe('Request rework', () => {
       expect(
         detail.queryByText('Opens the Create a rework task form linked to this task.'),
       ).not.toBeInTheDocument();
-      const submitRequest = detail.getByRole('button', { name: 'Submit request' });
+      const submitRequest = detail.getByRole('button', { name: 'Continue to rework' });
       expect(submitRequest).toBeDisabled();
-      await user.type(detail.getByRole('textbox', { name: 'Your review' }), 'Needs mobile layout.');
+      await user.type(detail.getByRole('textbox', { name: 'Review' }), 'Needs mobile layout.');
       expect(submitRequest).toBeEnabled();
       await user.click(submitRequest);
 
@@ -79,12 +89,20 @@ describe('Request rework', () => {
       expect(form.getByLabelText('Personal task')).toBeDisabled();
 
       const create = form.getByRole('button', { name: 'Create task' });
+      expect(form.getByLabelText(/^Description/)).toHaveValue('Needs mobile layout.');
+      await user.clear(form.getByLabelText(/^Description/));
       expect(create).toBeDisabled();
       await user.type(form.getByLabelText(/^Description/), 'Add mobile coverage');
-      fireEvent.change(form.getByLabelText(/^Deadline/), {
-        target: { value: '2026-12-01' },
-      });
       await user.click(create);
+
+      const parentDialog = await screen.findByRole('dialog', { name: 'Review prototype' });
+      const evaluation = await within(parentDialog).findByRole('group', {
+        name: 'Submitted evaluation',
+      });
+      expect(within(evaluation).getByText('Rework requested')).toHaveClass('tag-red');
+      expect(evaluation).toHaveTextContent('Add mobile coverage');
+      expect(within(parentDialog).queryByRole('textbox', { name: 'Review' })).not.toBeInTheDocument();
+      await user.keyboard('{Escape}');
 
       const childCard = await card('Rework task from task Review prototype');
       expect(childCard).toHaveTextContent('Rework · Parent 4');
@@ -94,7 +112,11 @@ describe('Request rework', () => {
         ),
       ).toBeVisible();
       expect(post).toHaveBeenCalledWith(
-        expect.stringContaining(createPath),
+        expect.stringContaining(createReworkPath),
+        expect.any(FormData),
+        expect.objectContaining(auth),
+      );
+      expect(JSON.parse(String((post.mock.calls[0][1] as FormData).get('task')))).toEqual(
         expect.objectContaining({
           title: 'Rework task from task Review prototype',
           description: 'Add mobile coverage',
@@ -102,12 +124,7 @@ describe('Request rework', () => {
           personal: false,
           is_rework: true,
         }),
-        expect.objectContaining(auth),
       );
-      expect(
-        within(await card('Review prototype')).queryByRole('button', { name: 'Review task' }),
-      ).not.toBeInTheDocument();
-
       const childAction = (name: string | RegExp) =>
         waitFor(async () =>
           within(await card('Rework task from task Review prototype')).getByRole('button', {
@@ -120,7 +137,7 @@ describe('Request rework', () => {
       await user.click(modal('Send task to review?').getByRole('button', { name: 'Move to In Review' }));
       await user.click(await childAction('Review task'));
       const childDetail = modal('Rework task from task Review prototype');
-      await user.type(childDetail.getByRole('textbox', { name: 'Your review' }), 'Child verified.');
+      await user.type(childDetail.getByRole('textbox', { name: 'Review' }), 'Child verified.');
       await user.click(childDetail.getByRole('button', { name: 'Submit review' }));
 
       // Once the last child rework task is Done, the parent automatically moves to Done without requiring a review.
@@ -129,6 +146,12 @@ describe('Request rework', () => {
           'Review prototype',
         ),
       ).toBeVisible();
+      await user.keyboard('{Escape}');
+      await user.click(within(await card('Review prototype')).getByRole('heading'));
+      const reopened = await modal('Review prototype').findByRole('group', {
+        name: 'Submitted evaluation',
+      });
+      expect(reopened).toHaveTextContent('Add mobile coverage');
     },
   );
 
@@ -166,13 +189,23 @@ describe('Request rework', () => {
       within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
     );
     const detail = modal('Review prototype');
+    expect(detail.getByRole('button', { name: 'Submit review' })).toBeVisible();
+    expect(detail.getByRole('textbox', { name: 'Review' })).toHaveAttribute(
+      'placeholder',
+      'Write a review…',
+    );
     await user.click(detail.getByRole('button', { name: 'Rework' }));
-    await user.type(detail.getByRole('textbox', { name: 'Your review' }), 'Please fix spacing.');
-    await user.click(detail.getByRole('button', { name: 'Submit request' }));
+    expect(detail.getByRole('textbox', { name: 'Review' })).toHaveAttribute(
+      'placeholder',
+      'What needs to change?',
+    );
+    await user.type(detail.getByRole('textbox', { name: 'Review' }), 'Please fix spacing.');
+    await user.click(detail.getByRole('button', { name: 'Continue to rework' }));
 
     const form = modal('Create a rework task');
     const description = form.getByLabelText(/^Description/);
     const create = form.getByRole('button', { name: 'Create task' });
+    await user.clear(description);
     await user.type(description, 'Keep this feedback');
     await user.click(create);
     expect(description).toBeDisabled();
@@ -188,17 +221,20 @@ describe('Request rework', () => {
       2,
     );
     expect(post).toHaveBeenCalledWith(
-      expect.stringContaining(createPath),
+      expect.stringContaining(createReworkPath),
+      expect.any(FormData),
+      expect.objectContaining(auth),
+    );
+    expect(JSON.parse(String((post.mock.calls[0][1] as FormData).get('task')))).toEqual(
       expect.objectContaining({
         description: 'Keep this feedback',
         parent_task_id: 4,
         is_rework: true,
       }),
-      expect.objectContaining(auth),
     );
   });
 
-  it('saves the manager review on Submit request and pre-fills it if rework creation is cancelled', async () => {
+  it('saves the manager review on Continue to rework and pre-fills it if rework creation is cancelled', async () => {
     const user = userEvent.setup();
     renderBoard({ legacyTaskApi: true });
     await user.click(
@@ -206,11 +242,8 @@ describe('Request rework', () => {
     );
     const detail = modal('Review prototype');
     await user.click(detail.getByRole('button', { name: 'Rework' }));
-    await user.type(
-      detail.getByRole('textbox', { name: 'Your review' }),
-      'Align cards on tablet.',
-    );
-    await user.click(detail.getByRole('button', { name: 'Submit request' }));
+    await user.type(detail.getByRole('textbox', { name: 'Review' }), 'Align cards on tablet.');
+    await user.click(detail.getByRole('button', { name: 'Continue to rework' }));
 
     const form = modal('Create a rework task');
     await user.click(form.getByRole('button', { name: 'Cancel' }));
@@ -219,10 +252,8 @@ describe('Request rework', () => {
       within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
     );
     const reopened = modal('Review prototype');
-    expect(reopened.getByRole('textbox', { name: 'Your review' })).toHaveValue(
-      'Align cards on tablet.',
-    );
-    expect(reopened.getByRole('button', { name: 'Submit request' })).toBeEnabled();
+    expect(reopened.getByRole('textbox', { name: 'Review' })).toHaveValue('Align cards on tablet.');
+    expect(reopened.getByRole('button', { name: 'Continue to rework' })).toBeEnabled();
   });
 });
 

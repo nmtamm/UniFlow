@@ -263,7 +263,7 @@ export function evaluationOwnsMove(
  * column is just a gap.
  */
 export function hasEvaluation(task: Task): boolean {
-  return task.status === 'in-review' || task.status === 'done';
+  return task.status === 'in-review' || task.status === 'rework-requested' || task.status === 'done';
 }
 
 /**

@@ -8,7 +8,7 @@ import { isDueUrgent, relativeDue, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@
 import type { TaskView } from './taskView';
 import './taskModal.css';
 
-/** The one width every task opens at, whatever kind it is. */
+/** The default width for a task with two columns. */
 export const TASK_MODAL_WIDTH = 880;
 
 /**
@@ -32,6 +32,7 @@ export function TaskModalFrame({
   footer,
   busy,
   width = TASK_MODAL_WIDTH,
+  singleColumn = false,
 }: {
   view: TaskView;
   projectName?: string;
@@ -49,6 +50,8 @@ export function TaskModalFrame({
   busy?: boolean;
   /** Narrower for a task with no right column, so its lines stay readable. */
   width?: number;
+  /** Stack the aside below the task details. */
+  singleColumn?: boolean;
 }) {
   const memberOf = useMemberLookup(view.projectId);
   const assignee = memberOf(view.assigneeId);
@@ -79,7 +82,7 @@ export function TaskModalFrame({
       }
       footer={footer}
     >
-      <div className={cn('manage-layout', !aside && 'is-single')}>
+      <div className={cn('manage-layout', (singleColumn || !aside) && 'is-single')}>
         <div className="left">
           {/*
             One card for what the task *is*. The three sections were three loose blocks on

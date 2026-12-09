@@ -2,27 +2,10 @@ import { useRef, useState, type ReactNode } from 'react';
 import { Button, Icon } from '@/components/ui';
 import { cn } from '@/utils/cn';
 import { formatResourceLabel } from '@/utils/task';
-import {
-  FIELD,
-  LOCKED_NOTE,
-  ROWS,
-  stageFiles,
-  type AttachmentMode,
-  type StagedFile,
-} from './editFields';
+import { FIELD, ROWS, stageFiles, type AttachmentMode, type StagedFile } from './editFields';
 // The same stylesheet the creation modal uses, so a file row, a badge and the dropzone
 // look identical whether a file is attached while creating a task or while editing one.
 import './taskCreation.css';
-
-/**
- * The chrome every editable region of the task modal shares.
- *
- * A board task and an extracted candidate reach different endpoints — one has resource ids
- * and three routes, the other replaces its whole link list in a single body — so they keep
- * separate save logic. What they must not keep separate is how they look and behave: the
- * same section frame, the same "2 unsaved changes" counter, the same Cancel that really
- * undoes, the same struck-through link waiting for Save. That is what lives here.
- */
 
 /**
  * A card in the modal's right column that can be folded away.
@@ -55,147 +38,6 @@ export function CollapsibleCard({
       </button>
       {expanded && <div className="mt-2.5">{children}</div>}
     </section>
-  );
-}
-
-function unsavedLabel(dirty: number): string {
-  if (dirty === 0) return 'No changes yet';
-  return dirty === 1 ? '1 unsaved change' : `${dirty} unsaved changes`;
-}
-
-/**
- * The frame around the task's editable fields.
- *
- * Reading and editing are two states of one section, so the frame never moves: it tints
- * while a draft is open, says how much is unsaved, and explains itself when the task is
- * frozen. What it no longer holds is the buttons — the dialog's footer carries Edit, Cancel
- * and Save now, beside the actions that move the task — so this is the fields and their
- * surround, and `EditSectionActions` is the pair of them that belongs in a bar.
- */
-export function EditSection({
-  heading,
-  editing,
-  dirty,
-  locked,
-  children,
-}: {
-  heading: string;
-  editing: boolean;
-  dirty: number;
-  locked?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section
-      aria-label={heading}
-      className={cn(
-        'rounded-[11px] border p-3 transition-colors duration-150',
-        editing
-          ? 'border-[color:var(--primary-border-strong)] bg-[color:var(--primary-wash)]'
-          : 'border-border bg-clay-surface',
-      )}
-    >
-      <div className="flex items-center gap-2">
-        <h3 className="m-0 text-[13px] font-bold text-ink">{heading}</h3>
-        {/* The count stays beside the fields it counts, where the change was made, rather
-            than travelling to the footer with the Save button. */}
-        {editing && (
-          <span
-            aria-live="polite"
-            className={cn('text-[11.5px] font-semibold', dirty > 0 ? 'text-primary' : 'text-muted')}
-          >
-            {unsavedLabel(dirty)}
-          </span>
-        )}
-      </div>
-
-      {children}
-
-      {!editing && locked && (
-        <p className="m-0 mt-3 flex items-start gap-1.5 text-[12.5px] text-muted">
-          <Icon name="lock" size={12} className="mt-0.5 shrink-0" />
-          <span>{LOCKED_NOTE}</span>
-        </p>
-      )}
-    </section>
-  );
-}
-
-/**
- * The read/edit switch and the save bar, as one group for a footer.
- *
- * Nothing is sent while editing, so Save is the only moment the task changes and Cancel is a
- * real undo — which is why cancelling a dirty draft asks first. Sitting in the dialog's
- * footer puts that choice next to the actions that carry the task forward, which is where
- * someone looks for "what can I do with this".
- */
-export function EditSectionActions({
-  editing,
-  canEdit,
-  dirty,
-  busy,
-  saveLabel = 'Save changes',
-  onStart,
-  onCancel,
-  onSave,
-}: {
-  editing: boolean;
-  canEdit: boolean;
-  dirty: number;
-  busy: boolean;
-  saveLabel?: string;
-  onStart: () => void;
-  onCancel: () => void;
-  onSave: () => void;
-}) {
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const cancel = () => {
-    setConfirmingCancel(false);
-    onCancel();
-  };
-
-  if (!editing) {
-    if (!canEdit) return null;
-    return (
-      <Button size="sm" icon="edit" onClick={onStart}>
-        Edit
-      </Button>
-    );
-  }
-
-  if (confirmingCancel) {
-    return (
-      <>
-        <span className="text-[12.5px] font-semibold text-ink">Discard your changes?</span>
-        <Button size="sm" onClick={() => setConfirmingCancel(false)}>
-          Keep editing
-        </Button>
-        <Button size="sm" variant="red" onClick={cancel}>
-          Discard
-        </Button>
-      </>
-    );
-  }
-
-  return (
-    <>
-      <Button
-        size="sm"
-        disabled={busy}
-        onClick={() => (dirty > 0 ? setConfirmingCancel(true) : cancel())}
-      >
-        Cancel
-      </Button>
-      <Button
-        size="sm"
-        variant="primary"
-        disabled={dirty === 0 || busy}
-        spinning={busy}
-        onClick={onSave}
-      >
-        {busy ? 'Saving…' : saveLabel}
-      </Button>
-    </>
   );
 }
 
@@ -234,6 +76,7 @@ export function TaskLinkList({
   onUndo?: (row: LinkRow) => void;
 }) {
   if (loading) return <p className="m-0 mt-1.5 text-[12.5px] text-muted">Loading links…</p>;
+  if (rows.length === 0) return null;
 
   return (
     <ul className="m-0 mt-1.5 flex list-none flex-col gap-1 p-0">

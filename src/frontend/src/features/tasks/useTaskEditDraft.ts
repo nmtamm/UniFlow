@@ -66,23 +66,7 @@ export interface TaskEditDraft extends TaskEditAccess {
   save: () => void;
 }
 
-/**
- * One task's edit draft: who may change what, what has been changed, and the one Save.
- *
- * This used to live inside TaskEditPanel, which worked while the Edit button sat in that
- * panel's own header. It no longer does: the dialog's footer carries it, and the footer and
- * the fields are separate subtrees under the modal. So the state moved up to the one
- * component that renders both, and the two halves read the same object instead of one
- * publishing callbacks to the other — a published `save` closure would capture an old draft
- * and quietly send the wrong thing.
- *
- * Nothing is sent while editing: a select no longer writes on change, and a removed link
- * stays visible, struck through, until Save. That makes one Save the only moment the task
- * changes, and Cancel a real undo.
- *
- * `project` is optional because a task opened from a notification may be outside the board's
- * scope; without one there is nothing to edit, but the hook must still be called.
- */
+/** Owns the draft while the detail card and editor swap. Only Save writes to the server. */
 export function useTaskEditDraft(
   task: Task,
   viewer: BoardViewer,
@@ -93,7 +77,7 @@ export function useTaskEditDraft(
     enabled: taskEditEnabled() && Boolean(project),
     managerOfProject: project?.role === 'manager',
   });
-  const { canEditLinks } = access;
+  const { canPlan, canEditLinks } = access;
   const { scope } = useProjectScope(userId);
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(task));
@@ -126,12 +110,14 @@ export function useTaskEditDraft(
 
   // Only the fields that actually moved: a PATCH should not restate what it is not changing.
   const planPatch: UpdateTaskMetadataInput = {};
-  if (draft.purposeId !== (task.purpose_id ?? null)) planPatch.purpose_id = draft.purposeId;
-  if (draft.sprintId !== (task.sprint_id ?? null)) planPatch.sprint_id = draft.sprintId;
+  if (canPlan && draft.purposeId !== (task.purpose_id ?? null))
+    planPatch.purpose_id = draft.purposeId;
+  if (canPlan && draft.sprintId !== (task.sprint_id ?? null)) planPatch.sprint_id = draft.sprintId;
   // A staged file is an unsaved change like any other, so Save turns on for a draft whose
   // only change is an attached file.
   const dirty =
-    Object.keys(planPatch).length + draft.adds.length + files.length + draft.removals.length;
+    Object.keys(planPatch).length +
+    (canEditLinks ? draft.adds.length + files.length + draft.removals.length : 0);
 
   const clearDraft = () => {
     setDraft(emptyDraft(task));
@@ -167,18 +153,19 @@ export function useTaskEditDraft(
   };
 
   const commit = async () => {
+    if (dirty === 0 || save.isPending) return;
     // Same guard as the creation modal: a link typed but never added would otherwise be
     // dropped without a word when Save goes through.
-    if (link.trim()) {
+    if (canEditLinks && link.trim()) {
       setMode('link');
       setLinkError('Add or clear this link before saving.');
       return;
     }
     const payload: TaskEditCommit = {
       metadata: Object.keys(planPatch).length ? planPatch : undefined,
-      adds: draft.adds,
-      files: files.map((item) => item.file),
-      removals: draft.removals,
+      adds: canEditLinks ? draft.adds : [],
+      files: canEditLinks ? files.map((item) => item.file) : [],
+      removals: canEditLinks ? draft.removals : [],
     };
     const outcome = await save.mutateAsync(payload);
     if (!outcome.failure) {
@@ -209,9 +196,10 @@ export function useTaskEditDraft(
     linkError,
     mode,
     files,
-    linkRows: editing
-      ? editLinkRows(saved, draft.adds, draft.removals)
-      : readOnlyLinks.map((url) => ({ key: `read-${url}`, link: url })),
+    linkRows:
+      editing && canEditLinks
+        ? editLinkRows(saved, draft.adds, draft.removals)
+        : readOnlyLinks.map((url) => ({ key: `read-${url}`, link: url })),
     loadingLinks,
     registerFirstField: (node) => {
       firstField.current = node;

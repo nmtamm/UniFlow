@@ -114,26 +114,11 @@ export function ExtractedTaskModal({
       // One column, so the same width as the form that edits it rather than the board
       // dialog's two-column width with nothing in the second column.
       width={680}
-      plan={
-        <ExtractedCandidatePanel task={task} canEdit={isManager} onEdit={() => setEditing(true)} />
-      }
+      plan={<ExtractedCandidatePanel task={task} />}
       busy={busy}
       footer={
-        // Laid out like a board task's dialog: the header's X and Escape close this, so the
-        // left slot holds the destructive choice — here discarding the candidate — and the
-        // one that moves it forward sits on the right. A viewer who can do neither gets no
-        // footer rather than an empty bar.
         isManager ? (
           <>
-            {/*
-              The Close button this slot used to hold, kept for the same reason as the board
-              dialog's: the header's X and Escape already close this, and Discard reads as
-              the left-hand choice opposite Confirm.
-
-              <Button variant="ghost" onClick={onClose}>
-                Close
-              </Button>
-            */}
             <Button
               variant="red"
               size="sm"
@@ -144,17 +129,22 @@ export function ExtractedTaskModal({
             >
               Discard
             </Button>
-            <Button
-              variant="primary"
-              size="sm"
-              icon="check"
-              aria-label={`Confirm ${task.title}`}
-              title={task.assigneeId ? undefined : 'Choose an assignee first'}
-              disabled={!task.assigneeId || busy}
-              onClick={askConfirm}
-            >
-              Confirm
-            </Button>
+            <div className="footer-actions">
+              <Button size="sm" icon="edit" disabled={busy} onClick={() => setEditing(true)}>
+                Edit
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                icon="check"
+                aria-label={`Confirm ${task.title}`}
+                title={task.assigneeId ? undefined : 'Choose an assignee first'}
+                disabled={!task.assigneeId || busy}
+                onClick={askConfirm}
+              >
+                Confirm
+              </Button>
+            </div>
           </>
         ) : undefined
       }

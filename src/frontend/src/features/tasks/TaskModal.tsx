@@ -6,7 +6,7 @@ import { useSession } from '@/hooks/useSession';
 import { useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
 import type { TaskDetail } from '@/services/api';
 import type { Task } from '@/types';
-import { TaskEditActions } from './TaskEditActions';
+import { TaskEditModal } from './TaskEditModal';
 import { TaskEditPanel } from './TaskEditPanel';
 import { TaskEvaluation } from './TaskEvaluation';
 import { TaskFeedbackSection } from './TaskFeedbackSection';
@@ -16,6 +16,8 @@ import { canDeleteTask, evaluationOwnsMove, hasEvaluation, type BoardViewer } fr
 import { taskFromView, viewFromManagedTask, viewFromTask, type TaskView } from './taskView';
 import type { BoardProject, MoveTask } from './useBoard';
 import { useTaskEditDraft } from './useTaskEditDraft';
+
+const COMPACT_TASK_MODAL_WIDTH = 620;
 
 /**
  * One task on one surface, whatever its status and wherever it was opened from.
@@ -66,7 +68,7 @@ export function TaskModal({
   const detailProjectId = data?.task.projectId ?? projectId;
   const purposes = useScopePurposes(detailProjectId);
   const sprints = useScopeSprints(detailProjectId);
-  const { data: role } = useProjectRoles(memberId, detailProjectId);
+  const { data: role, isSuccess: hasProjectRole } = useProjectRoles(memberId, detailProjectId);
   const isManager = project ? project.role === 'manager' : isManagerRole(role);
   // A task reached from a notification may belong to a project the board is not scoped to,
   // and then there is no BoardProject to read the name from. Name it anyway, rather than
@@ -82,6 +84,24 @@ export function TaskModal({
     : boardTask
       ? viewFromTask(boardTask)
       : null;
+
+  // Feedback goes to project managers. Task records only identify the assignee.
+  const assigneeId = view?.assigneeId ?? null;
+  const isProjectTask = Boolean(view && !view.isPersonal);
+  const isOwnTask = assigneeId === memberId;
+  const { data: assigneeRole, isSuccess: hasAssigneeRole } = useProjectRoles(
+    assigneeId ?? memberId,
+    detailProjectId,
+    isProjectTask && assigneeId !== null && !isOwnTask,
+  );
+  const isManagerAssignee =
+    assigneeId !== null && (isOwnTask ? isManager : isManagerRole(assigneeRole));
+  const assigneeRoleKnown = isOwnTask ? Boolean(project) || hasProjectRole : hasAssigneeRole;
+  const showFeedback =
+    isProjectTask &&
+    view?.status !== 'done' &&
+    !isManagerAssignee &&
+    (assigneeId === null || assigneeRoleKnown);
 
   if (!view) {
     return (
@@ -114,6 +134,8 @@ export function TaskModal({
       isError={isError}
       memberId={memberId}
       isManager={isManager}
+      showFeedback={showFeedback}
+      compact={view.isPersonal || isManagerAssignee}
       projectName={projectName}
       allTasks={allTasks}
       project={project}
@@ -143,6 +165,8 @@ function TaskModalDetail({
   isError,
   memberId,
   isManager,
+  showFeedback,
+  compact,
   projectName,
   allTasks,
   project,
@@ -161,6 +185,8 @@ function TaskModalDetail({
   isError: boolean;
   memberId: number;
   isManager: boolean;
+  showFeedback: boolean;
+  compact: boolean;
   projectName?: string;
   allTasks: Task[];
   project?: BoardProject;
@@ -180,10 +206,16 @@ function TaskModalDetail({
   const footerOwnsMove = !evaluationOwnsMove(task, viewer, allTasks, isManager);
   const isAssignee = task.assigneeId === memberId;
 
+  if (open && edit.editing && project) {
+    return <TaskEditModal task={task} project={project} edit={edit} />;
+  }
+
   return (
     <TaskModalFrame
       view={view}
       projectName={projectName}
+      width={compact ? COMPACT_TASK_MODAL_WIDTH : TASK_MODAL_WIDTH}
+      singleColumn={compact}
       open={open}
       onClose={onClose}
       note={
@@ -193,42 +225,44 @@ function TaskModalDetail({
             : { label: 'Waiting for the assignee', tone: 'amber' }
           : undefined
       }
-      plan={project && <TaskEditPanel task={task} project={project} edit={edit} />}
+      plan={project && <TaskEditPanel edit={edit} />}
       aside={
-        <>
-          {evaluation && (
-            <TaskEvaluation
-              task={task}
-              allTasks={allTasks}
-              viewer={viewer}
-              move={move}
-              busy={busy}
-              isManager={isManager}
-              onRework={onRework}
-            />
-          )}
-          {data && task.status !== 'done' && (
-            <TaskFeedbackSection
-              key={`${task.id}-${task.status}`}
-              task={data.task}
-              feedback={data.feedback}
-              unavailable={data.feedbackUnavailable}
-              isManager={isManager}
-              user_id={memberId}
-              focusFeedbackId={focusFeedbackId ?? null}
-              // A task in review leads with the decision, so the thread starts folded — but
-              // not when a notification pointed at one particular feedback, which is the
-              // whole reason the person is here.
-              defaultCollapsed={task.status === 'in-review' && !focusFeedbackId}
-              onClose={onClose}
-            />
-          )}
-          {isError && (
-            <p role="status" className="text-muted">
-              Could not load the latest task details and feedback.
-            </p>
-          )}
-        </>
+        (evaluation || (data && showFeedback) || isError) && (
+          <>
+            {evaluation && (
+              <TaskEvaluation
+                task={task}
+                allTasks={allTasks}
+                viewer={viewer}
+                move={move}
+                busy={busy}
+                isManager={isManager}
+                onRework={onRework}
+              />
+            )}
+            {data && showFeedback && (
+              <TaskFeedbackSection
+                key={`${task.id}-${task.status}`}
+                task={data.task}
+                feedback={data.feedback}
+                unavailable={data.feedbackUnavailable}
+                isManager={isManager}
+                user_id={memberId}
+                focusFeedbackId={focusFeedbackId ?? null}
+                // A task in review leads with the decision, so the thread starts folded — but
+                // not when a notification pointed at one particular feedback, which is the
+                // whole reason the person is here.
+                defaultCollapsed={task.status === 'in-review' && !focusFeedbackId}
+                onClose={onClose}
+              />
+            )}
+            {isError && (
+              <p role="status" className="text-muted">
+                Could not load the latest task details and feedback.
+              </p>
+            )}
+          </>
+        )
       }
       footer={
         /*
@@ -238,16 +272,14 @@ function TaskModalDetail({
          * slot carries editing and the moves that take the task forward, which is where a
          * person looks for "what can I do with this".
          */
-        canDelete || footerOwnsMove || edit.canEdit || edit.editing ? (
+        canDelete || footerOwnsMove || edit.canEdit ? (
           <>
             {canDelete ? (
               <Button
                 variant="red"
                 size="sm"
                 icon="trash"
-                // Disabled rather than dropped while a draft is open, so the bar does not
-                // reflow under the person the moment they click Edit.
-                disabled={busy || edit.editing}
+                disabled={busy}
                 onClick={() => onDelete?.(task)}
               >
                 Delete task
@@ -263,10 +295,12 @@ function TaskModalDetail({
               <span />
             )}
             <div className="footer-actions">
-              <TaskEditActions edit={edit} />
-              {/* Advancing the status mid-draft would refetch the task under unsaved
-                  changes, and reads as two competing "commit" buttons in one bar. */}
-              {footerOwnsMove && !edit.editing && (
+              {edit.canEdit && (
+                <Button size="sm" icon="edit" disabled={busy} onClick={edit.startEditing}>
+                  Edit
+                </Button>
+              )}
+              {footerOwnsMove && (
                 <TaskStatusActions
                   task={task}
                   allTasks={allTasks}

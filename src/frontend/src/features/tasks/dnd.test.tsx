@@ -247,7 +247,10 @@ describe('Interactive Task Board', () => {
     const dialog = await screen.findByRole('dialog', { name: 'Review prototype' });
     const submitBtn = within(dialog).getByRole('button', { name: 'Submit review' });
     expect(submitBtn).toBeDisabled();
-    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Your review' }), 'Verified via drag');
+    await userEvent.type(
+      within(dialog).getByRole('textbox', { name: 'Review' }),
+      'Verified via drag',
+    );
     await userEvent.click(submitBtn);
     expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
     expect(patch).toHaveBeenCalledExactlyOnceWith(
@@ -444,10 +447,10 @@ describe('Interactive Task Board', () => {
 
     const dialog = await screen.findByRole('dialog', { name: 'Member personal review' });
     await userEvent.type(
-      within(dialog).getByRole('textbox', { name: 'Your review' }),
+      within(dialog).getByRole('textbox', { name: 'Self-review' }),
       'Done cleanly.',
     );
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Submit review' }));
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Complete with self-review' }));
 
     expect(await screen.findByText('Moved "Member personal review" to Done.')).toBeVisible();
     expect(patch).toHaveBeenCalledExactlyOnceWith(

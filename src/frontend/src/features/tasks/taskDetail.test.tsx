@@ -32,7 +32,8 @@ describe('Task board details', () => {
         ],
       });
       const dialog = await screen.findByRole('dialog');
-      expect(await within(dialog).findByText('Rework requested')).toBeVisible();
+      const result = await within(dialog).findByRole('group', { name: 'Submitted evaluation' });
+      expect(within(result).getByText('Rework requested')).toHaveClass('tag-red');
       expect(
         screen.queryByRole('region', { name: 'Rework requested column' }),
       ).not.toBeInTheDocument();
@@ -40,20 +41,23 @@ describe('Task board details', () => {
   );
 
   it('saves a status change from the task detail via the current backend', async () => {
-    const { post } = renderBoard({ path: '/tasks?taskId=4&projectId=1', legacyTaskApi: true });
+    const { patch } = renderBoard({ path: '/tasks?taskId=4&projectId=1' });
     const dialog = await screen.findByRole('dialog');
-    const reviewBox = await within(dialog).findByRole('textbox', { name: 'Your review' });
+    const reviewBox = await within(dialog).findByRole('textbox', { name: 'Review' });
     const submitBtn = within(dialog).getByRole('button', { name: 'Submit review' });
     expect(submitBtn).toBeDisabled();
     await userEvent.type(reviewBox, 'Looks solid and ready.');
     expect(submitBtn).toBeEnabled();
     await userEvent.click(submitBtn);
     expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
-    expect(post).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/),
-      {
-        task: expect.objectContaining({ id: 4, status: 'done', review: 'Looks solid and ready.' }),
-      },
+    const result = await within(dialog).findByRole('group', { name: 'Submitted evaluation' });
+    expect(result).toHaveFocus();
+    expect(within(result).getByText('Accepted')).toHaveClass('tag-green');
+    expect(result).toHaveTextContent('Looks solid and ready.');
+    expect(reviewBox).not.toBeInTheDocument();
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4\/status$/),
+      { expected_status: 'in-review', status: 'done', review: 'Looks solid and ready.' },
       expect.anything(),
     );
   });
@@ -105,6 +109,36 @@ describe('Task board details', () => {
     renderBoard({ path: '/tasks?taskId=5&projectId=1' });
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Set up repository')).toBeVisible();
+    expect(within(dialog).queryByRole('region', { name: 'Feedback' })).not.toBeInTheDocument();
+  });
+
+  it.each([
+    { scope: 2, path: '/tasks?taskId=2&projectId=1', title: 'Build project board', memberId: 7 },
+    {
+      scope: 1,
+      path: '/tasks?taskId=6&projectId=2',
+      title: 'Private in second project',
+      memberId: 8,
+    },
+  ])('hides Feedback on "$title" opened outside the board scope', async (scenario) => {
+    renderBoard(scenario);
+    const dialog = await screen.findByRole('dialog', { name: scenario.title });
+    await waitFor(() => expect(dialog).toHaveStyle({ maxWidth: '620px' }));
+    expect(within(dialog).queryByRole('region', { name: 'Feedback' })).not.toBeInTheDocument();
+  });
+
+  it('hides Feedback on a manager-assigned-to-self task opened by another member', async () => {
+    const { get } = renderBoard({
+      memberId: 8,
+      role: 'member',
+      managerId: 7,
+      path: '/tasks?taskId=2&projectId=1',
+    });
+    const dialog = await screen.findByRole('dialog', { name: 'Build project board' });
+    await waitFor(() =>
+      expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/7\/projects\/1\/role$/)),
+    );
+    await waitFor(() => expect(dialog).toHaveStyle({ maxWidth: '620px' }));
     expect(within(dialog).queryByRole('region', { name: 'Feedback' })).not.toBeInTheDocument();
   });
 
@@ -428,6 +462,8 @@ describe('Consolidated task feedback', () => {
     });
     const dialog = await screen.findByRole('dialog', { name: 'Personal study plan' });
     const evalSection = within(dialog).getByRole('region', { name: 'Evaluation' });
+    expect(dialog).toHaveStyle({ maxWidth: '620px' });
+    expect(evalSection.closest('.manage-layout')).toHaveClass('is-single');
     expect(
       within(evalSection).queryByText('This task is currently in manager review.'),
     ).not.toBeInTheDocument();
@@ -437,10 +473,12 @@ describe('Consolidated task feedback', () => {
     expect(completeBtn).toBeEnabled();
 
     await userEvent.type(
-      within(evalSection).getByRole('textbox', { name: 'Your review' }),
+      within(evalSection).getByRole('textbox', { name: 'Self-review' }),
       'Finished all practice sets.',
     );
-    const submitBtn = within(evalSection).getByRole('button', { name: 'Submit review' });
+    const submitBtn = within(evalSection).getByRole('button', {
+      name: 'Complete with self-review',
+    });
     await userEvent.click(submitBtn);
 
     expect(await screen.findByText('Moved "Personal study plan" to Done.')).toBeVisible();
@@ -450,6 +488,9 @@ describe('Consolidated task feedback', () => {
       expect.anything(),
     );
     expect(await within(dialog).findByText('Self-review')).toBeVisible();
+    expect(
+      within(evalSection).getByRole('group', { name: 'Submitted evaluation' }),
+    ).toHaveTextContent('Completed');
     expect(within(dialog).getByText('Finished all practice sets.')).toBeVisible();
   });
 
@@ -491,13 +532,14 @@ describe('Consolidated task feedback', () => {
 
 describe('Editing a saved task', () => {
   /** Reading is the default state; every change below starts by asking to edit. */
-  const openEditor = async (dialog: HTMLElement) =>
-    userEvent.click(await within(dialog).findByRole('button', { name: 'Edit' }));
+  const openEditor = async (detail: HTMLElement) => {
+    await userEvent.click(await within(detail).findByRole('button', { name: 'Edit' }));
+    return screen.findByRole('dialog', { name: 'Edit task' });
+  };
 
   it('holds the sprint and purpose until Save, then sends them in one request', async () => {
     const { patch } = renderBoard({ path: '/tasks?taskId=7&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
 
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sprint' }), '11');
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Purpose' }), '21');
@@ -507,22 +549,21 @@ describe('Editing a saved task', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(patch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/tasks\/7$/),
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/7$/),
       { purpose_id: 21, sprint_id: 11 },
-      expect.objectContaining({ params: { user_id: 7 } }),
+      expect.objectContaining({ headers: { Authorization: 'Bearer board-test-session' } }),
     );
     expect(await screen.findByText('Saved 2 changes.')).toBeVisible();
   });
 
   it('sends only the field that moved, and clears a sprint', async () => {
     const { patch } = renderBoard({ path: '/tasks?taskId=3&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
 
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sprint' }), '');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(patch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/tasks\/3$/),
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3$/),
       { sprint_id: null },
       expect.anything(),
     );
@@ -531,8 +572,7 @@ describe('Editing a saved task', () => {
 
   it('asks once before discarding a draft, and keeps it when asked to', async () => {
     const { patch } = renderBoard({ path: '/tasks?taskId=7&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sprint' }), '11');
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
@@ -543,28 +583,26 @@ describe('Editing a saved task', () => {
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
     await userEvent.click(within(dialog).getByRole('button', { name: 'Discard' }));
-    expect(within(dialog).queryByRole('combobox', { name: 'Sprint' })).toBeNull();
+    const detail = await screen.findByRole('dialog');
+    expect(within(detail).getByRole('button', { name: 'Edit' })).toBeVisible();
+    expect(within(detail).queryByRole('combobox', { name: 'Sprint' })).toBeNull();
     expect(patch).not.toHaveBeenCalled();
   });
 
   it('keeps sprint and purpose read-only for a member who may still edit links', async () => {
     renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    expect(await within(dialog).findByText('Build project board')).toBeVisible();
-    // The read-only rows take over, each as a definition term beside its value.
-    for (const label of ['Sprint', 'Purpose']) {
-      expect(within(dialog).getByText(label, { selector: 'dt' })).toBeVisible();
-    }
-    await openEditor(dialog);
-    expect(within(dialog).queryByRole('combobox', { name: 'Sprint' })).toBeNull();
-    expect(within(dialog).queryByRole('combobox', { name: 'Purpose' })).toBeNull();
+    const dialog = await openEditor(await screen.findByRole('dialog'));
+    expect(within(dialog).getByRole('textbox', { name: 'Task title' })).toHaveValue(
+      'Build project board',
+    );
+    expect(within(dialog).getByRole('combobox', { name: 'Sprint' })).toBeDisabled();
+    expect(within(dialog).getByRole('combobox', { name: 'Purpose' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Add link' })).toBeVisible();
   });
 
   it('stages a link the assignee adds, and sends it on Save', async () => {
     const { post } = renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
 
     const field = within(dialog).getByRole('textbox', { name: 'Link to add' });
     await userEvent.type(field, 'https://docs.example.com/spec');
@@ -585,8 +623,7 @@ describe('Editing a saved task', () => {
 
   it('stages a file the assignee attaches, and uploads it on Save', async () => {
     const { post } = renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
 
     // A saved task takes files as well as links now, the way the creation modal does.
     await userEvent.click(within(dialog).getByRole('button', { name: 'Attach a file' }));
@@ -611,13 +648,13 @@ describe('Editing a saved task', () => {
 
     // And the round trip shows up: the server stores an object key and signs it on the next
     // read, which the dialog renders as the plain filename, not a signed URL.
-    expect(await within(dialog).findByRole('link', { name: 'spec.pdf' })).toBeVisible();
+    const detail = await screen.findByRole('dialog', { name: 'Build project board' });
+    expect(await within(detail).findByRole('link', { name: 'spec.pdf' })).toBeVisible();
   });
 
   it('refuses to save a link that was typed but never added', async () => {
     const { post } = renderBoard({ role: 'member', path: '/tasks?taskId=2&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
 
     // One link added, a second one typed and forgotten: Save would otherwise drop it
     // without a word while writing the first.
@@ -639,8 +676,7 @@ describe('Editing a saved task', () => {
       path: '/tasks?taskId=2&projectId=1',
       extraTasks: [],
     });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
     await userEvent.type(
       within(dialog).getByRole('textbox', { name: 'Link to add' }),
       'https://docs.example.com/spec',
@@ -649,20 +685,20 @@ describe('Editing a saved task', () => {
     await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Saved the change.')).toBeVisible();
 
-    await openEditor(dialog);
+    const reopened = await openEditor(await screen.findByRole('dialog'));
     const label = 'https://docs.example.com/spec';
     await userEvent.click(
-      await within(dialog).findByRole('button', { name: `Remove link ${label}` }),
+      await within(reopened).findByRole('button', { name: `Remove link ${label}` }),
     );
     // Marked, not gone: the link is still listed and the removal is still reversible.
-    expect(within(dialog).getByTitle(label)).toBeVisible();
+    expect(within(reopened).getByTitle(label)).toBeVisible();
     expect(del).not.toHaveBeenCalled();
 
-    await userEvent.click(within(dialog).getByRole('button', { name: `Keep link ${label}` }));
-    expect(within(dialog).getByText('No changes yet')).toBeVisible();
+    await userEvent.click(within(reopened).getByRole('button', { name: `Keep link ${label}` }));
+    expect(within(reopened).getByText('No changes yet')).toBeVisible();
 
-    await userEvent.click(within(dialog).getByRole('button', { name: `Remove link ${label}` }));
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
+    await userEvent.click(within(reopened).getByRole('button', { name: `Remove link ${label}` }));
+    await userEvent.click(within(reopened).getByRole('button', { name: 'Save changes' }));
     expect(del).toHaveBeenLastCalledWith(
       expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/2\/resources\/500$/),
       expect.objectContaining({
@@ -673,8 +709,7 @@ describe('Editing a saved task', () => {
 
   it('refuses a link that is not a web address without calling the server', async () => {
     const { post } = renderBoard({ path: '/tasks?taskId=2&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    await openEditor(dialog);
+    const dialog = await openEditor(await screen.findByRole('dialog'));
 
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Link to add' }), 'spec.pdf');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
@@ -684,29 +719,31 @@ describe('Editing a saved task', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
-  it('keeps Edit, Cancel and Save in the footer, beside the moves', async () => {
+  it('opens a separate edit form with locked task fields and the same footer pattern', async () => {
     renderBoard({ path: '/tasks?taskId=7&projectId=1' });
-    const dialog = await screen.findByRole('dialog');
-    const footer = () => dialog.querySelector('.modal-footer') as HTMLElement;
+    const detail = await screen.findByRole('dialog');
+    const detailFooter = detail.querySelector('.modal-footer') as HTMLElement;
+    expect(within(detailFooter).getByRole('button', { name: 'Edit' })).toBeVisible();
+    expect(within(detailFooter).getByRole('button', { name: 'Start task' })).toBeVisible();
 
-    // Reading: editing sits next to the action that carries the task forward, not inside
-    // the Attachments section it opens.
-    const edit = await within(footer()).findByRole('button', { name: 'Edit' });
-    expect(edit).toBeVisible();
-    expect(within(footer()).getByRole('button', { name: 'Start task' })).toBeVisible();
-
-    await userEvent.click(edit);
-    expect(within(footer()).getByRole('button', { name: 'Save changes' })).toBeVisible();
-    expect(within(footer()).getByRole('button', { name: 'Cancel' })).toBeVisible();
-    // One bar, one commit: moving the task while a draft is open would refetch it underneath.
-    expect(within(footer()).queryByRole('button', { name: 'Start task' })).toBeNull();
-    // Nothing to delete here — a task is only deletable while pending — so the left slot
-    // says why this person is being offered what they are instead of standing empty.
-    expect(within(footer()).getByText('You are the assignee of this task')).toBeVisible();
-    // The count stays with the fields it counts.
-    expect(within(dialog).getByRole('region', { name: 'Plan and attachments' })).toHaveTextContent(
-      'No changes yet',
-    );
+    const editor = await openEditor(detail);
+    expect(detail).not.toBeInTheDocument();
+    const editorFooter = editor.querySelector('.modal-footer') as HTMLElement;
+    expect(within(editorFooter).getByRole('button', { name: 'Save changes' })).toBeDisabled();
+    expect(within(editorFooter).getByRole('button', { name: 'Cancel' })).toBeVisible();
+    expect(within(editorFooter).getByText('No changes yet')).toBeVisible();
+    for (const label of [
+      'Task title',
+      'Description',
+      'Project',
+      'Assignee',
+      'Deadline',
+      'Personal',
+    ]) {
+      expect(within(editor).getByLabelText(label)).toBeDisabled();
+    }
+    expect(within(editor).getByRole('combobox', { name: 'Purpose' })).toBeEnabled();
+    expect(within(editor).getByRole('combobox', { name: 'Sprint' })).toBeEnabled();
   });
 
   it('offers no way in once the task is in review, and says why', async () => {
