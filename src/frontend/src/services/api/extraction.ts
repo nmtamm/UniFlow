@@ -27,12 +27,14 @@ export async function listExtractedTasks(
     resources: task.attachments ?? [],
     parentRef: task.parent_ref ?? null,
     status: null,
-    assigneeId: task.user_id,
-    dueDate: task.due_date,
+    // `?? null` on every optional field: a row that leaves one out would otherwise arrive as
+    // undefined, and a `=== null` check downstream reads that as "filled in".
+    assigneeId: task.user_id ?? null,
+    dueDate: task.due_date ?? null,
     confirmed: false,
     memberReady: false,
-    purpose_id: task.purpose_id,
-    sprint_id: task.sprint_id,
+    purpose_id: task.purpose_id ?? null,
+    sprint_id: task.sprint_id ?? null,
   }));
   return refined_response;
 }
@@ -119,13 +121,7 @@ export async function updateExtractedTask(
   updates: Partial<
     Pick<
       ExtractedTask,
-      | 'title'
-      | 'description'
-      | 'assigneeId'
-      | 'dueDate'
-      | 'purpose_id'
-      | 'sprint_id'
-      | 'resources'
+      'title' | 'description' | 'assigneeId' | 'dueDate' | 'purpose_id' | 'sprint_id' | 'resources'
     >
   > & { files?: File[] },
   project_id: number,
@@ -231,7 +227,10 @@ export function acceptFeedback(id: number): Promise<void> {
   return respond(undefined);
 }
 
-export async function extractTaskRequest(user_id: number, server_id: number): Promise<ExtractionStatusResponse> {
+export async function extractTaskRequest(
+  user_id: number,
+  server_id: number,
+): Promise<ExtractionStatusResponse> {
   const response = await axios.post(
     `${API_URL}/${user_id}/projects/${server_id}/extracted-tasks`,
     undefined,

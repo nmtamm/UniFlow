@@ -33,6 +33,48 @@ export function dueTag(
   return { label: `Due ${formatShort(dueDate)}`, tone: 'klein' };
 }
 
+/**
+ * Whether a candidate's deadline is already in the past.
+ *
+ * A candidate whose deadline has passed must not be confirmed: confirming it would create a
+ * `pending-accept` task the assignee cannot deliver on time, and the forward-only status
+ * trigger gives no way back. The deadline has to be edited first. "Due today" is still on
+ * time, so only dates strictly before today count.
+ */
+export function isOverdue(dueDate: string | null | undefined, now: string = today()): boolean {
+  if (!dueDate) return false;
+  return diffDays(now, dueDate) < 0;
+}
+
+/**
+ * What still stands between a candidate and Confirm, in the order a manager should fix it.
+ *
+ * One list, used by both the card's rail colour and the Confirm button, so the green border
+ * means exactly "this one can be confirmed" and never more. It used to be computed twice —
+ * the card only checked the assignee and the deadline, so a candidate the chat gave no
+ * deadline at all came out green while Confirm was happy to take it.
+ */
+export function confirmBlockers(
+  task: Pick<ExtractedTask, 'assigneeId' | 'dueDate'>,
+  now: string = today(),
+): string[] {
+  const blockers: string[] = [];
+  // `?? null` is not enough here: a payload missing the key gives undefined, and `=== null`
+  // let that through as "assigned".
+  if (!task.assigneeId) blockers.push('Needs an assignee');
+  if (!task.dueDate) blockers.push('Needs a deadline');
+  else if (isOverdue(task.dueDate, now)) blockers.push('The deadline has passed');
+  return blockers;
+}
+
+/** True when nothing blocks Confirm: an assignee, and a deadline that has not passed. */
+export function canConfirm(
+  task: Pick<ExtractedTask, 'assigneeId' | 'dueDate'>,
+  now: string = today(),
+): boolean {
+  return confirmBlockers(task, now).length === 0;
+}
+
 const SCOPE_TOKENS: Record<SummaryScope, number> = { buffer: 1200, '24h': 2900, custom: 1800 };
 
 /** Estimated token use shown before the manager confirms an AI summary. */

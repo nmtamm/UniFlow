@@ -9,6 +9,8 @@ import {
   editLinkRows,
   filterBoardTasks,
   groupTasks,
+  taskEditAccess,
+  taskEditSectionHidden,
   type BoardViewer,
 } from './logic';
 
@@ -258,5 +260,71 @@ describe('editLinkRows', () => {
     const rows = editLinkRows(saved, [], [501]);
     expect(rows).toHaveLength(2);
     expect(rows[1]).toMatchObject({ id: 501, marked: true });
+  });
+});
+
+describe('taskEditAccess', () => {
+  const on = { enabled: true, managerOfProject: true };
+
+  it('calls the section a plan only when there is a plan to change', () => {
+    expect(taskEditAccess(task({}), manager, on).heading).toBe('Plan and attachments');
+    // The assignee may change the links but never the sprint, so there is no plan for them.
+    expect(
+      taskEditAccess(task({ assigneeId: 1 }), member, { enabled: true, managerOfProject: false })
+        .heading,
+    ).toBe('Attachments');
+    // A personal task has no purpose or sprint to govern, even for a manager.
+    expect(taskEditAccess(task({ isPersonal: true }), manager, on).heading).toBe('Attachments');
+  });
+
+  it('freezes a task in review, and says so only to someone who could have edited it', () => {
+    const inReview = task({ status: 'in-review', assigneeId: 2 });
+    expect(taskEditAccess(inReview, manager, on)).toMatchObject({ canEdit: false, locked: true });
+    // A manager of another project is neither able to edit it nor owed the explanation.
+    expect(
+      taskEditAccess(inReview, member, { enabled: true, managerOfProject: false }),
+    ).toMatchObject({ canEdit: false, locked: false, wouldEdit: false });
+  });
+
+  it('turns everything off when task editing is switched off', () => {
+    expect(taskEditAccess(task({}), manager, { ...on, enabled: false })).toMatchObject({
+      canPlan: false,
+      canEditLinks: false,
+      canEdit: false,
+      locked: false,
+    });
+  });
+});
+
+describe('taskEditSectionHidden', () => {
+  it('hides the section only for a personal task with nothing to show or change', () => {
+    const personal = task({ isPersonal: true, assigneeId: 2, status: 'done' });
+    // Someone else's done personal task: no edit, no lock note, no links.
+    expect(
+      taskEditSectionHidden(
+        personal,
+        taskEditAccess(personal, member, { enabled: true, managerOfProject: false }),
+        0,
+      ),
+    ).toBe(true);
+    // One link is reason enough to render it.
+    expect(
+      taskEditSectionHidden(
+        personal,
+        taskEditAccess(personal, member, { enabled: true, managerOfProject: false }),
+        1,
+      ),
+    ).toBe(false);
+  });
+
+  it('keeps the section for an official task even when there is nothing in it', () => {
+    const official = task({ assigneeId: 2, status: 'done' });
+    expect(
+      taskEditSectionHidden(
+        official,
+        taskEditAccess(official, member, { enabled: true, managerOfProject: false }),
+        0,
+      ),
+    ).toBe(false);
   });
 });

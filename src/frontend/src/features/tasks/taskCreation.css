@@ -133,6 +133,12 @@
   background: var(--clay-surface);
 }
 
+.task-edit-form .task-creation-section :is(input, textarea, select):disabled {
+  color: var(--muted);
+  background: var(--clay-bg);
+  cursor: not-allowed;
+}
+
 .task-creation-section textarea {
   resize: vertical;
   min-height: 70px;
@@ -150,6 +156,51 @@
 }
 
 /* Relevant Resources & Attachments */
+.task-creation-resources {
+  row-gap: 6px;
+  padding-block: 10px;
+}
+
+.task-creation-resources > *,
+.task-creation-resources .task-resource-header > .field-label {
+  margin-block: 0;
+}
+
+.task-creation-resources .task-resource-header {
+  gap: 8px;
+}
+
+.task-resource-lists {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.task-resource-lists:empty {
+  display: none;
+}
+
+.task-resource-lists > * {
+  margin-block: 0;
+}
+
+.task-resource-lists > ul {
+  gap: 2px;
+}
+
+.task-resource-lists li > button:not(.btn) {
+  width: 24px;
+  height: 24px;
+}
+
+.task-resource-lists .task-resource-item {
+  padding-block: 2px;
+}
+
+.task-creation-resources .task-file-dropzone-placeholder {
+  padding: 8px 12px;
+}
+
 .task-resource-header {
   display: flex;
   align-items: center;

@@ -51,7 +51,7 @@ export function TaskFeedbackSection({
     orderedFeedback[0];
   const history = orderedFeedback.filter((item) => item.id !== primaryFeedback?.id);
   const hasOpen = myFeedback.some((item) => item.status === 'open');
-  const canSendFeedback = isAssignee && !task.isPersonal && !unavailable && !hasOpen;
+  const canSendFeedback = isAssignee && !isManager && !task.isPersonal && !unavailable && !hasOpen;
   const latestFeedback = orderedFeedback[0];
   const renderFeedback = (item: TaskFeedback) => (
     <FeedbackCard

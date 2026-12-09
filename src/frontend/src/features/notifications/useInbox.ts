@@ -10,11 +10,11 @@ function useSignedInId(): number {
   return session.member.id;
 }
 
-export function useProjectRoles(user_id: number, project_id: number) {
+export function useProjectRoles(user_id: number, project_id: number, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.projectRoles, user_id, project_id],
     queryFn: () => api.projects.getProjectRole(user_id, project_id),
-    enabled: project_id > 0,
+    enabled: enabled && project_id > 0,
   });
 }
 
@@ -67,10 +67,7 @@ export function useTaskDetail(taskId: number, projectId?: number) {
   return useQuery({
     queryKey: [...queryKeys.taskDetail(taskId), memberId, resolvedProjectId],
     queryFn: async () => {
-      if (
-        resolvedProjectId !== undefined &&
-        !projects.some(({ id }) => id === resolvedProjectId)
-      ) {
+      if (resolvedProjectId !== undefined && !projects.some(({ id }) => id === resolvedProjectId)) {
         throw new Error('This project is unavailable in your workspace.');
       }
       const scope =

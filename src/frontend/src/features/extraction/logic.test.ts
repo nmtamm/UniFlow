@@ -3,7 +3,10 @@ import type { ExtractedTask } from '@/types';
 import {
   byDueDate,
   cooldownMinutesLeft,
+  canConfirm,
+  confirmBlockers,
   dueTag,
+  isOverdue,
   estimateTokens,
   groupByDeadline,
   pendingCount,
@@ -65,6 +68,63 @@ describe('dueTag', () => {
     expect(dueTag('2026-10-17', '2026-10-17')).toEqual({ label: 'Due today', tone: 'red' });
     expect(dueTag('2026-10-18', '2026-10-17').tone).toBe('amber');
     expect(dueTag('2026-10-25', '2026-10-17').tone).toBe('klein');
+  });
+});
+
+describe('isOverdue', () => {
+  it('only counts deadlines strictly before today', () => {
+    expect(isOverdue('2026-10-16', '2026-10-17')).toBe(true);
+    expect(isOverdue('2026-10-17', '2026-10-17')).toBe(false);
+    expect(isOverdue('2026-10-18', '2026-10-17')).toBe(false);
+  });
+
+  it('treats a missing deadline as not overdue', () => {
+    expect(isOverdue(null, '2026-10-17')).toBe(false);
+  });
+
+  it('ignores the time part of a datetime deadline', () => {
+    expect(isOverdue('2026-10-17T17:00:00+07:00', '2026-10-17')).toBe(false);
+    expect(isOverdue('2026-10-16T23:59:00+07:00', '2026-10-17')).toBe(true);
+  });
+});
+
+describe('confirmBlockers', () => {
+  const candidate = { assigneeId: 8, dueDate: '2026-10-20' };
+
+  it('clears a candidate that has an assignee and a deadline still to come', () => {
+    expect(confirmBlockers(candidate, '2026-10-17')).toEqual([]);
+    expect(canConfirm(candidate, '2026-10-17')).toBe(true);
+  });
+
+  it('blocks a candidate the chat gave no deadline', () => {
+    expect(confirmBlockers({ ...candidate, dueDate: null }, '2026-10-17')).toEqual([
+      'Needs a deadline',
+    ]);
+  });
+
+  it('blocks a candidate whose deadline has passed', () => {
+    expect(confirmBlockers({ ...candidate, dueDate: '2026-10-16' }, '2026-10-17')).toEqual([
+      'The deadline has passed',
+    ]);
+  });
+
+  it('blocks an unassigned candidate, whether the field is null or absent', () => {
+    expect(confirmBlockers({ ...candidate, assigneeId: null }, '2026-10-17')).toEqual([
+      'Needs an assignee',
+    ]);
+    expect(
+      confirmBlockers(
+        { dueDate: '2026-10-20' } as Parameters<typeof confirmBlockers>[0],
+        '2026-10-17',
+      ),
+    ).toEqual(['Needs an assignee']);
+  });
+
+  it('lists every blocker at once, assignee first', () => {
+    expect(confirmBlockers({ assigneeId: null, dueDate: null }, '2026-10-17')).toEqual([
+      'Needs an assignee',
+      'Needs a deadline',
+    ]);
   });
 });
 

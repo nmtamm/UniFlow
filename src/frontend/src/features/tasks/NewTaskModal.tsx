@@ -24,10 +24,10 @@ export function NewTaskModal({
   projects,
   isAll,
   isManager,
-  personalEnabled: _personalEnabled,
   member,
   tasks,
   reworkFrom,
+  onReworkCreated,
   onClose,
 }: {
   projects: BoardProject[];
@@ -37,6 +37,7 @@ export function NewTaskModal({
   member: Member;
   tasks: Task[];
   reworkFrom?: Task;
+  onReworkCreated?: (parentId: number, projectId: number) => void;
   onClose: () => void;
 }) {
   const formId = useId();
@@ -93,7 +94,9 @@ export function NewTaskModal({
   const [title, setTitle] = useState(
     reworkFrom ? `Rework task from task ${reworkFrom.title}` : '',
   );
-  const [description, setDescription] = useState('');
+  const [description, setDescription] = useState(
+    () => (reworkFrom && useModalsStore.getState().reworkReviews[reworkFrom.id]) ?? '',
+  );
 
   const createTaskMutation = useCreateTask();
   const taskRequest = useBoardRequest('The server could not create the task. Try again.');
@@ -200,8 +203,12 @@ export function NewTaskModal({
         if (isReworkMode && reworkFrom) {
           useModalsStore.getState().clearReworkReview(reworkFrom.id);
         }
-        await refresh(projectId);
-        onClose();
+        await refresh(projectId, { taskIds: isReworkMode ? [parentId] : [] });
+        if (isReworkMode && onReworkCreated) {
+          onReworkCreated(parentId, projectId);
+        } else {
+          onClose();
+        }
       } catch (err) {
         if (isTaskConflict(err)) await refresh(projectId);
         const detail = axios.isAxiosError(err) ? String(err.response?.data?.detail ?? '') : '';

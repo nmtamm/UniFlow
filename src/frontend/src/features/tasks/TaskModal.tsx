@@ -1,10 +1,12 @@
 import { Modal } from '@/components/modals';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, EmptyState, Icon } from '@/components/ui';
 import { isManagerRole, useProjectRoles, useTaskDetail } from '@/features/notifications';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
+import type { TaskDetail } from '@/services/api';
 import type { Task } from '@/types';
+import { TaskEditModal } from './TaskEditModal';
 import { TaskEditPanel } from './TaskEditPanel';
 import { TaskEvaluation } from './TaskEvaluation';
 import { TaskFeedbackSection } from './TaskFeedbackSection';
@@ -13,6 +15,9 @@ import { TaskStatusActions } from './TaskStatusActions';
 import { canDeleteTask, evaluationOwnsMove, hasEvaluation, type BoardViewer } from './logic';
 import { taskFromView, viewFromManagedTask, viewFromTask, type TaskView } from './taskView';
 import type { BoardProject, MoveTask } from './useBoard';
+import { useTaskEditDraft } from './useTaskEditDraft';
+
+const COMPACT_TASK_MODAL_WIDTH = 620;
 
 /**
  * One task on one surface, whatever its status and wherever it was opened from.
@@ -63,7 +68,7 @@ export function TaskModal({
   const detailProjectId = data?.task.projectId ?? projectId;
   const purposes = useScopePurposes(detailProjectId);
   const sprints = useScopeSprints(detailProjectId);
-  const { data: role } = useProjectRoles(memberId, detailProjectId);
+  const { data: role, isSuccess: hasProjectRole } = useProjectRoles(memberId, detailProjectId);
   const isManager = project ? project.role === 'manager' : isManagerRole(role);
   // A task reached from a notification may belong to a project the board is not scoped to,
   // and then there is no BoardProject to read the name from. Name it anyway, rather than
@@ -79,6 +84,24 @@ export function TaskModal({
     : boardTask
       ? viewFromTask(boardTask)
       : null;
+
+  // Feedback goes to project managers. Task records only identify the assignee.
+  const assigneeId = view?.assigneeId ?? null;
+  const isProjectTask = Boolean(view && !view.isPersonal);
+  const isOwnTask = assigneeId === memberId;
+  const { data: assigneeRole, isSuccess: hasAssigneeRole } = useProjectRoles(
+    assigneeId ?? memberId,
+    detailProjectId,
+    isProjectTask && assigneeId !== null && !isOwnTask,
+  );
+  const isManagerAssignee =
+    assigneeId !== null && (isOwnTask ? isManager : isManagerRole(assigneeRole));
+  const assigneeRoleKnown = isOwnTask ? Boolean(project) || hasProjectRole : hasAssigneeRole;
+  const showFeedback =
+    isProjectTask &&
+    view?.status !== 'done' &&
+    !isManagerAssignee &&
+    (assigneeId === null || assigneeRoleKnown);
 
   if (!view) {
     return (
@@ -103,15 +126,96 @@ export function TaskModal({
     );
   }
 
+  return (
+    <TaskModalDetail
+      view={view}
+      boardTask={boardTask}
+      data={data}
+      isError={isError}
+      memberId={memberId}
+      isManager={isManager}
+      showFeedback={showFeedback}
+      compact={view.isPersonal || isManagerAssignee}
+      projectName={projectName}
+      allTasks={allTasks}
+      project={project}
+      viewer={viewer}
+      move={move}
+      busy={busy}
+      open={open}
+      focusFeedbackId={focusFeedbackId}
+      onRework={onRework}
+      onDelete={onDelete}
+      onClose={onClose}
+    />
+  );
+}
+
+/**
+ * The dialog, once the task is known.
+ *
+ * Split from the gate above because the edit draft is a hook and the gate returns early for
+ * a task that has not loaded or that the viewer may not see — so the hook could not be called
+ * there. Everything this takes, the gate has already resolved.
+ */
+function TaskModalDetail({
+  view,
+  boardTask,
+  data,
+  isError,
+  memberId,
+  isManager,
+  showFeedback,
+  compact,
+  projectName,
+  allTasks,
+  project,
+  viewer,
+  move,
+  busy,
+  open,
+  focusFeedbackId,
+  onRework,
+  onDelete,
+  onClose,
+}: {
+  view: TaskView;
+  boardTask?: Task;
+  data?: TaskDetail;
+  isError: boolean;
+  memberId: number;
+  isManager: boolean;
+  showFeedback: boolean;
+  compact: boolean;
+  projectName?: string;
+  allTasks: Task[];
+  project?: BoardProject;
+  viewer: BoardViewer;
+  move: MoveTask;
+  busy: boolean;
+  open: boolean;
+  focusFeedbackId?: number | null;
+  onRework: (task: Task) => void;
+  onDelete?: (task: Task) => void;
+  onClose: () => void;
+}) {
   const task = taskFromView(view, boardTask);
+  const edit = useTaskEditDraft(task, viewer, memberId, project);
   const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
   const evaluation = hasEvaluation(task);
   const footerOwnsMove = !evaluationOwnsMove(task, viewer, allTasks, isManager);
+  const isAssignee = task.assigneeId === memberId;
+
+  if (open && edit.editing && project) {
+    return <TaskEditModal task={task} project={project} edit={edit} />;
+  }
 
   return (
     <TaskModalFrame
       view={view}
       projectName={projectName}
+      width={compact ? COMPACT_TASK_MODAL_WIDTH : TASK_MODAL_WIDTH}
+      singleColumn={compact}
       open={open}
       onClose={onClose}
       note={
@@ -121,61 +225,55 @@ export function TaskModal({
             : { label: 'Waiting for the assignee', tone: 'amber' }
           : undefined
       }
-      plan={
-        project && <TaskEditPanel task={task} project={project} viewer={viewer} userId={memberId} />
-      }
+      plan={project && <TaskEditPanel edit={edit} />}
       aside={
-        <>
-          {evaluation && (
-            <TaskEvaluation
-              task={task}
-              allTasks={allTasks}
-              viewer={viewer}
-              move={move}
-              busy={busy}
-              isManager={isManager}
-              onRework={onRework}
-            />
-          )}
-          {data && task.status !== 'done' && (
-            <TaskFeedbackSection
-              key={`${task.id}-${task.status}`}
-              task={data.task}
-              feedback={data.feedback}
-              unavailable={data.feedbackUnavailable}
-              isManager={isManager}
-              user_id={memberId}
-              focusFeedbackId={focusFeedbackId ?? null}
-              // A task in review leads with the decision, so the thread starts folded — but
-              // not when a notification pointed at one particular feedback, which is the
-              // whole reason the person is here.
-              defaultCollapsed={task.status === 'in-review' && !focusFeedbackId}
-              onClose={onClose}
-            />
-          )}
-          {isError && (
-            <p role="status" className="text-muted">
-              Could not load the latest task details and feedback.
-            </p>
-          )}
-        </>
+        (evaluation || (data && showFeedback) || isError) && (
+          <>
+            {evaluation && (
+              <TaskEvaluation
+                task={task}
+                allTasks={allTasks}
+                viewer={viewer}
+                move={move}
+                busy={busy}
+                isManager={isManager}
+                onRework={onRework}
+              />
+            )}
+            {data && showFeedback && (
+              <TaskFeedbackSection
+                key={`${task.id}-${task.status}`}
+                task={data.task}
+                feedback={data.feedback}
+                unavailable={data.feedbackUnavailable}
+                isManager={isManager}
+                user_id={memberId}
+                focusFeedbackId={focusFeedbackId ?? null}
+                // A task in review leads with the decision, so the thread starts folded — but
+                // not when a notification pointed at one particular feedback, which is the
+                // whole reason the person is here.
+                defaultCollapsed={task.status === 'in-review' && !focusFeedbackId}
+                onClose={onClose}
+              />
+            )}
+            {isError && (
+              <p role="status" className="text-muted">
+                Could not load the latest task details and feedback.
+              </p>
+            )}
+          </>
+        )
       }
       footer={
-        // The dialog already closes from the header's X and from Escape, so the footer's
-        // left slot goes to the one action with no other way in: deleting. It is far from
-        // the moves that carry the task forward, on the right, because the footer spaces
-        // its children apart — and it asks before it does anything.
-        canDelete || footerOwnsMove ? (
+        /*
+         * Three jobs in one bar. The header's X and Escape already close the dialog, so the
+         * left slot goes to the one action with no other way in — deleting — or, for someone
+         * who cannot delete, to saying why they are being offered what they are. The right
+         * slot carries editing and the moves that take the task forward, which is where a
+         * person looks for "what can I do with this".
+         */
+        canDelete || footerOwnsMove || edit.canEdit ? (
           <>
-            {/*
-              The Close button this slot used to hold. The header's X and Escape still close
-              the dialog, so nothing was lost by giving the slot to Delete task — kept here
-              in case the footer should carry a Close of its own again.
-
-              <Button variant="ghost" onClick={onClose}>
-                Close
-              </Button>
-            */}
             {canDelete ? (
               <Button
                 variant="red"
@@ -186,21 +284,33 @@ export function TaskModal({
               >
                 Delete task
               </Button>
+            ) : isAssignee ? (
+              <span className="left-note">
+                <Icon name="user" size={13} />
+                You are the assignee of this task
+              </span>
             ) : (
               // The footer spaces its children apart, so with nothing in the left slot the
-              // status actions would slide across into it.
+              // actions would slide across into it.
               <span />
             )}
-            {footerOwnsMove && (
-              <TaskStatusActions
-                task={task}
-                allTasks={allTasks}
-                viewer={viewer}
-                move={move}
-                busy={busy}
-                onRework={onRework}
-              />
-            )}
+            <div className="footer-actions">
+              {edit.canEdit && (
+                <Button size="sm" icon="edit" disabled={busy} onClick={edit.startEditing}>
+                  Edit
+                </Button>
+              )}
+              {footerOwnsMove && (
+                <TaskStatusActions
+                  task={task}
+                  allTasks={allTasks}
+                  viewer={viewer}
+                  move={move}
+                  busy={busy}
+                  onRework={onRework}
+                />
+              )}
+            </div>
           </>
         ) : undefined
       }

@@ -189,7 +189,7 @@ export function TaskBoardView() {
   const selectedTask = accessible.find(
     (task) => task.id === taskId && (!projectId || task.projectId === projectId),
   );
-  const updateTaskParams = (task?: Task) => {
+  const updateTaskParams = (task?: Pick<Task, 'id' | 'projectId'>) => {
     setSearchParams((previous) => {
       const next = new URLSearchParams(previous);
       next.delete('feedback');
@@ -207,7 +207,6 @@ export function TaskBoardView() {
   const displayTasks = tasks.map((task) =>
     optimistic[task.id] ? { ...task, status: optimistic[task.id] } : task,
   );
-  const selectedDisplayTask = displayTasks.find((task) => task.id === selectedTask?.id);
   const selectedProject = boardProjects.find(
     ({ project }) => project.id === selectedTask?.projectId,
   );
@@ -463,16 +462,16 @@ export function TaskBoardView() {
 
       {/* Every status opens the same dialog: a pending task, a task in review and a task
           reached from a notification differ in what they allow, not in what they look like. */}
-      {taskId > 0 && (selectedDisplayTask || (projectId > 0 && !isLoading)) && (
+      {taskId > 0 && (selectedTask || (projectId > 0 && !isLoading)) && (
         <TaskModal
-          task={selectedDisplayTask}
+          task={selectedTask}
           taskId={taskId}
           projectId={selectedTask?.projectId ?? projectId}
           allTasks={tasks}
           project={selectedProject}
           viewer={viewer}
           move={requestMove}
-          busy={Boolean(selectedDisplayTask && optimistic[selectedDisplayTask.id])}
+          busy={Boolean(optimistic[taskId])}
           open={!reworkTask && !pendingMoveTask && !deleteTask}
           focusFeedbackId={feedbackId}
           onRework={openRework}
@@ -510,6 +509,10 @@ export function TaskBoardView() {
           member={member}
           tasks={tasks}
           reworkFrom={reworkTask}
+          onReworkCreated={(id, projectId) => {
+            setReworkTarget(undefined);
+            updateTaskParams({ id, projectId });
+          }}
           onClose={() => {
             setReworkTarget(undefined);
             updateTaskParams();

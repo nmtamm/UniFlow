@@ -1,9 +1,8 @@
 import { useId, useRef, useState } from 'react';
-import { Modal } from '@/components/modals';
-import { Button, Icon, Select } from '@/components/ui';
+import { Icon, Select } from '@/components/ui';
 import { useMembers, useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
-import { cn } from '@/utils/cn';
+import { TaskEditFormModal } from './TaskEditFormModal';
 import {
   AddLinkField,
   AttachFileField,
@@ -13,7 +12,6 @@ import {
   type LinkRow,
 } from './editPanelParts';
 import { isWebLink, type AttachmentMode, type StagedFile } from './editFields';
-import './taskCreation.css';
 
 export interface ExtractedTaskChanges {
   title: string;
@@ -91,7 +89,6 @@ export function ExtractedTaskEditModal({
   const [mode, setMode] = useState<AttachmentMode>('link');
   const [files, setFiles] = useState<StagedFile[]>([]);
   const [titleError, setTitleError] = useState('');
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
   const linkInput = useRef<HTMLInputElement | null>(null);
 
   const stored = task.resources ?? [];
@@ -105,18 +102,6 @@ export function ExtractedTaskEditModal({
     stored.filter((url) => !draft.resources.includes(url)).length +
     draft.resources.filter((url) => !stored.includes(url)).length +
     files.length;
-
-  const unsaved =
-    dirty === 0 ? 'No changes yet' : dirty === 1 ? '1 unsaved change' : `${dirty} unsaved changes`;
-
-  const close = () => {
-    if (saving) return;
-    if (dirty > 0) {
-      setConfirmingCancel(true);
-      return;
-    }
-    onClose();
-  };
 
   const stageLink = () => {
     const value = link.trim();
@@ -134,9 +119,7 @@ export function ExtractedTaskEditModal({
     setLink('');
   };
 
-  const submit = (event: React.FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
-    if (saving || dirty === 0) return;
+  const submit = () => {
     const title = draft.title.trim();
     if (!title) {
       setTitleError('A task needs a title.');
@@ -175,272 +158,219 @@ export function ExtractedTaskEditModal({
   ];
 
   return (
-    <Modal
-      open
-      onClose={close}
-      closeDisabled={saving}
-      className="task-creation"
-      icon="edit"
-      maxWidth={680}
+    <TaskEditFormModal
       title="Edit extracted task"
       badge={<span className="task-creation-badge">From chat</span>}
-      subtitle={
-        <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-mono">#{task.id}</span>
-          <span aria-hidden>·</span>
-          <span>{projectName ?? `Project ${task.projectId}`}</span>
-        </span>
-      }
-      footer={
-        confirmingCancel ? (
-          <>
-            <span className="text-[13px] font-semibold text-ink">Discard your changes?</span>
-            <div className="flex items-center gap-2.5">
-              <Button size="md" onClick={() => setConfirmingCancel(false)}>
-                Keep editing
-              </Button>
-              <Button size="md" variant="red" onClick={onClose}>
-                Discard
-              </Button>
-            </div>
-          </>
-        ) : (
-          <>
-            <Button size="md" onClick={close} disabled={saving}>
-              Cancel
-            </Button>
-            <div className="flex items-center gap-3.5">
-              <span
-                aria-live="polite"
-                className={cn(
-                  'text-[12px] font-semibold',
-                  dirty > 0 ? 'text-primary' : 'text-muted',
-                )}
-              >
-                {unsaved}
-              </span>
-              <Button
-                size="md"
-                variant="dark"
-                type="submit"
-                form={formId}
-                spinning={saving}
-                disabled={saving || dirty === 0 || !canEdit}
-              >
-                {saving
-                  ? files.length > 0
-                    ? 'Saving & uploading files…'
-                    : 'Saving…'
-                  : 'Save changes'}
-              </Button>
-            </div>
-          </>
-        )
-      }
+      taskId={task.id}
+      projectName={projectName ?? `Project ${task.projectId}`}
+      saving={saving}
+      dirty={dirty}
+      canSave={canEdit}
+      uploadingFiles={files.length > 0}
+      onClose={onClose}
+      onSave={submit}
     >
-      <form id={formId} onSubmit={submit} aria-busy={saving}>
-        <fieldset disabled={saving || !canEdit} className="task-creation-fields">
-          <div className="task-creation-section">
-            <label>
-              <span className="field-label">
-                Task title<span aria-hidden="true">*</span>
-              </span>
-              <input
-                type="text"
-                value={draft.title}
-                // [title] is NVARCHAR(100) in the database; stopping here beats a save that
-                // comes back as a server error.
-                maxLength={100}
-                required
-                aria-invalid={Boolean(titleError)}
-                aria-describedby={titleError ? `${formId}-title-error` : undefined}
-                onChange={(event) => {
-                  setTitleError('');
-                  setDraft((current) => ({ ...current, title: event.target.value }));
-                }}
-              />
-              {titleError && (
-                <p id={`${formId}-title-error`} className="form-error" role="alert">
-                  {titleError}
-                </p>
-              )}
-            </label>
-            <label>
-              <span className="field-label">Description</span>
-              <textarea
-                value={draft.description}
-                rows={3}
-                placeholder="What the chat asked for, in the assignee's words."
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, description: event.target.value }))
-                }
-              />
-            </label>
-          </div>
+      <div className="task-creation-section">
+        <label>
+          <span className="field-label">
+            Task title<span aria-hidden="true">*</span>
+          </span>
+          <input
+            type="text"
+            value={draft.title}
+            // [title] is NVARCHAR(100) in the database; stopping here beats a save that
+            // comes back as a server error.
+            maxLength={100}
+            required
+            aria-invalid={Boolean(titleError)}
+            aria-describedby={titleError ? `${formId}-title-error` : undefined}
+            onChange={(event) => {
+              setTitleError('');
+              setDraft((current) => ({ ...current, title: event.target.value }));
+            }}
+          />
+          {titleError && (
+            <p id={`${formId}-title-error`} className="form-error" role="alert">
+              {titleError}
+            </p>
+          )}
+        </label>
+        <label>
+          <span className="field-label">Description</span>
+          <textarea
+            value={draft.description}
+            rows={3}
+            placeholder="What the chat asked for, in the assignee's words."
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, description: event.target.value }))
+            }
+          />
+        </label>
+      </div>
 
-          <div className="task-creation-section task-creation-grid">
-            <label>
-              {/* A candidate is already scoped to the project its chat belongs to. */}
-              <span className="field-label">Project</span>
-              <input type="text" readOnly value={projectName ?? `Project ${task.projectId}`} />
-            </label>
-            <div>
-              <span id={`${formId}-assignee-label`} className="field-label">
-                Assignee<span aria-hidden="true">*</span>
-              </span>
-              <Select
-                id={`${formId}-assignee`}
-                ariaLabelledBy={`${formId}-assignee-label`}
-                ariaDescribedBy={draft.assigneeId === null ? `${formId}-assignee-hint` : undefined}
-                value={draft.assigneeId ? String(draft.assigneeId) : ''}
-                placeholder="Choose a project member"
-                onValueChange={(value) =>
-                  setDraft((current) => ({ ...current, assigneeId: Number(value) }))
-                }
-                options={members.map((person) => ({
-                  value: String(person.id),
-                  label: person.fullName || person.name || `Member #${person.id}`,
-                }))}
-              />
-              {draft.assigneeId === null && (
-                <p id={`${formId}-assignee-hint`} className="task-field-hint">
-                  The chat named nobody. Pick who this goes to before confirming it.
-                </p>
-              )}
-            </div>
-            <div>
-              <span id={`${formId}-purpose-label`} className="field-label">
-                Purpose
-              </span>
-              <Select
-                id={`${formId}-purpose`}
-                ariaLabelledBy={`${formId}-purpose-label`}
-                value={String(draft.purposeId ?? 0)}
-                onValueChange={(value) =>
-                  setDraft((current) => ({ ...current, purposeId: Number(value) || null }))
-                }
-                options={[
-                  { value: '0', label: 'No purpose' },
-                  ...purposes.map((purpose) => ({
-                    value: String(purpose.id),
-                    label: purpose.description,
-                  })),
-                ]}
-              />
-            </div>
-            <label>
-              <span className="field-label">Deadline</span>
-              <input
-                type="date"
-                value={dayOf(draft.dueDate)}
-                onChange={(event) =>
-                  setDraft((current) => ({ ...current, dueDate: event.target.value || null }))
-                }
-              />
-            </label>
-          </div>
+      <div className="task-creation-section task-creation-grid">
+        <label>
+          {/* A candidate is already scoped to the project its chat belongs to. */}
+          <span className="field-label">Project</span>
+          <input type="text" readOnly value={projectName ?? `Project ${task.projectId}`} />
+        </label>
+        <div>
+          <span id={`${formId}-assignee-label`} className="field-label">
+            Assignee<span aria-hidden="true">*</span>
+          </span>
+          <Select
+            id={`${formId}-assignee`}
+            ariaLabelledBy={`${formId}-assignee-label`}
+            ariaDescribedBy={draft.assigneeId === null ? `${formId}-assignee-hint` : undefined}
+            value={draft.assigneeId ? String(draft.assigneeId) : ''}
+            placeholder="Choose a project member"
+            onValueChange={(value) =>
+              setDraft((current) => ({ ...current, assigneeId: Number(value) }))
+            }
+            options={members.map((person) => ({
+              value: String(person.id),
+              label: person.fullName || person.name || `Member #${person.id}`,
+            }))}
+          />
+          {draft.assigneeId === null && (
+            <p id={`${formId}-assignee-hint`} className="task-field-hint">
+              The chat named nobody. Pick who this goes to before confirming it.
+            </p>
+          )}
+        </div>
+        <div>
+          <span id={`${formId}-purpose-label`} className="field-label">
+            Purpose
+          </span>
+          <Select
+            id={`${formId}-purpose`}
+            ariaLabelledBy={`${formId}-purpose-label`}
+            value={String(draft.purposeId ?? 0)}
+            onValueChange={(value) =>
+              setDraft((current) => ({ ...current, purposeId: Number(value) || null }))
+            }
+            options={[
+              { value: '0', label: 'No purpose' },
+              ...purposes.map((purpose) => ({
+                value: String(purpose.id),
+                label: purpose.description,
+              })),
+            ]}
+          />
+        </div>
+        <label>
+          <span className="field-label">Deadline</span>
+          <input
+            type="date"
+            value={dayOf(draft.dueDate)}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, dueDate: event.target.value || null }))
+            }
+          />
+        </label>
+      </div>
 
-          <div className="task-creation-section task-creation-grid">
-            <div>
-              <span id={`${formId}-sprint-label`} className="field-label">
-                Sprint
-              </span>
-              <Select
-                id={`${formId}-sprint`}
-                ariaLabelledBy={`${formId}-sprint-label`}
-                value={String(draft.sprintId ?? 0)}
-                onValueChange={(value) =>
-                  setDraft((current) => ({ ...current, sprintId: Number(value) || null }))
-                }
-                options={[
-                  { value: '0', label: 'Unsprinted' },
-                  ...sprints.map((sprint) => ({
-                    value: String(sprint.id),
-                    label: sprint.name,
-                  })),
-                ]}
-              />
-            </div>
-            {task.parentRef != null && (
-              <label>
-                {/* Not a task id: it is how the extractor tied two proposals together. */}
-                <span className="field-label">Parent reference</span>
-                <input type="text" readOnly value={String(task.parentRef)} />
-              </label>
-            )}
-          </div>
+      <div className="task-creation-section task-creation-grid">
+        <div>
+          <span id={`${formId}-sprint-label`} className="field-label">
+            Sprint
+          </span>
+          <Select
+            id={`${formId}-sprint`}
+            ariaLabelledBy={`${formId}-sprint-label`}
+            value={String(draft.sprintId ?? 0)}
+            onValueChange={(value) =>
+              setDraft((current) => ({ ...current, sprintId: Number(value) || null }))
+            }
+            options={[
+              { value: '0', label: 'Unsprinted' },
+              ...sprints.map((sprint) => ({
+                value: String(sprint.id),
+                label: sprint.name,
+              })),
+            ]}
+          />
+        </div>
+        {task.parentRef != null && (
+          <label>
+            {/* Not a task id: it is how the extractor tied two proposals together. */}
+            <span className="field-label">Parent reference</span>
+            <input type="text" readOnly value={String(task.parentRef)} />
+          </label>
+        )}
+      </div>
 
-          <div className="task-creation-section">
-            <div className="task-resource-header">
-              <span className="field-label">Relevant resources and documents</span>
-              <AttachmentModeToggle
-                mode={mode}
-                busy={saving}
-                onMode={(next) => {
-                  setMode(next);
-                  if (next === 'file') setLinkError('');
-                  else setTimeout(() => linkInput.current?.focus(), 50);
-                }}
-              />
-            </div>
+      <div className="task-creation-section task-creation-resources">
+        <div className="task-resource-header">
+          <span className="field-label">Relevant resources and documents</span>
+          <AttachmentModeToggle
+            mode={mode}
+            busy={saving}
+            onMode={(next) => {
+              setMode(next);
+              if (next === 'file') setLinkError('');
+              else setTimeout(() => linkInput.current?.focus(), 50);
+            }}
+          />
+        </div>
 
-            {linkRows.length === 0 && files.length === 0 && (
-              <p className="m-0 text-[12.5px] text-muted">
-                Nothing was attached in the chat. Paste a link or attach a file.
-              </p>
-            )}
+        {linkRows.length === 0 && files.length === 0 && (
+          <p className="m-0 text-[12.5px] text-muted">
+            Nothing was attached in the chat. Paste a link or attach a file.
+          </p>
+        )}
 
-            <TaskLinkList
-              rows={linkRows}
-              editing
-              busy={saving}
-              onMark={(row) =>
-                setDraft((current) => ({
-                  ...current,
-                  resources: current.resources.filter((url) => url !== row.link),
-                }))
-              }
-              onUndo={(row) =>
-                setDraft((current) => ({ ...current, resources: [...current.resources, row.link] }))
-              }
-            />
-            <StagedFileList
-              files={files}
-              busy={saving}
-              onRemove={(item) =>
-                setFiles((current) => current.filter((staged) => staged.id !== item.id))
-              }
-            />
+        <div className="task-resource-lists">
+          <TaskLinkList
+            rows={linkRows}
+            editing
+            busy={saving}
+            onMark={(row) =>
+              setDraft((current) => ({
+                ...current,
+                resources: current.resources.filter((url) => url !== row.link),
+              }))
+            }
+            onUndo={(row) =>
+              setDraft((current) => ({ ...current, resources: [...current.resources, row.link] }))
+            }
+          />
+          <StagedFileList
+            files={files}
+            busy={saving}
+            onRemove={(item) =>
+              setFiles((current) => current.filter((staged) => staged.id !== item.id))
+            }
+          />
+        </div>
 
-            {mode === 'link' ? (
-              <AddLinkField
-                value={link}
-                error={linkError}
-                busy={saving}
-                inputRef={(node) => {
-                  linkInput.current = node;
-                }}
-                onChange={(value) => {
-                  setLink(value);
-                  if (linkError) setLinkError('');
-                }}
-                onAdd={stageLink}
-              />
-            ) : (
-              <AttachFileField
-                busy={saving}
-                onFiles={(chosen) => setFiles((current) => [...current, ...chosen])}
-              />
-            )}
-          </div>
-        </fieldset>
-      </form>
+        {mode === 'link' ? (
+          <AddLinkField
+            value={link}
+            error={linkError}
+            busy={saving}
+            inputRef={(node) => {
+              linkInput.current = node;
+            }}
+            onChange={(value) => {
+              setLink(value);
+              if (linkError) setLinkError('');
+            }}
+            onAdd={stageLink}
+          />
+        ) : (
+          <AttachFileField
+            busy={saving}
+            onFiles={(chosen) => setFiles((current) => [...current, ...chosen])}
+          />
+        )}
+      </div>
       {!canEdit && (
         <p className="m-0 mt-3 flex items-start gap-1.5 text-[12.5px] text-muted">
           <Icon name="lock" size={12} className="mt-0.5 shrink-0" />
           <span>Only the project manager can change a candidate.</span>
         </p>
       )}
-    </Modal>
+    </TaskEditFormModal>
   );
 }

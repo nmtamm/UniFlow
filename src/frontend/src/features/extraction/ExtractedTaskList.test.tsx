@@ -1,7 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderBoard } from '@/features/tasks/boardTestUtils';
+import { CANDIDATE_DUE_DATE, renderBoard } from '@/features/tasks/boardTestUtils';
 import { api } from '@/services/api';
 
 afterEach(() => vi.restoreAllMocks());
@@ -110,6 +110,44 @@ describe('Extraction to task board handoff', () => {
     expect(await screen.findByText('No tasks waiting for review')).toBeVisible();
   });
 
+  it('refuses to confirm a candidate whose deadline has already passed', async () => {
+    // Confirming would create a task the assignee is already late on, and the board's
+    // forward-only status trigger gives no way back, so the deadline has to be edited first.
+    renderBoard({ path: '/extraction', showExtraction: true, candidateDueDate: '2020-01-01' });
+    const user = userEvent.setup();
+    expect(await screen.findByText('Overdue')).toBeVisible();
+    await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const candidate = await screen.findByRole('dialog');
+    expect(
+      within(candidate).getByRole('button', { name: 'Confirm Prepare release notes' }),
+    ).toBeDisabled();
+    // Discarding it is still allowed.
+    expect(
+      within(candidate).getByRole('button', { name: 'Discard Prepare release notes' }),
+    ).toBeEnabled();
+  });
+
+  it('refuses to confirm a candidate the chat gave no deadline', async () => {
+    // This was the bug behind the green border: a candidate with no deadline at all passed
+    // the overdue check, so the card looked ready while a field was still missing.
+    renderBoard({ path: '/extraction', showExtraction: true, candidateDueDate: null });
+    const user = userEvent.setup();
+    const card = (await screen.findByText('No deadline')).closest('li')!;
+    expect(card).not.toHaveClass('is-confirmable');
+    await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const candidate = await screen.findByRole('dialog');
+    expect(
+      within(candidate).getByRole('button', { name: 'Confirm Prepare release notes' }),
+    ).toBeDisabled();
+  });
+
+  it('paints the card green only once nothing is left to fill in', async () => {
+    renderBoard({ path: '/extraction', showExtraction: true });
+    const card = (await screen.findByText('Prepare release notes')).closest('li')!;
+    expect(card).toHaveClass('is-confirmable');
+    expect(card).not.toHaveClass('needs-assignee');
+  });
+
   it('shows the attachments a candidate was extracted with, and sends them back on save', async () => {
     const { post } = renderBoard({ path: '/extraction', showExtraction: true });
     const user = userEvent.setup();
@@ -121,6 +159,12 @@ describe('Extraction to task board handoff', () => {
     expect(
       await within(dialog).findByRole('link', { name: 'https://example.com/release' }),
     ).toBeVisible();
+    const editButton = within(dialog).getByRole('button', { name: 'Edit' });
+    const confirmButton = within(dialog).getByRole('button', {
+      name: 'Confirm Prepare release notes',
+    });
+    expect(confirmButton.closest('.modal-footer')).toContainElement(editButton);
+    expect(within(dialog).queryByText('Feedback')).not.toBeInTheDocument();
 
     const form = await openEditForm(user, dialog);
     await selectOption(user, form, /^Assignee/, 'Robin Tran');
@@ -133,7 +177,10 @@ describe('Extraction to task board handoff', () => {
         user_id: 8,
         purpose_id: 21,
         sprint_id: null,
-        due_date: '2026-11-21T17:00:00+07:00',
+        // Was the fixture's fixed date, kept for the record; the candidate's deadline now
+        // moves with the clock so the promotion test does not go overdue:
+        // due_date: '2026-11-21T17:00:00+07:00',
+        due_date: CANDIDATE_DUE_DATE,
         attachments: ['https://example.com/release'],
       }),
       expect.anything(),
