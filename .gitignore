@@ -27,3 +27,8 @@ CLAUDE.md
 
 # Phat's local scripts
 pathwa_scripts/
+
+# Local contributor instructions and UI mockups
+/AGENTS.md
+/member-card.html
+/task-card.html

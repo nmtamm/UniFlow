@@ -7,6 +7,7 @@ import { createQueryClient } from '@/app/queryClient';
 import { ToastProvider } from '@/app/providers/ToastProvider';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { addDays, today } from '@/utils/date';
 import type { TaskFeedback, TaskStatus } from '@/types';
 import { NotificationsPage } from '@/pages/Notifications/NotificationsPage';
 import { ExtractedTaskList } from '@/features/extraction';
@@ -35,6 +36,13 @@ function task(id: number, title: string, status: TaskStatus, projectId = 1, user
 const B2_HOST = 'https://s3.us-west-000.backblazeb2.com/uniflow';
 const B2_QUERY = '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=sig';
 
+/**
+ * The extraction candidate's deadline: still in time, whenever the suite runs. A candidate
+ * whose deadline has passed cannot be confirmed, so a fixed date here would turn the
+ * promotion test red once the calendar passed it.
+ */
+export const CANDIDATE_DUE_DATE = `${addDays(today(), 14)}T17:00:00+07:00`;
+
 export function renderBoard(
   options: {
     role?: 'manager' | 'member';
@@ -52,6 +60,8 @@ export function renderBoard(
     extraTasks?: ReturnType<typeof task>[];
     sprints?: Array<{ id: number; name: string }>;
     purposes?: Array<{ id: number; description: string }>;
+    /** The extraction candidate's deadline; defaults to one still in time. */
+    candidateDueDate?: string | null;
   } = {},
 ) {
   const {
@@ -69,6 +79,7 @@ export function renderBoard(
     extraTasks = [],
     sprints = [{ id: 11, name: 'Sprint 1' }],
     purposes = [{ id: 21, description: 'Backend' }],
+    candidateDueDate = CANDIDATE_DUE_DATE,
   } = options;
   useSessionStore.getState().setSession({
     role,
@@ -102,6 +113,7 @@ export function renderBoard(
   ];
   const candidate = {
     ...task(15, 'Prepare release notes', 'pending-accept', 1),
+    due_date: candidateDueDate,
     parent_ref: null,
   };
   candidate.attachments = ['https://example.com/release'];

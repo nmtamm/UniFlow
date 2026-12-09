@@ -13,6 +13,7 @@ import { useToast } from '@/hooks/useToast';
 import { useMemberLookup, useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
 import { CandidateConfirmModal, type CandidateDecision } from './CandidateConfirmModal';
+import { confirmBlockers } from './logic';
 import { useExtractedTaskActions } from './useExtraction';
 
 /**
@@ -50,6 +51,10 @@ export function ExtractedTaskModal({
   const view = viewFromExtractedTask(task, { purposes, sprints });
   const projectName = projects.find((project) => project.id === task.projectId)?.name;
   const busy = updateTask.isPending || setConfirmed.isPending || discardTask.isPending;
+  // What still blocks Confirm, in one list shared with the card's rail colour: a missing
+  // assignee, a missing deadline, or a deadline that has already passed. The manager edits
+  // the candidate (or discards it) to clear them.
+  const blockers = confirmBlockers(task);
 
   const save = async (changes: ExtractedTaskChanges) => {
     try {
@@ -69,8 +74,8 @@ export function ExtractedTaskModal({
   };
 
   const askConfirm = () => {
-    if (!task.assigneeId) {
-      showToast('Please select an assignee before confirming this task.', 'warn');
+    if (blockers.length > 0) {
+      showToast(`Cannot confirm yet: ${blockers.join(', ').toLowerCase()}.`, 'warn');
       return;
     }
     setPending('confirm');
@@ -138,8 +143,8 @@ export function ExtractedTaskModal({
                 size="sm"
                 icon="check"
                 aria-label={`Confirm ${task.title}`}
-                title={task.assigneeId ? undefined : 'Choose an assignee first'}
-                disabled={!task.assigneeId || busy}
+                title={blockers.length > 0 ? blockers.join(' · ') : undefined}
+                disabled={blockers.length > 0 || busy}
                 onClick={askConfirm}
               >
                 Confirm

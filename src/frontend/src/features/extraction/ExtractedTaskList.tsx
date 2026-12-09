@@ -6,7 +6,7 @@ import type { ExtractedTask } from '@/types';
 import { cn } from '@/utils/cn';
 import { DateBadge } from './DateBadge';
 import { ExtractedTaskModal } from './ExtractedTaskModal';
-import { byDueDate } from './logic';
+import { byDueDate, confirmBlockers, isOverdue } from './logic';
 import { useVisibleExtractedTasks } from './useExtraction';
 
 /**
@@ -76,10 +76,25 @@ function CandidateCard({ task, onOpen }: { task: ExtractedTask; onOpen: () => vo
   const attachments = task.resources?.length ?? 0;
   const title = task.title.trim();
   const displayTitle = title.charAt(0).toUpperCase() + title.slice(1);
-  const unassigned = task.assigneeId === null;
+  // Not `=== null`: a candidate whose payload carries no user_id at all is just as unassigned.
+  const unassigned = !task.assigneeId;
+  const overdue = isOverdue(task.dueDate);
+  // The rail colour is the Confirm button's own answer, not a second opinion: green only
+  // when nothing is left to fill in, amber while something is missing, red once the
+  // deadline has passed.
+  const blockers = confirmBlockers(task);
+  const confirmable = blockers.length === 0;
 
   return (
-    <li className={cn('ext-card', unassigned && 'needs-assignee')}>
+    <li
+      className={cn(
+        'ext-card',
+        !confirmable && 'needs-assignee',
+        overdue && 'is-overdue',
+        confirmable && 'is-confirmable',
+      )}
+      title={confirmable ? undefined : blockers.join(' · ')}
+    >
       <button type="button" className="ext-open" onClick={onOpen} aria-label={`Open ${title}`}>
         <div className="ext-card-body">
           {task.dueDate ? (
@@ -113,6 +128,24 @@ function CandidateCard({ task, onOpen }: { task: ExtractedTask; onOpen: () => vo
         <div className="ext-meta">
           <Chip icon="layers" value={purpose?.description} empty="No purpose" />
           <Chip icon="calendarRange" value={sprint?.name} empty="No sprint" />
+          {overdue && (
+            <span
+              className="ext-chip is-overdue"
+              title="The deadline has passed — it cannot be confirmed"
+            >
+              <Icon name="alert" size={12} />
+              <span>Overdue</span>
+            </span>
+          )}
+          {!task.dueDate && (
+            <span
+              className="ext-chip is-empty"
+              title="The chat gave no deadline — it cannot be confirmed without one"
+            >
+              <Icon name="calendar" size={12} />
+              <span>No deadline</span>
+            </span>
+          )}
           {attachments > 0 && (
             <span className="ext-chip is-link">
               <Icon name="paperclip" size={12} />
