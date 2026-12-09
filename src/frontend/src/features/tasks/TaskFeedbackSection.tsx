@@ -118,6 +118,154 @@ const REASON_ICONS = {
  * modal footer with the rest of them — when this section offered it too, a pending task
  * showed two Accept buttons.
  */
+
+/*
+ * The same box written as a chat line: the four reasons as pills, one growing field with a
+ * send key, and the suggested date hanging off it like an attachment. Kept for reference;
+ * the member asks with the form below, which names every part of the request.
+ *
+ * function FeedbackComposer({
+ *   taskId,
+ *   projectId,
+ *   onClose,
+ * }: {
+ *   taskId: number;
+ *   projectId: number;
+ *   // `currentDue` went with the date chip's "now ..." hint: the dialog states the deadline.
+ *   onClose?: () => void;
+ * }) {
+ *   const { sendFeedback } = useInboxActions(projectId);
+ *   const showToast = useToast();
+ *   // The thread belongs to the task, and most people open it to read rather than to write, so
+ *   // the message box waits behind one button instead of sitting open under every task.
+ *   const [open, setOpen] = useState(false);
+ *   const [reason, setReason] = useState<FeedbackReason>('deadline');
+ *   const [message, setMessage] = useState('');
+ *   const [proposed, setProposed] = useState<string | null>(null);
+ *   const messageId = useId();
+ *   const scopeHintId = `${messageId}-scope-hint`;
+ *   const isScope = reason === 'scope';
+ *   const box = useRef<HTMLTextAreaElement>(null);
+ *   const canSend = Boolean(message.trim()) && !sendFeedback.isPending;
+ *
+ *   // Grows with what is being written, up to a few lines, the way a message box does.
+ *   const fit = (field: HTMLTextAreaElement) => {
+ *     field.style.height = 'auto';
+ *     field.style.height = `${Math.min(field.scrollHeight, 120)}px`;
+ *   };
+ *
+ *   const submit = (event: SubmitEvent) => {
+ *     event.preventDefault();
+ *     if (!canSend) return;
+ *     sendFeedback.mutate(
+ *       { taskId, reason, message, proposedDueDate: reason === 'deadline' ? proposed : null },
+ *       {
+ *         onSuccess: () => {
+ *           showToast('Feedback sent to your manager.', 'success');
+ *           setOpen(false);
+ *           setMessage('');
+ *           setProposed(null);
+ *           if (box.current) {
+ *             box.current.value = '';
+ *             fit(box.current);
+ *           }
+ *           onClose?.();
+ *         },
+ *       },
+ *     );
+ *   };
+ *
+ *   if (!open) {
+ *     return (
+ *       <div className="feedback-compose-actions">
+ *         <Button variant="ghost" icon="chat" size="sm" onClick={() => setOpen(true)}>
+ *           Send feedback
+ *         </Button>
+ *       </div>
+ *     );
+ *   }
+ *
+ *   return (
+ *     <form className="chat-composer" aria-label="Send feedback" onSubmit={submit}>
+ *       <div className="composer-reasons" role="group" aria-label="What needs to change?">
+ *         {(Object.keys(REASON_ICONS) as FeedbackReason[]).map((option) => (
+ *           <button
+ *             key={option}
+ *             className="composer-reason"
+ *             data-reason={option}
+ *             type="button"
+ *             aria-pressed={reason === option}
+ *             onClick={() => setReason(option)}
+ *           >
+ *             <Icon name={REASON_ICONS[option]} size={12} />
+ *             {REASON_LABEL[option]}
+ *           </button>
+ *         ))}
+ *       </div>
+ *
+ *       {isScope && (
+ *         <p className="composer-hint" id={scopeHintId}>
+ *           What should be added, removed, or clarified?
+ *         </p>
+ *       )}
+ *
+ *       <div className="composer-box">
+ *         <textarea
+ *           id={messageId}
+ *           ref={box}
+ *           aria-label={isScope ? 'Requested scope change' : 'Message'}
+ *           aria-describedby={isScope ? scopeHintId : undefined}
+ *           rows={1}
+ *           value={message}
+ *           onChange={(event) => {
+ *             setMessage(event.target.value);
+ *             fit(event.target);
+ *           }}
+ *           onKeyDown={(event) => {
+ *             // Enter sends, as a message box does; a new line still takes Shift.
+ *             if (event.key === 'Enter' && !event.shiftKey) {
+ *               event.preventDefault();
+ *               event.currentTarget.form?.requestSubmit();
+ *             }
+ *           }}
+ *           placeholder={isScope ? 'e.g. Review the desktop flow only.' : 'Write to your manager…'}
+ *           required
+ *         />
+ *         <button
+ *           type="submit"
+ *           className="composer-send"
+ *           aria-label="Send feedback"
+ *           disabled={!canSend}
+ *         >
+ *           <Icon name="send" size={15} />
+ *         </button>
+ *       </div>
+ *
+ *       {/\* The date travels with the message, so it is attached to it rather than asked for
+ *           in a field of its own. *\/}
+ *       {reason === 'deadline' && (
+ *         <div className="composer-attachment">
+ *           <DateInput
+ *             label="Suggested deadline"
+ *             value={proposed}
+ *             // The deadline it would replace is at the top of this dialog already.
+ *             placeholder="Suggest a date"
+ *             onChange={(value) => setProposed(value || null)}
+ *           />
+ *           {proposed && (
+ *             <button type="button" className="composer-clear" onClick={() => setProposed(null)}>
+ *               Clear
+ *             </button>
+ *           )}
+ *         </div>
+ *       )}
+ *
+ *       {sendFeedback.error && <p className="form-error">{sendFeedback.error.message}</p>}
+ *     </form>
+ *   );
+ * }
+ */
+
 function FeedbackComposer({
   taskId,
   projectId,
@@ -457,16 +605,20 @@ function FeedbackReplyForm({ feedback, onClose }: { feedback: TaskFeedback; onCl
   };
 
   return (
+    // The label and its bordered field are gone: the manager is writing a message to someone,
+    // in the thread that message will appear in, so it is written in the same box the member
+    // writes in. The field keeps its name for anyone not reading the screen.
     <form className="feedback-form" onSubmit={submitReply}>
-      <label className="manage-field">
-        <span>Reply to member</span>
+      <div className="composer-box">
         <textarea
-          rows={3}
+          aria-label="Reply to member"
+          rows={2}
           value={reply}
           required
+          placeholder="Write back to the member"
           onChange={(event) => setReply(event.target.value)}
         />
-      </label>
+      </div>
       {mutation.isError && (
         <p className="form-error" role="alert">
           {taskApiError(mutation.error, 'Could not send the reply. Try again.')}
@@ -528,27 +680,27 @@ function RejectForm({
   };
 
   return (
+    // Was a caption over a bordered field, under an <h4> the same size as the caption. The
+    // note goes to the member like any other message here, so it is written like one.
     <form className="feedback-form" onSubmit={submit}>
-      <h4>Reason for rejection</h4>
-
-      <label className="manage-field">
-        <span>Note (optional)</span>
+      <div className="composer-box">
         <textarea
-          rows={3}
+          aria-label="Note to member"
+          rows={2}
           value={note}
           onChange={(e) => setNote(e.target.value)}
-          placeholder="Why the task stays as it is"
+          placeholder="Tell the member why the task stays as it is (optional)"
         />
-      </label>
+      </div>
 
-      {reject.error && <div className="form-error">{reject.error.message}</div>}
+      {reject.error && <p className="form-error">{reject.error.message}</p>}
 
       <div className="feedback-actions">
-        <Button variant="ghost" size="sm" onClick={onCancel}>
+        <Button variant="ghost" size="xs" onClick={onCancel}>
           Cancel
         </Button>
-        <Button variant="red" size="sm" type="submit" disabled={reject.isPending}>
-          {reject.isPending ? 'Saving...' : 'Reject feedback'}
+        <Button variant="red" size="xs" type="submit" disabled={reject.isPending}>
+          {reject.isPending ? 'Rejecting…' : 'Reject feedback'}
         </Button>
       </div>
     </form>

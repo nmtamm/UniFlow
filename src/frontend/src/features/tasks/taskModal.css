@@ -89,10 +89,18 @@
   gap: 8px;
 }
 
+/*
+ * The form sits under the thread, behind a hairline. The line used to belong to the button
+ * (`.feedback-compose-actions`), so it vanished the moment the form opened and the thread ran
+ * straight into the first field. It belongs to the whole composer, open or closed.
+ */
 .feedback-compose:not(:first-child) {
   margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border2);
 }
 
+/* The way in to the form. */
 .feedback-compose-actions {
   display: flex;
   flex-wrap: wrap;
@@ -536,12 +544,21 @@
   gap: 10px;
 }
 
-/* The exchange a notification pointed at. */
+/*
+ * The exchange a notification pointed at. The wash it used to carry,
+ *
+ *   margin: -8px -10px;
+ *   padding: 8px 10px;
+ *   border-radius: var(--radius-md);
+ *   background: var(--primary-tint);
+ *
+ * was a step paler than the bubbles are now, so it had stopped reading as anything. A rail in
+ * the margin says "this is the one you were sent to" without drawing another box around it.
+ */
 .feedback-exchange.is-focused {
-  margin: -8px -10px;
-  padding: 8px 10px;
-  border-radius: var(--radius-md);
-  background: var(--primary-tint);
+  margin-left: -11px;
+  padding-left: 9px;
+  border-left: 2px solid var(--primary);
 }
 
 /* The face sits on the bubble's baseline, so it stays level with the message whatever the
@@ -557,9 +574,14 @@
   justify-content: flex-end;
 }
 
+/* Bubbles hug what is in them, on both sides. Without this the stack stretched its children,
+   so a message from the other person filled the column and read as a panel rather than as a
+   bubble — which is how a manager saw every message, since every message there is someone
+   else's. */
 .chat-stack {
   display: flex;
   flex-direction: column;
+  align-items: flex-start;
   gap: 3px;
   min-width: 0;
   max-width: 85%;
@@ -581,7 +603,10 @@
   gap: 4px;
   padding: 9px 12px 10px;
   border-radius: 14px 14px 14px 4px;
-  background: var(--clay-surface);
+  /* Was var(--clay-surface) #f4f7fc, 3% off the white panel behind it: at this column width
+     that reads as a pale grey area rather than as something someone said. The thread now runs
+     on two steps of one blue — light for the other person, solid for you. */
+  background: var(--primary-light);
   color: var(--ink);
 }
 
@@ -617,8 +642,9 @@
   width: 22px;
   height: 22px;
   border-radius: 50%;
-  background: var(--surface2);
-  color: var(--ink-secondary);
+  /* Was the grey var(--surface2); it sits against the bubble, so it wears the bubble's blue. */
+  background: var(--primary-light);
+  color: var(--primary);
 }
 
 /* What the member is asking about, in the bubble's own quiet voice. */
@@ -626,7 +652,8 @@
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  color: var(--muted);
+  /* var(--muted) on the blue bubble falls to ~4.1:1, under the floor for 11px. */
+  color: var(--primary-deep);
   font-size: 11px;
   font-weight: 700;
 }
@@ -647,17 +674,18 @@
   gap: 6px;
   margin: 2px 0 0;
   padding-top: 7px;
-  border-top: 1px solid var(--border);
+  /* The rule and the icon were grey (var(--border), var(--muted)) over a grey bubble. */
+  border-top: 1px solid var(--primary-border);
   color: var(--ink-secondary);
   font-size: 12px;
 }
 
 .chat-proposal svg {
-  color: var(--muted);
+  color: var(--primary);
 }
 
 .chat-proposal strong {
-  color: var(--ink);
+  color: var(--primary-deep);
   font-weight: 600;
 }
 
@@ -763,12 +791,218 @@
   font-weight: 400;
 }
 
+/*
+ * The message box the composer briefly was, kept for reference: the picker as pills,
+ * one growing line and a send key. The boxed form above is what the member uses.
+ *
+ * /\* ── Writing to your manager ──────────────────────────────────────────
+ *  *
+ *  * A message box at the foot of the thread, not a form: one line that grows as it is written,
+ *  * a send key at its end, and above it the four things a request can be about. Enter sends.
+ *  * The date a deadline request carries hangs off the box like an attachment, which is how the
+ *  * bubble above shows it too.
+ *  *\/
+ * .chat-composer {
+ *   display: flex;
+ *   flex-direction: column;
+ *   gap: 7px;
+ *   margin-top: 12px;
+ *   padding-top: 12px;
+ *   border-top: 1px solid var(--border2);
+ * }
+ *
+ * .composer-reasons {
+ *   display: flex;
+ *   flex-wrap: wrap;
+ *   gap: 5px;
+ * }
+ *
+ * .composer-reason {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 4px;
+ *   padding: 3px 9px;
+ *   border: 1px solid var(--border);
+ *   border-radius: 999px;
+ *   background: var(--clay-card);
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 600;
+ *   cursor: pointer;
+ * }
+ *
+ * .composer-reason:hover {
+ *   background: var(--clay-surface);
+ *   color: var(--ink-secondary);
+ * }
+ *
+ * .composer-reason[aria-pressed='true'] {
+ *   border-color: var(--primary-border-strong);
+ *   background: var(--primary-light);
+ *   color: var(--primary-deep);
+ * }
+ *
+ * .composer-reason:focus-visible {
+ *   outline: 2px solid var(--primary);
+ *   outline-offset: 2px;
+ * }
+ *
+ * .composer-hint {
+ *   margin: 0;
+ *   padding-inline: 2px;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ * }
+ */
+
+/* The rounded box itself stays: the manager's
+  reply
+  and
+  rejection
+  notes
+  are
+  written
+  in
+  it,
+so an answer reads as a message and not as a form. */
+.composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 5px 5px 5px 13px;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  background: var(--clay-surface);
+}
+
+.composer-box:focus-within {
+  border-color: var(--primary-border-strong);
+  background: var(--clay-card);
+}
+
+.composer-box textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 120px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  resize: none;
+}
+
+.composer-box textarea:focus {
+  outline: none;
+}
+
+/*
+ * Its send key and its date chip went with it:
+ *
+ * .composer-send {
+ *   display: inline-flex;
+ *   flex-shrink: 0;
+ *   align-items: center;
+ *   justify-content: center;
+ *   width: 30px;
+ *   height: 30px;
+ *   border: 0;
+ *   border-radius: 50%;
+ *   background: var(--primary);
+ *   color: var(--on-accent);
+ *   cursor: pointer;
+ * }
+ *
+ * .composer-send:hover:enabled {
+ *   background: var(--primary-hover);
+ * }
+ *
+ * .composer-send:disabled {
+ *   background: var(--surface2);
+ *   color: var(--muted2);
+ *   cursor: default;
+ * }
+ *
+ * .composer-send:focus-visible {
+ *   outline: 2px solid var(--primary);
+ *   outline-offset: 2px;
+ * }
+ *
+ * /\* The date rides along with the message. *\/
+ * .composer-attachment {
+ *   display: flex;
+ *   align-items: center;
+ *   gap: 8px;
+ *   padding-inline: 2px;
+ * }
+ *
+ * /\* The date field becomes a chip here, the size of the thing it is: an attachment. *\/
+ * .composer-attachment .date-field {
+ *   min-width: 0;
+ * }
+ *
+ * .composer-attachment .date-field-btn {
+ *   min-width: 0;
+ *   padding: 4px 11px;
+ *   border-radius: 999px;
+ *   background: var(--clay-surface);
+ *   font-size: 12px;
+ * }
+ *
+ * .composer-clear {
+ *   border: 0;
+ *   background: none;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 600;
+ *   text-decoration: underline;
+ *   cursor: pointer;
+ * }
+ *
+ * .composer-clear:hover {
+ *   color: var(--ink-secondary);
+ * }
+ */
+
+/*
+ * Answering a request: the manager writes in the box the member writes in, so the two sides
+ * of the thread are written the same way. What stood here styled a caption and a bordered
+ * field, which is what made the answer look like a form dropped into a conversation:
+ *
+ * .feedback-form .manage-field {
+ *   gap: 5px;
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ *   color: var(--muted);
+ * }
+ *
+ * .feedback-form .manage-field textarea {
+ *   padding: 9px 13px;
+ *   resize: none;
+ *   border-radius: 14px;
+ *   background: var(--clay-surface);
+ *   font-size: 13.5px;
+ *   font-weight: 400;
+ * }
+ */
 .feedback-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
+  margin-top: 2px;
   padding-top: 10px;
   border-top: 1px solid var(--border2);
+}
+
+/* No send key in these: the decision under the box is the thing that sends them. */
+.feedback-form .composer-box {
+  padding: 4px 13px;
+}
+
+.feedback-form .form-error {
+  margin: 0;
 }
 
 .manage-feedback h3 {
