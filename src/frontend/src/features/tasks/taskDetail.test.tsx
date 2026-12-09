@@ -684,6 +684,31 @@ describe('Editing a saved task', () => {
     expect(post).not.toHaveBeenCalled();
   });
 
+  it('keeps Edit, Cancel and Save in the footer, beside the moves', async () => {
+    renderBoard({ path: '/tasks?taskId=7&projectId=1' });
+    const dialog = await screen.findByRole('dialog');
+    const footer = () => dialog.querySelector('.modal-footer') as HTMLElement;
+
+    // Reading: editing sits next to the action that carries the task forward, not inside
+    // the Attachments section it opens.
+    const edit = await within(footer()).findByRole('button', { name: 'Edit' });
+    expect(edit).toBeVisible();
+    expect(within(footer()).getByRole('button', { name: 'Start task' })).toBeVisible();
+
+    await userEvent.click(edit);
+    expect(within(footer()).getByRole('button', { name: 'Save changes' })).toBeVisible();
+    expect(within(footer()).getByRole('button', { name: 'Cancel' })).toBeVisible();
+    // One bar, one commit: moving the task while a draft is open would refetch it underneath.
+    expect(within(footer()).queryByRole('button', { name: 'Start task' })).toBeNull();
+    // Nothing to delete here — a task is only deletable while pending — so the left slot
+    // says why this person is being offered what they are instead of standing empty.
+    expect(within(footer()).getByText('You are the assignee of this task')).toBeVisible();
+    // The count stays with the fields it counts.
+    expect(within(dialog).getByRole('region', { name: 'Plan and attachments' })).toHaveTextContent(
+      'No changes yet',
+    );
+  });
+
   it('offers no way in once the task is in review, and says why', async () => {
     renderBoard({ path: '/tasks?taskId=4&projectId=1' });
     const dialog = await screen.findByRole('dialog');

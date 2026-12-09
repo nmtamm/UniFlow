@@ -80,6 +80,72 @@ export function canEditTaskResources(task: Task, viewer: BoardViewer): boolean {
   return role === 'manager' || task.assigneeId === viewer.memberId;
 }
 
+/** What one viewer may do to one task's editable half, and what the section is called. */
+export interface TaskEditAccess {
+  /** Sprint and purpose. */
+  canPlan: boolean;
+  /** Links and files. */
+  canEditLinks: boolean;
+  canEdit: boolean;
+  /** Would be able to edit if the task were not frozen — so worth telling that it is. */
+  wouldEdit: boolean;
+  locked: boolean;
+  heading: string;
+}
+
+/**
+ * The one answer the panel, the footer and the draft hook all read.
+ *
+ * These rules were spelled out three times inside one component, which is how the heading
+ * and the Edit button could disagree about whether there was a plan to edit. Collected here,
+ * they are also testable without rendering a dialog.
+ *
+ * `enabled` is passed in rather than read here, so this module stays free of service imports.
+ */
+export function taskEditAccess(
+  task: Task,
+  viewer: BoardViewer,
+  { enabled, managerOfProject }: { enabled: boolean; managerOfProject: boolean },
+): TaskEditAccess {
+  const canPlan = enabled && canEditTaskMetadata(task, viewer);
+  const canEditLinks = enabled && canEditTaskResources(task, viewer);
+  const canEdit = canPlan || canEditLinks;
+  // Only tell someone the task is frozen when they would otherwise have been able to edit it.
+  const wouldEdit = managerOfProject || task.assigneeId === viewer.memberId;
+  const locked = enabled && wouldEdit && EDIT_LOCKED.includes(task.status);
+  return {
+    canPlan,
+    canEditLinks,
+    canEdit,
+    wouldEdit,
+    locked,
+    /*
+     * Named for everything the section governs, not only for what is rendered right now, so
+     * the name does not change under the reader when they click Edit. Purpose and sprint are
+     * read in the modal's fact grid and changed in the section; the attachments — links and
+     * files alike — are both read and changed there. It drops back to "Attachments" when
+     * there is no plan to govern at all: a personal task has no purpose or sprint, and a
+     * viewer who may only edit attachments never reaches those fields.
+     */
+    heading: !task.isPersonal && canPlan ? 'Plan and attachments' : 'Attachments',
+  };
+}
+
+/**
+ * Whether the editable section is worth rendering at all.
+ *
+ * Separate from `taskEditAccess` because it needs the link count, and the link list is only
+ * known once `canEditLinks` has decided whether to read the resources endpoint — so the two
+ * answers cannot come from one call.
+ */
+export function taskEditSectionHidden(
+  task: Task,
+  access: TaskEditAccess,
+  readOnlyLinkCount: number,
+): boolean {
+  return !access.canEdit && !access.locked && readOnlyLinkCount === 0 && task.isPersonal;
+}
+
 export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {
   const role = viewer.roles.get(task.projectId);
   const isOwner = task.assigneeId === viewer.memberId;

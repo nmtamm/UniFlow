@@ -64,42 +64,27 @@ function unsavedLabel(dirty: number): string {
 }
 
 /**
- * Section frame with the read/edit switch and the save bar.
+ * The frame around the task's editable fields.
  *
- * Nothing is sent while editing, so Save is the only moment the task changes and Cancel is a
- * real undo — which is why cancelling a dirty draft asks first.
+ * Reading and editing are two states of one section, so the frame never moves: it tints
+ * while a draft is open, says how much is unsaved, and explains itself when the task is
+ * frozen. What it no longer holds is the buttons — the dialog's footer carries Edit, Cancel
+ * and Save now, beside the actions that move the task — so this is the fields and their
+ * surround, and `EditSectionActions` is the pair of them that belongs in a bar.
  */
 export function EditSection({
   heading,
   editing,
-  canEdit,
   dirty,
-  busy,
   locked,
-  saveLabel = 'Save changes',
-  onStart,
-  onCancel,
-  onSave,
   children,
 }: {
   heading: string;
   editing: boolean;
-  canEdit: boolean;
   dirty: number;
-  busy: boolean;
   locked?: boolean;
-  saveLabel?: string;
-  onStart: () => void;
-  onCancel: () => void;
-  onSave: () => void;
   children: ReactNode;
 }) {
-  const [confirmingCancel, setConfirmingCancel] = useState(false);
-  const cancel = () => {
-    setConfirmingCancel(false);
-    onCancel();
-  };
-
   return (
     <section
       aria-label={heading}
@@ -112,6 +97,8 @@ export function EditSection({
     >
       <div className="flex items-center gap-2">
         <h3 className="m-0 text-[13px] font-bold text-ink">{heading}</h3>
+        {/* The count stays beside the fields it counts, where the change was made, rather
+            than travelling to the footer with the Save button. */}
         {editing && (
           <span
             aria-live="polite"
@@ -120,51 +107,9 @@ export function EditSection({
             {unsavedLabel(dirty)}
           </span>
         )}
-        {!editing && canEdit && (
-          <Button className="ml-auto" size="xs" icon="edit" onClick={onStart}>
-            Edit
-          </Button>
-        )}
       </div>
 
       {children}
-
-      {editing && (
-        <div className="mt-3 flex flex-wrap items-center justify-end gap-2 border-t border-border pt-3">
-          {confirmingCancel ? (
-            <>
-              <span className="mr-auto text-[12.5px] font-semibold text-ink">
-                Discard your changes?
-              </span>
-              <Button size="xs" onClick={() => setConfirmingCancel(false)}>
-                Keep editing
-              </Button>
-              <Button size="xs" variant="red" onClick={cancel}>
-                Discard
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button
-                size="xs"
-                disabled={busy}
-                onClick={() => (dirty > 0 ? setConfirmingCancel(true) : cancel())}
-              >
-                Cancel
-              </Button>
-              <Button
-                size="xs"
-                variant="primary"
-                disabled={dirty === 0 || busy}
-                spinning={busy}
-                onClick={onSave}
-              >
-                {busy ? 'Saving…' : saveLabel}
-              </Button>
-            </>
-          )}
-        </div>
-      )}
 
       {!editing && locked && (
         <p className="m-0 mt-3 flex items-start gap-1.5 text-[12.5px] text-muted">
@@ -173,6 +118,84 @@ export function EditSection({
         </p>
       )}
     </section>
+  );
+}
+
+/**
+ * The read/edit switch and the save bar, as one group for a footer.
+ *
+ * Nothing is sent while editing, so Save is the only moment the task changes and Cancel is a
+ * real undo — which is why cancelling a dirty draft asks first. Sitting in the dialog's
+ * footer puts that choice next to the actions that carry the task forward, which is where
+ * someone looks for "what can I do with this".
+ */
+export function EditSectionActions({
+  editing,
+  canEdit,
+  dirty,
+  busy,
+  saveLabel = 'Save changes',
+  onStart,
+  onCancel,
+  onSave,
+}: {
+  editing: boolean;
+  canEdit: boolean;
+  dirty: number;
+  busy: boolean;
+  saveLabel?: string;
+  onStart: () => void;
+  onCancel: () => void;
+  onSave: () => void;
+}) {
+  const [confirmingCancel, setConfirmingCancel] = useState(false);
+  const cancel = () => {
+    setConfirmingCancel(false);
+    onCancel();
+  };
+
+  if (!editing) {
+    if (!canEdit) return null;
+    return (
+      <Button size="sm" icon="edit" onClick={onStart}>
+        Edit
+      </Button>
+    );
+  }
+
+  if (confirmingCancel) {
+    return (
+      <>
+        <span className="text-[12.5px] font-semibold text-ink">Discard your changes?</span>
+        <Button size="sm" onClick={() => setConfirmingCancel(false)}>
+          Keep editing
+        </Button>
+        <Button size="sm" variant="red" onClick={cancel}>
+          Discard
+        </Button>
+      </>
+    );
+  }
+
+  return (
+    <>
+      <Button
+        size="sm"
+        disabled={busy}
+        onClick={() => (dirty > 0 ? setConfirmingCancel(true) : cancel())}
+      >
+        Cancel
+      </Button>
+      <Button
+        size="sm"
+        variant="primary"
+        disabled={dirty === 0 || busy}
+        spinning={busy}
+        onClick={onSave}
+      >
+        {busy ? 'Saving…' : saveLabel}
+      </Button>
+    </>
   );
 }
 
