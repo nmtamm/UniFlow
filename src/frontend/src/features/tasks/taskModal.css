@@ -318,22 +318,207 @@
  * }
  */
 
-/* ── The thread ───────────────────────────────────────────────────────────────
+/*
+ * The flat thread this replaced, kept for reference. Every exchange was one left-aligned
+ * block with a state rail down its left edge, and the manager's answer was a filled box
+ * inside it. It read as a log; the thread is a conversation, so it is drawn as one now.
  *
- * One surface, one accent. Entries sit straight on the panel, separated by a hairline
- * instead of each getting its own card, and every entry carries its state once: the rail
- * on its left edge and the word at the end of its first line, in the same colour. Blue is
- * left to the one entry a notification linked to, so "this is the one you were sent to"
- * stays the only thing competing with the state.
+ * /\* ── The thread ───────────────────────────────────────────────────────────────
+ *  *
+ *  * One surface, one accent. Entries sit straight on the panel, separated by a hairline
+ *  * instead of each getting its own card, and every entry carries its state once: the rail
+ *  * on its left edge and the word at the end of its first line, in the same colour. Blue is
+ *  * left to the one entry a notification linked to, so "this is the one you were sent to"
+ *  * stays the only thing competing with the state.
+ *  *\/
+ * .feedback-thread {
+ *   display: flex;
+ *   flex-direction: column;
+ * }
+ *
+ * .feedback-thread ul {
+ *   display: flex;
+ *   flex-direction: column;
+ *   margin: 0;
+ *   padding: 0;
+ *   list-style: none;
+ * }
+ *
+ * .feedback-empty {
+ *   margin: 0;
+ *   color: var(--muted);
+ *   font-size: 13px;
+ * }
+ *
+ * .feedback-entry {
+ *   display: flex;
+ *   gap: 10px;
+ *   padding: 12px 2px 13px 13px;
+ *   border-left: 2px solid var(--border);
+ * }
+ *
+ * .feedback-entry + .feedback-entry {
+ *   border-top: 1px solid var(--border2);
+ * }
+ *
+ * .feedback-entry[data-status='open'] {
+ *   border-left-color: var(--amber);
+ * }
+ *
+ * .feedback-entry[data-status='resent'] {
+ *   border-left-color: var(--green);
+ * }
+ *
+ * .feedback-entry[data-status='feedback_rejected'] {
+ *   border-left-color: var(--red);
+ * }
+ *
+ * /\* The entry a notification pointed at. *\/
+ * .feedback-entry.is-focused {
+ *   background: var(--primary-tint);
+ *   border-radius: 0 var(--radius-md) var(--radius-md) 0;
+ * }
+ *
+ * .feedback-entry-body {
+ *   display: flex;
+ *   flex: 1;
+ *   flex-direction: column;
+ *   gap: 7px;
+ *   min-width: 0;
+ * }
+ *
+ * .feedback-head {
+ *   display: flex;
+ *   align-items: center;
+ *   flex-wrap: wrap;
+ *   gap: 4px 8px;
+ *   font-size: 13px;
+ *   color: var(--ink);
+ * }
+ *
+ * .feedback-head strong {
+ *   font-weight: 600;
+ * }
+ *
+ * /\* Why they wrote, in the quietest voice that still carries its icon. *\/
+ * .feedback-reason {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 4px;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 600;
+ * }
+ *
+ * .feedback-state {
+ *   margin-left: auto;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ *   white-space: nowrap;
+ * }
+ *
+ * .feedback-entry[data-status='open'] .feedback-state {
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-entry[data-status='resent'] .feedback-state {
+ *   color: var(--green);
+ * }
+ *
+ * .feedback-entry[data-status='feedback_rejected'] .feedback-state {
+ *   color: var(--red);
+ * }
+ *
+ * .feedback-message {
+ *   margin: 0;
+ *   color: var(--ink-secondary);
+ *   font-size: 13.5px;
+ *   line-height: 1.55;
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ *
+ * /\* A scope request says what to change, so the message gets a label and nothing else. *\/
+ * .feedback-scope-request {
+ *   display: grid;
+ *   gap: 2px;
+ * }
+ *
+ * .feedback-scope-request > strong {
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ * }
+ *
+ * .feedback-proposal {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 6px;
+ *   margin: 0;
+ *   color: var(--ink-secondary);
+ *   font-size: 12.5px;
+ * }
+ *
+ * .feedback-proposal svg {
+ *   color: var(--muted);
+ * }
+ *
+ * .feedback-proposal strong {
+ *   color: var(--ink);
+ *   font-weight: 600;
+ * }
+ *
+ * /\* The other voice in the thread: filled, not outlined, so it reads as an answer. *\/
+ * .feedback-answer {
+ *   display: grid;
+ *   gap: 2px;
+ *   padding: 8px 10px;
+ *   border-radius: var(--radius-sm);
+ *   background: var(--clay-surface);
+ *   color: var(--ink-secondary);
+ *   font-size: 12.5px;
+ *   line-height: 1.5;
+ * }
+ *
+ * /\* On the tinted entry the surface fill would disappear, so the reply takes the card's white. *\/
+ * .feedback-entry.is-focused .feedback-answer {
+ *   background: var(--clay-card);
+ * }
+ *
+ * .feedback-answer > strong {
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ * }
+ *
+ * .feedback-answer p {
+ *   margin: 0;
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ */
+
+/* ── The thread, as a conversation ─────────────────────────────────────
+ *
+ * Two voices, two sides, read the way a chat is read: whoever is looking has their own
+ * messages on the right in the app's blue, and the other person's on the left in the panel's
+ * own grey. The request is the member's and the answer is the manager's, so the same thread
+ * mirrors between them.
+ *
+ * Under the last bubble of an exchange sits its state, where a chat puts "Delivered" — which
+ * is what the state is here: how far the request has got.
  */
 .feedback-thread {
   display: flex;
   flex-direction: column;
+  gap: 2px;
 }
 
 .feedback-thread ul {
   display: flex;
   flex-direction: column;
+  gap: 14px;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -345,152 +530,149 @@
   font-size: 13px;
 }
 
-.feedback-entry {
+.feedback-exchange {
   display: flex;
-  gap: 10px;
-  padding: 12px 2px 13px 13px;
-  border-left: 2px solid var(--border);
-}
-
-.feedback-entry + .feedback-entry {
-  border-top: 1px solid var(--border2);
-}
-
-.feedback-entry[data-status='open'] {
-  border-left-color: var(--amber);
-}
-
-.feedback-entry[data-status='resent'] {
-  border-left-color: var(--green);
-}
-
-.feedback-entry[data-status='feedback_rejected'] {
-  border-left-color: var(--red);
-}
-
-/* The entry a notification pointed at. */
-.feedback-entry.is-focused {
-  background: var(--primary-tint);
-  border-radius: 0 var(--radius-md) var(--radius-md) 0;
-}
-
-.feedback-entry-body {
-  display: flex;
-  flex: 1;
   flex-direction: column;
-  gap: 7px;
-  min-width: 0;
+  gap: 10px;
 }
 
-.feedback-head {
+/* The exchange a notification pointed at. */
+.feedback-exchange.is-focused {
+  margin: -8px -10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-md);
+  background: var(--primary-tint);
+}
+
+.chat-row {
   display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  font-size: 13px;
-  color: var(--ink);
+  align-items: flex-start;
+  gap: 7px;
+  max-width: 100%;
 }
 
-.feedback-head strong {
+/* Level with the top of the bubble, which is one author line below the row. */
+.chat-row:has(.chat-author) > .avatar {
+  margin-top: 18px;
+}
+
+.chat-row.from-me {
+  justify-content: flex-end;
+}
+
+.chat-stack {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  max-width: 85%;
+}
+
+.from-me .chat-stack {
+  align-items: flex-end;
+}
+
+.chat-author {
+  padding-inline: 2px;
+  color: var(--muted);
+  font-size: 11px;
   font-weight: 600;
 }
 
-/* Why they wrote, in the quietest voice that still carries its icon. */
-.feedback-reason {
+.chat-bubble {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px 10px;
+  border-radius: 14px 14px 14px 4px;
+  background: var(--clay-surface);
+  color: var(--ink);
+}
+
+.from-me .chat-bubble {
+  border-radius: 14px 14px 4px;
+  background: var(--primary);
+  color: var(--on-accent);
+}
+
+/* The same parts, read on blue: white held back instead of grey. */
+.from-me .chat-bubble-label,
+.from-me .chat-proposal {
+  color: var(--on-accent);
+  opacity: 0.78;
+}
+
+.from-me .chat-proposal {
+  border-top-color: var(--on-accent-line);
+}
+
+.from-me .chat-proposal svg,
+.from-me .chat-proposal strong {
+  color: inherit;
+}
+
+/* What the member is asking about, in the bubble's own quiet voice. */
+.chat-bubble-label {
   display: inline-flex;
   align-items: center;
   gap: 4px;
   color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 600;
-}
-
-.feedback-state {
-  margin-left: auto;
-  color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
-  white-space: nowrap;
 }
 
-.feedback-entry[data-status='open'] .feedback-state {
-  color: var(--amber-ink);
-}
-
-.feedback-entry[data-status='resent'] .feedback-state {
-  color: var(--green);
-}
-
-.feedback-entry[data-status='feedback_rejected'] .feedback-state {
-  color: var(--red);
-}
-
-.feedback-message {
+.chat-bubble .feedback-message {
   margin: 0;
-  color: var(--ink-secondary);
+  color: inherit;
   font-size: 13.5px;
-  line-height: 1.55;
+  line-height: 1.5;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
 
-/* A scope request says what to change, so the message gets a label and nothing else. */
-.feedback-scope-request {
-  display: grid;
-  gap: 2px;
-}
-
-.feedback-scope-request > strong {
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 700;
-}
-
-.feedback-proposal {
-  display: inline-flex;
+/* The date they are asking for: an attachment to the message, not a sentence in it. */
+.chat-proposal {
+  display: flex;
   align-items: center;
   gap: 6px;
-  margin: 0;
+  margin: 2px 0 0;
+  padding-top: 7px;
+  border-top: 1px solid var(--border);
   color: var(--ink-secondary);
-  font-size: 12.5px;
+  font-size: 12px;
 }
 
-.feedback-proposal svg {
+.chat-proposal svg {
   color: var(--muted);
 }
 
-.feedback-proposal strong {
+.chat-proposal strong {
   color: var(--ink);
   font-weight: 600;
 }
 
-/* The other voice in the thread: filled, not outlined, so it reads as an answer. */
-.feedback-answer {
-  display: grid;
-  gap: 2px;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  background: var(--clay-surface);
-  color: var(--ink-secondary);
-  font-size: 12.5px;
-  line-height: 1.5;
-}
-
-/* On the tinted entry the surface fill would disappear, so the reply takes the card's white. */
-.feedback-entry.is-focused .feedback-answer {
-  background: var(--clay-card);
-}
-
-.feedback-answer > strong {
+/* Where a chat shows "Delivered": how far this request has got. */
+.chat-receipt {
+  padding-inline: 2px;
   color: var(--muted);
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
 }
 
-.feedback-answer p {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+.feedback-exchange[data-status='open'] .chat-receipt {
+  color: var(--amber-ink);
+}
+
+.feedback-exchange[data-status='resent'] .chat-receipt {
+  color: var(--green);
+}
+
+.feedback-exchange[data-status='feedback_rejected'] .chat-receipt {
+  color: var(--red);
+}
+
+/* Answering is not part of either voice, so it sits clear of both. */
+.feedback-exchange .feedback-actions {
+  padding-top: 2px;
 }
 
 /* ── The member's side: asking for a change ───────────────────────────────────

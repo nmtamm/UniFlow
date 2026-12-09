@@ -73,20 +73,21 @@ export function TaskFeedbackSection({
             Task feedback could not be loaded.
           </p>
         )}
+        {/* A chat reads downwards, so what came before sits above the exchange in hand. */}
+        {history.length > 0 && (
+          <details className="feedback-history">
+            <summary>
+              <Icon name="chevronUp" size={13} />
+              <span>Show {history.length} more</span>
+              <span>Hide additional feedback</span>
+            </summary>
+            <ul>{[...history].reverse().map(renderFeedback)}</ul>
+          </details>
+        )}
         {primaryFeedback ? (
           <ul>{renderFeedback(primaryFeedback)}</ul>
         ) : (
           !unavailable && <p className="feedback-empty">No feedback yet.</p>
-        )}
-        {history.length > 0 && (
-          <details className="feedback-history">
-            <summary>
-              <Icon name="chevronDown" size={13} />
-              <span>Show {history.length} more</span>
-              <span>Hide additional feedback</span>
-            </summary>
-            <ul>{history.map(renderFeedback)}</ul>
-          </details>
         )}
         {canSendFeedback && (
           <div className="feedback-compose">
@@ -281,95 +282,138 @@ function FeedbackCard({
    *   </div>
    *   ... message, proposal, reply and the actions, all as direct children of the <li>
    * </li>
+   *
+   * And the flat entry that replaced it, before the thread became a chat — one left-aligned
+   * block per exchange, with the manager's answer as a filled box inside it:
+   *
+   * <li ref={ref} className={cn('feedback-entry', focused && 'is-focused')} data-status={feedback.status}>
+   *   {canAnswer && <Avatar member={from} />}
+   *   <div className="feedback-entry-body">
+   *     <div className="feedback-head">
+   *       {canAnswer && <strong>{from?.name ?? 'A member'}</strong>}
+   *       <span className="feedback-reason" data-reason={feedback.reason}>...</span>
+   *       <span className="feedback-state">{isOpen && canAnswer ? 'Needs review' : status.label}</span>
+   *     </div>
+   *     {feedback.reason === 'scope' ? (
+   *       <div className="feedback-scope-request">
+   *         <strong>Requested change</strong>
+   *         <p className="feedback-message">{feedback.message}</p>
+   *       </div>
+   *     ) : (
+   *       <p className="feedback-message">{feedback.message}</p>
+   *     )}
+   *     {feedback.proposedDueDate && <p className="feedback-proposal">...</p>}
+   *     {feedback.reply && (
+   *       <div className="feedback-answer">
+   *         <strong>Manager reply</strong>
+   *         <p>{feedback.reply}</p>
+   *       </div>
+   *     )}
+   *     ... the actions and the forms
+   *   </div>
+   * </li>
    */
+  // Who is on each side. The member who asked always speaks from the left and the manager
+  // always answers from the right, whichever of the two is reading: the thread then looks the
+  // same to both of them, and matches the Feedback the task's history and notifications show.
+  // Sides follow whoever is reading, the way a chat does: your own messages on the right, in
+  // the app's blue, and the other person's on the left in grey. So the request is on the right
+  // for the member who wrote it and on the left for their manager, and the answer the other way
+  // round. Your own side needs no name or face; only the other person is named.
+  const askedByMe = feedback.fromId === user_id;
+  const answeredByMe = canAnswer;
+  const statusLabel = isOpen && canAnswer ? 'Needs review' : status.label;
+  // A scope request is a list of changes rather than a remark, so it says so above the text.
+  const bubbleLabel =
+    feedback.reason === 'scope' ? 'Requested change' : REASON_LABEL[feedback.reason];
+
   return (
     <li
       ref={ref}
-      className={cn('feedback-entry', focused && 'is-focused')}
+      className={cn('feedback-exchange', focused && 'is-focused')}
       data-status={feedback.status}
     >
-      {canAnswer && <Avatar member={from} />}
-      <div className="feedback-entry-body">
-        <div className="feedback-head">
-          {canAnswer && <strong>{from?.name ?? 'A member'}</strong>}
-          <span className="feedback-reason" data-reason={feedback.reason}>
-            <Icon name={REASON_ICONS[feedback.reason]} size={12} />
-            {REASON_LABEL[feedback.reason]}
-          </span>
-          <span className="feedback-state">
-            {isOpen && canAnswer ? 'Needs review' : status.label}
-          </span>
-        </div>
-        {feedback.reason === 'scope' ? (
-          <div className="feedback-scope-request">
-            <strong>Requested change</strong>
+      <div className={cn('chat-row', askedByMe ? 'from-me' : 'from-them')}>
+        {!askedByMe && <Avatar member={from} />}
+        <div className="chat-stack">
+          {!askedByMe && <span className="chat-author">{from?.name ?? 'A member'}</span>}
+          <div className="chat-bubble">
+            <span className="chat-bubble-label">
+              <Icon name={REASON_ICONS[feedback.reason]} size={11} />
+              {bubbleLabel}
+            </span>
             <p className="feedback-message">{feedback.message}</p>
-          </div>
-        ) : (
-          <p className="feedback-message">{feedback.message}</p>
-        )}
-        {feedback.proposedDueDate && (
-          <p className="feedback-proposal">
-            <Icon name="calendar" size={13} />
-            Proposed deadline
-            <strong>{formatMedium(feedback.proposedDueDate)}</strong>
-          </p>
-        )}
-        {feedback.reply && (
-          <div className="feedback-answer">
-            <strong>Manager reply</strong>
-            <p>{feedback.reply}</p>
-          </div>
-        )}
-
-        {/* Manager actions: latest feedback only */}
-        {canRespond && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
-          <div className="feedback-actions">
-            {!canResend ? (
-              <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
-                {feedback.reply ? 'Edit reply' : 'Reply'}
-              </Button>
-            ) : (
-              isOpen && (
-                <>
-                  <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
-                    Reject
-                  </Button>
-
-                  <Button
-                    variant="primary"
-                    size="xs"
-                    icon="refresh"
-                    onClick={() => setMode('resend')}
-                  >
-                    Resend update
-                  </Button>
-                </>
-              )
+            {feedback.proposedDueDate && (
+              <p className="chat-proposal">
+                <Icon name="calendar" size={13} />
+                Proposed deadline
+                <strong>{formatMedium(feedback.proposedDueDate)}</strong>
+              </p>
             )}
           </div>
-        )}
-
-        {/* Reply form */}
-        {canRespond && !canResend && mode === 'reply' && (
-          <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
-        )}
-
-        {/* Rejecting stays here, in the thread it answers. */}
-        {canRespond && canResend && isOpen && mode === 'reject' && (
-          <RejectForm feedback={feedback} task={task} onCancel={() => setMode('idle')} />
-        )}
-
-        {/* Resending reopens the Create task form, so it takes the whole dialog. */}
-        {canRespond && canResend && isOpen && mode === 'resend' && (
-          <ResendTaskModal
-            task={task}
-            feedback={feedback}
-            user_id={user_id}
-            onClose={() => setMode('idle')}
-          />
-        )}
+          {!feedback.reply && <span className="chat-receipt">{statusLabel}</span>}
+        </div>
       </div>
+
+      {feedback.reply && (
+        <div className={cn('chat-row', answeredByMe ? 'from-me' : 'from-them')}>
+          <div className="chat-stack">
+            {!answeredByMe && <span className="chat-author">Manager</span>}
+            <div className="chat-bubble">
+              <p className="feedback-message">{feedback.reply}</p>
+            </div>
+            <span className="chat-receipt">{statusLabel}</span>
+          </div>
+        </div>
+      )}
+
+      {/* Manager actions: latest feedback only */}
+      {canRespond && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
+        <div className="feedback-actions">
+          {!canResend ? (
+            <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
+              {feedback.reply ? 'Edit reply' : 'Reply'}
+            </Button>
+          ) : (
+            isOpen && (
+              <>
+                <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
+                  Reject
+                </Button>
+
+                <Button
+                  variant="primary"
+                  size="xs"
+                  icon="refresh"
+                  onClick={() => setMode('resend')}
+                >
+                  Resend update
+                </Button>
+              </>
+            )
+          )}
+        </div>
+      )}
+
+      {/* Reply form */}
+      {canRespond && !canResend && mode === 'reply' && (
+        <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
+      )}
+
+      {/* Rejecting stays here, in the thread it answers. */}
+      {canRespond && canResend && isOpen && mode === 'reject' && (
+        <RejectForm feedback={feedback} task={task} onCancel={() => setMode('idle')} />
+      )}
+
+      {/* Resending reopens the Create task form, so it takes the whole dialog. */}
+      {canRespond && canResend && isOpen && mode === 'resend' && (
+        <ResendTaskModal
+          task={task}
+          feedback={feedback}
+          user_id={user_id}
+          onClose={() => setMode('idle')}
+        />
+      )}
     </li>
   );
 }
