@@ -364,6 +364,13 @@ function FeedbackCard({
 
       {feedback.reply && (
         <div className={cn('chat-row', answeredByMe ? 'from-me' : 'from-them')}>
+          {/* The answer is the manager's, but which manager wrote it is not in a feedback row,
+              so the role takes the place of a face rather than a stand-in person. */}
+          {!answeredByMe && (
+            <span className="chat-face" aria-hidden="true">
+              <Icon name="shieldCheck" size={12} />
+            </span>
+          )}
           <div className="chat-stack">
             {!answeredByMe && <span className="chat-author">Manager</span>}
             <div className="chat-bubble">
