@@ -1,12 +1,12 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
-import { Avatar, Button, DateInput, Icon, type IconName, Tag } from '@/components/ui';
+import { Avatar, Button, DateInput, Icon, type IconName } from '@/components/ui';
 import { FEEDBACK_STATUS, REASON_LABEL, useInboxActions } from '@/features/notifications';
 import { useToast } from '@/hooks/useToast';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import { taskApiError } from '@/services/api/tasks';
 import type { FeedbackReason, ManagedTask, TaskFeedback } from '@/types';
 import { cn } from '@/utils/cn';
-import { formatLong, formatShort } from '@/utils/date';
+import { formatMedium, formatShort } from '@/utils/date';
 import { CollapsibleCard } from './editPanelParts';
 import { ResendTaskModal } from './ResendTaskModal';
 
@@ -67,36 +67,38 @@ export function TaskFeedbackSection({
 
   return (
     <CollapsibleCard title="Feedback" defaultExpanded={!defaultCollapsed}>
-      {unavailable && (
-        <p role="status" className="text-muted">
-          Task feedback could not be loaded.
-        </p>
-      )}
-      {primaryFeedback ? (
-        <ul>{renderFeedback(primaryFeedback)}</ul>
-      ) : (
-        !unavailable && <p className="text-muted">No feedback yet.</p>
-      )}
-      {history.length > 0 && (
-        <details className="feedback-history">
-          <summary>
-            <Icon name="chevronDown" size={13} />
-            <span>Show {history.length} more</span>
-            <span>Hide additional feedback</span>
-          </summary>
-          <ul>{history.map(renderFeedback)}</ul>
-        </details>
-      )}
-      {canSendFeedback && (
-        <div className="feedback-compose">
-          <FeedbackComposer
-            taskId={task.id}
-            projectId={task.projectId}
-            currentDue={task.dueDate}
-            onClose={onClose}
-          />
-        </div>
-      )}
+      <div className="feedback-thread">
+        {unavailable && (
+          <p role="status" className="feedback-empty">
+            Task feedback could not be loaded.
+          </p>
+        )}
+        {primaryFeedback ? (
+          <ul>{renderFeedback(primaryFeedback)}</ul>
+        ) : (
+          !unavailable && <p className="feedback-empty">No feedback yet.</p>
+        )}
+        {history.length > 0 && (
+          <details className="feedback-history">
+            <summary>
+              <Icon name="chevronDown" size={13} />
+              <span>Show {history.length} more</span>
+              <span>Hide additional feedback</span>
+            </summary>
+            <ul>{history.map(renderFeedback)}</ul>
+          </details>
+        )}
+        {canSendFeedback && (
+          <div className="feedback-compose">
+            <FeedbackComposer
+              taskId={task.id}
+              projectId={task.projectId}
+              currentDue={task.dueDate}
+              onClose={onClose}
+            />
+          </div>
+        )}
+      </div>
     </CollapsibleCard>
   );
 }
@@ -193,7 +195,9 @@ function FeedbackComposer({
           />
         </div>
       )}
-      <div className={cn('manage-field', isScope && 'feedback-scope-field')}>
+      {/* The scope field used to sit in a blue tinted frame (`feedback-scope-field`); the
+          prompt under the label does that job without another box. */}
+      <div className="manage-field">
         <label htmlFor={messageId}>{isScope ? 'Requested scope change' : 'Message'}</label>
         {isScope && (
           <span className="feedback-scope-hint" id={scopeHintId}>
@@ -256,89 +260,116 @@ function FeedbackCard({
     if (focused) ref.current?.scrollIntoView?.({ block: 'nearest' });
   }, [focused]);
 
+  /*
+   * The card this replaced, kept for reference. It wrapped every entry in its own bordered
+   * box, carried the author inside the head row, and ended the row with a toned <Tag>, so a
+   * single entry showed a reason chip, a status tag and an amber edge at once:
+   *
+   * <li ref={ref} className={cn('feedback-card', focused && 'is-focused', `is-${feedback.status}`)}>
+   *   <div className="feedback-head">
+   *     {canAnswer && (
+   *       <>
+   *         <Avatar member={from} />
+   *         <strong>{from?.name ?? 'A member'}</strong>
+   *       </>
+   *     )}
+   *     <span className="feedback-reason" data-reason={feedback.reason}>
+   *       <Icon name={REASON_ICONS[feedback.reason]} size={13} />
+   *       {REASON_LABEL[feedback.reason]}
+   *     </span>
+   *     <Tag tone={status.tone}>{isOpen && canAnswer ? 'Needs review' : status.label}</Tag>
+   *   </div>
+   *   ... message, proposal, reply and the actions, all as direct children of the <li>
+   * </li>
+   */
   return (
-    <li ref={ref} className={cn('feedback-card', focused && 'is-focused', `is-${feedback.status}`)}>
-      <div className="feedback-head">
-        {canAnswer && (
-          <>
-            <Avatar member={from} />
-            <strong>{from?.name ?? 'A member'}</strong>
-          </>
-        )}
-        <span className="feedback-reason" data-reason={feedback.reason}>
-          <Icon name={REASON_ICONS[feedback.reason]} size={13} />
-          {REASON_LABEL[feedback.reason]}
-        </span>
-        <Tag tone={status.tone}>{isOpen && canAnswer ? 'Needs review' : status.label}</Tag>
-      </div>
-      {feedback.reason === 'scope' ? (
-        <div className="feedback-scope-request">
-          <strong>Requested change</strong>
+    <li
+      ref={ref}
+      className={cn('feedback-entry', focused && 'is-focused')}
+      data-status={feedback.status}
+    >
+      {canAnswer && <Avatar member={from} />}
+      <div className="feedback-entry-body">
+        <div className="feedback-head">
+          {canAnswer && <strong>{from?.name ?? 'A member'}</strong>}
+          <span className="feedback-reason" data-reason={feedback.reason}>
+            <Icon name={REASON_ICONS[feedback.reason]} size={12} />
+            {REASON_LABEL[feedback.reason]}
+          </span>
+          <span className="feedback-state">
+            {isOpen && canAnswer ? 'Needs review' : status.label}
+          </span>
+        </div>
+        {feedback.reason === 'scope' ? (
+          <div className="feedback-scope-request">
+            <strong>Requested change</strong>
+            <p className="feedback-message">{feedback.message}</p>
+          </div>
+        ) : (
           <p className="feedback-message">{feedback.message}</p>
-        </div>
-      ) : (
-        <p className="feedback-message">{feedback.message}</p>
-      )}
-      {feedback.proposedDueDate && (
-        <p className="feedback-proposal">
-          <Icon name="calendar" size={13} />
-          Proposed deadline: {formatLong(feedback.proposedDueDate)}
-        </p>
-      )}
-      {feedback.reply && (
-        <div className="feedback-answer">
-          <strong>Manager reply</strong>
-          <p>{feedback.reply}</p>
-        </div>
-      )}
+        )}
+        {feedback.proposedDueDate && (
+          <p className="feedback-proposal">
+            <Icon name="calendar" size={13} />
+            Proposed deadline
+            <strong>{formatMedium(feedback.proposedDueDate)}</strong>
+          </p>
+        )}
+        {feedback.reply && (
+          <div className="feedback-answer">
+            <strong>Manager reply</strong>
+            <p>{feedback.reply}</p>
+          </div>
+        )}
 
-      {/* Manager actions: latest feedback only */}
-      {canRespond && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
-        <div className="feedback-actions">
-          {!canResend ? (
-            <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
-              {feedback.reply ? 'Edit reply' : 'Reply'}
-            </Button>
-          ) : (
-            isOpen && (
-              <>
-                <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
-                  Reject
-                </Button>
+        {/* Manager actions: latest feedback only */}
+        {canRespond && mode === 'idle' && (isOpen || feedback.status === 'resent') && (
+          <div className="feedback-actions">
+            {!canResend ? (
+              <Button variant="ghost" size="xs" onClick={() => setMode('reply')}>
+                {feedback.reply ? 'Edit reply' : 'Reply'}
+              </Button>
+            ) : (
+              isOpen && (
+                <>
+                  <Button variant="ghost" size="xs" onClick={() => setMode('reject')}>
+                    Reject
+                  </Button>
 
-                <Button
-                  variant="primary"
-                  size="xs"
-                  icon="refresh"
-                  onClick={() => setMode('resend')}
-                >
-                  Resend update
-                </Button>
-              </>
-            )
-          )}
-        </div>
-      )}
+                  <Button
+                    variant="primary"
+                    size="xs"
+                    icon="refresh"
+                    onClick={() => setMode('resend')}
+                  >
+                    Resend update
+                  </Button>
+                </>
+              )
+            )}
+          </div>
+        )}
 
-      {/* Reply form */}
-      {canRespond && !canResend && mode === 'reply' && (
-        <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
-      )}
+        {/* Reply form */}
+        {canRespond && !canResend && mode === 'reply' && (
+          <FeedbackReplyForm feedback={feedback} onClose={() => setMode('idle')} />
+        )}
 
-      {/* Rejecting stays here, in the thread it answers. */}
-      {canRespond && canResend && isOpen && mode === 'reject' && (
-        <RejectForm feedback={feedback} task={task} onCancel={() => setMode('idle')} />
-      )}
+        {/* Rejecting stays here, in the thread it answers. */}
+        {canRespond && canResend && isOpen && mode === 'reject' && (
+          <RejectForm feedback={feedback} task={task} onCancel={() => setMode('idle')} />
+        )}
 
-      {/* Resending reopens the Create task form, so it takes the whole dialog. */}
-      {canRespond && canResend && isOpen && mode === 'resend' && (
-        <ResendTaskModal
-          task={task}
-          feedback={feedback}
-          user_id={user_id}
-          onClose={() => setMode('idle')}
-        />
-      )}
+        {/* Resending reopens the Create task form, so it takes the whole dialog. */}
+        {canRespond && canResend && isOpen && mode === 'resend' && (
+          <ResendTaskModal
+            task={task}
+            feedback={feedback}
+            user_id={user_id}
+            onClose={() => setMode('idle')}
+          />
+        )}
+      </div>
     </li>
   );
 }
