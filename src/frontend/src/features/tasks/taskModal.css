@@ -15,6 +15,10 @@
   align-items: start;
 }
 
+.manage-layout.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
 .manage-aside {
   display: flex;
   flex-direction: column;
