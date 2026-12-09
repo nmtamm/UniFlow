@@ -1,11 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
-import type {
-  Project,
-  ProjectSettings,
-  ProjectSettingsDraft,
-} from '@/types';
+import type { Project, ProjectApiKeys, ProjectSettings, ProjectSettingsDraft } from '@/types';
 import type { ProjectMemberAssignment } from '@/services/api/projectSettings';
 
 /** The project's current configuration. */
@@ -114,6 +110,58 @@ export function useDeleteProject(projectId: number) {
       // The project's tasks, summaries and notifications go with it.
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+    },
+  });
+}
+
+/** The project's own AI provider keys, oldest first. */
+export function useProjectApiKeys(projectId: number) {
+  return useQuery({
+    queryKey: queryKeys.projectApiKeys(projectId),
+    queryFn: () => api.projectApiKey.listProjectApiKeys(projectId),
+    enabled: Number.isInteger(projectId) && projectId > 0,
+  });
+}
+
+/**
+ * Asks the server whether a pasted key works, storing nothing. The client cannot answer
+ * this itself: a Google AI Studio key has no shape the browser can rely on, and only
+ * the provider knows whether a key is live. A refused key resolves with
+ * `valid: false`, so a rejection is read from the verdict, not from an error.
+ */
+export function useValidateApiKey() {
+  return useMutation({
+    mutationFn: (apiKey: string) => api.projectApiKey.validateApiKey(apiKey),
+    networkMode: 'always',
+  });
+}
+
+/**
+ * Adds one key. The server probes the provider, so a resolved mutation can still report
+ * an exhausted key rather than an active one. The project settings are refetched because
+ * the stored AI limits move with the keys.
+ */
+export function useAddProjectApiKey(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (apiKey: string) => api.projectApiKey.addProjectApiKey(projectId, apiKey),
+    networkMode: 'always',
+    onSuccess: (keys: ProjectApiKeys) => {
+      queryClient.setQueryData(queryKeys.projectApiKeys(projectId), keys);
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
+    },
+  });
+}
+
+/** Removes one key. Removing the last one sends the AI limits back to their defaults. */
+export function useRemoveProjectApiKey(projectId: number) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (keyId: number) => api.projectApiKey.removeProjectApiKey(projectId, keyId),
+    networkMode: 'always',
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectApiKeys(projectId) });
+      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
     },
   });
 }

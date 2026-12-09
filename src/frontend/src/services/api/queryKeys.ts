@@ -9,6 +9,8 @@ export const queryKeys = {
   projectSettings: (projectId: number) => ['projects', 'settings', projectId] as const,
   projectSettingsMembers: (projectId: number) =>
     ['projects', 'settings', 'members', projectId] as const,
+  /** One project's own AI provider keys (project-api-key-contract.md). */
+  projectApiKeys: (projectId: number) => ['projects', 'settings', 'ai-keys', projectId] as const,
   usernameSearch: (query: string) => ['projects', 'settings', 'username', query] as const,
   tasks: ['tasks'] as const,
   /** One project's board tasks. Shared so the board and the calendar read the same rows. */

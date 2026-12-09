@@ -20,6 +20,8 @@ import {
 
 const settingsUrl = `${apiRoot}/projects/1/settings`;
 const membersUrl = `${apiRoot}/projects/1/members`;
+// Only the list route carries the caller's user id, as listSettingsMembers sends it.
+const memberListUrl = `${apiRoot}/7/projects/1/members`;
 const auth = { headers: { Authorization: 'Bearer settings-test-token' } };
 const settings: ProjectSettingsResponse = {
   project_id: 1,
@@ -28,9 +30,9 @@ const settings: ProjectSettingsResponse = {
   channel: null,
   member_count: 2,
   auto_extract_enabled: false,
-  extract_interval_minutes: 30,
+  auto_extract_interval_minutes: 60,
   auto_summary_enabled: true,
-  summary_interval_minutes: 60,
+  auto_summary_interval_minutes: 60,
   max_messages_per_llm_run: 200,
   llm_cooldown_minutes: 30,
   reminder_interval_minutes: 1440,
@@ -90,7 +92,7 @@ describe('Project settings REST adapter', () => {
       channel: null,
       memberCount: 2,
       autoExtractEnabled: false,
-      extractIntervalMinutes: 30,
+      extractIntervalMinutes: 60,
       autoSummaryEnabled: true,
       summaryIntervalMinutes: 60,
       maxMessagesPerRun: 200,
@@ -133,7 +135,7 @@ describe('Project settings REST adapter', () => {
   it('lists authenticated members in response order', async () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: [manager, member] });
 
-    expect(await listSettingsMembers(1)).toEqual([
+    expect(await listSettingsMembers(7, 1)).toEqual([
       {
         userId: 7,
         username: 'manager',
@@ -149,7 +151,7 @@ describe('Project settings REST adapter', () => {
         role: 'member',
       },
     ]);
-    expect(get).toHaveBeenCalledWith(membersUrl, auth);
+    expect(get).toHaveBeenCalledWith(memberListUrl, auth);
   });
 
   it('fetches platform accounts and posts a batch of selected members', async () => {
@@ -291,15 +293,15 @@ it('uses sample data for every operation while live API access is disabled', asy
     response: { status: 422 },
   });
 
-  const initialTeam = await listSettingsMembers(1);
+  const initialTeam = await listSettingsMembers(7, 1);
   const platformMembers = await listPlatformMembers(1);
   expect(platformMembers.map(({ id }) => id)).toContain('1012');
   const addedMembers = await addProjectMembers(1, [
     { username: 'duy', messagingAccountId: '1012' },
   ]);
-  expect(await listSettingsMembers(1)).toContainEqual(addedMembers[0]);
+  expect(await listSettingsMembers(7, 1)).toContainEqual(addedMembers[0]);
   await removeProjectMember(1, addedMembers[0].userId);
-  expect(await listSettingsMembers(1)).toEqual(initialTeam);
+  expect(await listSettingsMembers(7, 1)).toEqual(initialTeam);
   await expect(deleteProject(1)).resolves.toBeUndefined();
   http.forEach((method) => expect(method).not.toHaveBeenCalled());
 });

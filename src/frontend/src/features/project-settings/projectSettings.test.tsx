@@ -15,7 +15,7 @@ function renderSettings(projectId = 1) {
   return render(
     <AppProviders queryClient={createQueryClient()}>
       <MemoryRouter>
-        <ProjectSettingsScreen projectId={projectId} />
+        <ProjectSettingsScreen userId={7} projectId={projectId} />
       </MemoryRouter>
     </AppProviders>,
   );
@@ -67,7 +67,7 @@ describe('project settings screen', () => {
       expect(screen.queryByText('123456789012345678')).not.toBeInTheDocument();
       expect(screen.getByText(/Preview mode uses a sample team/)).toBeInTheDocument();
       const aiLimits = within(screen.getByRole('region', { name: 'AI usage limits' }));
-      expect(aiLimits.getByLabelText('LLM cooldown')).toHaveValue(45);
+      expect(aiLimits.getByLabelText('LLM cooldown')).toHaveValue(30);
       expect(aiLimits.getByLabelText('Maximum messages per run')).toHaveValue(200);
 
       const user = userEvent.setup();
@@ -121,7 +121,7 @@ describe('project settings screen', () => {
     const messageLimit = aiLimits.getByLabelText('Maximum messages per run');
     const cooldown = aiLimits.getByLabelText('LLM cooldown');
     expect(messageLimit).toHaveValue(200);
-    expect(cooldown).toHaveValue(45);
+    expect(cooldown).toHaveValue(30);
     await userEvent.clear(messageLimit);
     await userEvent.type(messageLimit, '80');
     await userEvent.clear(cooldown);
@@ -159,9 +159,9 @@ describe('project settings screen', () => {
       channel: channelId,
       member_count: 0,
       auto_extract_enabled: false,
-      extract_interval_minutes: 30,
+      auto_extract_interval_minutes: 60,
       auto_summary_enabled: false,
-      summary_interval_minutes: 60,
+      auto_summary_interval_minutes: 60,
       max_messages_per_llm_run: 190,
       llm_cooldown_minutes: 45,
       reminder_interval_minutes: 1440,
@@ -293,7 +293,7 @@ describe('project settings screen', () => {
     const interval = screen.getByLabelText('Check for summaries every');
     await user.clear(interval);
     await user.type(interval, '29');
-    expect(screen.getByText('Summaries must be at least 30 minutes.')).toBeInTheDocument();
+    expect(screen.getByText(/Summaries must be at least 30 minutes/)).toBeInTheDocument();
     expect(within(savebar()).getByRole('button', { name: 'Save changes' })).toBeDisabled();
 
     await user.clear(interval);
@@ -338,7 +338,11 @@ describe('project settings screen', () => {
 
     await userEvent.click(within(savebar()).getByRole('button', { name: 'Discard' }));
     expect(noSavebar()).not.toBeInTheDocument();
-    expect(screen.getByLabelText('Check for new messages every')).toHaveValue(30);
+    // Back to the default hour, which the field states as "1" beside its hours unit.
+    expect(screen.getByLabelText('Check for new messages every')).toHaveValue(1);
+    expect(screen.getByLabelText('Unit for check for new messages every')).toHaveTextContent(
+      'hours',
+    );
     expect(screen.getByRole('switch', { name: 'Task suggestions' })).not.toBeChecked();
     expect(screen.getByRole('switch', { name: 'Chat summaries' })).not.toBeChecked();
   });
@@ -396,9 +400,11 @@ describe('project settings screen', () => {
     renderSettings(2);
     await screen.findByText('5 members');
 
-    expect(await screen.findByRole('note')).toHaveTextContent(
-      'Only current Telegram group administrators are available to add.',
-    );
+    // A Telegram project shows two notes: the bot setup steps and this one, so the
+    // note is found by what it says rather than by its role alone.
+    expect(
+      await screen.findByText('Only current Telegram group administrators are available to add.'),
+    ).toHaveAttribute('role', 'note');
     await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
     expect(
       await screen.findByRole('heading', { name: 'Select project members' }),

@@ -8,6 +8,7 @@ import * as inbox from './inbox';
 import * as notifications from './notifications';
 import * as performanceReview from './performanceReview';
 import * as projects from './projects';
+import * as projectApiKey from './projectApiKey';
 import * as projectSettings from './projectSettings';
 import * as reminders from './reminders';
 import * as summary from './summary';
@@ -17,6 +18,7 @@ export const api = {
   auth,
   autoDivision,
   projects,
+  projectApiKey,
   projectSettings,
   tasks,
   extraction,

@@ -4,6 +4,7 @@ import { Button } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { settingsError } from '@/services/api/projectSettings';
 import type { Project, ProjectSettings } from '@/types';
+import { ApiKeySection } from './ApiKeySection';
 import { DeleteProjectSection } from './DeleteProjectSection';
 import { CountField, DurationField, SettingsField } from './DurationField';
 import { RuleCard } from './RuleCard';
@@ -12,14 +13,19 @@ import { TeamSection } from './TeamSection';
 import {
   MAX_MESSAGES_PER_LLM_RUN,
   MIN_AUTOMATION_INTERVAL_MINUTES,
-  MIN_LLM_COOLDOWN_MINUTES,
   MIN_REMINDER_INTERVAL_MINUTES,
   PROJECT_NAME_MAX,
+  automationFloor,
   changedFields,
+  formatDuration,
   validateProjectSettings,
   type EditableProjectSettings,
 } from './logic';
-import { useProjectSettings, useSaveProjectSettings } from './useProjectSettings';
+import {
+  useProjectApiKeys,
+  useProjectSettings,
+  useSaveProjectSettings,
+} from './useProjectSettings';
 
 const toDraft = (settings: ProjectSettings): EditableProjectSettings => ({
   name: settings.name,
@@ -70,19 +76,38 @@ export function ProjectSettingsScreen({
 
   return (
     <Tooltip.Provider delayDuration={180}>
-      <SettingsForm userId={userId} key={projectId} settings={data} preview={Boolean(previewProject)} />
+      <SettingsForm
+        userId={userId}
+        key={projectId}
+        settings={data}
+        preview={Boolean(previewProject)}
+      />
     </Tooltip.Provider>
   );
 }
 
-function SettingsForm({ userId, settings, preview }: { userId: number, settings: ProjectSettings; preview: boolean }) {
+function SettingsForm({
+  userId,
+  settings,
+  preview,
+}: {
+  userId: number;
+  settings: ProjectSettings;
+  preview: boolean;
+}) {
   const save = useSaveProjectSettings(settings.projectId);
   const showToast = useToast();
+  // The project's own AI keys decide how low these limits may go. While that answer is
+  // still loading, or could not be read, the limits stay locked: too strict for a
+  // moment is fixable, too loose writes a value the server refuses.
+  const keys = useProjectApiKeys(settings.projectId);
+  const limitsUnlocked = Boolean(keys.data?.limitsUnlocked);
+  const floor = automationFloor(limitsUnlocked);
   const [draft, setDraft] = useState<EditableProjectSettings>(() => toDraft(settings));
   const [failure, setFailure] = useState<string | null>(null);
 
   const saved = toDraft(settings);
-  const errors = validateProjectSettings(draft);
+  const errors = validateProjectSettings(draft, { limitsUnlocked });
   const changes = changedFields(saved, draft);
   const changeCount = Object.keys(changes).length;
   const blocked = Object.keys(errors).length > 0;
@@ -140,8 +165,16 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
         title="AI usage limits"
         help={[
           'Both AI limits apply to task suggestions and chat summaries.',
-          `LLM cooldown is the minimum time between AI requests. Enter at least ${MIN_LLM_COOLDOWN_MINUTES} minutes.`,
+          `LLM cooldown is the minimum time between AI requests. Enter at least ${formatDuration(floor)}.`,
+          'LLM cooldown cannot be longer than the interval of an automation that is on, or the cooldown would swallow its runs.',
           `Maximum messages per run caps how many messages AI processes in one run. Enter 1–${MAX_MESSAGES_PER_LLM_RUN}.`,
+          limitsUnlocked
+            ? `This project runs on its own AI key, so the intervals here and below can go as low as ${formatDuration(
+                floor,
+              )}. The ${MAX_MESSAGES_PER_LLM_RUN}-message cap stays either way.`
+            : `On UniFlow's shared AI quota the minimum is ${formatDuration(
+                MIN_AUTOMATION_INTERVAL_MINUTES,
+              )}. Add your own AI key below to go lower.`,
         ]}
       >
         <div className="settings-fields">
@@ -165,6 +198,8 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
         </div>
       </SettingCard>
 
+      <ApiKeySection projectId={settings.projectId} />
+
       <SettingCard
         title="Automation"
         help={[
@@ -180,9 +215,8 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
             </div>
             <ol className="settings-platform-steps">
               <li>
-                Promote the bot to <strong>Admin</strong> with{' '}
-                <code>Manage topics</code> enabled (<kbd>Group Settings</kbd> →{' '}
-                <kbd>Administrators</kbd> → <kbd>Add Admin</kbd>).
+                Promote the bot to <strong>Admin</strong> with <code>Manage topics</code> enabled (
+                <kbd>Group Settings</kbd> → <kbd>Administrators</kbd> → <kbd>Add Admin</kbd>).
               </li>
               <li>
                 Turn on <code>Topics</code> for the group (<kbd>Group Settings</kbd> →{' '}
@@ -196,7 +230,7 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
           title="Task suggestions"
           help={[
             'When on, UniFlow scans new messages from the connected chat and suggests tasks for review.',
-            `Set how often UniFlow checks for messages. The minimum is ${MIN_AUTOMATION_INTERVAL_MINUTES} minutes.`,
+            `Set how often UniFlow checks for messages. The minimum is ${formatDuration(floor)}.`,
           ]}
           enabled={draft.autoExtractEnabled}
           onToggle={(value) => update('autoExtractEnabled', value)}
@@ -217,7 +251,7 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
           title="Chat summaries"
           help={[
             'When on, UniFlow checks for new messages to summarize.',
-            `Set the check interval to at least ${MIN_AUTOMATION_INTERVAL_MINUTES} minutes.`,
+            `Set the check interval to at least ${formatDuration(floor)}.`,
           ]}
           enabled={draft.autoSummaryEnabled}
           onToggle={(value) => update('autoSummaryEnabled', value)}
@@ -238,7 +272,9 @@ function SettingsForm({ userId, settings, preview }: { userId: number, settings:
           title="Reminders"
           help={[
             'UniFlow nudges assignees when their tasks haven’t moved.',
-            `Set how often UniFlow checks for inactive tasks. The minimum is ${MIN_REMINDER_INTERVAL_MINUTES} minutes.`,
+            `Set how often UniFlow checks for inactive tasks. The minimum is ${formatDuration(
+              MIN_REMINDER_INTERVAL_MINUTES,
+            )}, with or without an AI key of your own: a reminder sends no AI request.`,
           ]}
         >
           <DurationField

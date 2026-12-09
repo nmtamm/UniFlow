@@ -15,7 +15,7 @@ The live endpoints require a server that implements this contract.
 | POST   | `/api/projects/{project_id}/members`           | `201` with the member just added        |
 | POST   | `/api/projects/{project_id}/members/batch`     | `201` with the members just added       |
 | DELETE | `/api/projects/{project_id}/members/{user_id}` | `204` with an empty body                |
-| DELETE | `/api/projects/{project_id}`                    | `204` with an empty body                |
+| DELETE | `/api/projects/{project_id}`                   | `204` with an empty body                |
 
 Path IDs must be positive integers. All endpoints require an
 `Authorization: Bearer <token>` header. The server derives the caller from the token.
@@ -35,9 +35,9 @@ GET and successful PATCH responses have the same shape.
   "channel": "#general",
   "member_count": 5,
   "auto_extract_enabled": false,
-  "extract_interval_minutes": 30,
+  "auto_extract_interval_minutes": 60,
   "auto_summary_enabled": false,
-  "summary_interval_minutes": 60,
+  "auto_summary_interval_minutes": 60,
   "max_messages_per_llm_run": 200,
   "llm_cooldown_minutes": 30,
   "reminder_interval_minutes": 1440
@@ -52,19 +52,81 @@ configuration. Validation is atomic. If any field fails validation, the server
 returns `422` and applies no changes. An existing name in another project the
 caller manages returns `409`.
 
-| Field                       | Type    | Rule                                                                            |
-| --------------------------- | ------- | ------------------------------------------------------------------------------- |
-| `name`                      | string  | 1–60 characters after trimming                                                  |
-| `auto_extract_enabled`      | boolean | Enables scheduled task suggestions, default false                               |
-| `extract_interval_minutes`  | integer | At least 30                                                                     |
-| `auto_summary_enabled`      | boolean | Enables scheduled chat summaries, default false                                 |
-| `summary_interval_minutes`  | integer | At least 30                                                                     |
-| `max_messages_per_llm_run`  | integer | 1–200 messages per extraction or summary run, default 200                       |
-| `llm_cooldown_minutes`      | integer | At least 30 minutes between AI requests, shared by extraction and summarization |
-| `reminder_interval_minutes` | integer | At least 30, default 1440 (one day)                                             |
+| Field                           | Type    | Rule                                                                                       |
+| ------------------------------- | ------- | ------------------------------------------------------------------------------------------ |
+| `name`                          | string  | 1–60 characters after trimming                                                             |
+| `auto_extract_enabled`          | boolean | Enables scheduled task suggestions, default false                                          |
+| `auto_extract_interval_minutes` | integer | At least the AI floor below, default 60                                                    |
+| `auto_summary_enabled`          | boolean | Enables scheduled chat summaries, default false                                            |
+| `auto_summary_interval_minutes` | integer | At least the AI floor below, default 60                                                    |
+| `max_messages_per_llm_run`      | integer | 1–200 messages per extraction or summary run, default 200, whatever keys the project holds |
+| `llm_cooldown_minutes`          | integer | At least the AI floor below, and no longer than the interval of an automation that is on   |
+| `reminder_interval_minutes`     | integer | At least 30, default 1440 (one day)                                                        |
 
 Intervals are stored in whole minutes up to 2,147,483,647. Turning an automation
 off preserves its configuration.
+
+### The AI floor depends on the project's own keys
+
+The three AI intervals — `auto_extract_interval_minutes`,
+`auto_summary_interval_minutes` and `llm_cooldown_minutes` — answer to a floor that
+moves with the project's own provider keys (see
+[project-api-key-contract.md](./project-api-key-contract.md)):
+
+| `limits_unlocked`                              | Floor for the three AI intervals |
+| ---------------------------------------------- | -------------------------------- |
+| `true` (one of the project's keys is `active`) | **1 minute**                     |
+| `false` (shared quota)                         | **30 minutes**                   |
+
+The 30-minute floor exists to protect UniFlow's shared quota, so a project paying with
+its own key is not held to it. `reminder_interval_minutes` keeps its 30-minute floor in
+both states: a reminder sends no AI request, so no key buys the right to nag faster.
+`max_messages_per_llm_run` keeps its 1–200 range in both states as well: a key of your
+own buys a faster schedule, not a bigger single run.
+
+A value under the current floor is `422` with `code: "ai_limits_locked"` when the floor
+is the shared-quota one, so a client can tell "too small for anybody" from "add a key
+and this becomes legal". The client applies the same floors before sending, reading
+`limits_unlocked` from the keys endpoint, and treats a project whose keys it has not yet
+read as locked.
+
+### `llm_cooldown_minutes` may not exceed a running automation's interval
+
+`llm_cooldown_minutes` is the minimum time between AI requests. A cooldown longer than
+an enabled automation's interval would silently swallow that automation's runs: the
+schedule comes due and the cooldown refuses it. So for each automation that is **on**,
+`llm_cooldown_minutes ≤` its interval. Breaking it is `422` with
+`code: "llm_cooldown_above_interval"`.
+
+An automation that is **off** is not compared: its interval is stored but idle, and
+nothing is swallowed. The rule is checked against the record **after** the patch is
+applied, because one PATCH may carry the cooldown, the interval, the toggle, or any
+combination.
+
+### When the project's keys run out of quota
+
+The moment no key of its own has quota left, the server resets this project's AI limits
+to what a project on shared quota may hold:
+
+| Field                                                                                    | On reset                                                          |
+| ---------------------------------------------------------------------------------------- | ----------------------------------------------------------------- |
+| `llm_cooldown_minutes`, `auto_extract_interval_minutes`, `auto_summary_interval_minutes` | **60** when the stored value is under 30; otherwise left as it is |
+| `max_messages_per_llm_run`                                                               | at most 200                                                       |
+
+Only a value the project may no longer hold is rewritten: a cadence the manager had set
+at or above 30 minutes was legal without a key and survives untouched. The rewrite goes
+to **one hour**, not to the 30-minute floor — the floor is the fastest still allowed, not
+a sensible default to leave a project on — and not to a day, which would make the project
+go quiet.
+
+Clients re-read this endpoint once the keys endpoint reports `limits_unlocked: false`,
+and the manager is told in a dialog rather than left to infer it from behaviour.
+
+**Known gap for the backend/DB side.** `trg_Project_EnforceNoApiKeyDefaults` in
+`src/database/trigger.sql` currently writes 1440 for an interval under 30 and 30 for the
+cooldown, and it fires only when the project holds no key rows at all. Both differ from
+this contract; see the note in
+[project-api-key-contract.md](./project-api-key-contract.md).
 
 ```http
 PATCH /api/projects/1/settings
@@ -82,8 +144,20 @@ GET returns members ordered by role (managers first), then by username.
 
 ```json
 [
-  { "user_id": 7, "username": "manager", "fullname": "Minh Tâm", "messaging_account_id": "123", "role": "manager" },
-  { "user_id": 8, "username": "member", "fullname": null, "messaging_account_id": "456", "role": "member" }
+  {
+    "user_id": 7,
+    "username": "manager",
+    "fullname": "Minh Tâm",
+    "messaging_account_id": "123",
+    "role": "manager"
+  },
+  {
+    "user_id": 8,
+    "username": "member",
+    "fullname": null,
+    "messaging_account_id": "456",
+    "role": "member"
+  }
 ]
 ```
 

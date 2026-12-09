@@ -2,6 +2,7 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { Project, SocialAccount } from '@/types';
 import { respond } from './client';
+import { previewLimitsUnlocked } from './projectApiKey.mock';
 import type {
   ProjectMemberResponse,
   ProjectMemberAssignment,
@@ -11,12 +12,48 @@ import type {
 
 /** Mirrors the demo accounts so the prototype's team card names the same people. */
 const DIRECTORY: ProjectMemberResponse[] = [
-  { user_id: 7, username: 'manager', fullname: 'Minh Tâm', messaging_account_id: '1007', role: 'manager' },
-  { user_id: 8, username: 'member', fullname: 'Thu Linh', messaging_account_id: '1008', role: 'member' },
-  { user_id: 9, username: 'khang', fullname: 'Minh Khang', messaging_account_id: '1009', role: 'member' },
-  { user_id: 10, username: 'ngoc', fullname: 'Ngọc Linh', messaging_account_id: '1010', role: 'member' },
-  { user_id: 11, username: 'phat', fullname: 'Hoàng Phát', messaging_account_id: '1011', role: 'member' },
-  { user_id: 12, username: 'duy', fullname: 'Quang Duy', messaging_account_id: '1012', role: 'member' },
+  {
+    user_id: 7,
+    username: 'manager',
+    fullname: 'Minh Tâm',
+    messaging_account_id: '1007',
+    role: 'manager',
+  },
+  {
+    user_id: 8,
+    username: 'member',
+    fullname: 'Thu Linh',
+    messaging_account_id: '1008',
+    role: 'member',
+  },
+  {
+    user_id: 9,
+    username: 'khang',
+    fullname: 'Minh Khang',
+    messaging_account_id: '1009',
+    role: 'member',
+  },
+  {
+    user_id: 10,
+    username: 'ngoc',
+    fullname: 'Ngọc Linh',
+    messaging_account_id: '1010',
+    role: 'member',
+  },
+  {
+    user_id: 11,
+    username: 'phat',
+    fullname: 'Hoàng Phát',
+    messaging_account_id: '1011',
+    role: 'member',
+  },
+  {
+    user_id: 12,
+    username: 'duy',
+    fullname: 'Quang Duy',
+    messaging_account_id: '1012',
+    role: 'member',
+  },
   { user_id: 13, username: 'an', fullname: null, messaging_account_id: '1013', role: 'member' },
 ];
 
@@ -36,11 +73,13 @@ function defaults(projectId: number, previewProject?: Project): ProjectSettingsR
         : '#general',
     member_count: 5,
     auto_extract_enabled: false,
-    extract_interval_minutes: 30,
+    // The seed keeps `llm_cooldown_minutes` at or under both intervals, so turning an
+    // automation on in the preview does not land on the cooldown rule straight away.
+    auto_extract_interval_minutes: 60,
     auto_summary_enabled: false,
-    summary_interval_minutes: 60,
+    auto_summary_interval_minutes: 60,
     max_messages_per_llm_run: 200,
-    llm_cooldown_minutes: 45,
+    llm_cooldown_minutes: 30,
     reminder_interval_minutes: 1440,
   };
 }
@@ -71,20 +110,43 @@ function stateFor(projectId: number, previewProject?: Project): MockProjectState
   return state;
 }
 
-function httpError(status: number, detail: string): AxiosError {
+function httpError(status: number, detail: string, code?: string): AxiosError {
   const headers = new AxiosHeaders();
   const config = { headers };
+  const data = code ? { detail, code } : { detail };
   return new AxiosError(
     detail,
     status >= 500 ? AxiosError.ERR_BAD_RESPONSE : AxiosError.ERR_BAD_REQUEST,
     config,
     {},
-    { data: { detail }, status, statusText: String(status), headers, config, request: {} },
+    { data, status, statusText: String(status), headers, config, request: {} },
   );
 }
 
-function reject(status: number, detail: string): Promise<never> {
-  return Promise.reject(httpError(status, detail));
+function reject(status: number, detail: string, code?: string): Promise<never> {
+  return Promise.reject(httpError(status, detail, code));
+}
+
+/**
+ * The limits a project is left with once no key of its own has quota: anything the
+ * project may no longer hold goes to one hour, and a run is capped at 200 messages.
+ * See prepared_docs/api-contract/project-settings-api-contract.md. Applied on read, so
+ * a preview whose keys ran dry tells the same story the quota pop-up tells.
+ *
+ * `trg_Project_EnforceNoApiKeyDefaults` in src/database/trigger.sql still writes 1440
+ * and 30 instead; that is the gap the key contract records for the backend side.
+ */
+function resetToDefaults(settings: ProjectSettingsResponse): ProjectSettingsResponse {
+  // Only a value the project may no longer hold is rewritten. A cadence already at or
+  // above the floor was legal without a key and stays exactly as the manager set it.
+  const limit = (minutes: number) => (minutes < SHARED_QUOTA_FLOOR ? RESET_TO_MINUTES : minutes);
+  return {
+    ...settings,
+    auto_extract_interval_minutes: limit(settings.auto_extract_interval_minutes),
+    auto_summary_interval_minutes: limit(settings.auto_summary_interval_minutes),
+    llm_cooldown_minutes: limit(settings.llm_cooldown_minutes),
+    max_messages_per_llm_run: Math.min(MAX_MESSAGES, settings.max_messages_per_llm_run),
+  };
 }
 
 export function mockGetProjectSettings(
@@ -92,10 +154,30 @@ export function mockGetProjectSettings(
   previewProject?: Project,
 ): Promise<ProjectSettingsResponse> {
   if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
-  return respond(stateFor(projectId, previewProject).settings, 180);
+  const state = stateFor(projectId, previewProject);
+  // The database does this itself the moment the project has no quota of its own, so a
+  // read after the keys ran dry must not still report the limits they bought.
+  if (!previewLimitsUnlocked(projectId)) state.settings = resetToDefaults(state.settings);
+  return respond(state.settings, 180);
 }
 
-/** Applies the same field rules the contract puts on the server. */
+/** The shared-quota floor, and the one a project with its own live key answers to. */
+const SHARED_QUOTA_FLOOR = 30;
+const OWN_KEY_FLOOR = 1;
+const MAX_MESSAGES = 200;
+/**
+ * What an AI limit becomes when the project loses the quota that bought it: one hour.
+ * Chosen over the 30-minute floor so the reset reads as a deliberate, safe cadence
+ * rather than as "the fastest we still allow", and over a day so a project does not go
+ * quiet for one.
+ */
+const RESET_TO_MINUTES = 60;
+
+/**
+ * Applies the same field rules the contract puts on the server — including the ones
+ * that depend on the project's own AI keys, because a server that only checked the
+ * fixed floors would accept a 5-minute interval from a project with no quota to run it.
+ */
 export function mockPatchProjectSettings(
   projectId: number,
   patch: ProjectSettingsPatch,
@@ -107,32 +189,69 @@ export function mockPatchProjectSettings(
     const name = patch.name.trim();
     if (!name || name.length > 60) return reject(422, 'name must be 1 to 60 characters.');
   }
+  const aiFloor = previewLimitsUnlocked(projectId) ? OWN_KEY_FLOOR : SHARED_QUOTA_FLOOR;
   const floors = [
-    ['extract_interval_minutes', 30],
-    ['llm_cooldown_minutes', 30],
-    ['summary_interval_minutes', 30],
-    ['reminder_interval_minutes', 30],
+    ['auto_extract_interval_minutes', aiFloor],
+    ['llm_cooldown_minutes', aiFloor],
+    ['auto_summary_interval_minutes', aiFloor],
+    // A reminder calls no model, so its floor does not move with the project's quota.
+    ['reminder_interval_minutes', SHARED_QUOTA_FLOOR],
   ] as const;
   for (const [field, floor] of floors) {
     const value = patch[field];
     if (value === undefined) continue;
     if (!Number.isInteger(value) || value < floor) {
-      return reject(422, `${field} must be at least ${floor} minutes.`);
+      return reject(
+        422,
+        `${field} must be at least ${floor} minutes.`,
+        floor === SHARED_QUOTA_FLOOR &&
+          aiFloor === SHARED_QUOTA_FLOOR &&
+          field !== 'reminder_interval_minutes'
+          ? 'ai_limits_locked'
+          : undefined,
+      );
     }
   }
   const maxMessages = patch.max_messages_per_llm_run;
   if (
     maxMessages !== undefined &&
-    (!Number.isInteger(maxMessages) || maxMessages < 1 || maxMessages > 200)
+    (!Number.isInteger(maxMessages) || maxMessages < 1 || maxMessages > MAX_MESSAGES)
   ) {
-    return reject(422, 'max_messages_per_llm_run must be between 1 and 200.');
+    return reject(422, `max_messages_per_llm_run must be between 1 and ${MAX_MESSAGES}.`);
   }
 
-  state.settings = {
+  const merged: ProjectSettingsResponse = {
     ...state.settings,
     ...patch,
     ...(patch.name !== undefined ? { name: patch.name.trim() } : {}),
   };
+
+  // `llm_cooldown_minutes` must not exceed the interval of an automation that is on,
+  // or the cooldown would swallow that automation's runs. Checked on the merged record
+  // because a PATCH may carry the cooldown, the interval, the toggle, or any two.
+  const ceilings = [
+    [
+      merged.auto_extract_enabled,
+      merged.auto_extract_interval_minutes,
+      'auto_extract_interval_minutes',
+    ],
+    [
+      merged.auto_summary_enabled,
+      merged.auto_summary_interval_minutes,
+      'auto_summary_interval_minutes',
+    ],
+  ] as const;
+  for (const [enabled, interval, field] of ceilings) {
+    if (enabled && merged.llm_cooldown_minutes > interval) {
+      return reject(
+        422,
+        `llm_cooldown_minutes must not exceed ${field} (${interval}) while that automation is on.`,
+        'llm_cooldown_above_interval',
+      );
+    }
+  }
+
+  state.settings = merged;
   return respond(state.settings, 320);
 }
 
@@ -168,17 +287,20 @@ export function mockAddProjectMembers(
     if (!user) throw httpError(404, 'Username not found.');
     if (
       state.members.some((member) => member.user_id === user.user_id) ||
-      state.members.some(
-        (member) => member.messaging_account_id === assignment.messagingAccountId,
-      )
+      state.members.some((member) => member.messaging_account_id === assignment.messagingAccountId)
     ) {
       throw httpError(409, 'This account is already a project member.');
     }
-    return { ...user, messaging_account_id: assignment.messagingAccountId, role: 'member' as const };
+    return {
+      ...user,
+      messaging_account_id: assignment.messagingAccountId,
+      role: 'member' as const,
+    };
   });
   if (
     new Set(resolved.map(({ user_id }) => user_id)).size !== resolved.length ||
-    new Set(resolved.map(({ messaging_account_id }) => messaging_account_id)).size !== resolved.length
+    new Set(resolved.map(({ messaging_account_id }) => messaging_account_id)).size !==
+      resolved.length
   ) {
     return reject(409, 'A selected member appears more than once.');
   }
