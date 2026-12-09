@@ -40,10 +40,14 @@ class ProjectSettingsValidationRoute(APIRoute):
                 parts = request.url.path.strip("/").split("/")
                 if parts and parts[0] == "api":
                     parts = parts[1:]
+                is_project_delete = len(parts) == 2 and parts[0] == "projects"
                 if (
-                    len(parts) < 3
-                    or parts[0] != "projects"
-                    or parts[2] not in {"settings", "members"}
+                    not is_project_delete
+                    and (
+                        len(parts) < 3
+                        or parts[0] != "projects"
+                        or parts[2] not in {"settings", "members"}
+                    )
                 ):
                     raise
                 messages = "; ".join(
@@ -418,6 +422,23 @@ def remove_managed_project_member_router(
         lambda: service.remove_managed_project_member(
             project_id, user_id, target_user_id
         )
+    )
+    if isinstance(result, JSONResponse):
+        return result
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/projects/{project_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+def delete_managed_project_router(
+    project_id: ProjectSettingsPathId,
+    user_id: Annotated[int, Depends(get_current_user_id)],
+    service: ProjectService = Depends(get_project_service),
+):
+    result = execute_project_settings(
+        lambda: service.delete_managed_project(project_id, user_id)
     )
     if isinstance(result, JSONResponse):
         return result

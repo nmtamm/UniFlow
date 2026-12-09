@@ -88,6 +88,8 @@ class ProjectBackend(Protocol):
         self, project_id: int, user_id: int, target_user_id: int
     ) -> None: ...
 
+    def delete_managed_project(self, project_id: int, user_id: int) -> None: ...
+
     def update_project_summarization_status(
         self, project_id: int, status: AutoServiceStatus
     ) -> None: ...
@@ -333,6 +335,9 @@ class ProjectService:
         self, project_id: int, user_id: int, target_user_id: int
     ) -> None:
         self.backend.remove_managed_project_member(project_id, user_id, target_user_id)
+
+    def delete_managed_project(self, project_id: int, user_id: int) -> None:
+        self.backend.delete_managed_project(project_id, user_id)
 
     def update_server_id(self, old_server_id: str, new_server_id: str) -> None:
         self.backend.update_server_id(old_server_id, new_server_id)

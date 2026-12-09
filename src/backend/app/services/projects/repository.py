@@ -2,6 +2,7 @@
 
 import logging
 import pandas as pd
+import pyodbc
 from contextlib import contextmanager
 from ...database.database_connection import get_db_connection
 from ...schemas.project import ProjectMember, Project, AutoServiceStatus
@@ -407,6 +408,34 @@ class ProjectRepository:
                 project_id,
                 target_user_id,
             )
+
+    def delete_managed_project(self, project_id: int, user_id: int) -> None:
+        with self.settings_connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT p.[id], r.[name]
+                FROM [Project] p WITH (UPDLOCK, HOLDLOCK)
+                LEFT JOIN [Project_Member] pm WITH (UPDLOCK, HOLDLOCK)
+                    ON pm.[project_id] = p.[id] AND pm.[user_id] = ?
+                LEFT JOIN [Role] r ON r.[id] = pm.[role_id]
+                WHERE p.[id] = ?
+                """,
+                user_id,
+                project_id,
+            )
+            row = cursor.fetchone()
+            if row is None:
+                raise ProjectSettingsError(404, "Project not found.")
+            if row[1] is None or row[1].strip().lower() != "manager":
+                raise ProjectSettingsError(403, "You do not manage this project.")
+
+            try:
+                cursor.execute("DELETE FROM [Project] WHERE [id] = ?", project_id)
+            except pyodbc.IntegrityError as exc:
+                raise ProjectSettingsError(
+                    409, "The project has related data that cannot be deleted yet."
+                ) from exc
 
     def update_project_record(
         self,

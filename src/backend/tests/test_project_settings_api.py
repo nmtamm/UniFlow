@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+import pyodbc
 
 from app.routers import project_router
 from app.services.projects.repository import ProjectRepository, ProjectSettingsError
@@ -266,10 +267,59 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.assertEqual(response.status_code, 204)
         self.assertEqual(response.content, b"")
 
+    def test_delete_project_requires_authentication(self):
+        response = self.client.delete("/api/projects/1")
+
+        self.assertEqual(response.status_code, 401)
+        self.service.delete_managed_project.assert_not_called()
+
+    def test_delete_project_returns_204_and_uses_authenticated_manager(self):
+        response = self.client.delete("/api/projects/1", headers=self.headers)
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.content, b"")
+        self.service.delete_managed_project.assert_called_once_with(1, 5)
+
+    def test_delete_project_preserves_manager_and_missing_project_errors(self):
+        for error, expected_status in (
+            (ProjectSettingsError(403, "You do not manage this project."), 403),
+            (ProjectSettingsError(404, "Project not found."), 404),
+            (
+                ProjectSettingsError(
+                    409, "The project has related data that cannot be deleted yet."
+                ),
+                409,
+            ),
+        ):
+            with self.subTest(status=expected_status):
+                self.service.delete_managed_project.side_effect = error
+                response = self.client.delete(
+                    "/api/projects/1", headers=self.headers
+                )
+                self.assertEqual(response.status_code, expected_status)
+                self.assertEqual(response.json(), {"detail": error.detail})
+        self.service.delete_managed_project.side_effect = None
+
+    def test_delete_project_rejects_nonpositive_id_with_contract_error_shape(self):
+        response = self.client.delete("/api/projects/0", headers=self.headers)
+
+        self.assertEqual(response.status_code, 422)
+        self.assertIsInstance(response.json()["detail"], str)
+        self.service.delete_managed_project.assert_not_called()
+
 
 class ScriptedCursor:
-    def __init__(self, target_role="Member"):
+    def __init__(
+        self,
+        target_role="Member",
+        project_exists=True,
+        delete_error=None,
+        manager_role="Manager",
+    ):
         self.target_role = target_role
+        self.project_exists = project_exists
+        self.delete_error = delete_error
+        self.manager_role = manager_role
         self.result = None
         self.statements = []
 
@@ -277,10 +327,19 @@ class ScriptedCursor:
         statement = " ".join(query.split())
         self.statements.append((statement, params))
         if "SELECT p.[id], r.[name]" in statement:
-            self.result = (1, "Manager")
+            role = (
+                self.manager_role
+                if "WITH (UPDLOCK, HOLDLOCK)" in statement
+                else "Manager"
+            )
+            self.result = (1, role) if self.project_exists else None
         elif "SELECT r.[name]" in statement and "UPDLOCK" in statement:
             self.result = (self.target_role,)
         elif statement.startswith("DELETE FROM [Project_Member]"):
+            self.result = None
+        elif statement.startswith("DELETE FROM [Project]"):
+            if self.delete_error is not None:
+                raise self.delete_error
             self.result = None
         else:
             raise AssertionError(f"Unexpected SQL: {statement}")
@@ -292,8 +351,19 @@ class ScriptedCursor:
 
 
 class ScriptedConnection:
-    def __init__(self, target_role="Member"):
-        self.cursor_instance = ScriptedCursor(target_role)
+    def __init__(
+        self,
+        target_role="Member",
+        project_exists=True,
+        delete_error=None,
+        manager_role="Manager",
+    ):
+        self.cursor_instance = ScriptedCursor(
+            target_role,
+            project_exists=project_exists,
+            delete_error=delete_error,
+            manager_role=manager_role,
+        )
         self.commits = 0
         self.rollbacks = 0
         self.closed = False
@@ -439,4 +509,48 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
         )
         self.assertEqual(conn.commits, 1)
         self.assertEqual(conn.rollbacks, 0)
+        self.assertTrue(conn.closed)
+
+    def test_delete_project_deletes_project_under_manager_transaction(self):
+        conn = ScriptedConnection(target_role="Manager")
+        repository = ProjectRepository(lambda: conn)
+
+        repository.delete_managed_project(1, 5)
+
+        statements = conn.cursor_instance.statements
+        self.assertIn("WITH (UPDLOCK, HOLDLOCK)", statements[0][0])
+        self.assertEqual(statements[0][1], (5, 1))
+        self.assertEqual(statements[1], ("DELETE FROM [Project] WHERE [id] = ?", (1,)))
+        self.assertEqual(conn.commits, 1)
+        self.assertEqual(conn.rollbacks, 0)
+        self.assertTrue(conn.closed)
+
+    def test_delete_project_rejects_non_manager_and_missing_project(self):
+        for conn, expected_status in (
+            (ScriptedConnection(manager_role="Member"), 403),
+            (ScriptedConnection(project_exists=False), 404),
+        ):
+            with self.subTest(status=expected_status):
+                repository = ProjectRepository(lambda: conn)
+                with self.assertRaises(ProjectSettingsError) as raised:
+                    repository.delete_managed_project(1, 5)
+                self.assertEqual(raised.exception.status_code, expected_status)
+                self.assertEqual(conn.commits, 0)
+                self.assertEqual(conn.rollbacks, 1)
+                self.assertTrue(conn.closed)
+
+    def test_delete_project_maps_integrity_conflict_to_409(self):
+        conn = ScriptedConnection(
+            target_role="Manager",
+            delete_error=pyodbc.IntegrityError("23000", "foreign key conflict 547"),
+        )
+        repository = ProjectRepository(lambda: conn)
+
+        with self.assertRaises(ProjectSettingsError) as raised:
+            repository.delete_managed_project(1, 5)
+
+        self.assertEqual(raised.exception.status_code, 409)
+        self.assertIn("related data", raised.exception.detail)
+        self.assertEqual(conn.commits, 0)
+        self.assertEqual(conn.rollbacks, 1)
         self.assertTrue(conn.closed)
