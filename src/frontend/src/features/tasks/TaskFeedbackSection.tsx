@@ -60,6 +60,7 @@ export function TaskFeedbackSection({
       task={task}
       canAnswer={isManager}
       canRespond={isManager && item.id === latestFeedback?.id}
+      isLatest={item.id === latestFeedback?.id}
       user_id={user_id}
       focused={item.id === focusFeedbackId}
     />
@@ -73,21 +74,20 @@ export function TaskFeedbackSection({
             Task feedback could not be loaded.
           </p>
         )}
-        {/* A chat reads downwards, so what came before sits above the exchange in hand. */}
-        {history.length > 0 && (
-          <details className="feedback-history">
-            <summary>
-              <Icon name="chevronUp" size={13} />
-              <span>Show {history.length} more</span>
-              <span>Hide additional feedback</span>
-            </summary>
-            <ul>{[...history].reverse().map(renderFeedback)}</ul>
-          </details>
-        )}
         {primaryFeedback ? (
           <ul>{renderFeedback(primaryFeedback)}</ul>
         ) : (
           !unavailable && <p className="feedback-empty">No feedback yet.</p>
+        )}
+        {history.length > 0 && (
+          <details className="feedback-history">
+            <summary>
+              <Icon name="chevronDown" size={13} />
+              <span>Show {history.length} more</span>
+              <span>Hide additional feedback</span>
+            </summary>
+            <ul>{history.map(renderFeedback)}</ul>
+          </details>
         )}
         {canSendFeedback && (
           <div className="feedback-compose">
@@ -237,6 +237,7 @@ function FeedbackCard({
   task,
   canAnswer,
   canRespond,
+  isLatest,
   user_id,
   focused,
 }: {
@@ -244,6 +245,8 @@ function FeedbackCard({
   task: ManagedTask;
   canAnswer: boolean;
   canRespond: boolean;
+  /** The newest exchange in the thread: the only one whose state still says anything. */
+  isLatest: boolean;
   user_id: number;
   focused: boolean;
 }) {
@@ -351,9 +354,13 @@ function FeedbackCard({
               </p>
             )}
           </div>
-          {!feedback.reply && <span className="chat-receipt">{statusLabel}</span>}
         </div>
       </div>
+      {isLatest && !feedback.reply && (
+        <span className={cn('chat-receipt', askedByMe ? 'on-right' : 'on-left')}>
+          {statusLabel}
+        </span>
+      )}
 
       {feedback.reply && (
         <div className={cn('chat-row', answeredByMe ? 'from-me' : 'from-them')}>
@@ -362,9 +369,13 @@ function FeedbackCard({
             <div className="chat-bubble">
               <p className="feedback-message">{feedback.reply}</p>
             </div>
-            <span className="chat-receipt">{statusLabel}</span>
           </div>
         </div>
+      )}
+      {isLatest && feedback.reply && (
+        <span className={cn('chat-receipt', answeredByMe ? 'on-right' : 'on-left')}>
+          {statusLabel}
+        </span>
       )}
 
       {/* Manager actions: latest feedback only */}

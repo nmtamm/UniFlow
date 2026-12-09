@@ -544,16 +544,13 @@
   background: var(--primary-tint);
 }
 
+/* The face sits on the bubble's baseline, so it stays level with the message whatever the
+   message's length and whether the state line follows it. */
 .chat-row {
   display: flex;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: 7px;
   max-width: 100%;
-}
-
-/* Level with the top of the bubble, which is one author line below the row. */
-.chat-row:has(.chat-author) > .avatar {
-  margin-top: 18px;
 }
 
 .chat-row.from-me {
@@ -650,12 +647,24 @@
   font-weight: 600;
 }
 
-/* Where a chat shows "Delivered": how far this request has got. */
+/* Where a chat shows "Delivered": how far this request has got. It follows the last bubble
+   rather than sitting inside it, which keeps the avatar level with that bubble. */
 .chat-receipt {
+  margin-top: -3px;
   padding-inline: 2px;
   color: var(--muted);
   font-size: 11px;
   font-weight: 700;
+}
+
+.chat-receipt.on-left {
+  align-self: flex-start;
+  /* Clear of the avatar, under the bubble it belongs to. */
+  margin-left: 29px;
+}
+
+.chat-receipt.on-right {
+  align-self: flex-end;
 }
 
 .feedback-exchange[data-status='open'] .chat-receipt {
