@@ -2,7 +2,10 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import type { Project, ProjectApiKeys, ProjectSettings, ProjectSettingsDraft } from '@/types';
-import type { ProjectMemberAssignment } from '@/services/api/projectSettings';
+import {
+  settingsAiLimitsLocked,
+  type ProjectMemberAssignment,
+} from '@/services/api/projectSettings';
 
 /** The project's current configuration. */
 export function useProjectSettings(projectId: number, previewProject?: Project) {
@@ -53,6 +56,12 @@ export function useSaveProjectSettings(projectId: number) {
       queryClient.invalidateQueries({ queryKey: queryKeys.reminderSettings(projectId) });
       // The sidebar switcher and every scope label show the project name.
       queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+    },
+    onError: (error) => {
+      if (settingsAiLimitsLocked(error)) {
+        void queryClient.invalidateQueries({ queryKey: queryKeys.projectApiKeys(projectId) });
+        void queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
+      }
     },
   });
 }
@@ -136,19 +145,18 @@ export function useValidateApiKey() {
   });
 }
 
-/**
- * Adds one key. The server probes the provider, so a resolved mutation can still report
- * an exhausted key rather than an active one. The project settings are refetched because
- * the stored AI limits move with the keys.
- */
+/** Adds one key and refreshes the settings tied to the project’s AI limits. */
 export function useAddProjectApiKey(projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (apiKey: string) => api.projectApiKey.addProjectApiKey(projectId, apiKey),
     networkMode: 'always',
-    onSuccess: (keys: ProjectApiKeys) => {
-      queryClient.setQueryData(queryKeys.projectApiKeys(projectId), keys);
-      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
+    onSuccess: async (keys: ProjectApiKeys) => {
+      const queryKey = queryKeys.projectApiKeys(projectId);
+      // A GET that started before the POST may still contain the old key list.
+      await queryClient.cancelQueries({ queryKey });
+      queryClient.setQueryData(queryKey, keys);
+      await queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
     },
   });
 }
@@ -159,9 +167,13 @@ export function useRemoveProjectApiKey(projectId: number) {
   return useMutation({
     mutationFn: (keyId: number) => api.projectApiKey.removeProjectApiKey(projectId, keyId),
     networkMode: 'always',
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.projectApiKeys(projectId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
+    onSuccess: async () => {
+      const queryKey = queryKeys.projectApiKeys(projectId);
+      await queryClient.cancelQueries({ queryKey });
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey }),
+        queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) }),
+      ]);
     },
   });
 }

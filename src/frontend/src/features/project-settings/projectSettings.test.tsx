@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -166,14 +166,15 @@ describe('project settings screen', () => {
       llm_cooldown_minutes: 45,
       reminder_interval_minutes: 1440,
     };
-    const get = vi
-      .spyOn(axios, 'get')
-      .mockResolvedValueOnce({ data: response })
-      .mockResolvedValue({ data: [] });
+    let stored = response;
+    const get = vi.spyOn(axios, 'get').mockImplementation(async (url) => ({
+      data: url.endsWith('/projects/1/settings') ? stored : [],
+    }));
     const savedLimits = { max_messages_per_llm_run: 80, llm_cooldown_minutes: 60 };
-    const patch = vi
-      .spyOn(axios, 'patch')
-      .mockResolvedValue({ data: { ...response, ...savedLimits } });
+    const patch = vi.spyOn(axios, 'patch').mockImplementation(async () => {
+      stored = { ...response, ...savedLimits };
+      return { data: stored };
+    });
 
     try {
       const user = userEvent.setup();
@@ -196,6 +197,71 @@ describe('project settings screen', () => {
         savedLimits,
         { headers: { Authorization: 'Bearer project-settings-test' } },
       );
+    } finally {
+      get.mockRestore();
+      patch.mockRestore();
+    }
+  });
+
+  it('refreshes both REST resources when the server rejects a stale unlocked policy', async () => {
+    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'true');
+    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'true');
+    localStorage.setItem('auth_token', 'project-settings-test');
+
+    let unlocked = true;
+    const get = vi.spyOn(axios, 'get').mockImplementation(async (url) => {
+      if (url.endsWith('/projects/1/ai-keys')) {
+        return { data: { limits_unlocked: unlocked, keys: [{ id: 4, key_hint: 'AQ.A…Aq01' }] } };
+      }
+      if (url.endsWith('/projects/1/settings')) {
+        return {
+          data: {
+            project_id: 1,
+            name: 'Research Lab',
+            platform: 'Discord',
+            channel: null,
+            member_count: 0,
+            auto_extract_enabled: false,
+            auto_extract_interval_minutes: 60,
+            auto_summary_enabled: false,
+            auto_summary_interval_minutes: 60,
+            max_messages_per_llm_run: 200,
+            llm_cooldown_minutes: unlocked ? 5 : 60,
+            reminder_interval_minutes: 1440,
+          } satisfies ProjectSettingsResponse,
+        };
+      }
+      return { data: [] };
+    });
+    const patch = vi.spyOn(axios, 'patch').mockImplementation(async () => {
+      unlocked = false;
+      const headers = new AxiosHeaders();
+      const config = { headers };
+      throw new AxiosError('AI limits locked', undefined, config, undefined, {
+        status: 422,
+        statusText: 'Unprocessable Content',
+        headers,
+        config,
+        data: { code: 'ai_limits_locked', detail: 'Shared AI limits apply.' },
+      });
+    });
+
+    try {
+      const user = userEvent.setup();
+      renderSettings();
+      await screen.findByText('Project keys first');
+      const cooldown = screen.getByLabelText('LLM cooldown');
+      expect(cooldown).toHaveValue(5);
+      await user.clear(cooldown);
+      await user.type(cooldown, '8');
+      await user.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
+
+      expect(await screen.findByText('Using UniFlow’s shared AI')).toBeInTheDocument();
+      expect(await within(savebar()).findByText('Shared AI limits apply.')).toBeInTheDocument();
+      expect(cooldown).toHaveValue(8);
+      await user.click(within(savebar()).getByRole('button', { name: 'Discard' }));
+      expect(cooldown).toHaveValue(1);
+      expect(screen.getByLabelText('Unit for llm cooldown')).toHaveTextContent('hours');
     } finally {
       get.mockRestore();
       patch.mockRestore();

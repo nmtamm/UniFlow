@@ -1,12 +1,7 @@
 // Pure rules behind the project settings screen: the bounds from
 // prepared_docs/api-contract/project-settings-api-contract.md, the duration control's
 // minute/unit conversion, and the sentences each automation card uses to describe itself.
-import type {
-  ProjectApiKey,
-  ProjectApiKeyQuota,
-  ProjectApiKeys,
-  ProjectSettingsDraft,
-} from '@/types';
+import type { ProjectApiKeys, ProjectSettingsDraft } from '@/types';
 
 export const PROJECT_NAME_MAX = 60;
 
@@ -287,54 +282,6 @@ export function apiKeyProblem(value: string): string | null {
 export function apiKeyNotice(value: string): string | null {
   if (apiKeyProblem(value) || looksLikeAiStudioKey(value)) return null;
   return 'This does not look like a Google AI Studio key (those start with AIza or AQ.). UniFlow will check it with Google when you add it.';
-}
-
-/** How full one key's quota bar reads, 0 through 1. Unknown quota reads empty. */
-export function quotaFill(quota: ProjectApiKeyQuota | null): number {
-  if (!quota || !Number.isFinite(quota.limit) || quota.limit <= 0) return 0;
-  const remaining = Number.isFinite(quota.remaining) ? quota.remaining : 0;
-  return Math.min(1, Math.max(0, remaining / quota.limit));
-}
-
-/** "1,840 of 4,000 requests left" — the figure beside one key's quota bar. */
-export function formatQuota(quota: ProjectApiKeyQuota | null): string | null {
-  if (!quota || !Number.isFinite(quota.limit) || quota.limit <= 0) return null;
-  const remaining = Math.max(0, Number.isFinite(quota.remaining) ? quota.remaining : 0);
-  const count = (value: number) => value.toLocaleString('en-US');
-  if (remaining === 0) return `No requests left of ${count(quota.limit)}`;
-  return `${count(remaining)} of ${count(quota.limit)} requests left`;
-}
-
-export interface ApiKeyStatus {
-  /** Drives one key row's single status colour. */
-  tone: 'good' | 'warn' | 'bad';
-  headline: string;
-}
-
-/** What one stored key's row says about itself. */
-export function apiKeyStatus(key: ProjectApiKey): ApiKeyStatus {
-  switch (key.state) {
-    case 'active':
-      return { tone: 'good', headline: 'In use' };
-    case 'exhausted':
-      return { tone: 'warn', headline: 'Out of quota' };
-    default:
-      return { tone: 'bad', headline: 'Rejected' };
-  }
-}
-
-/**
- * The one line under the list, and only when something changed that the rows cannot
- * show on their own: every key is spent, so the project's AI limits were reset. Null
- * the rest of the time — what the keys do is in the card's help, not in the body.
- */
-export function keysFallbackNotice(collection: ProjectApiKeys): string | null {
-  if (!collection.keys.length || collection.limitsUnlocked) return null;
-  return `No key has quota left, so any AI limit set under ${formatDuration(
-    MIN_AUTOMATION_INTERVAL_MINUTES,
-  )} went back to ${formatDuration(
-    AI_LIMIT_RESET_MINUTES,
-  )}, and a run is capped at ${MAX_MESSAGES_PER_LLM_RUN} messages again. UniFlow runs this project on its shared quota until quota returns.`;
 }
 
 /** One reading of a project's keys, as the quota watch compares them. */

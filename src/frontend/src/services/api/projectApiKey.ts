@@ -2,11 +2,8 @@ import axios from 'axios';
 import type { ProjectApiKeys } from '@/types';
 import { apiRoot as API_URL, sessionConfig } from './client';
 import {
-  toApiKeyVerdict,
   toProjectApiKeys,
-  type ApiKeyValidateRequest,
   type ApiKeyValidateResponse,
-  type ApiKeyVerdict,
   type ProjectApiKeyRequest,
   type ProjectApiKeysResponse,
 } from './dto/projectApiKey.dto';
@@ -36,7 +33,7 @@ export function projectApiKeyEnabled(): boolean {
  * answer it before it stores keys at all.
  */
 export function aiKeyValidateEnabled(): boolean {
-  return import.meta.env.VITE_AI_KEY_VALIDATE_API === 'true';
+  return projectApiKeyEnabled() || import.meta.env.VITE_AI_KEY_VALIDATE_API === 'true';
 }
 
 /**
@@ -45,17 +42,20 @@ export function aiKeyValidateEnabled(): boolean {
  * and the browser may not call Google itself. A rejected key resolves (with
  * `valid: false`); only a request the server cannot answer rejects.
  */
-export async function validateApiKey(apiKey: string, provider = 'gemini'): Promise<ApiKeyVerdict> {
-  const body: ApiKeyValidateRequest = { api_key: apiKey.trim(), provider };
+export async function validateApiKey(apiKey: string): Promise<ApiKeyValidateResponse> {
+  const body: ProjectApiKeyRequest = { api_key: apiKey.trim() };
   if (!aiKeyValidateEnabled()) {
-    return toApiKeyVerdict(await mockValidateApiKey(body.api_key, provider));
+    return mockValidateApiKey(body.api_key);
   }
   const { data } = await axios.post<ApiKeyValidateResponse>(
     `${API_URL}/ai-keys/validate`,
     body,
     sessionConfig(),
   );
-  return toApiKeyVerdict(data);
+  if (typeof data?.valid !== 'boolean' || typeof data.detail !== 'string' || !data.detail.trim()) {
+    throw new Error('Invalid AI key validation response.');
+  }
+  return { valid: data.valid, detail: data.detail };
 }
 
 /** The sentence to show when the check itself could not be made. */
@@ -85,9 +85,12 @@ export async function listProjectApiKeys(projectId: number): Promise<ProjectApiK
   return toProjectApiKeys(data);
 }
 
+export function listKeysError(error: unknown): string {
+  return settingsError(error, 'Could not load this project’s AI keys.');
+}
+
 /**
- * Adds one key to the project. The server probes the provider first, so the returned
- * collection says whether the new key works. Resolves with every key, the new one last.
+ * Adds one key and returns the updated collection, with the new key last.
  */
 export async function addProjectApiKey(projectId: number, apiKey: string): Promise<ProjectApiKeys> {
   const body: ProjectApiKeyRequest = { api_key: apiKey.trim() };
@@ -124,8 +127,8 @@ export function addKeyError(error: unknown): string {
     401: 'Your session has expired. Sign in again to add a key.',
     403: 'You no longer manage this project, so you cannot change its keys.',
     404: 'This project no longer exists.',
-    409: 'This project already uses that key.',
-    422: 'That is not a Google AI Studio key. Copy it again from aistudio.google.com/apikey.',
+    409: 'This key could not be added. Check the project’s key list and limit.',
+    422: 'That key cannot be sent as pasted. Copy it again from aistudio.google.com/apikey.',
     502: 'The provider rejected this key. Check it in your provider console and paste it again.',
     503: 'The provider could not be reached to check this key. Try again in a moment.',
   };

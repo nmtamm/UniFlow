@@ -23,18 +23,8 @@ export function aiQuotaWatchSeconds(): number {
 }
 
 /**
- * Tells the manager when this project's own AI keys run dry, because the consequence is
- * silent otherwise: the database sends `llm_cooldown_minutes` and
- * `max_messages_per_llm_run` back to their defaults the moment no key has quota, and a
- * manager who had set a 5-minute cooldown would otherwise find out from behaviour.
- *
- * Mounted once, app-wide, so the news arrives wherever the manager happens to be, not
- * only on the settings screen. Members are not polled: they cannot change these limits
- * and cannot add a key.
- *
- * The pop-up is for **quota running out**, not for a manager removing their own last
- * key — that is a deliberate act whose consequence the keys card already states. The
- * two are told apart by the key ids: a drained key is still in the list.
+ * Watches the active project for a backend switch to shared limits with the same keys.
+ * Managers see the reset dialog from any page while their tab is in the foreground.
  */
 export function useAiQuotaWatch() {
   const { isManager, project_id } = useRole();

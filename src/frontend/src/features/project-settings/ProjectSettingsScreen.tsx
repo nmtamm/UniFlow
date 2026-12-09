@@ -105,8 +105,15 @@ function SettingsForm({
   const floor = automationFloor(limitsUnlocked);
   const [draft, setDraft] = useState<EditableProjectSettings>(() => toDraft(settings));
   const [failure, setFailure] = useState<string | null>(null);
+  const [previousSettings, setPreviousSettings] = useState(settings);
 
   const saved = toDraft(settings);
+  if (previousSettings !== settings) {
+    // A reset can arrive while the form is open. Keep the manager's pending edits.
+    setPreviousSettings(settings);
+    setDraft({ ...saved, ...changedFields(toDraft(previousSettings), draft) });
+  }
+
   const errors = validateProjectSettings(draft, { limitsUnlocked });
   const changes = changedFields(saved, draft);
   const changeCount = Object.keys(changes).length;

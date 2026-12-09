@@ -210,7 +210,7 @@
   background: white;
 }
 
-.project-rule-switch input:checked+.project-rule-switch-track {
+.project-rule-switch input:checked + .project-rule-switch-track {
   justify-content: flex-end;
   background: var(--primary);
 }
@@ -420,7 +420,7 @@
   padding-inline-start: 17px;
 }
 
-.settings-help-content li+li {
+.settings-help-content li + li {
   margin-top: 6px;
 }
 
@@ -569,80 +569,102 @@
   }
 }
 
-/* Your own AI keys: each key is its own gauge, so a glance across the stack says which
-   keys still have fuel. One status colour per row, on its left edge and its bar. */
+/* Project AI source, followed by the order in which saved keys are tried. */
 .api-key {
   display: grid;
-  gap: 14px;
+  gap: 20px;
+}
+
+.api-key-source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+  padding: 14px 16px;
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+
+.api-key-source[data-source='project'] {
+  background: var(--primary-light);
+}
+
+.api-key-source-icon {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  color: var(--ink-secondary);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.api-key-source[data-source='project'] .api-key-source-icon {
+  color: var(--primary);
+}
+
+.api-key-source-title {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.api-key-source-detail {
+  margin-top: 2px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+}
+
+.api-key-order {
+  display: grid;
+  gap: 8px;
 }
 
 .api-key-list {
   list-style: none;
-  display: grid;
-  gap: 8px;
   margin: 0;
   padding: 0;
-}
-
-.api-key-item {
-  --tone: var(--primary);
-  --tone-wash: var(--primary-light);
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 6px 12px;
-  padding: 11px 14px;
-  background: var(--clay-surface);
   border: 1px solid var(--border);
-  border-left: 4px solid var(--tone);
   border-radius: var(--radius-md);
 }
 
-.api-key-item[data-tone='good'] {
-  --tone: var(--green);
-  --tone-wash: var(--green-light);
+.api-key-item {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
 }
 
-.api-key-item[data-tone='warn'] {
-  --tone: var(--amber);
-  --tone-wash: var(--amber-light);
+.api-key-item + .api-key-item {
+  border-top: 1px solid var(--border);
 }
 
-.api-key-item[data-tone='bad'] {
-  --tone: var(--red);
-  --tone-wash: var(--red-light);
-}
-
-/* Mono appears here and nowhere else on this screen: a key is read character by
-   character, and these eight characters are how someone recognises their own. */
-.api-key-hint {
-  padding: 3px 9px;
-  color: var(--ink);
-  background: var(--clay-card);
-  border: 1px solid var(--border);
-  border-radius: 7px;
-  font: 500 13px/1.45 var(--mono);
-  white-space: nowrap;
-}
-
-.api-key-state {
+.api-key-position {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
   color: var(--ink-secondary);
-  font-size: 13px;
-  font-weight: 650;
-  line-height: 1.35;
+  background: var(--clay-surface);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
 }
 
-.api-key-item[data-tone='warn'] .api-key-state {
-  color: var(--amber-ink);
-}
-
-.api-key-item[data-tone='bad'] .api-key-state {
-  color: var(--red);
+.api-key-hint {
+  color: var(--ink);
+  font: 500 13px/1.45 var(--mono);
+  overflow-wrap: anywhere;
 }
 
 .api-key-item .api-key-remove {
-  flex-shrink: 0;
-  min-height: 32px;
+  min-height: 36px;
   color: var(--ink-secondary);
 }
 
@@ -650,85 +672,17 @@
   color: var(--red);
 }
 
-.api-key-quota {
-  grid-column: 1 / -1;
+.api-key-row {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-}
-
-.api-key-quota-bar {
-  height: 5px;
-  background: var(--tone-wash);
-  border-radius: 999px;
-  overflow: hidden;
-}
-
-.api-key-quota-bar::before {
-  content: '';
-  display: block;
-  width: calc(var(--fill, 0) * 100%);
-  height: 100%;
-  background: var(--tone);
-  border-radius: inherit;
-}
-
-.api-key-quota-text {
-  color: var(--ink-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.4;
-  white-space: nowrap;
-}
-
-/* Every key is spent, so the project's limits were reset: the one thing the rows
-   cannot say on their own. */
-.api-key-fallback {
-  display: grid;
-  grid-template-columns: 13px 1fr;
-  gap: 9px;
-  align-items: start;
-  max-width: 62ch;
-  padding: 10px 13px;
-  color: var(--amber-ink);
-  background: var(--amber-light);
-  border: 1px solid var(--amber-border);
-  border-radius: var(--radius-sm);
-  font-size: 12.5px;
-  font-weight: 600;
-  line-height: 1.55;
-}
-
-.api-key-fallback svg {
-  margin-top: 3px;
-}
-
-.api-key-form {
-  display: grid;
-  gap: 10px;
-}
-
-.api-key-row {
-  display: flex;
   align-items: start;
   gap: 8px;
-  max-width: 520px;
 }
 
 .api-key-row .btn {
-  flex-shrink: 0;
   min-height: 42px;
 }
 
-.api-key-row .api-key-input {
-  flex: 1;
-  min-width: 0;
-}
-
-/* The key field inherits the screen's input rules above; it only leaves room for the
-   show/hide toggle and sets the key's own typeface. */
 .api-key-row .api-key-input input {
   padding-right: 36px;
   font-family: var(--mono);
@@ -737,48 +691,15 @@
 
 .api-key-row .api-key-input input::placeholder {
   color: var(--muted2);
-  letter-spacing: 0.04em;
+  font-family: inherit;
 }
 
 @media (max-width: 560px) {
-  .api-key-item {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-
-  .api-key-item .api-key-state {
-    grid-column: 1;
-    grid-row: 2;
-  }
-
-  .api-key-item .api-key-remove {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-    align-self: center;
-  }
-
-  .api-key-quota {
-    grid-row: 3;
-  }
-
   .api-key-row {
-    flex-wrap: wrap;
-  }
-
-  .api-key-row .api-key-input {
-    flex-basis: 100%;
+    grid-template-columns: minmax(0, 1fr);
   }
 
   .api-key-row .api-key-input input {
     font-size: 16px;
-  }
-}
-
-@media (forced-colors: active) {
-  .api-key-quota-bar {
-    border: 1px solid ButtonText;
-  }
-
-  .api-key-quota-bar::before {
-    background: ButtonText;
   }
 }

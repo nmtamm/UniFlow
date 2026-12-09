@@ -9,14 +9,7 @@ import {
 } from './logic';
 import { useProjectSettings } from './useProjectSettings';
 
-/**
- * The project's own AI keys have run out of quota, so its AI limits went back to the
- * shared-quota defaults. Said as a dialog rather than a toast because it undoes a
- * decision the manager made by hand, and because the project's automations are now
- * running on a slower schedule than the one they chose.
- *
- * Opened by useAiQuotaWatch, never by a screen.
- */
+/** Explains the settings reset reported by the project key watcher. */
 export function AiLimitsResetModal({
   projectId,
   onClose,
@@ -36,7 +29,7 @@ export function AiLimitsResetModal({
       icon="alertTriangle"
       iconStyle="amber"
       accent="amber"
-      title="Your AI keys are out of quota"
+      title="Your AI limits were reset"
       subtitle={`${data?.name ?? 'This project'} is back on UniFlow's shared AI quota`}
       maxWidth={520}
       footer={
@@ -57,24 +50,25 @@ export function AiLimitsResetModal({
     >
       <div className="stack">
         <p>
-          No key you added to this project has requests left, so UniFlow reset its AI limits to the
-          defaults:
+          The project’s keys could no longer handle its AI requests, so UniFlow restored shared AI
+          limits.
         </p>
         <ul className="ai-limits-reset-list">
           <li>
-            Any of LLM cooldown, task suggestions and chat summaries that was set below{' '}
-            {formatDuration(MIN_AUTOMATION_INTERVAL_MINUTES)} is now{' '}
-            <strong>{formatDuration(AI_LIMIT_RESET_MINUTES)}</strong>. A cadence you had set above
-            that is untouched.
+            Task suggestion and chat summary intervals below{' '}
+            {formatDuration(MIN_AUTOMATION_INTERVAL_MINUTES)} reset to{' '}
+            <strong>{formatDuration(AI_LIMIT_RESET_MINUTES)}</strong>.
+          </li>
+          <li>
+            A cooldown below {formatDuration(MIN_AUTOMATION_INTERVAL_MINUTES)} resets to{' '}
+            {formatDuration(AI_LIMIT_RESET_MINUTES)} or the shortest enabled interval, whichever is
+            shorter.
           </li>
           <li>
             A run processes at most <strong>{MAX_MESSAGES_PER_LLM_RUN} messages</strong>.
           </li>
         </ul>
-        <p>
-          Task suggestions and chat summaries keep working on UniFlow's shared quota. Add a key with
-          quota left, and this project can set its own limits again.
-        </p>
+        <p>Add an available Gemini key to enable shorter schedules again.</p>
       </div>
     </Modal>
   );

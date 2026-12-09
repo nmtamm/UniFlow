@@ -230,3 +230,12 @@ export function settingsError(error: unknown, fallback: string): string {
   }
   return fallback;
 }
+
+/** The policy may change after the settings form was opened. */
+export function settingsAiLimitsLocked(error: unknown): boolean {
+  return (
+    axios.isAxiosError<ProjectSettingsErrorResponse>(error) &&
+    error.response?.status === 422 &&
+    error.response.data?.code === 'ai_limits_locked'
+  );
+}

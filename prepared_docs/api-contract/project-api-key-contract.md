@@ -1,5 +1,156 @@
 # Project AI Keys API
 
+The **Your own AI keys** card lets a manager add Gemini keys for a single project.
+The frontend uses an in-memory key list while `VITE_PROJECT_API_KEY_API=false`.
+With both flags off, validation also uses the preview. With the keys flag on,
+all four requests use REST, including validation. `VITE_AI_KEY_VALIDATE_API=true`
+can enable the validation endpoint on its own during integration.
+
+## Endpoints
+
+| Method | Path | Success |
+| --- | --- | --- |
+| GET | `/api/projects/{project_id}/ai-keys` | `200` with the project's keys |
+| POST | `/api/projects/{project_id}/ai-keys` | `201` with the updated collection |
+| DELETE | `/api/projects/{project_id}/ai-keys/{key_id}` | `204` with an empty body |
+| POST | `/api/ai-keys/validate` | `200` with Google's verdict |
+
+URLs below use the backend origin and the `/api` prefix. All endpoints require
+`Authorization: Bearer <token>`. The project-scoped endpoints also require the
+caller to manage that project. Path IDs are positive integers. A missing or invalid token
+returns `401`, a non-manager returns `403`, and an unknown project or key returns
+`404`. Errors include a human-readable `detail` and may include a machine-readable `code`.
+
+JSON requests use `Content-Type: application/json`. JSON responses use
+`Content-Type: application/json`. Successful DELETE has an empty body.
+The server responds with `Cache-Control: no-store` on collection and validation responses.
+
+## Key collection
+
+`GET /api/projects/{project_id}/ai-keys` and successful
+`POST /api/projects/{project_id}/ai-keys` return the same shape. A project with no
+keys returns `200` and `{"limits_unlocked":false,"keys":[]}` on GET.
+
+```json
+{
+  "limits_unlocked": true,
+  "keys": [
+    { "id": 4, "key_hint": "AIza…7fQ2" },
+    { "id": 5, "key_hint": "AQ.A…6K9f" }
+  ]
+}
+```
+
+- `limits_unlocked` is the project's current AI interval policy. It is `true` when the
+  project can use shorter AI intervals and `false` when shared limits apply. An empty
+  collection always has shared limits.
+- `keys` is ordered oldest first, which is the order in which the backend tries project
+  keys. Each row carries the ID used for deletion and a hint made from the first four and
+  last four characters. The API never exposes the full key.
+- A Gemini key can be used with multiple models. Model availability and quota belong to
+  the backend's request flow. The collection carries no per-key availability or request counts.
+
+## Add or validate a key
+
+Both POST endpoints take the same body.
+
+```json
+{ "api_key": "AIzaSyB0dExampleExampleExampleExample7fQ2" }
+```
+
+The client trims copied input and removes wrapping quotes and a leading `NAME=`.
+The server receives the key itself. Both sides require 20–500 characters after
+trimming and allow letters, digits, dots, hyphens and underscores. Google determines
+whether the key is valid. The client accepts sendable keys with unfamiliar prefixes.
+
+`POST /api/ai-keys/validate` requires authentication and stores nothing. It returns
+`200` when Google answers. Read `valid` for the verdict and `detail` for the message
+to display. A key can be valid while quota for a request is unavailable.
+
+```json
+{ "valid": true, "detail": "Google accepted this key." }
+```
+
+The add endpoint verifies the key before storing it and returns the updated collection.
+A project may store up to 10 keys. A duplicate key is scoped to the project.
+
+| Status | Condition |
+| --- | --- |
+| `409` | Add only. Duplicate key (`api_key_duplicate`) or too many keys (`api_key_limit`). |
+| `422` | The pasted key cannot be sent (`api_key_malformed`). |
+| `502` | Add returns `api_key_rejected` if Google refuses the key. Validation returns `provider_error` if Google's response is unreadable. |
+| `503` | Google could not be reached during add or validation (`provider_unreachable`), or the project key store is temporarily unavailable. |
+
+For example, validation can return `200` with
+`{"valid":false,"detail":"Google did not accept this key."}`. The frontend shows
+that message and stops before POSTing to the collection. A duplicate on the add
+endpoint can return `409` with
+`{"code":"api_key_duplicate","detail":"This project already uses that key."}`.
+
+The server must keep the key out of logs, exception traces, and returned provider errors.
+
+## Remove a key
+
+`DELETE /api/projects/{project_id}/ai-keys/{key_id}` removes the key identified by
+its collection ID. Return `204` after the removal and any required limits update
+have taken effect. A missing key or one belonging to another project returns
+`404`. The frontend re-reads the collection and settings after success.
+
+## AI request and fallback
+
+1. The backend checks whether the project can call the LLM under its current settings.
+   When the cooldown still applies, the request waits for an eligible run.
+2. Without stored project keys, eligible requests use UniFlow's existing shared-key flow.
+   With project keys, the backend tries them in order for the requested AI operation.
+3. When the project keys cannot serve the operation because of quota, the backend
+   applies shared AI limits and checks eligibility under those limits before continuing
+   with the shared-key flow. If quota runs out during an operation, any remaining work
+   falls back to the existing shared-key flow under the shared limits. A successful
+   operation ends with its result.
+
+When the backend switches the project to shared AI limits, it reports
+`limits_unlocked: false`. A subsequent settings read must see the reset that
+goes with this policy change. When the backend can serve the project with its
+keys again, it may return `limits_unlocked: true`. A model-specific quota failure
+alone does not change project policy if an eligible key/model can serve the request.
+Settings adjustments follow the
+[Project Settings contract](./project-settings-api-contract.md).
+The current SQL triggers enforce limits when no key rows remain. They set automation
+intervals below 30 minutes to 1,440 and cooldowns below 30 minutes to 30. Matching the
+contract requires a backend and database change.
+
+## Client updates
+
+Add uses the collection returned by POST and reloads Project Settings. Delete
+reloads both resources. Deleting the last key restores shared limits. HTTP
+errors are displayed by the frontend without falling back to preview data.
+
+For a manager with an active project, the frontend polls the collection every
+`VITE_AI_QUOTA_WATCH_SECONDS` seconds while the tab is in the foreground. A transition
+from unlocked to locked with the same key IDs triggers a settings refresh and opens
+the reset dialog. The preview can simulate this transition when
+`VITE_PROJECT_API_KEY_SEED=true`.
+
+### Frontend configuration
+
+For the full HTTP flow, set these values in the frontend environment and restart Vite.
+
+```dotenv
+VITE_API_BASE_URL=http://localhost:8000
+VITE_PROJECT_API_KEY_API=true
+VITE_PROJECT_SETTINGS_API=true
+VITE_AI_QUOTA_WATCH_SECONDS=120
+```
+
+`VITE_AI_KEY_VALIDATE_API` is optional when the keys flag is on. Enable the full
+flow against a deployment that implements the key endpoints and returns the AI
+settings specified in the [Project Settings contract](./project-settings-api-contract.md).
+
+<!--
+Previous version from Git (63dccd4).
+
+# Project AI Keys API
+
 This contract defines the HTTP interface behind the **Your own AI keys** card on the
 project settings screen (BYO-LLM). A manager adds one or more provider keys to a
 project so the project's AI work runs on those keys' quota instead of UniFlow's shared
@@ -274,3 +425,4 @@ after a successful DELETE.
 
 A successful POST or DELETE invalidates both `queryKeys.projectApiKeys(projectId)` and
 `queryKeys.projectSettings(projectId)`, because the stored limits move with the keys.
+-->

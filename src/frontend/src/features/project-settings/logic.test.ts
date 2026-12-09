@@ -10,15 +10,11 @@ import {
   automationFloor,
   apiKeyNotice,
   apiKeyProblem,
-  apiKeyStatus,
-  keysFallbackNotice,
   normalizeApiKey,
   changedFields,
   formatDuration,
-  formatQuota,
   isAddableUsername,
   looksLikeAiStudioKey,
-  quotaFill,
   quotaRanOut,
   splitDuration,
   toMinutes,
@@ -164,18 +160,13 @@ describe('isAddableUsername', () => {
 
 const aKey = (overrides: Partial<ProjectApiKey> = {}): ProjectApiKey => ({
   id: 4,
-  provider: 'gemini',
-  state: 'active',
   keyHint: 'AIza…7fQ2',
-  addedAt: '2026-12-09T08:12:00Z',
-  quota: { limit: 4000, remaining: 1840, checkedAt: '2026-12-09T09:40:00Z' },
   ...overrides,
 });
 
 const aCollection = (keys: ProjectApiKey[]): ProjectApiKeys => ({
-  projectId: 1,
   keys,
-  limitsUnlocked: keys.some((key) => key.state === 'active'),
+  limitsUnlocked: keys.length > 0,
 });
 
 /** A key shaped the way Google AI Studio issues them: `AIza` and 35 more characters. */
@@ -433,63 +424,6 @@ describe('apiKeyNotice', () => {
     const notice = apiKeyNotice(`sk-proj-${'0'.repeat(40)}`);
     expect(notice).toContain('does not look like');
     expect(notice).toContain('AQ.');
-  });
-});
-
-describe('quotaFill', () => {
-  it('reads the share of the allowance still left', () => {
-    expect(quotaFill({ limit: 4000, remaining: 1000, checkedAt: '' })).toBe(0.25);
-  });
-
-  it('reads empty when there is no quota to show', () => {
-    expect(quotaFill(null)).toBe(0);
-    expect(quotaFill({ limit: 0, remaining: 10, checkedAt: '' })).toBe(0);
-  });
-
-  it('stays within the bar when the provider reports more left than the limit', () => {
-    expect(quotaFill({ limit: 100, remaining: 400, checkedAt: '' })).toBe(1);
-    expect(quotaFill({ limit: 100, remaining: -5, checkedAt: '' })).toBe(0);
-  });
-});
-
-describe('formatQuota', () => {
-  it('names both numbers with thousands separators', () => {
-    expect(formatQuota({ limit: 4000, remaining: 1840, checkedAt: '' })).toBe(
-      '1,840 of 4,000 requests left',
-    );
-  });
-
-  it('says plainly when nothing is left', () => {
-    expect(formatQuota({ limit: 4000, remaining: 0, checkedAt: '' })).toBe(
-      'No requests left of 4,000',
-    );
-  });
-
-  it('shows no sentence when the provider reports no quota', () => {
-    expect(formatQuota(null)).toBeNull();
-  });
-});
-
-describe('apiKeyStatus', () => {
-  it('gives each key state its own tone', () => {
-    expect(apiKeyStatus(aKey()).tone).toBe('good');
-    expect(apiKeyStatus(aKey({ state: 'exhausted' })).tone).toBe('warn');
-    expect(apiKeyStatus(aKey({ state: 'invalid' })).tone).toBe('bad');
-  });
-});
-
-describe('keysFallbackNotice', () => {
-  it('stays quiet while a key still has quota, and with no keys at all', () => {
-    expect(keysFallbackNotice(aCollection([aKey()]))).toBeNull();
-    expect(keysFallbackNotice(aCollection([]))).toBeNull();
-  });
-
-  it('names the defaults the limits fell back to once every key is spent', () => {
-    const notice = keysFallbackNotice(
-      aCollection([aKey({ state: 'exhausted' }), aKey({ id: 5, state: 'invalid' })]),
-    );
-    expect(notice).toContain('30 minutes');
-    expect(notice).toContain('200 messages');
   });
 });
 

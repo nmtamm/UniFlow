@@ -76,7 +76,7 @@ describe('AI limits follow the project’s own quota', () => {
       const user = userEvent.setup();
       renderSettings();
       // The limits open only once the keys have been read, so wait for the card.
-      await screen.findByText('4 of 10');
+      await screen.findByText('2 of 10');
       await setMinutes(user, 'LLM cooldown', '5');
 
       expect(aiLimits().queryByRole('alert')).not.toBeInTheDocument();
@@ -87,7 +87,7 @@ describe('AI limits follow the project’s own quota', () => {
     it('still holds reminders to 30 minutes, because they send no AI request', async () => {
       const user = userEvent.setup();
       renderSettings();
-      await screen.findByText('4 of 10');
+      await screen.findByText('2 of 10');
       await setMinutes(user, 'Check for inactive tasks every', '5');
 
       expect(await screen.findByText(/Reminders must be at least 30 minutes/)).toBeInTheDocument();
@@ -96,7 +96,7 @@ describe('AI limits follow the project’s own quota', () => {
     it('still caps a run at 200 messages', async () => {
       const user = userEvent.setup();
       renderSettings();
-      await screen.findByText('4 of 10');
+      await screen.findByText('2 of 10');
       const field = aiLimits().getByLabelText('Maximum messages per run');
       await user.clear(field);
       await user.type(field, '400');
@@ -148,17 +148,42 @@ describe('losing the quota that bought a limit', () => {
     expect(settings.summaryIntervalMinutes).toBe(180);
   });
 
-  it('is what the screen reads once the keys are gone', async () => {
+  it('refreshes the open form after key removal and preserves pending edits', async () => {
+    const user = userEvent.setup();
     await addProjectApiKey(1, studioKey);
     await updateProjectSettings(1, { llmCooldownMinutes: 5 });
-    const { keys } = await listProjectApiKeys(1);
-    await removeProjectApiKey(1, keys[0].id);
 
     renderSettings();
     const cooldown = await screen.findByLabelText('LLM cooldown');
-    // One hour, which the field states as "1" beside its hours unit.
-    expect(cooldown).toHaveValue(1);
+    expect(cooldown).toHaveValue(5);
+    const name = screen.getByLabelText('Project name');
+    await user.clear(name);
+    await user.type(name, 'New project name');
+    await user.click(await screen.findByRole('button', { name: 'Remove key AIza…7fQ2' }));
+
+    await waitFor(() => expect(cooldown).toHaveValue(1));
     expect(screen.getByLabelText('Unit for llm cooldown')).toHaveTextContent('hours');
+    expect(name).toHaveValue('New project name');
+    expect(savebar()).toHaveTextContent('1 unsaved change');
+  });
+
+  it('keeps the reset cooldown within the shortest enabled interval', async () => {
+    await addProjectApiKey(1, studioKey);
+    await updateProjectSettings(1, {
+      llmCooldownMinutes: 5,
+      autoExtractEnabled: true,
+      extractIntervalMinutes: 30,
+      autoSummaryEnabled: true,
+      summaryIntervalMinutes: 10,
+    });
+    const { keys } = await listProjectApiKeys(1);
+    await removeProjectApiKey(1, keys[0].id);
+
+    expect(await getProjectSettings(1)).toMatchObject({
+      llmCooldownMinutes: 30,
+      extractIntervalMinutes: 30,
+      summaryIntervalMinutes: 60,
+    });
   });
 });
 
@@ -173,9 +198,9 @@ describe('the dialog raised when a project’s keys run dry', () => {
     );
     const dialog = within(screen.getByRole('dialog'));
 
-    expect(dialog.getByText('Your AI keys are out of quota')).toBeInTheDocument();
-    expect(dialog.getByText(/was set below/)).toHaveTextContent(
-      'set below 30 minutes is now 1 hour',
+    expect(dialog.getByText('Your AI limits were reset')).toBeInTheDocument();
+    expect(dialog.getByText(/A cooldown below/)).toHaveTextContent(
+      'A cooldown below 30 minutes resets to 1 hour or the shortest enabled interval',
     );
     expect(dialog.getByText(/200 messages/)).toBeInTheDocument();
     expect(dialog.getByRole('button', { name: 'Review AI keys' })).toBeEnabled();
@@ -183,21 +208,9 @@ describe('the dialog raised when a project’s keys run dry', () => {
 });
 
 describe('useAiQuotaWatch', () => {
-  const key = {
-    id: 4,
-    provider: 'gemini',
-    state: 'active' as const,
-    keyHint: 'AIza…7fQ2',
-    addedAt: '2026-12-07T08:12:00Z',
-    quota: { limit: 4000, remaining: 40, checkedAt: '2026-12-09T09:40:00Z' },
-  };
-  const collection = (limitsUnlocked: boolean, keys = [key]): ProjectApiKeys => ({
-    projectId: 1,
+  const collection = (limitsUnlocked: boolean): ProjectApiKeys => ({
     limitsUnlocked,
-    keys: keys.map((entry) => ({
-      ...entry,
-      state: limitsUnlocked ? entry.state : ('exhausted' as const),
-    })),
+    keys: [{ id: 4, keyHint: 'AIza…7fQ2' }],
   });
 
   function watch() {
@@ -230,7 +243,6 @@ describe('useAiQuotaWatch', () => {
     vi.unstubAllEnvs();
     vi.restoreAllMocks();
     useModalsStore.getState().resetModals();
-    useSessionStore.getState().setSession(null);
   });
 
   it('opens the reset dialog the first time the last key with quota runs dry', async () => {
@@ -261,7 +273,7 @@ describe('useAiQuotaWatch', () => {
     const list = vi
       .spyOn(api.projectApiKey, 'listProjectApiKeys')
       .mockResolvedValueOnce(collection(true))
-      .mockResolvedValue({ projectId: 1, limitsUnlocked: false, keys: [] } as ProjectApiKeys);
+      .mockResolvedValue({ limitsUnlocked: false, keys: [] });
     watch();
 
     await waitFor(() => expect(list.mock.calls.length).toBeGreaterThan(2), { timeout: 8000 });

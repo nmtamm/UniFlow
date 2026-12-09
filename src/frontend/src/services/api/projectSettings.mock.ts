@@ -128,8 +128,8 @@ function reject(status: number, detail: string, code?: string): Promise<never> {
 }
 
 /**
- * The limits a project is left with once no key of its own has quota: anything the
- * project may no longer hold goes to one hour, and a run is capped at 200 messages.
+ * Shared limits apply when the project loses its own quota. The one-hour cooldown
+ * reset respects any shorter enabled schedule.
  * See prepared_docs/api-contract/project-settings-api-contract.md. Applied on read, so
  * a preview whose keys ran dry tells the same story the quota pop-up tells.
  *
@@ -140,11 +140,21 @@ function resetToDefaults(settings: ProjectSettingsResponse): ProjectSettingsResp
   // Only a value the project may no longer hold is rewritten. A cadence already at or
   // above the floor was legal without a key and stays exactly as the manager set it.
   const limit = (minutes: number) => (minutes < SHARED_QUOTA_FLOOR ? RESET_TO_MINUTES : minutes);
+  const extractInterval = limit(settings.auto_extract_interval_minutes);
+  const summaryInterval = limit(settings.auto_summary_interval_minutes);
+  const resetCooldown = Math.min(
+    RESET_TO_MINUTES,
+    settings.auto_extract_enabled ? extractInterval : RESET_TO_MINUTES,
+    settings.auto_summary_enabled ? summaryInterval : RESET_TO_MINUTES,
+  );
   return {
     ...settings,
-    auto_extract_interval_minutes: limit(settings.auto_extract_interval_minutes),
-    auto_summary_interval_minutes: limit(settings.auto_summary_interval_minutes),
-    llm_cooldown_minutes: limit(settings.llm_cooldown_minutes),
+    auto_extract_interval_minutes: extractInterval,
+    auto_summary_interval_minutes: summaryInterval,
+    llm_cooldown_minutes:
+      settings.llm_cooldown_minutes < SHARED_QUOTA_FLOOR
+        ? resetCooldown
+        : settings.llm_cooldown_minutes,
     max_messages_per_llm_run: Math.min(MAX_MESSAGES, settings.max_messages_per_llm_run),
   };
 }
