@@ -14,7 +14,8 @@ The preview supports creating cycles, listing, tracking, deadline extension, ski
 
 | File and line | Database handoff |
 | --- | --- |
-| `src/database/schema.sql:375` | Final definition is `deadline DATETIME2(0) NOT NULL`, stored in UTC. `start_date` and `end_date` remain `DATE`. All 4 child tables (`Performance_Reviewee`, `Performance_Peer_Assignment`, `Performance_Task_Weight`, `Performance_Cycle_Reminder`) define `FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE` (lines 410, 428, 445, 464), so `DELETE /performance-cycles/{cycle_id}` removes all cycle data atomically. |
+| `src/database/schema.sql:195-206, 373-466` | **Implemented in repo SQL.** Defines `deadline DATETIME2(0) NOT NULL` (UTC), all 5 Performance Review tables with `ON DELETE CASCADE`, and `'performance_review_reminder'` in `[Notification].CK_Notification_Event`. Pending deployment to the live team database only. |
+| `src/database/trigger.sql:450-495` | **Implemented in repo SQL.** `trg_Performance_Cycle_Reminder_Notification` creates one shared `[Notification]` and unread `[Notification_User]` rows per reminder batch. Pending deployment to the live team database only. |
 | `src/backend/app/services/performance_review/scheduler.py` | `PerformanceReviewScheduler` (`APScheduler` `AsyncIOScheduler`, UTC) is started in `src/backend/app/main.py` lifespan. It runs a 1-minute sweep and exact-minute deadline jobs to transition expired `peer_reviewing` cycles to `manager_reviewing`. While the DB handoff is pending (HTTP 503), sweeps skip cleanly without blocking startup. |
 | `src/backend/app/services/performance_review/repository.py:87` | Uncomment the import of `get_db_connection`. |
 | `src/backend/app/services/performance_review/repository.py:88` | Uncomment `factory = get_db_connection` and remove the pending-review `raise` on line 89. This enables the final repository SQL for all Performance Review operations. |
@@ -47,7 +48,9 @@ The entry point is `src/frontend/src/services/api/performanceReview.ts:17`. The 
 | `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reminders` | Manager only | Record pending self/peer reminder targets. In-app delivery requires the SQL changes in §2.5. |
 | `PATCH` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviewees/{user_id}/weights` | Manager, Member | Update task scope weight (`light` / `normal` / `heavy`) for `self` or `manager`. |
 | `PUT` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviews/{kind}` | Member | Upsert (`save draft` or `submit`) a `self` or `peer` Markdown review. |
-| `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviewees/{user_id}/publish` | Manager only | Finalize and publish official rating (`1–5`) and manager evaluation report. |
+| `PUT` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviewees/{user_id}/draft` | Manager only | Save a manager evaluation draft (`manager_markdown` and optional `final_rating`) during `manager_reviewing` without setting `is_calibrated = 1`. |
+| `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviewees/{user_id}/publish` | Manager only | Finalize and save official rating (`1–5`) and manager evaluation report for one reviewee (`>= 50` non-whitespace chars). |
+| `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/complete` | Manager only | Finalize the entire cycle and transition its status from `manager_reviewing` to `completed` once all non-excluded reviewees are calibrated. |
 | `POST` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/ai/report` | Manager, Member | Generate a new Markdown draft or polish an existing draft via LLM. |
 | `GET` | `/api/projects/{project_id}/performance-cycles/{cycle_id}/reviewees/{user_id}/export` | Manager, Member | Export finalized evaluation (`?format=pdf\|docx\|markdown`) as a file download (`Blob`). |
 
@@ -242,34 +245,11 @@ the endpoint returns `sentCount: 0`.
 - The existing endpoint currently records reminder history. `sentCount` does
   not indicate notification delivery until the trigger below is deployed.
 
-#### SQL changes required for in-app delivery
+#### In-app delivery SQL (implemented in repo)
 
-1. **Update the event constraint.** Add `performance_review_reminder` to
-   `[Notification].CK_Notification_Event` in `src/database/schema.sql` and ship a
-   migration for existing databases. Preserve the existing event values.
-2. **Add an `AFTER INSERT` trigger** on `[Performance_Cycle_Reminder]` in
-   `src/database/trigger.sql`. Read the full `inserted` set, which represents one
-   request for one project and cycle. Return immediately when the set is empty.
-   The existing reminder table serves as the per-review history.
-3. **Create one shared notification per nonempty batch.** Set its project from
-   the cycle, set `task_id` to `NULL`, use the event `performance_review_reminder`,
-   and record its creation time in UTC. Use an English message with the cycle
-   name, for example `You have pending performance reviews for Q3 2026.`
-4. **Create one unread recipient row per distinct reviewer.** Use the ID of the
-   shared notification and the reviewer IDs in `inserted` to populate
-   `[Notification_User]` with `status = 'unread'`. The history, notification, and
-   recipient rows must commit together. A later request can create another
-   notification for the same reviewer.
-
-For acceptance, a batch with two eligible reviews for one person should create
-two history rows, one notification, and one unread recipient row. A batch whose
-targets are all addressed to the sender or tied to submitted or skipped reviews
-should create zero rows in all three tables.
-
-The SQL changes above are pending. The UniFlow Notifications page displays
-`performance_review_reminder` with `task_id = NULL` under **All** and
-**Performance Review** when the API returns it. Its unread state follows the
-existing **Mark all as read** action.
+- `[Notification].CK_Notification_Event` (`src/database/schema.sql:206`) already includes `'performance_review_reminder'`.
+- `trg_Performance_Cycle_Reminder_Notification` (`src/database/trigger.sql:450`) already creates one shared `[Notification]` (`task_id = NULL`, `event = 'performance_review_reminder'`) and one unread `[Notification_User]` row per distinct reviewer in each reminder batch.
+- Only deploying these updated SQL definitions to the live team database remains pending.
 
 ### 2.6 Update Task Weight — `PATCH .../reviewees/{user_id}/weights`
 Request body (`UpdateTaskWeightInput`):
@@ -301,8 +281,21 @@ Response:
 { "submitted": true, "updatedAt": "2026-10-05T09:15:00Z" }
 ```
 
-### 2.8 Finalize & Publish — `POST .../reviewees/{user_id}/publish`
-Request body (`PublishFinalReviewInput`):
+### 2.8a Save Manager Draft — `PUT .../reviewees/{user_id}/draft`
+Request body (`SaveManagerDraftInput`, allows empty or short drafts during `manager_reviewing`):
+```json
+{
+  "markdown": "## Working notes...",
+  "rating": 4
+}
+```
+Response:
+```json
+{ "saved": true, "updatedAt": "2026-10-05T09:15:00Z" }
+```
+
+### 2.8b Finalize Member Review — `POST .../reviewees/{user_id}/publish`
+Request body (`PublishFinalReviewInput`, `markdown` must have `>= 50` non-whitespace characters):
 ```json
 {
   "rating": 4,
@@ -312,6 +305,14 @@ Request body (`PublishFinalReviewInput`):
 Response:
 ```json
 { "published": true, "rating": 4 }
+```
+> Note: Finalizing an individual member marks `isCalibrated = true` without auto-completing the cycle.
+
+### 2.8b Finalize & Complete Cycle — `POST .../complete`
+Requires `cycle.status === "manager_reviewing"` and every non-excluded reviewee to have `isCalibrated === true` (returns `400` if any reviewee remains uncalibrated, `409` if not in `manager_reviewing`).
+Response (`ReviewCycle`):
+```json
+{ "id": "cycle-1", "status": "completed", "..." : "..." }
 ```
 
 ### 2.9 AI Report Assistant — `POST .../ai/report`

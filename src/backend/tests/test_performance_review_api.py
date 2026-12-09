@@ -32,6 +32,7 @@ from app.schemas.performance_review import (
     ReviewEvidenceTaskResponse,
     RevieweeProgressResponse,
     RevieweeStatsResponse,
+    SaveManagerDraftResponse,
     SendCycleReminderRequest,
     SendReminderResponse,
     UpdateTaskWeightRequest,
@@ -305,6 +306,20 @@ class PerformanceReviewCycleLockRepositoryTest(unittest.TestCase):
         self.assertEqual(error.exception.status_code, 409)
         self.conn.commit.assert_not_called()
 
+    def test_peer_reviewing_and_completed_reject_manager_task_weight_change(self):
+        for status_val in ("peer_reviewing", "completed"):
+            with self.subTest(status=status_val):
+                self.cursor.reset_mock()
+                self.conn.commit.reset_mock()
+                self.cursor.fetchone.side_effect = [self._cycle_row(status_val), (1,)]
+                body = UpdateTaskWeightRequest(taskId=101, role="manager", weight="heavy")
+
+                with self.assertRaises(PerformanceReviewError) as error:
+                    self.repo.update_task_weight(1, "cycle-test1", "1", 4, body)
+
+                self.assertEqual(error.exception.status_code, 409)
+                self.conn.commit.assert_not_called()
+
 
 class PerformanceReviewReminderRepositoryTest(unittest.TestCase):
     def setUp(self):
@@ -395,6 +410,10 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.repo.publish_final_review.return_value = PublishReviewResponse(
             published=True, rating=5
         )
+        self.repo.save_manager_draft.return_value = SaveManagerDraftResponse(
+            saved=True, updatedAt="2026-11-28T10:05:00Z"
+        )
+        self.repo.complete_cycle.return_value = _sample_cycle("completed")
         self.repo._require_project_role.return_value = "manager"
 
         self.service = PerformanceReviewService(backend=self.repo)
@@ -569,13 +588,51 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertEqual(rev.status_code, 200)
         self.assertTrue(rev.json()["submitted"])
 
+        draft = self.client.put(
+            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/draft",
+            headers=self.headers,
+            json={"markdown": "Short draft", "rating": 4},
+        )
+        self.assertEqual(draft.status_code, 200)
+        self.assertTrue(draft.json()["saved"])
+
+        member_draft = self.client.put(
+            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/draft",
+            headers={"Authorization": f"Bearer {create_access_token(2)}"},
+            json={"markdown": "Unauthorized draft"},
+        )
+        self.assertEqual(member_draft.status_code, 403)
+
         pub = self.client.post(
             "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/publish",
             headers=self.headers,
-            json={"rating": 5, "markdown": "# Final\nExcellent"},
+            json={
+                "rating": 5,
+                "markdown": "# Final\nExcellent execution, timely delivery, and strong team mentorship throughout the sprint.",
+            },
         )
         self.assertEqual(pub.status_code, 200)
         self.assertEqual(pub.json()["rating"], 5)
+
+        short_pub = self.client.post(
+            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/publish",
+            headers=self.headers,
+            json={"rating": 5, "markdown": "# Short"},
+        )
+        self.assertEqual(short_pub.status_code, 422)
+
+        comp = self.client.post(
+            "/api/projects/1/performance-cycles/cycle-test1/complete",
+            headers=self.headers,
+        )
+        self.assertEqual(comp.status_code, 200)
+        self.assertEqual(comp.json()["status"], "completed")
+
+        member_comp = self.client.post(
+            "/api/projects/1/performance-cycles/cycle-test1/complete",
+            headers={"Authorization": f"Bearer {create_access_token(2)}"},
+        )
+        self.assertEqual(member_comp.status_code, 403)
 
     def test_exports(self):
         md = self.client.get(

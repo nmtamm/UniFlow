@@ -10,6 +10,7 @@ import type {
   FinalReportExportFormat,
   PublishFinalReviewInput,
   ResolveDeadlineInput,
+  SaveManagerDraftInput,
   SendCycleReminderPayload,
   UpdateTaskWeightInput,
   UpsertReviewReportInput,
@@ -190,6 +191,15 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
     },
   });
 
+  const saveManagerDraft = useMutation({
+    mutationFn: (args: { userId: string; input: SaveManagerDraftInput }) =>
+      api.performanceReview.saveManagerReviewDraft(projectId, cycleId!, args.userId, args.input),
+    onSuccess: () => {
+      invalidateAll();
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to save draft.', 'warn'),
+  });
+
   const publishFinal = useMutation({
     mutationFn: (args: { userId: string; input: PublishFinalReviewInput }) =>
       api.performanceReview.publishFinalPerformanceReview(
@@ -199,10 +209,20 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
         args.input,
       ),
     onSuccess: () => {
-      showToast('Performance review officially published!', 'success');
+      showToast('Member review finalized!', 'success');
       invalidateAll();
     },
     onError: (err: Error) => showToast(err.message || 'Failed to publish evaluation.', 'warn'),
+  });
+
+  const completeCycle = useMutation({
+    mutationFn: (targetCycleId: string) =>
+      api.performanceReview.completePerformanceCycle(projectId, targetCycleId),
+    onSuccess: () => {
+      showToast('Review cycle finalized and completed!', 'success');
+      invalidateAll();
+    },
+    onError: (err: Error) => showToast(err.message || 'Failed to finalize cycle.', 'warn'),
   });
 
   const generateAiReport = useMutation({
@@ -246,7 +266,9 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
     sendReminder,
     updateWeight,
     upsertReport,
+    saveManagerDraft,
     publishFinal,
+    completeCycle,
     generateAiReport,
     exportReport,
   };

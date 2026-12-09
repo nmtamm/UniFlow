@@ -21,6 +21,7 @@ import {
   type TaskSortMode,
 } from './logic';
 import { MarkdownPreview } from './MarkdownPreview';
+import { useDraftHistory } from './useDraftHistory';
 
 interface MemberWorkspaceProps {
   snapshot: CycleTrackingSnapshot;
@@ -64,14 +65,32 @@ export function MemberWorkspace({
   const [savedDrafts, setSavedDrafts] = useState<Record<string, string>>({});
   const [lastSavedAt, setLastSavedAt] = useState<Record<string, string>>({});
   const [aiBusy, setAiBusy] = useState<'generate' | 'polish' | null>(null);
-  const [historyByTarget, setHistoryByTarget] = useState<
-    Record<string, { past: string[]; future: string[] }>
-  >({});
-  const typingBurstRef = useRef<Record<string, boolean>>({});
-  const typingTimerRef = useRef<Record<string, ReturnType<typeof setTimeout> | null>>({});
+  const [weightLockNotice, setWeightLockNotice] = useState<string | null>(null);
+  const [isWeightShaking, setIsWeightShaking] = useState(false);
+  const weightShakeTimerRef = useRef<number | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSaveReportRef = useRef(onSaveReport);
   onSaveReportRef.current = onSaveReport;
+
+  useEffect(() => {
+    return () => {
+      if (weightShakeTimerRef.current !== null) {
+        window.clearTimeout(weightShakeTimerRef.current);
+      }
+    };
+  }, []);
+
+  const triggerWeightLockShake = (message: string) => {
+    setWeightLockNotice(message);
+    if (weightShakeTimerRef.current !== null) {
+      window.clearTimeout(weightShakeTimerRef.current);
+    }
+    setIsWeightShaking(true);
+    weightShakeTimerRef.current = window.setTimeout(() => {
+      setIsWeightShaking(false);
+      weightShakeTimerRef.current = null;
+    }, 550);
+  };
 
   const clearAutoSaveTimer = () => {
     if (autoSaveTimerRef.current !== null) {
@@ -81,19 +100,15 @@ export function MemberWorkspace({
   };
 
   useEffect(() => {
-    const timers = typingTimerRef.current;
-    return () => {
-      Object.values(timers).forEach((timer) => {
-        if (timer) clearTimeout(timer);
-      });
-    };
-  }, []);
-
-  useEffect(() => {
     if (sortedTargets.length > 0 && !sortedTargets.some((t) => t.id === selectedId)) {
       setSelectedId(sortedTargets[0].id);
     }
   }, [sortedTargets, selectedId]);
+
+  useEffect(() => {
+    setWeightLockNotice(null);
+    setIsWeightShaking(false);
+  }, [selectedId, selectedTaskId]);
 
   const resolveAvatarMember = (target: { id: string; name: string }) => {
     const matched = members?.find(
@@ -136,122 +151,26 @@ export function MemberWorkspace({
 
   const isEditingSubmitted = Boolean(editingSubmitted[activeTarget.id]);
   const isEditorLocked = isManagerReviewing || (activeTarget.submitted && !isEditingSubmitted);
+
+  useEffect(() => {
+    if (!isEditorLocked) {
+      setWeightLockNotice(null);
+      setIsWeightShaking(false);
+    }
+  }, [isEditorLocked]);
   const currentText = isManagerReviewing
     ? activeTarget.draftMarkdown
     : (drafts[activeTarget.id] ?? activeTarget.draftMarkdown);
   const nonWhitespaceCount = countNonWhitespaceChars(currentText);
   const isReviewTooShort = nonWhitespaceCount < MIN_REVIEW_NON_WHITESPACE_CHARS;
-  const targetHistory = historyByTarget[activeTarget.id] ?? { past: [], future: [] };
-  const canUndo = !isEditorLocked && targetHistory.past.length > 0;
-  const canRedo = !isEditorLocked && targetHistory.future.length > 0;
-
-  const updateDraftWithHistory = (
-    targetId: string,
-    nextText: string,
-    prevText: string,
-    immediate = false,
-  ) => {
-    if (nextText === prevText) return;
-    if (immediate) {
-      const pendingTimer = typingTimerRef.current[targetId];
-      if (pendingTimer) {
-        clearTimeout(pendingTimer);
-        typingTimerRef.current[targetId] = null;
-      }
-      typingBurstRef.current[targetId] = false;
-      setHistoryByTarget((prev) => {
-        const entry = prev[targetId] ?? { past: [], future: [] };
-        return {
-          ...prev,
-          [targetId]: { past: [...entry.past.slice(-49), prevText], future: [] },
-        };
-      });
-    } else {
-      if (!typingBurstRef.current[targetId]) {
-        typingBurstRef.current[targetId] = true;
-        setHistoryByTarget((prev) => {
-          const entry = prev[targetId] ?? { past: [], future: [] };
-          return {
-            ...prev,
-            [targetId]: { past: [...entry.past.slice(-49), prevText], future: [] },
-          };
-        });
-      }
-      const existingTimer = typingTimerRef.current[targetId];
-      if (existingTimer) clearTimeout(existingTimer);
-      typingTimerRef.current[targetId] = setTimeout(() => {
-        typingBurstRef.current[targetId] = false;
-        typingTimerRef.current[targetId] = null;
-      }, 450);
-    }
-    setDrafts((prev) => ({ ...prev, [targetId]: nextText }));
-  };
-
-  const handleUndo = () => {
-    if (!canUndo) return;
-    const targetId = activeTarget.id;
-    const pendingTimer = typingTimerRef.current[targetId];
-    if (pendingTimer) {
-      clearTimeout(pendingTimer);
-      typingTimerRef.current[targetId] = null;
-    }
-    typingBurstRef.current[targetId] = false;
-    const previousValue = targetHistory.past[targetHistory.past.length - 1];
-    setHistoryByTarget((prev) => {
-      const entry = prev[targetId] ?? { past: [], future: [] };
-      if (entry.past.length === 0) return prev;
-      return {
-        ...prev,
-        [targetId]: {
-          past: entry.past.slice(0, -1),
-          future: [currentText, ...entry.future],
-        },
-      };
-    });
-    setDrafts((prev) => ({ ...prev, [targetId]: previousValue }));
-  };
-
-  const handleRedo = () => {
-    if (!canRedo) return;
-    const targetId = activeTarget.id;
-    const pendingTimer = typingTimerRef.current[targetId];
-    if (pendingTimer) {
-      clearTimeout(pendingTimer);
-      typingTimerRef.current[targetId] = null;
-    }
-    typingBurstRef.current[targetId] = false;
-    const nextValue = targetHistory.future[0];
-    setHistoryByTarget((prev) => {
-      const entry = prev[targetId] ?? { past: [], future: [] };
-      if (entry.future.length === 0) return prev;
-      return {
-        ...prev,
-        [targetId]: {
-          past: [...entry.past, currentText],
-          future: entry.future.slice(1),
-        },
-      };
-    });
-    setDrafts((prev) => ({ ...prev, [targetId]: nextValue }));
-  };
-
-  const handleEditorKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-    if (isEditorLocked || !(e.ctrlKey || e.metaKey) || e.altKey) return;
-    const keyLower = e.key.toLowerCase();
-    if (keyLower === 'z' && !e.shiftKey) {
-      if (canUndo) {
-        e.preventDefault();
-        handleUndo();
-      }
-      return;
-    }
-    if (keyLower === 'y' || (keyLower === 'z' && e.shiftKey)) {
-      if (canRedo) {
-        e.preventDefault();
-        handleRedo();
-      }
-    }
-  };
+  const {
+    canUndo,
+    canRedo,
+    updateDraftWithHistory,
+    handleUndo,
+    handleRedo,
+    handleEditorKeyDown,
+  } = useDraftHistory(activeTarget.id, currentText, isEditorLocked, setDrafts);
   const currentDraftValue = drafts[activeTarget.id];
   const savedBaseline = savedDrafts[activeTarget.id] ?? activeTarget.draftMarkdown;
   const hasUnsavedDraftChanges =
@@ -589,36 +508,52 @@ export function MemberWorkspace({
                           </span>
                         </div>
                       ) : (
-                        <div className="ws-task-weight-bar">
-                          <span className="ws-section-label">Calibrate Weight</span>
-                          <div
-                            className="weight-pills"
-                            role="group"
-                            aria-label="Self scope weight"
-                          >
-                            {WEIGHT_OPTIONS.map((opt) => (
-                              <button
-                                key={opt.key}
-                                type="button"
-                                className={`weight-pill ${selectedTask.selfWeight === opt.key ? 'selected' : ''}`}
-                                disabled={isManagerReviewing}
-                                onClick={async () => {
-                                  try {
-                                    await onUpdateSelfWeight(
-                                      activeTarget.id,
-                                      selectedTask.id,
-                                      opt.key,
-                                    );
-                                  } catch {
-                                    // The mutation shows the API error.
-                                  }
-                                }}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
+                        <>
+                          <div className="ws-task-weight-bar">
+                            <span className="ws-section-label">Calibrate Weight</span>
+                            <div
+                              className={`weight-pills ${isWeightShaking ? 'is-shaking' : ''}`}
+                              role="group"
+                              aria-label="Self scope weight"
+                            >
+                              {WEIGHT_OPTIONS.map((opt) => (
+                                <button
+                                  key={opt.key}
+                                  type="button"
+                                  className={`weight-pill ${selectedTask.selfWeight === opt.key ? 'selected' : ''} ${isEditorLocked ? 'is-locked' : ''}`}
+                                  aria-disabled={isEditorLocked}
+                                  onClick={async () => {
+                                    if (isEditorLocked) {
+                                      triggerWeightLockShake(
+                                        isManagerReviewing
+                                          ? 'This cycle is already in Manager Reviewing — task weights can no longer be edited.'
+                                          : 'Enable edit mode ("Edit Review") to adjust task weights.',
+                                      );
+                                      return;
+                                    }
+                                    try {
+                                      await onUpdateSelfWeight(
+                                        activeTarget.id,
+                                        selectedTask.id,
+                                        opt.key,
+                                      );
+                                    } catch {
+                                      // The mutation shows the API error.
+                                    }
+                                  }}
+                                >
+                                  {opt.label}
+                                </button>
+                              ))}
+                            </div>
                           </div>
-                        </div>
+                          {weightLockNotice && (
+                            <p className="ws-weight-lock-alert" role="alert">
+                              <Icon name="alert" size={14} />
+                              <span>{weightLockNotice}</span>
+                            </p>
+                          )}
+                        </>
                       ))}
 
                     <div className="task-detail-panel">

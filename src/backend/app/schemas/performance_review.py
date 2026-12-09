@@ -6,7 +6,7 @@ import re
 from datetime import date, datetime, time, timedelta, timezone
 from typing import Annotated, Literal, Optional
 
-from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, model_validator
+from pydantic import AwareDatetime, BaseModel, BeforeValidator, Field, field_validator, model_validator
 
 
 TaskWeight = Literal["light", "normal", "heavy"]
@@ -123,6 +123,23 @@ class PublishFinalReviewRequest(BaseModel):
     rating: int = Field(ge=1, le=5)
     markdown: str
 
+    @field_validator("markdown")
+    @classmethod
+    def validate_min_length(cls, value: str) -> str:
+        non_ws_len = len(re.sub(r"\s+", "", value))
+        if non_ws_len == 0:
+            raise ValueError("Review content cannot be empty when finalizing.")
+        if non_ws_len < MIN_REVIEW_NON_WHITESPACE_CHARS:
+            raise ValueError(
+                f"Review must contain at least {MIN_REVIEW_NON_WHITESPACE_CHARS} non-whitespace characters."
+            )
+        return value
+
+
+class SaveManagerDraftRequest(BaseModel):
+    markdown: str = ""
+    rating: Optional[int] = Field(default=None, ge=1, le=5)
+
 
 class AiReportRequest(BaseModel):
     targetUserId: str
@@ -234,6 +251,11 @@ class UpsertReviewResponse(BaseModel):
 class PublishReviewResponse(BaseModel):
     published: bool
     rating: int
+
+
+class SaveManagerDraftResponse(BaseModel):
+    saved: bool = True
+    updatedAt: str
 
 
 class DeleteCycleResponse(BaseModel):

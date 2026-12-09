@@ -471,3 +471,83 @@ it('disables Submit Review and Update Review when review markdown is empty or wh
   expect(editor.getByRole('button', { name: 'Update Review' })).toBeDisabled();
   expect(onSaveReport).not.toHaveBeenCalledWith(expect.objectContaining({ submit: true }));
 });
+
+it('shakes and warns when trying to change task weight while submitted or in manager reviewing', async () => {
+  const user = userEvent.setup();
+  const onUpdateSelfWeight = vi.fn().mockResolvedValue(undefined);
+  const submittedSnapshot: CycleTrackingSnapshot = {
+    cycle: {
+      id: 'cycle-weight-lock',
+      projectId: 1,
+      name: 'Quarterly review',
+      timeSpan: 'Jan – Mar',
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+      deadline: '2027-04-19',
+      status: 'peer_reviewing',
+      targetCount: 1,
+      memberSubmitted: true,
+      hasPending: false,
+    },
+    reviewees: [],
+    pendingReviewers: [],
+    memberAssignments: [
+      {
+        id: '10',
+        name: 'Alex',
+        isSelf: true,
+        submitted: true,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [
+          {
+            id: 101,
+            title: 'Implement OAuth login',
+            status: 'On-Time',
+            selfWeight: 'normal',
+            managerWeight: 'normal',
+            deadline: '2027-03-10',
+            completionTime: '2027-03-09',
+            managerReview: 'Clean implementation.',
+          },
+        ],
+        draftMarkdown: 'Submitted self review '.repeat(4),
+      },
+    ],
+  };
+
+  const { rerender } = render(
+    <MemberWorkspace
+      snapshot={submittedSnapshot}
+      onReturnOverview={vi.fn()}
+      onUpdateSelfWeight={onUpdateSelfWeight}
+      onSaveReport={vi.fn()}
+      onGenerateAiReport={vi.fn()}
+    />,
+  );
+
+  await user.click(screen.getByRole('button', { name: /Implement OAuth login/ }));
+  const weightGroup = screen.getByRole('group', { name: 'Self scope weight' });
+  await user.click(within(weightGroup).getByRole('button', { name: /Heavy/ }));
+
+  expect(onUpdateSelfWeight).not.toHaveBeenCalled();
+  expect(weightGroup).toHaveClass('is-shaking');
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'Enable edit mode ("Edit Review") to adjust task weights.',
+  );
+
+  rerender(
+    <MemberWorkspace
+      snapshot={{ ...submittedSnapshot, cycle: { ...submittedSnapshot.cycle, status: 'manager_reviewing' } }}
+      onReturnOverview={vi.fn()}
+      onUpdateSelfWeight={onUpdateSelfWeight}
+      onSaveReport={vi.fn()}
+      onGenerateAiReport={vi.fn()}
+    />,
+  );
+
+  await user.click(within(screen.getByRole('group', { name: 'Self scope weight' })).getByRole('button', { name: /Light/ }));
+  expect(onUpdateSelfWeight).not.toHaveBeenCalled();
+  expect(screen.getByRole('alert')).toHaveTextContent(
+    'This cycle is already in Manager Reviewing — task weights can no longer be edited.',
+  );
+});

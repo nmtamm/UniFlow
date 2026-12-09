@@ -328,7 +328,7 @@ export function CyclesOverview({
                 be removed and cannot be undone.
               </DialogDescription>
             </DialogHeader>
-            <DialogFooter>
+            <DialogFooter className="pr-clay-dialog-footer">
               <Button
                 variant="ghost"
                 size="sm"
