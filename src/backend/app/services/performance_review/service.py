@@ -36,7 +36,6 @@ from ...schemas.performance_review import (
 from ...utils.config import GEMINI_API_KEYS, GEMINI_MODELS
 from ..database_services import DatabaseServices
 from .repository import PerformanceReviewError
-from .scheduler import get_performance_review_scheduler
 
 logger = logging.getLogger(__name__)
 
@@ -327,11 +326,7 @@ class PerformanceReviewService:
                         detail="Project manager cannot be assigned as a peer reviewer.",
                     )
 
-        cycle = self.backend.create_cycle(project_id, caller_id, body)
-        scheduler = get_performance_review_scheduler()
-        if scheduler is not None and cycle.status == "peer_reviewing":
-            scheduler.schedule_cycle_deadline(cycle.id, cycle.deadline)
-        return cycle
+        return self.backend.create_cycle(project_id, caller_id, body)
 
     def delete_cycle(
         self,
@@ -344,11 +339,7 @@ class PerformanceReviewService:
         except PerformanceReviewError as e:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
-        result = self.backend.delete_cycle(project_id, cycle_id)
-        scheduler = get_performance_review_scheduler()
-        if scheduler is not None:
-            scheduler.cancel_cycle_deadline(cycle_id)
-        return result
+        return self.backend.delete_cycle(project_id, cycle_id)
 
     def resolve_deadline(
         self,
@@ -363,14 +354,7 @@ class PerformanceReviewService:
         except PerformanceReviewError as e:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
-        cycle = self.backend.resolve_deadline(project_id, cycle_id, caller_id, body)
-        scheduler = get_performance_review_scheduler()
-        if scheduler is not None:
-            if cycle.status == "peer_reviewing":
-                scheduler.schedule_cycle_deadline(cycle.id, cycle.deadline)
-            else:
-                scheduler.cancel_cycle_deadline(cycle.id)
-        return cycle
+        return self.backend.resolve_deadline(project_id, cycle_id, caller_id, body)
 
     def skip_pending(
         self,
@@ -385,11 +369,7 @@ class PerformanceReviewService:
         except PerformanceReviewError as e:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
-        cycle = self.backend.skip_pending(project_id, cycle_id, caller_id, body)
-        scheduler = get_performance_review_scheduler()
-        if scheduler is not None:
-            scheduler.cancel_cycle_deadline(cycle.id)
-        return cycle
+        return self.backend.skip_pending(project_id, cycle_id, caller_id, body)
 
     def get_tracking(
         self, project_id: int, cycle_id: str, caller_id: int
@@ -540,11 +520,7 @@ class PerformanceReviewService:
         except PerformanceReviewError as e:
             raise PerformanceReviewError(status_code=e.status_code, detail=e.detail)
 
-        cycle = self.backend.complete_cycle(project_id, cycle_id, caller_id)
-        scheduler = get_performance_review_scheduler()
-        if scheduler is not None:
-            scheduler.cancel_cycle_deadline(cycle.id)
-        return cycle
+        return self.backend.complete_cycle(project_id, cycle_id, caller_id)
 
     def generate_ai_report(
         self,

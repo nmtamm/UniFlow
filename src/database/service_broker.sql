@@ -357,3 +357,88 @@ BEGIN
 END;
 GO
 
+------------------------------------------
+--Service Broker for Performance Review Scheduler
+------------------------------------------
+
+-- 1. Define scheduler message type
+CREATE MESSAGE TYPE [//UniFlow/PerformanceReviewScheduler]
+VALIDATION = NONE;
+GO
+
+-- 2. Define scheduler contract
+CREATE CONTRACT [//UniFlow/PerformanceReviewSchedulerContract]
+(
+    [//UniFlow/PerformanceReviewScheduler]
+    SENT BY INITIATOR
+);
+GO
+
+-- 3. Create scheduler queue
+CREATE QUEUE dbo.UniFlowPerformanceReviewSchedulerQueue;
+GO
+
+-- 4. Create receiving service
+CREATE SERVICE [//UniFlow/PerformanceReviewSchedulerService]
+ON QUEUE dbo.UniFlowPerformanceReviewSchedulerQueue
+(
+    [//UniFlow/PerformanceReviewSchedulerContract]
+);
+GO
+
+-- 5. Create sender queue
+CREATE QUEUE dbo.UniFlowPerformanceReviewSchedulerSenderQueue;
+GO
+
+-- 6. Create sender service
+CREATE SERVICE [//UniFlow/PerformanceReviewSchedulerSenderService]
+ON QUEUE dbo.UniFlowPerformanceReviewSchedulerSenderQueue;
+GO
+
+CREATE OR ALTER TRIGGER trg_Performance_Cycle_Scheduler_ServiceBroker
+ON [Performance_Cycle]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    DECLARE @payload NVARCHAR(MAX);
+    DECLARE @dialog_handle UNIQUEIDENTIFIER;
+
+    SELECT @payload = (
+        SELECT
+            COALESCE(i.id, d.id) AS cycle_id,
+            CASE
+                WHEN d.id IS NULL THEN 'INSERT'
+                WHEN i.id IS NULL THEN 'DELETE'
+                ELSE 'UPDATE'
+            END AS operation,
+            i.status AS status,
+            i.deadline AS deadline
+        FROM inserted i
+        FULL OUTER JOIN deleted d
+            ON i.id = d.id
+        WHERE
+            d.id IS NULL
+            OR i.id IS NULL
+            OR i.deadline <> d.deadline
+            OR i.status <> d.status
+        FOR JSON PATH
+    );
+
+    IF @payload IS NULL OR @payload = '[]'
+        RETURN;
+
+    BEGIN DIALOG @dialog_handle
+        FROM SERVICE [//UniFlow/PerformanceReviewSchedulerSenderService]
+        TO SERVICE N'//UniFlow/PerformanceReviewSchedulerService'
+        ON CONTRACT [//UniFlow/PerformanceReviewSchedulerContract];
+
+    SEND ON CONVERSATION (@dialog_handle)
+        MESSAGE TYPE [//UniFlow/PerformanceReviewScheduler]
+        (CONVERT(VARBINARY(MAX), @payload));
+
+    END CONVERSATION @dialog_handle;
+END;
+GO
+

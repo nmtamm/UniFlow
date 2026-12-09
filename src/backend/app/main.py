@@ -42,10 +42,10 @@ from .services.projects.listener import (
     extraction_status_worker,
 )
 from .services.projects.service import ProjectService
-from .services.performance_review.scheduler import (
-    PerformanceReviewScheduler,
-    set_performance_review_scheduler,
+from .services.performance_review.listener import (
+    performance_review_scheduler_worker,
 )
+from .services.performance_review.scheduler import PerformanceReviewScheduler
 
 
 @asynccontextmanager
@@ -65,7 +65,6 @@ async def lifespan(app: FastAPI):
 
     pr_scheduler = PerformanceReviewScheduler()
     pr_scheduler.start()
-    set_performance_review_scheduler(pr_scheduler)
 
     # Load existing projects from database
     projects = await asyncio.to_thread(ProjectService().get_all_projects)
@@ -126,6 +125,20 @@ async def lifespan(app: FastAPI):
 
     logger.info("Project scheduler listener started.")
 
+    # Start the performance review scheduler worker
+    pr_scheduler_stop_event = threading.Event()
+
+    pr_scheduler_thread = threading.Thread(
+        target=performance_review_scheduler_worker,
+        args=(loop, pr_scheduler_stop_event, pr_scheduler),
+        name="PerformanceReviewSchedulerListener",
+        daemon=True,
+    )
+
+    pr_scheduler_thread.start()
+
+    logger.info("Performance review scheduler listener started.")
+
     # Application running
     yield
 
@@ -134,11 +147,13 @@ async def lifespan(app: FastAPI):
 
     notification_stop_event.set()
     project_stop_event.set()
+    pr_scheduler_stop_event.set()
     summarization_status_stop_event.set()
     extraction_status_stop_event.set()
 
     await asyncio.to_thread(notification_thread.join, 10)
     await asyncio.to_thread(project_thread.join, 10)
+    await asyncio.to_thread(pr_scheduler_thread.join, 10)
     await asyncio.to_thread(summarization_status_thread.join, 10)
     await asyncio.to_thread(extraction_status_thread.join, 10)
 
@@ -149,6 +164,11 @@ async def lifespan(app: FastAPI):
 
     if project_thread.is_alive():
         logger.warning("Project scheduler listener did not stop within 10 seconds.")
+
+    if pr_scheduler_thread.is_alive():
+        logger.warning(
+            "Performance review scheduler listener did not stop within 10 seconds."
+        )
 
     if summarization_status_thread.is_alive():
         logger.warning("Summarization status listener did not stop within 10 seconds.")
@@ -161,7 +181,6 @@ async def lifespan(app: FastAPI):
     project_scheduler.shutdown()
 
     logger.info("Stopping performance review scheduler...")
-    set_performance_review_scheduler(None)
     pr_scheduler.shutdown()
 
     # Shutdown Discord client

@@ -16,7 +16,9 @@ The preview supports creating cycles, listing, tracking, deadline extension, ski
 | --- | --- |
 | `src/database/schema.sql:195-206, 373-466` | **Implemented in repo SQL.** Defines `deadline DATETIME2(0) NOT NULL` (UTC), all 5 Performance Review tables with `ON DELETE CASCADE`, and `'performance_review_reminder'` in `[Notification].CK_Notification_Event`. Pending deployment to the live team database only. |
 | `src/database/trigger.sql:450-495` | **Implemented in repo SQL.** `trg_Performance_Cycle_Reminder_Notification` creates one shared `[Notification]` and unread `[Notification_User]` rows per reminder batch. Pending deployment to the live team database only. |
-| `src/backend/app/services/performance_review/scheduler.py` | `PerformanceReviewScheduler` (`APScheduler` `AsyncIOScheduler`, UTC) is started in `src/backend/app/main.py` lifespan. It runs a 1-minute sweep and exact-minute deadline jobs to transition expired `peer_reviewing` cycles to `manager_reviewing`. While the DB handoff is pending (HTTP 503), sweeps skip cleanly without blocking startup. |
+| `src/database/service_broker.sql:358-441` | **Implemented in repo SQL & active on local DB.** Creates `[//UniFlow/PerformanceReviewScheduler]` message type, contract, `dbo.UniFlowPerformanceReviewSchedulerQueue`, sender/receiver services, and trigger `trg_Performance_Cycle_Scheduler_ServiceBroker` on `[Performance_Cycle]` (`AFTER INSERT, UPDATE, DELETE`) to emit cycle `deadline`/`status` change events. |
+| `src/backend/app/services/performance_review/scheduler.py` | `PerformanceReviewScheduler` (`APScheduler` `AsyncIOScheduler`, UTC) is started in `src/backend/app/main.py` lifespan. It runs a 1-minute sweep and exact-minute deadline jobs (synced via Service Broker in `listener.py`) to transition expired `peer_reviewing` cycles to `manager_reviewing`. While the DB handoff is pending (HTTP 503), sweeps skip cleanly without blocking startup. |
+| `src/backend/app/services/performance_review/listener.py` | Active `PerformanceReviewSchedulerListener` worker started in `src/backend/app/main.py` lifespan. Listens on `dbo.UniFlowPerformanceReviewSchedulerQueue` via `get_db_connection()` and updates `PerformanceReviewScheduler` jobs on `[Performance_Cycle]` changes. |
 | `src/backend/app/services/performance_review/repository.py:87` | Uncomment the import of `get_db_connection`. |
 | `src/backend/app/services/performance_review/repository.py:88` | Uncomment `factory = get_db_connection` and remove the pending-review `raise` on line 89. This enables the final repository SQL for all Performance Review operations. |
 | `src/backend/app/services/performance_review/repository.py:107` | Final `_cycle_deadline_for_storage` converts timezone-aware input to UTC, at minute precision, for SQL Server. Both create and extend call this method. |
@@ -25,8 +27,8 @@ The preview supports creating cycles, listing, tracking, deadline extension, ski
 
 ### Activation and removal of the temporary preview
 
-1. Proofread this contract and update every target database with the final schema and UTC data conversion. Verify existing deadline values after conversion.
-2. Uncomment the repository connection lines above and remove the pending-review exception. Start the updated backend.
+1. Proofread this contract and update every target database with the final schema (`schema.sql`), triggers (`trigger.sql`), Service Broker objects (`service_broker.sql`), and UTC data conversion. Verify existing deadline values after conversion.
+2. Uncomment the repository connection lines (`repository.py:90-91`) and remove the pending-review exception (`repository.py:92`). Start the updated backend.
 3. Set `VITE_PERFORMANCE_REVIEW=true` in the frontend environment and restart Vite, or rebuild the production frontend. Run create, list, tracking and extension checks against the actual team database. A request of `2026-12-20T14:35:00+07:00` must return `2026-12-20T07:35:00Z`. A deadline of `2026-12-21T00:15:00+07:00` must return `2026-12-20T17:15:00Z`. Reload the page and confirm the selected local minute is preserved. Legacy deadlines must still display as 23:59 Vietnam time.
 4. Verify manager/member access, evidence tasks, draft/submit, skips, publishing, reminders/Inbox delivery and PDF/DOCX/Markdown exports with the real backend.
 5. Once integration checks pass, the temporary VITE mode can be removed. Delete `performanceReview.mock.ts`, remove preview branches and imports from `performanceReview.ts`, and make the member picker call `listMembers` directly again. Remove `VITE_PERFORMANCE_REVIEW` from environment examples and deployed configuration, and update the mode-specific tests. Keep the final UTC backend and SQL definitions.
@@ -80,7 +82,7 @@ Returns `ReviewCycle[]`:
 Allowed `status` values: `"peer_reviewing" | "manager_reviewing" | "completed"`.
 
 **Visibility & lifecycle rules:**
-- **Automatic deadline transition:** Before returning cycles (and continuously via `PerformanceReviewScheduler` using `APScheduler` `AsyncIOScheduler`), any cycle in `peer_reviewing` whose UTC `deadline <= now` is transitioned to `manager_reviewing`.
+- **Automatic deadline transition:** Before returning cycles (and continuously via `PerformanceReviewScheduler` using `APScheduler` `AsyncIOScheduler`, kept in sync with `[Performance_Cycle]` changes via Service Broker `listener.py`), any cycle in `peer_reviewing` whose UTC `deadline <= now` is transitioned to `manager_reviewing`.
 - **100% submitted before deadline (`Ready for manager review`):** When all active reviewees and peer assignments are submitted (`hasPending: false`) before `deadline`, the cycle stays in `peer_reviewing` so members can still edit until the deadline or until the manager advances it to `manager_reviewing`.
 - **Member visibility:** Non-manager members only receive cycles where they are an included reviewee (`excluded = 0`) or assigned as a peer reviewer. Cycles with `0` assignments for that member are hidden from Screen 1.
 
@@ -370,7 +372,7 @@ All three formats are generated by the backend.
 | Layer | File Path | Status |
 | :--- | :--- | :--- |
 | **Backend Router & Schemas** | `src/backend/app/routers/performance_review_router.py`, `src/backend/app/schemas/performance_review.py` | Implemented and mounted in `app/main.py`; requests use the verified current-user dependency and `PerformanceReviewService` / `PerformanceReviewRepository`. |
-| **Backend persistence and generation** | `src/backend/app/services/performance_review/repository.py`, `src/backend/app/services/performance_review/service.py` | Cycle data is SQL-backed. AI report actions return Gemini's Markdown or an API error. |
+| **Backend persistence and generation** | `src/backend/app/services/performance_review/repository.py`, `src/backend/app/services/performance_review/service.py`, `src/backend/app/services/performance_review/scheduler.py`, `src/backend/app/services/performance_review/listener.py` | Cycle data is SQL-backed; deadline transition jobs are synced via SQL Server Service Broker (`service_broker.sql`) and `APScheduler`. AI report actions return Gemini's Markdown or an API error. |
 | **Reminder delivery** | `src/database/schema.sql`, `src/database/trigger.sql`, `src/frontend/src/features/notifications/` | Backend history writes, sender filtering, and Inbox display are implemented. The event constraint migration and notification trigger are pending. |
 | **Frontend API Client** | `src/frontend/src/services/api/performanceReview.ts` | Calls the project-scoped performance-cycle routes. |
 | **Frontend Query Keys & Export** | `src/frontend/src/services/api/queryKeys.ts`, `src/frontend/src/services/api/index.ts` | Registered under the performance-review API and cycle query keys. |

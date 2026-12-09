@@ -963,6 +963,45 @@ class Screen1OperationsTest(unittest.TestCase):
         scheduler = PerformanceReviewScheduler(repository=PerformanceReviewRepository())
         self.assertEqual(scheduler._advance_sync(), 0)
 
+    def test_service_broker_listener_syncs_scheduler_jobs(self):
+        import asyncio
+        from unittest.mock import call
+        from app.services.performance_review.listener import (
+            handle_performance_review_scheduler_event,
+        )
+
+        mock_scheduler = MagicMock()
+        events = [
+            {
+                "cycle_id": "cycle-1",
+                "operation": "INSERT",
+                "status": "peer_reviewing",
+                "deadline": "2026-12-22T16:59:00",
+            },
+            {
+                "cycle_id": "cycle-2",
+                "operation": "UPDATE",
+                "status": "manager_reviewing",
+                "deadline": "2026-12-20T10:00:00",
+            },
+            {
+                "cycle_id": "cycle-3",
+                "operation": "DELETE",
+                "status": None,
+                "deadline": None,
+            },
+        ]
+
+        asyncio.run(handle_performance_review_scheduler_event(events, mock_scheduler))
+
+        mock_scheduler.schedule_cycle_deadline.assert_called_once_with(
+            "cycle-1", datetime(2026, 12, 22, 16, 59, tzinfo=timezone.utc)
+        )
+        self.assertEqual(
+            mock_scheduler.cancel_cycle_deadline.call_args_list,
+            [call("cycle-2"), call("cycle-3")],
+        )
+
     def test_list_cycles_hides_unassigned_cycles_for_members_only(self):
         conn = MagicMock()
         cursor = MagicMock()

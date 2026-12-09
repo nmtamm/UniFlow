@@ -98,17 +98,3 @@ class PerformanceReviewScheduler:
 
     async def advance_expired_cycles(self) -> int:
         return await asyncio.to_thread(self._advance_sync)
-
-
-_active_scheduler: Optional[PerformanceReviewScheduler] = None
-
-
-def set_performance_review_scheduler(
-    scheduler: Optional[PerformanceReviewScheduler],
-) -> None:
-    global _active_scheduler
-    _active_scheduler = scheduler
-
-
-def get_performance_review_scheduler() -> Optional[PerformanceReviewScheduler]:
-    return _active_scheduler
