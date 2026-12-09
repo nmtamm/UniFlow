@@ -31,6 +31,7 @@ export function TaskModalFrame({
   aside,
   footer,
   busy,
+  width = TASK_MODAL_WIDTH,
 }: {
   view: TaskView;
   projectName?: string;
@@ -46,6 +47,8 @@ export function TaskModalFrame({
   aside?: ReactNode;
   footer?: ReactNode;
   busy?: boolean;
+  /** Narrower for a task with no right column, so its lines stay readable. */
+  width?: number;
 }) {
   const memberOf = useMemberLookup(view.projectId);
   const assignee = memberOf(view.assigneeId);
@@ -60,7 +63,7 @@ export function TaskModalFrame({
       open={open}
       onClose={onClose}
       icon="fileText"
-      maxWidth={TASK_MODAL_WIDTH}
+      maxWidth={width}
       title={view.title}
       badge={<Tag tone={tag.tone}>{tag.label}</Tag>}
       subtitle={
@@ -75,7 +78,7 @@ export function TaskModalFrame({
       }
       footer={footer}
     >
-      <div className="manage-layout">
+      <div className={cn('manage-layout', !aside && 'is-single')}>
         <div className="flex min-w-0 flex-col gap-4">
           {view.description ? (
             <p className="m-0 text-[14px] leading-relaxed text-ink-secondary whitespace-pre-line break-words">
