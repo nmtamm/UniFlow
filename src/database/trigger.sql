@@ -693,6 +693,23 @@ BEGIN
     DELETE FROM [Notification]
     WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
 
+    DELETE FROM [Temp_Telegram_Group]
+    WHERE [chat_id] IN (
+        SELECT TRY_CONVERT(BIGINT, [server_id])
+        FROM [Project]
+        WHERE [id] IN (SELECT [id] FROM @ProjectIds)
+          AND [platform] = N'Telegram'
+    );
+
+    DELETE tm
+    FROM [Telegram_Message] AS tm
+    WHERE tm.[chat_id] IN (
+        SELECT TRY_CONVERT(BIGINT, [server_id])
+        FROM [Project]
+        WHERE [id] IN (SELECT [id] FROM @ProjectIds)
+          AND [platform] = N'Telegram'
+    );
+
     DELETE FROM [Temp_Extracted_Task]
     WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
        OR [sprint_id] IN (
