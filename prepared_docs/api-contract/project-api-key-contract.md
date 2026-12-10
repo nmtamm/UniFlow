@@ -64,7 +64,7 @@ trimming and allow letters, digits, dots, hyphens and underscores. Google determ
 whether the key is valid. The client accepts sendable keys with unfamiliar prefixes.
 
 `POST /api/ai-keys/validate` requires authentication and stores nothing. It returns
-`200` when Google answers. Read `valid` for the verdict and `detail` for the message
+`200` when Google provides a usable verdict. Read `valid` for the verdict and `detail` for the message
 to display. A key can be valid while quota for a request is unavailable.
 
 ```json
@@ -78,8 +78,8 @@ A project may store up to 10 keys. A duplicate key is scoped to the project.
 | --- | --- |
 | `409` | Add only. Duplicate key (`api_key_duplicate`) or too many keys (`api_key_limit`). |
 | `422` | The pasted key cannot be sent (`api_key_malformed`). |
-| `502` | Add returns `api_key_rejected` if Google refuses the key. Validation returns `provider_error` if Google's response is unreadable. |
-| `503` | Google could not be reached during add or validation (`provider_unreachable`), or the project key store is temporarily unavailable. |
+| `502` | Add returns `api_key_rejected` if Google refuses the key. An unusable provider response returns `provider_error`. |
+| `503` | Google could not verify the key during add or validation (`provider_unreachable`), or project key storage is temporarily unavailable. |
 
 For example, validation can return `200` with
 `{"valid":false,"detail":"Google did not accept this key."}`. The frontend shows
@@ -99,14 +99,17 @@ have taken effect. A missing key or one belonging to another project returns
 ## AI request and fallback
 
 1. The backend checks whether the project can call the LLM under its current settings.
-   When the cooldown still applies, the request waits for an eligible run.
+   When the cooldown still applies, scheduled work is deferred. A manual request
+   returns the existing status response with reason `cooldown` and a `Retry-After`
+   header. The user may try again after that time.
 2. Without stored project keys, eligible requests use UniFlow's existing shared-key flow.
    With project keys, the backend tries them in order for the requested AI operation.
 3. When the project keys cannot serve the operation because of quota, the backend
    applies shared AI limits and checks eligibility under those limits before continuing
    with the shared-key flow. If quota runs out during an operation, any remaining work
    falls back to the existing shared-key flow under the shared limits. A successful
-   operation ends with its result.
+   operation ends with its result. Provider outages, invalid output, and key
+   revocation keep the current policy if no other key/model can finish the request.
 
 When the backend switches the project to shared AI limits, it reports
 `limits_unlocked: false`. A subsequent settings read must see the reset that
@@ -115,9 +118,9 @@ keys again, it may return `limits_unlocked: true`. A model-specific quota failur
 alone does not change project policy if an eligible key/model can serve the request.
 Settings adjustments follow the
 [Project Settings contract](./project-settings-api-contract.md).
-The current SQL triggers enforce limits when no key rows remain. They set automation
-intervals below 30 minutes to 1,440 and cooldowns below 30 minutes to 30. Matching the
-contract requires a backend and database change.
+Backend deployment requires the [SQL Server handoff](./project-byo-llm-database.md).
+Until the database work is complete, leave `PROJECT_BYO_LLM_ENABLED=false`. The
+validation endpoint can verify credentials independently of project key storage.
 
 ## Client updates
 

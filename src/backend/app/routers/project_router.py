@@ -24,8 +24,8 @@ from ..schemas.project import (
 from ..services.projects.service import ProjectService
 from ..services.messaging.service import MessagingService
 
-# Import utility functions
-from ..utils.auth_token import get_current_user_id
+# Import all necessary utilities
+from ..utils.auth_token import get_current_user_id, get_project_ai_user_id
 
 # Import all necessary error classes
 from ..error.project import ProjectSettingsError, ProjectError
@@ -166,7 +166,7 @@ async def check_project_existence_router(
 )
 async def get_project_settings_router(
     project_id: int,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: Annotated[int, Depends(get_project_ai_user_id)],
 ):
     return await ProjectService().get_settings(project_id, user_id)
 
@@ -178,7 +178,7 @@ async def get_project_settings_router(
 async def patch_project_settings_router(
     project_id: int,
     patch: ProjectSettingsPatch,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: Annotated[int, Depends(get_project_ai_user_id)],
 ):
     return await ProjectService().update_settings(
         project_id, user_id, patch.model_dump(exclude_unset=True)

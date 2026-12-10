@@ -133,11 +133,8 @@ go quiet.
 Clients re-read this endpoint once the keys endpoint reports `limits_unlocked: false`,
 and the manager is told in a dialog rather than left to infer it from behaviour.
 
-**Known gap for the backend/DB side.** `trg_Project_EnforceNoApiKeyDefaults` in
-`src/database/trigger.sql` currently writes 1440 for an interval under 30 and 30 for the
-cooldown, and it fires only when the project holds no key rows at all. Both differ from
-this contract; see the note in
-[project-api-key-contract.md](./project-api-key-contract.md).
+The SQL Server team owns the [database handoff](./project-byo-llm-database.md),
+including retiring the legacy triggers that reset settings based on key row presence.
 
 ```http
 PATCH /api/projects/1/settings

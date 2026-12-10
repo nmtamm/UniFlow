@@ -3,7 +3,6 @@ import logging
 
 from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from ...utils.config import GEMINI_API_KEYS
 from google import genai
 from fastapi import HTTPException
 
@@ -23,11 +22,21 @@ from ..organization.service import OrganizationService
 # Import necessary SSE managers
 from .see_manager import reminder_sse_manager
 
+# Import necessary utilities
+from ...utils.config import GEMINI_API_KEYS
+from ..ai.feature import project_byo_enabled
+from ..ai.project_runs import ProjectRuns
+
+# Import necessary error classes
+from ...error.project import ProjectSettingsError
+
 
 class ProjectScheduler:
 
     def __init__(self):
         self.scheduler = AsyncIOScheduler(timezone="UTC")
+        self.project_runs = ProjectRuns()
+        self.ai_settings = {}
 
     def start(self):
         self.scheduler.start()
@@ -46,23 +55,83 @@ class ProjectScheduler:
             callback=self.send_reminder,
         )
 
-        # Update automatic summarization
-        self._update_job(
-            job_id=f"summary_{project_id}",
-            enabled=project.auto_summary_enabled,
-            interval=project.auto_summary_interval_minutes,
-            latest_time=project.latest_summarization_time,
-            callback=self.auto_summarize,
-        )
+        if not project_byo_enabled():
+            # Update automatic summarization
+            self._update_job(
+                job_id=f"summary_{project_id}",
+                enabled=project.auto_summary_enabled,
+                interval=project.auto_summary_interval_minutes,
+                latest_time=project.latest_summarization_time,
+                callback=self.auto_summarize,
+            )
 
-        # Update automatic extraction
-        self._update_job(
-            job_id=f"extract_{project_id}",
-            enabled=project.auto_extract_enabled,
-            interval=project.auto_extract_interval_minutes,
-            latest_time=project.latest_extraction_time,
-            callback=self.auto_extract,
-        )
+            # Update automatic extraction
+            self._update_job(
+                job_id=f"extract_{project_id}",
+                enabled=project.auto_extract_enabled,
+                interval=project.auto_extract_interval_minutes,
+                latest_time=project.latest_extraction_time,
+                callback=self.auto_extract,
+            )
+            return
+
+        if project.auto_summary_enabled or project.auto_extract_enabled:
+            settings = (
+                project.auto_summary_enabled,
+                project.auto_extract_enabled,
+                project.auto_summary_interval_minutes,
+                project.auto_extract_interval_minutes,
+                project.llm_cooldown_minutes,
+                project.latest_summarization_time,
+                project.latest_extraction_time,
+            )
+            if self.ai_settings.get(project_id) != settings:
+                self.ai_settings[project_id] = settings
+                self._schedule_ai(project_id, datetime.now(timezone.utc))
+        else:
+            self.ai_settings.pop(project_id, None)
+            self._remove_job(f"ai_{project_id}")
+
+    def _schedule_ai(self, project_id, due):
+        if project_id in self.ai_settings and self.scheduler.running:
+            self.scheduler.add_job(
+                self._run_ai_job,
+                trigger="date",
+                args=[project_id],
+                id=f"ai_{project_id}",
+                run_date=due,
+                replace_existing=True,
+                misfire_grace_time=None,
+            )
+
+    def _remove_job(self, job_id):
+        if self.scheduler.get_job(job_id):
+            self.scheduler.remove_job(job_id)
+
+    async def _run_ai_job(self, project_id):
+        try:
+            jobs = await self.project_runs.due_jobs(project_id)
+            if jobs and jobs[0][0] <= self.project_runs.now():
+                await self.project_runs.run(project_id, jobs[0][1])
+                jobs = await self.project_runs.due_jobs(project_id)
+            if jobs:
+                self._schedule_ai(project_id, jobs[0][0].replace(tzinfo=timezone.utc))
+        except ProjectSettingsError as exc:
+            if exc.status_code == 404:
+                self.remove_project(project_id)
+            else:
+                self._schedule_ai(
+                    project_id, datetime.now(timezone.utc) + timedelta(seconds=30)
+                )
+        except Exception as exc:
+            logger.warning(
+                "Unable to schedule project AI for %s: %s",
+                project_id,
+                type(exc).__name__,
+            )
+            self._schedule_ai(
+                project_id, datetime.now(timezone.utc) + timedelta(seconds=30)
+            )
 
     def _update_job(self, job_id, enabled, interval, latest_time, callback):
 
@@ -110,12 +179,11 @@ class ProjectScheduler:
 
     def remove_project(self, project_id):
 
-        for job_name in ("reminder", "summary", "extract"):
-
-            job_id = f"{job_name}_{project_id}"
-
-            if self.scheduler.get_job(job_id):
-                self.scheduler.remove_job(job_id)
+        self.ai_settings.pop(project_id, None)
+        self._remove_job(f"reminder_{project_id}")
+        self._remove_job(f"ai_{project_id}")
+        self._remove_job(f"summary_{project_id}")
+        self._remove_job(f"extract_{project_id}")
 
         logger.info("Removed all jobs for project %s", project_id)
 

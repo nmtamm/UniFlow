@@ -62,7 +62,8 @@ logger = logging.getLogger(__name__)
 class GeminiService:
     """Runs task extraction and structured project-planning requests."""
 
-    def __init__(self, models: list[str] | None = None):
+    def __init__(self, models: list[str] | None = None, *, strict: bool = False):
+        self.strict = strict
         self.models = list(GEMINI_MODELS if models is None else models)
 
     def extract_task_helper(
@@ -103,6 +104,8 @@ class GeminiService:
                 )
                 return result
             except Exception as exc:
+                if self.strict:
+                    raise
                 logger.warning("Model %s failed: %s", model, str(exc))
                 errors.append(f"{model}: {str(exc)}")
 
@@ -167,12 +170,16 @@ class GeminiService:
                     contents=prompt,
                 )
                 text = (getattr(response, "text", None) or "").strip()
+                if self.strict and not text:
+                    raise ValueError("Empty summary.")
                 usage = getattr(response, "usage_metadata", None)
                 tokens = (
                     int(getattr(usage, "total_token_count", 0) or 0) if usage else 0
                 )
                 return GeneratedSummary(text=text, model=model, tokens_used=tokens)
             except Exception as exc:
+                if self.strict:
+                    raise
                 last_exc = exc
                 logger.warning("Model %s failed for summary: %s", model, exc)
 

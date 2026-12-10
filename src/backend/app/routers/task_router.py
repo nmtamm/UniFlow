@@ -1,11 +1,15 @@
 import logging
 import os
 
+from google import genai
+
+
 from typing import Optional, List, Annotated, Union
 from fastapi import (
     APIRouter,
     Depends,
     Request,
+    Response,
     HTTPException,
     Query,
     status,
@@ -20,7 +24,6 @@ from fastapi.exceptions import RequestValidationError
 # actually yields would fail an isinstance check against the subclass.
 from starlette.datastructures import UploadFile as FormFile
 from pydantic import ValidationError
-from google import genai
 from dotenv import load_dotenv
 
 # Import all necessary schemas
@@ -47,6 +50,12 @@ from ..services.projects.service import ProjectService
 # Import all necessary utilities
 from ..utils.config import GEMINI_API_KEYS
 from ..utils.auth_token import get_current_user_id
+from .project_ai_run_routes import (
+    get_project_runs,
+    get_project_ai_caller,
+    run_project_ai,
+)
+from ..services.ai.feature import project_byo_enabled
 
 # Import all necessary error classes
 from ..error.extraction import ExtractionError
@@ -67,6 +76,21 @@ CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 async def request_auto_extract_task_router(
     user_id: int,
     project_id: int,
+    response: Response,
+    caller_id: int | None = Depends(get_project_ai_caller),
+    runs=Depends(get_project_runs),
+):
+    if not project_byo_enabled():
+        return await legacy_extract_project(user_id, project_id, ExtractionService())
+    return await run_project_ai(
+        runs, response, project_id, "extract", user_id, caller_id
+    )
+
+
+async def legacy_extract_project(
+    user_id: int,
+    project_id: int,
+    extraction_service: ExtractionService,
 ):
     # Get current summarization status
     project = await ProjectService().get_project(project_id)

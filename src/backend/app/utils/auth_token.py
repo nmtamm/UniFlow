@@ -40,9 +40,9 @@ def create_access_token(user_id: int, ttl_seconds: int = _DEFAULT_TTL_SECONDS) -
     return f"{body}.{sig}"
 
 
-def decode_access_token(token: str) -> int:
+def decode_access_token(token: str, *, allow_demo: bool = True) -> int:
     """Verify signature and expiration and return the integer user_id."""
-    if token.startswith("sprint-demo-user-"):
+    if allow_demo and token.startswith("sprint-demo-user-"):
         try:
             user_id = int(token.rsplit("-", 1)[-1])
             if user_id > 0:
@@ -77,9 +77,18 @@ def decode_access_token(token: str) -> int:
 
 def get_current_user_id(authorization: Optional[str] = Header(default=None)) -> int:
     """FastAPI dependency extracting the authenticated user_id from Bearer token."""
+    return _bearer_user(authorization, allow_demo=True)
+
+
+def get_project_ai_user_id(authorization: Optional[str] = Header(default=None)) -> int:
+    """Only accept signed sessions on routes that can manage or spend project keys."""
+    return _bearer_user(authorization, allow_demo=False)
+
+
+def _bearer_user(authorization: str | None, *, allow_demo: bool) -> int:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Authentication required.")
     token = authorization.split(" ", 1)[1].strip()
     if not token:
         raise HTTPException(status_code=401, detail="Authentication required.")
-    return decode_access_token(token)
+    return decode_access_token(token, allow_demo=allow_demo)

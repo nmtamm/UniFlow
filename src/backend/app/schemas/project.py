@@ -82,6 +82,7 @@ class Project(BaseModel):
 
 
 Interval = Annotated[StrictInt, Field(ge=30, le=2_147_483_647)]
+AiInterval = Annotated[StrictInt, Field(ge=1, le=2_147_483_647)]
 MessageLimit = Annotated[StrictInt, Field(ge=1, le=200)]
 
 
@@ -105,11 +106,11 @@ class ProjectSettingsPatch(BaseModel):
 
     name: str | None = None
     auto_extract_enabled: StrictBool | None = None
-    auto_extract_interval_minutes: Interval | None = None
+    auto_extract_interval_minutes: AiInterval | None = None
     auto_summary_enabled: StrictBool | None = None
-    auto_summary_interval_minutes: Interval | None = None
+    auto_summary_interval_minutes: AiInterval | None = None
     max_messages_per_llm_run: MessageLimit | None = None
-    llm_cooldown_minutes: Interval | None = None
+    llm_cooldown_minutes: AiInterval | None = None
     reminder_interval_minutes: Interval | None = None
 
     @field_validator("name", mode="before")

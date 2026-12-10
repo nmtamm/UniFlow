@@ -101,98 +101,104 @@ class ExtractionRepository:
         return cursor.rowcount != 0
 
     def save_extracted_task(self, task: ExtractedTask, project_id: int) -> None:
-        try:
-            with self.connection() as conn:
-                purpose_id = None
-                sprint_id = None
-                cursor = conn.cursor()
+        with self.connection() as conn:
+            conn.autocommit = False
+            self.insert_candidate(conn.cursor(), task, project_id)
+            conn.commit()
 
-                task.purpose = self.normalize_optional(task.purpose)
-                task.sprint = self.normalize_optional(task.sprint)
-                task.user_id = self.normalize_optional(task.user_id)
+    def insert_candidate(self, cursor, task: ExtractedTask, project_id: int) -> None:
+        """Insert a candidate and its resources in the caller's transaction."""
+        purpose_id = None
+        sprint_id = None
+        task.purpose = self.normalize_optional(task.purpose)
+        task.sprint = self.normalize_optional(task.sprint)
+        task.user_id = self.normalize_optional(task.user_id)
 
-                if task.purpose:
-                    cursor.execute(
-                        "SELECT id FROM Purpose WHERE project_id = ? AND description = ?",
-                        (project_id, task.purpose),
-                    )
-                    purpose_row = cursor.fetchone()
-                    if purpose_row is None:
-                        raise ValueError(
-                            f"Purpose '{task.purpose}' not found for project_id {project_id}"
-                        )
-                    purpose_id = purpose_row[0]
-                if task.sprint:
-                    cursor.execute(
-                        "SELECT id FROM Sprint WHERE project_id = ? AND name = ?",
-                        (project_id, task.sprint),
-                    )
-                    sprint_row = cursor.fetchone()
-                    if sprint_row is None:
-                        raise ValueError(
-                            f"Sprint '{task.sprint}' not found for project_id {project_id}"
-                        )
-                    sprint_id = sprint_row[0]
-                if task.user_id:
-                    cursor.execute(
-                        "SELECT user_id FROM Project_Member "
-                        "WHERE project_id = ? AND messaging_account_id = ?",
-                        (project_id, task.user_id),
-                    )
-                    user_row = cursor.fetchone()
-                    if user_row is None:
-                        logger.warning(
-                            "User with messaging_account_id '%s' not found in "
-                            "project_id %s. Task will be saved without user assignment.",
-                            task.user_id,
-                            project_id,
-                        )
-                        user_id = None
-                    else:
-                        user_id = user_row[0]
-                else:
-                    user_id = None
-
-                task.assigned_time = None
-                if isinstance(task.due_date, str):
-                    due_date_str = task.due_date.strip()
-                    if due_date_str:
-                        try:
-                            task.due_date = datetime.fromisoformat(due_date_str)
-                        except ValueError:
-                            logger.warning(
-                                "Invalid due_date format '%s', saving as None.",
-                                due_date_str,
-                            )
-                            task.due_date = None
-                    else:
-                        task.due_date = None
-
-                cursor.execute(
-                    """
-                    SET NOCOUNT ON;
-                    INSERT INTO Temp_Extracted_Task
-                    (title, project_id, description, assigned_time, due_date, user_id, sprint_id, purpose_id)
-                    VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                    SELECT CAST(SCOPE_IDENTITY() AS INT);
-                    """,
-                    (
-                        task.title,
-                        project_id,
-                        task.description,
-                        task.assigned_time,
-                        task.due_date,
-                        user_id,
-                        sprint_id,
-                        purpose_id,
-                    ),
+        if task.purpose:
+            cursor.execute(
+                "SELECT id FROM Purpose WHERE project_id = ? AND description = ?",
+                (project_id, task.purpose),
+            )
+            purpose_row = cursor.fetchone()
+            if purpose_row is None:
+                raise ValueError(
+                    f"Purpose '{task.purpose}' not found for project_id {project_id}"
                 )
-                task_id = cursor.fetchone()[0]
-                conn.commit()
+            purpose_id = purpose_row[0]
+        if task.sprint:
+            cursor.execute(
+                "SELECT id FROM Sprint WHERE project_id = ? AND name = ?",
+                (project_id, task.sprint),
+            )
+            sprint_row = cursor.fetchone()
+            if sprint_row is None:
+                raise ValueError(
+                    f"Sprint '{task.sprint}' not found for project_id {project_id}"
+                )
+            sprint_id = sprint_row[0]
+        if task.user_id:
+            cursor.execute(
+                "SELECT user_id FROM Project_Member "
+                "WHERE project_id = ? AND messaging_account_id = ?",
+                (project_id, task.user_id),
+            )
+            user_row = cursor.fetchone()
+            if user_row is None:
+                logger.warning(
+                    "User with messaging_account_id '%s' not found in "
+                    "project_id %s. Task will be saved without user assignment.",
+                    task.user_id,
+                    project_id,
+                )
+                user_id = None
+            else:
+                user_id = user_row[0]
+        else:
+            user_id = None
 
-            self.save_extracted_task_resource(task_id, task.resources)
-        except Exception as exc:
-            logger.error("Error saving extracted tasks: %s", exc)
+        #     self.save_extracted_task_resource(task_id, task.resources)
+        # except Exception as exc:
+        #     logger.error("Error saving extracted tasks: %s", exc)
+        task.assigned_time = None
+        if isinstance(task.due_date, str):
+            due_date_str = task.due_date.strip()
+            if due_date_str:
+                try:
+                    task.due_date = datetime.fromisoformat(due_date_str)
+                except ValueError:
+                    logger.warning(
+                        "Invalid due_date format '%s', saving as None.",
+                        due_date_str,
+                    )
+                    task.due_date = None
+            else:
+                task.due_date = None
+
+        cursor.execute(
+            """
+            SET NOCOUNT ON;
+            INSERT INTO Temp_Extracted_Task
+            (title, project_id, description, assigned_time, due_date, user_id, sprint_id, purpose_id)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+            SELECT CAST(SCOPE_IDENTITY() AS INT);
+            """,
+            (
+                task.title,
+                project_id,
+                task.description,
+                task.assigned_time,
+                task.due_date,
+                user_id,
+                sprint_id,
+                purpose_id,
+            ),
+        )
+        task_id = cursor.fetchone()[0]
+        for url in task.attachments or []:
+            cursor.execute(
+                "INSERT INTO Temp_Extracted_Task_Resource (extracted_task_id, url) VALUES (?, ?)",
+                task_id, url,
+            )
 
     def normalize_optional(self, value):
         if value is None:
