@@ -15,8 +15,13 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'User')
 BEGIN
     CREATE TABLE [User] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [user_name] NVARCHAR(100) NOT NULL UNIQUE,
+        -- Username identity is case-sensitive: Alice and alice may coexist.
+        -- UNIQUE must use the same collation as auth lookups, including concurrent inserts.
+        -- Keep NVARCHAR(100) for existing data; the API enforces 5-24 ASCII characters.
+        [user_name] NVARCHAR(100) COLLATE SQL_Latin1_General_CP1_CS_AS NOT NULL UNIQUE,
+        -- Stores a password hash, not the raw password or its 72-byte bcrypt input limit.
         [password] NVARCHAR(255) NOT NULL,
+        -- Keep Unicode capacity; NFC and the 8-50 code-point policy are enforced by the API.
         [fullname] NVARCHAR(100) NOT NULL
     );
 END;
