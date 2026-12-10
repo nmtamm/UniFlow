@@ -59,7 +59,7 @@ class GeneratedSummary(BaseModel):
     tokens_used: int
 
 
-class ProjectSummary:
+class ProjectSummary(BaseModel):
     id: int
     checkpoint: Optional[datetime]
     summary: Optional[str]

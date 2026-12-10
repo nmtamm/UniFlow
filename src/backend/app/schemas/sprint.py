@@ -39,7 +39,7 @@ class SprintProposalItem(BaseModel):
     sprint_key: str
     sprint_id: int | None = None
     name: str = Field(..., min_length=1, max_length=100)
-    description: str = ""
+    description: str | None = None
     start_date: str
     end_date: str
 

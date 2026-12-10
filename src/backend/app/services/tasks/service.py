@@ -101,6 +101,10 @@ class TaskBackend(Protocol):
 
     def update_task_sprint_id(self, task_id: int, sprint_id: Optional[int]) -> None: ...
 
+    def update_task_purpose_id(
+        self, task_id: int, purpose_id: Optional[int]
+    ) -> None: ...
+
 
 class TaskService:
     def __init__(
@@ -603,14 +607,14 @@ class TaskService:
             )
 
         # Get the url for attachments if the string does not start with "http" or "https"
-        if task.attachments:
-            task.attachments = [
+        if task.resources:
+            task.resources = [
                 (
                     self.external_services.backblaze.get_backblaze_url(attachment)
                     if not attachment.startswith(("http://", "https://"))
                     else attachment
                 )
-                for attachment in task.attachments
+                for attachment in task.resources
             ]
 
         is_assignee = user_id == task.user_id
@@ -690,6 +694,7 @@ class TaskService:
             if tasks:
                 if status:
                     tasks = [task for task in tasks if task["status"] == status]
+                    
                 task_info = "\n".join(
                     [
                         f"{task['id']}: {task['title']}\n{task['description']}\nDeadline: {task['due_date']}"
@@ -697,11 +702,28 @@ class TaskService:
                     ]
                 )
                 if status:
+                    # Send 2000 charactors per messsage
+                    if len(task_info) > 2000:
+                        task_info = "\n".join(
+                            [
+                                f"{task['id']}: {task['title']}\n{task['description']}\nDeadline: {task['due_date']}"
+                                for task in tasks[:10]
+                            ]
+                        )
+                        task_info += "\n\nPlease check the task board for more tasks."
                     return (
                         f"Your {status} tasks:\n{task_info}"
                         if task_info
                         else f"You have no {status} tasks."
                     )
+                if len(task_info) > 2000:
+                    task_info = "\n".join(
+                        [
+                            f"{task['id']}: {task['title']}\n{task['description']}\nDeadline: {task['due_date']}"
+                            for task in tasks[:10]
+                        ]
+                    )
+                    task_info += "\n\nPlease check the task board for more tasks."
                 return f"Your tasks:\n{task_info}"
             else:
                 return "You have no tasks assigned."
@@ -733,3 +755,12 @@ class TaskService:
         sprint_id: Optional[int],
     ):
         await asyncio.to_thread(self.backend.update_task_sprint_id, task_id, sprint_id)
+
+    async def update_task_purpose_id(
+        self,
+        task_id: int,
+        purpose_id: Optional[int],
+    ):
+        await asyncio.to_thread(
+            self.backend.update_task_purpose_id, task_id, purpose_id
+        )

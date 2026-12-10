@@ -74,7 +74,7 @@ class ExtractionService:
 
     async def get_extracted_task(
         self, project_id: int, task_id: int
-    ) -> Optional[TaskResponse]:
+    ) -> Optional[ExtractedTaskResponse]:
 
         tasks = await asyncio.to_thread(self.backend.get_extracted_tasks, project_id)
 

@@ -12,6 +12,8 @@ from ...schemas.purpose import (
     PurposeProposal,
     PurposeProposalAssignment,
     PurposeProposalItem,
+    Purpose,
+    GeneratedPurposeProposals,
 )
 from ...schemas.sprint import (
     SprintProposal,
@@ -27,6 +29,7 @@ from ...utils.config import (
     GEMINI_MODELS,
     TASK_EXTRACTION_INS_FILE_PATH,
     SPRINT_PROPOSAL_INS_FILE_PATH,
+    PURPOSE_PROPOSAL_INS_FILE_PATH,
 )
 from ...schemas.summary import GeneratedSummary
 
@@ -176,7 +179,6 @@ class GeminiService:
         logger.error("All models failed for summary: %s", last_exc)
         return None
 
-
     def sprint_propose(
         self,
         client: genai.Client,
@@ -190,7 +192,9 @@ class GeminiService:
             "existing_sprints": [
                 sprint.model_dump(mode="json") for sprint in existing_sprints
             ],
-            "unsprinted_tasks": [task.model_dump(mode="json") for task in unsprinted_tasks],
+            "unsprinted_tasks": [
+                task.model_dump(mode="json") for task in unsprinted_tasks
+            ],
         }
 
         prompt = (
@@ -231,6 +235,64 @@ class GeminiService:
                 )
 
         return None
+
+    def purpose_propose(
+        self,
+        client: genai.Client,
+        existing_purposes: list[Purpose],
+        unpurposed_tasks: list[TaskResponse],
+    ):
+        with open(PURPOSE_PROPOSAL_INS_FILE_PATH, "r", encoding="utf-8") as f:
+            prompt_template = f.read()
+
+        payload = {
+            "existing_purposes": [
+                purpose.model_dump(mode="json") for purpose in existing_purposes
+            ],
+            "unpurposed_tasks": [
+                task.model_dump(mode="json") for task in unpurposed_tasks
+            ],
+        }
+
+        prompt = (
+            f"{prompt_template}\n\n"
+            "# Input\n"
+            f"{json.dumps(payload, indent=2, ensure_ascii=False)}\n\n"
+        )
+
+        for model in self.models:
+            try:
+                response = client.models.generate_content(
+                    model=model,
+                    contents=prompt,
+                    config={
+                        "response_mime_type": "application/json",
+                        "response_json_schema": GeneratedPurposeProposals.model_json_schema(),
+                    },
+                )
+
+                if not response.text:
+                    raise ValueError("Empty response from model")
+
+                result = GeneratedPurposeProposals.model_validate_json(response.text)
+
+                logger.info(
+                    "Purpose proposal succeeded using model %s with %d proposals",
+                    model,
+                    len(result.proposals),
+                )
+
+                return result
+
+            except Exception as exc:
+                logger.warning(
+                    "Model %s failed for purpose proposal: %s",
+                    model,
+                    exc,
+                )
+
+        return None
+
     # def _generate_structured_json(
     #     self,
     #     client: genai.Client,

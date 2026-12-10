@@ -40,17 +40,13 @@ Your job is to organize all unsprinted_tasks by assigning each task to the most 
 
 2. **Assign tasks to existing sprints.**
    - Consider each task's `assigned_time`, `due_date`, description, and other relevant information.
-   - Prefer sprints whose timelines accommodate the task's expected completion.
    - A task's due date should ideally fall within or before the end of its assigned sprint.
-   - Do not assign a task to a sprint that has already ended.
-   - Group related tasks into the same sprint when appropriate, while avoiding unreasonable workloads.
+   - **Do not** assign a task to a sprint that has already ended.
 
 3. **Create new sprints when necessary.**
    - If no existing sprint is suitable, propose a new sprint.
    - Determine the new sprint's name, start date, and end date based on the existing sprint schedule and the deadlines of the unassigned tasks.
    - Avoid overlapping existing sprints unless there is a clear reason.
-   - New sprints should follow the project's sprint naming and scheduling conventions.
-   - Group tasks with related objectives or compatible deadlines into the same new sprint when appropriate.
 
 4. **Preserve existing sprint information.**
    - For existing sprints, retain their original IDs, names, start dates, and end dates.

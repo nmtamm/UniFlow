@@ -17,8 +17,6 @@ from ..schemas.sprint import (
     SprintCreate,
     SprintProposalDraft,
 )
-from ..services.ai.gemini import GeminiService
-from ..services.organization.pending import GenerateProposal, PendingProposals
 from ..services.organization.service import OrganizationService
 from ..services.tasks.service import TaskService
 from ..services.projects.service import ProjectService
@@ -27,8 +25,14 @@ from ..utils.config import GEMINI_API_KEYS
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Sprint & Purpose Management"])
 
-_SPRINT_PROPOSALS = PendingProposals("sprint")
-_PURPOSE_PROPOSALS = PendingProposals("purpose")
+
+class ProposalVersion(BaseModel):
+    proposal_id: str
+    revision: int = Field(gt=0)
+
+
+class GenerateProposal(BaseModel):
+    expected_proposal: ProposalVersion | None = None
 
 
 class SprintDraftUpdate(SprintProposalDraft, GenerateProposal):
@@ -54,17 +58,6 @@ async def _require_manager(user_id: int, project_id: int) -> None:
 
 def _validate_sprint_dates(start_date: str, end_date: str) -> None:
     OrganizationService().validate_sprint_dates(start_date, end_date)
-
-
-def _validate_new_sprint(target: dict) -> None:
-    if not target["name"].strip():
-        raise HTTPException(422, "Sprint name is required.")
-    _validate_sprint_dates(target["start_date"], target["end_date"])
-
-
-def _validate_new_purpose(target: dict) -> None:
-    if not target["description"].strip():
-        raise HTTPException(422, "Purpose description is required.")
 
 
 @router.post(
@@ -125,18 +118,18 @@ async def assign_sprint_endpoint(
 ):
     await _require_manager(user_id, project_id)
 
-    async def write_tasks() -> None:
-        await OrganizationService().assign_tasks_to_sprint(
-            project_id=project_id,
-            sprint_id=payload.sprint_id,
-            task_ids=payload.task_ids,
+    if payload.sprint_id is None:
+        raise HTTPException(422, "sprint_id is required for assignment.")
+
+    task_ids = payload.task_ids
+    if not task_ids:
+        raise HTTPException(422, "At least one task_id is required for assignment.")
+
+    for task_id in task_ids:
+        await TaskService().update_task_sprint_id(
+            task_id=task_id, sprint_id=payload.sprint_id
         )
 
-    await _SPRINT_PROPOSALS.assign_manually(
-        project_id,
-        payload.task_ids,
-        write_tasks,
-    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -152,95 +145,19 @@ async def assign_purpose_endpoint(
 ):
     await _require_manager(user_id, project_id)
 
-    async def write_tasks() -> None:
-        await OrganizationService().assign_tasks_to_purpose(
-            project_id=project_id,
-            purpose_id=payload.purpose_id,
-            task_ids=payload.task_ids,
+    purpose_id = payload.purpose_id
+    if purpose_id is None:
+        raise HTTPException(422, "purpose_id is required for assignment.")
+
+    if not payload.task_ids:
+        raise HTTPException(422, "At least one task_id is required for assignment.")
+
+    for task_id in payload.task_ids:
+        await TaskService().update_task_purpose_id(
+            task_id=task_id, purpose_id=purpose_id
         )
 
-    await _PURPOSE_PROPOSALS.assign_manually(
-        project_id,
-        payload.task_ids,
-        write_tasks,
-    )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
-
-
-def _eligible_task_ids(tasks: list[dict] | None) -> set[int]:
-    return {task.id for task in (tasks or [])}
-
-
-def _existing_target_ids(targets: list | None) -> set[int]:
-    if targets is None:
-        raise HTTPException(503, "Unable to verify proposal destinations.")
-    return {target.id for target in targets}
-
-
-def _read_draft(project_id: int, store: PendingProposals, tasks: list[dict] | None):
-    return store.read(project_id, _eligible_task_ids(tasks))
-
-
-def _save_draft(
-    project_id: int,
-    payload,
-    store: PendingProposals,
-    tasks: list[dict] | None,
-    targets: list | None,
-):
-    eligible_ids = _eligible_task_ids(tasks)
-    existing_ids = {target.id for target in (targets or [])}
-    return store.replace(
-        project_id,
-        payload.expected_proposal,
-        payload.model_dump(),
-        eligible_ids,
-        existing_ids,
-    )
-
-
-async def _generate_draft(
-    project_id: int,
-    expected,
-    store: PendingProposals,
-    tasks: list[dict] | None,
-    generate_fn,
-):
-    task_list = tasks or []
-    eligible_ids = _eligible_task_ids(task_list)
-    pending_ids = store.pending_task_ids(project_id, expected)
-    candidates = [task for task in task_list if task.id not in pending_ids]
-    if not candidates:
-        return store.read(project_id, eligible_ids)
-    if not GEMINI_API_KEYS:
-        raise HTTPException(503, "AI suggestion service is not configured.")
-
-    proposal = await generate_fn(genai.Client(api_key=GEMINI_API_KEYS[0]), candidates)
-    if proposal is None:
-        raise HTTPException(502, f"AI could not generate {store.kind} proposals.")
-
-    return store.merge(project_id, expected, proposal.model_dump(), eligible_ids)
-
-
-async def _apply_draft(
-    project_id: int,
-    proposal_id: str,
-    revision: int,
-    store: PendingProposals,
-    tasks: list[dict] | None,
-    targets: list | None,
-    validate_new_target=None,
-) -> Literal["not_persisted", "persisted"]:
-    eligible_ids = _eligible_task_ids(tasks)
-    existing_ids = _existing_target_ids(targets)
-    return await store.apply(
-        project_id,
-        proposal_id,
-        revision,
-        eligible_ids=eligible_ids,
-        existing_ids=existing_ids,
-        validate_new_target=validate_new_target,
-    )
 
 
 @router.get("/{user_id}/projects/{project_id}/sprint-proposals")
@@ -253,7 +170,6 @@ async def get_sprint_proposal_endpoint(
 
         # Get proposed sprints
         sprints = await OrganizationService().get_project_sprints(project_id)
-        proposed_sprints = [sprint for sprint in sprints if sprint.is_proposed]
 
         # Get proposed assignments
         raw_assignments = await OrganizationService().get_proposal_assignments(
@@ -324,18 +240,40 @@ async def save_sprint_proposal_endpoint(
     # Step 1: Verify that the user is a manager of the project
     await _require_manager(user_id, project_id)
 
-    # # Step 2: Promote sprint proposal
-    # proposed_sprints = payload.sprints or []
-    # proposed_sprint_ids = [sprint.sprint_id for sprint in proposed_sprints]
+    # Step 2: Add or update the sprint proposal in the store
+    assignments = payload.assignments or []
+    if not assignments:
+        raise HTTPException(422, "At least one assignment is required.")
 
-    # # Step 3: Update task assignments based on the proposal
-    # assignments = payload.assignments or []
+    # Remove "sprint-" prefix from sprint_key to get the actual sprint_id and turn into int
+    sprint_ids = {
+        int(assignment.sprint_key.split("-")[1])
+        for assignment in assignments
+        if assignment.sprint_key
+    }
 
-    # for assignment in assignments:
-    #     await TaskService().update_task_sprint_id(
-    #         task_id=assignment.task_id,
-    #         sprint_id=int(assignment.sprint_key),
-    #     )
+    for sprint_id in sprint_ids:
+        try:
+            await OrganizationService().add_or_update_proposal(
+                sprint_id=sprint_id,
+                purpose_id=None,
+                task_ids=[
+                    assignment.task_id
+                    for assignment in assignments
+                    if assignment.sprint_key
+                    and int(assignment.sprint_key.split("-")[1]) == sprint_id
+                ],
+            )
+        except Exception as e:
+            logger.error(
+                f"Error saving sprint proposal for project {project_id}, sprint {sprint_id}: {e}"
+            )
+            logger.exception("Exception details:", exc_info=True)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to save sprint proposal for sprint {sprint_id}.",
+            )
+    return await get_sprint_proposal_endpoint(project_id, user_id)
 
 
 @router.post("/{user_id}/projects/{project_id}/sprint-proposals")
@@ -387,26 +325,110 @@ async def apply_sprint_proposal_endpoint(
     payload: ProposalApply,
     user_id: int,
 ):
+    # Step 1: Verify that the user is a manager of the project
     await _require_manager(user_id, project_id)
-    unsprinted_tasks = await OrganizationService().get_unsprinted_tasks(project_id)
-    sprints = await OrganizationService().get_project_sprints(project_id)
-    apply_status = _apply_draft(
-        project_id,
-        proposal_id,
-        payload.expected_revision,
-        _SPRINT_PROPOSALS,
-        unsprinted_tasks,
-        sprints,
-        _validate_new_sprint,
+
+    # Step 2: Update sprint_id of tasks
+    assignments = await OrganizationService().get_proposal_assignments(
+        sprint_id=True, purpose_id=False
     )
-    return ProposalApplyResult(status=apply_status)
+
+    for assignment in assignments:
+        if assignment["sprint_id"] is not None:
+            try:
+                await TaskService().update_task_sprint_id(
+                    task_id=assignment["task_id"], sprint_id=assignment["sprint_id"]
+                )
+            except Exception as e:
+                logger.error(
+                    f"Error applying sprint proposal for project {project_id}, sprint {assignment['sprint_id']}: {e}"
+                )
+                logger.exception("Exception details:", exc_info=True)
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Failed to apply sprint proposal for sprint {assignment['sprint_id']}.",
+                )
+
+    # Step 3: Update sprint proposed status for sprints
+    used_sprint_ids = [
+        assignment["sprint_id"]
+        for assignment in assignments
+        if assignment["sprint_id"] is not None
+    ]
+    for sprint_id in used_sprint_ids:
+        await OrganizationService().update_sprint_proposed_status(
+            sprint_id=sprint_id, is_proposed=False
+        )
+
+    # Delete temporary sprint proposal
+    await OrganizationService().delete_proposal(
+        task_id=None, sprint=True, purpose=False
+    )
+
+    return ProposalApplyResult(status="persisted")
 
 
 @router.get("/{user_id}/projects/{project_id}/purpose-proposals")
 async def get_purpose_proposal_endpoint(project_id: int, user_id: int):
-    await _require_manager(user_id, project_id)
-    unpurposed_tasks = await OrganizationService().get_unpurposed_tasks(project_id)
-    return _read_draft(project_id, _PURPOSE_PROPOSALS, unpurposed_tasks)
+    try:
+        await _require_manager(user_id, project_id)
+
+        # Get proposed purposes
+        purposes = await OrganizationService().get_project_purposes(project_id)
+
+        # Get proposed assignments
+        raw_assignments = await OrganizationService().get_proposal_assignments(
+            sprint_id=False, purpose_id=True
+        )
+
+        assigned_purpose_ids = {
+            assignment["purpose_id"]
+            for assignment in raw_assignments
+            if assignment["purpose_id"] is not None
+        }
+
+        relevant_purposes = [
+            purpose
+            for purpose in purposes
+            if purpose.is_proposed or purpose.id in assigned_purpose_ids
+        ]
+
+        purpose_definitions = [
+            {
+                "purpose_key": (
+                    f"{purpose.id}" if purpose.is_proposed else f"{purpose.id}"
+                ),
+                "purpose_id": purpose.id,
+                "description": purpose.description,
+            }
+            for purpose in relevant_purposes
+        ]
+        assignments = [
+            {
+                "task_id": assignment["task_id"],
+                "purpose_key": (
+                    f"{assignment['purpose_id']}"
+                    if assignment["purpose_id"] is not None
+                    else None
+                ),
+            }
+            for assignment in raw_assignments
+        ]
+        return {
+            "proposal": {
+                "proposal_id": "...",  # Retrieve your actual proposal ID
+                "revision": 1,  # Retrieve your actual revision
+                "purposes": purpose_definitions,
+                "assignments": assignments,
+            },
+            "remaining_task_count": len(raw_assignments),
+        }
+    except Exception:
+        logger.exception("Error retrieving purpose proposals")
+        raise HTTPException(
+            status_code=500,
+            detail="Failed to retrieve purpose proposals.",
+        )
 
 
 @router.put("/{user_id}/projects/{project_id}/purpose-proposals")
@@ -415,16 +437,43 @@ async def save_purpose_proposal_endpoint(
     payload: PurposeDraftUpdate,
     user_id: int,
 ):
+    # Step 1: Verify that the user is a manager of the project
     await _require_manager(user_id, project_id)
-    unpurposed_tasks = await OrganizationService().get_unpurposed_tasks(project_id)
-    purposes = await OrganizationService().get_project_purposes(project_id)
-    return _save_draft(
-        project_id,
-        payload,
-        _PURPOSE_PROPOSALS,
-        unpurposed_tasks,
-        purposes,
-    )
+
+    # Step 2: Add or update the purpose proposal in the store
+    assignments = payload.assignments or []
+    if not assignments:
+        raise HTTPException(422, "At least one assignment is required.")
+
+    # Remove "purpose-" prefix from purpose_key to get the actual purpose_id and turn into int
+    purpose_ids = {
+        int(assignment.purpose_key)
+        for assignment in assignments
+        if assignment.purpose_key
+    }
+
+    for purpose_id in purpose_ids:
+        try:
+            await OrganizationService().add_or_update_proposal(
+                sprint_id=None,
+                purpose_id=purpose_id,
+                task_ids=[
+                    assignment.task_id
+                    for assignment in assignments
+                    if assignment.purpose_key
+                    and int(assignment.purpose_key) == purpose_id
+                ],
+            )
+        except Exception as e:
+            logger.error(
+                f"Error saving purpose proposal for project {project_id}, purpose {purpose_id}: {e}"
+            )
+            logger.exception("Exception details:", exc_info=True)
+            raise HTTPException(
+                status_code=500,
+                detail=f"Failed to save purpose proposal for purpose {purpose_id}.",
+            )
+    return await get_purpose_proposal_endpoint(project_id, user_id)
 
 
 @router.post("/{user_id}/projects/{project_id}/purpose-proposals")
@@ -433,23 +482,35 @@ async def create_purpose_proposal_endpoint(
     payload: GenerateProposal,
     user_id: int,
 ):
+    # Step 1: Verify that the user is a manager of the project
     await _require_manager(user_id, project_id)
+
+    # Step 2: Get unpurposed tasks and existing purposes for the project
     unpurposed_tasks = await OrganizationService().get_unpurposed_tasks(project_id)
     purposes = await OrganizationService().get_project_purposes(project_id)
 
-    async def generate(client, candidates):
-        return GeminiService().propose_purposes_with_ai(
-            client=client,
-            existing_purposes=[p.model_dump() for p in (purposes or [])],
-            unpurposed_tasks=candidates,
-        )
-
-    return await _generate_draft(
-        project_id,
-        payload.expected_proposal,
-        _PURPOSE_PROPOSALS,
-        unpurposed_tasks,
-        generate,
+    # Step 3:
+    for index, api_key in enumerate(GEMINI_API_KEYS):
+        try:
+            result = await OrganizationService().create_purpose_proposal(
+                client=genai.Client(api_key=api_key),
+                unpurposed_tasks=unpurposed_tasks,
+                existing_purposes=purposes,
+                project_id=project_id,
+            )
+            if result is not None:
+                logger.info(
+                    f"Successfully generated purpose proposal for project {project_id} using GEMINI_API_KEY_{index + 1}"
+                )
+                return await get_purpose_proposal_endpoint(project_id, user_id)
+        except Exception as e:
+            logger.error(
+                f"Error generating purpose proposal for project {project_id} using GEMINI_API_KEY_{index + 1}: {e}"
+            )
+            logger.exception("Exception details:", exc_info=True)
+            continue
+    logger.error(
+        f"Failed to generate purpose proposal for project {project_id} using all available GEMINI_API_KEYS."
     )
 
 
@@ -464,19 +525,47 @@ async def apply_purpose_proposal_endpoint(
     payload: ProposalApply,
     user_id: int,
 ):
+    # Step 1: Verify that the user is a manager of the project
     await _require_manager(user_id, project_id)
-    unpurposed_tasks = await OrganizationService().get_unpurposed_tasks(project_id)
-    purposes = await OrganizationService().get_project_purposes(project_id)
-    apply_status = await _apply_draft(
-        project_id,
-        proposal_id,
-        payload.expected_revision,
-        _PURPOSE_PROPOSALS,
-        unpurposed_tasks,
-        purposes,
-        _validate_new_purpose,
+
+    # Step 2: Update purpose_id of tasks
+    assignments = await OrganizationService().get_proposal_assignments(
+        sprint_id=False, purpose_id=True
     )
-    return ProposalApplyResult(status=apply_status)
+
+    for assignment in assignments:
+        if assignment["purpose_id"] is not None:
+            try:
+                await TaskService().update_task_purpose_id(
+                    task_id=assignment["task_id"], purpose_id=assignment["purpose_id"]
+                )
+            except Exception as e:
+                logger.error(
+                    f"Error applying purpose proposal for project {project_id}, purpose {assignment['purpose_id']}: {e}"
+                )
+                logger.exception("Exception details:", exc_info=True)
+                raise HTTPException(
+                    status_code=500,
+                    detail=f"Failed to apply purpose proposal for purpose {assignment['purpose_id']}.",
+                )
+    # Step 3: Update purpose proposed status for purposes
+    used_purpose_ids = [
+        assignment["purpose_id"]
+        for assignment in assignments
+        if assignment["purpose_id"] is not None
+    ]
+
+    for purpose_id in used_purpose_ids:
+        await OrganizationService().update_purpose_proposed_status(
+            purpose_id=purpose_id, is_proposed=False
+        )
+
+    # Delete temporary purpose proposal
+    await OrganizationService().delete_proposal(
+        task_id=None, sprint=False, purpose=True
+    )
+
+    return ProposalApplyResult(status="persisted")
 
 
 @router.get(

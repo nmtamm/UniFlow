@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from typing import Optional
 
 
 class Purpose(BaseModel):
@@ -40,3 +41,24 @@ class PurposeProposalDraft(BaseModel):
 
 class PurposeProposal(PurposeProposalDraft):
     proposal_id: str
+
+
+class GeneratedPurpose(BaseModel):
+    id: Optional[int] = Field(..., description="The unique identifier of the purpose.")
+    description: str = Field(..., description="A brief description of the purpose.")
+    project_id: int = Field(
+        ..., description="The ID of the project this purpose belongs to."
+    )
+
+
+class GeneratedPurposeProposal(BaseModel):
+    purpose: GeneratedPurpose = Field(..., description="The generated purpose.")
+    task_ids: list[int] = Field(
+        ..., description="List of task IDs associated with the purpose."
+    )
+
+
+class GeneratedPurposeProposals(BaseModel):
+    proposals: list[GeneratedPurposeProposal] = Field(
+        ..., description="List of generated purpose proposals."
+    )

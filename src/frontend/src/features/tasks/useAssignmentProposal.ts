@@ -97,7 +97,6 @@ function useAssignmentProposal<T extends AssignmentProposal>(
 
   const generate = (id: number) =>
     runWithReconciliation(id, async () => {
-      if (!remainingCount) return;
       const result = await createProposal(memberId, id, version);
       setPending(result);
       setNewTaskIds(

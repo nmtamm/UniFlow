@@ -9,13 +9,18 @@ from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
 
+# Import necessary schemas
+from ...schemas.project import Project, AutoServiceStatus
+
 from .dispatcher import handle_project_event
 from .service import ProjectService
 from ..reminders.service import ReminderService
-from ...schemas.project import Project, AutoServiceStatus
 from ..messaging.service import MessagingService
 from ..summaries.service import SummaryService
 from ..extraction.service import ExtractionService
+from ..organization.service import OrganizationService
+
+# Import necessary SSE managers
 from .see_manager import reminder_sse_manager
 
 
@@ -141,7 +146,9 @@ class ProjectScheduler:
                         user_id, project_id, "team"
                     )
                 else:
-                    reminders = await ReminderService().list_pending(user_id, project_id)
+                    reminders = await ReminderService().list_pending(
+                        user_id, project_id
+                    )
 
                 contents = []
                 for reminder in reminders:
@@ -257,10 +264,18 @@ class ProjectScheduler:
         # Call your extraction service here
         logger.info("Starting automatic extraction: %s", project_id)
 
+        sprints = await OrganizationService().get_project_sprint_names(project_id)
+        purposes = await OrganizationService().get_project_purpose_descriptions(
+            project_id
+        )
+
         for index, api_key in enumerate(GEMINI_API_KEYS):
             try:
                 result = await ExtractionService().auto_extract_task(
-                    genai.Client(api_key=api_key), project_id
+                    genai.Client(api_key=api_key),
+                    project_id,
+                    sprints=sprints,
+                    purposes=purposes,
                 )
                 if (
                     result is not None

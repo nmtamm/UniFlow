@@ -88,7 +88,9 @@ class OrganizationRepository:
         finally:
             conn.close()
 
-    def create_purpose(self, project_id: int, description: str) -> Purpose:
+    def create_purpose(
+        self, project_id: int, description: str, is_proposed: bool
+    ) -> Purpose:
         """Insert a new row into [Purpose] for `project_id` and return the created `Purpose`."""
         conn = self.connection_factory()
         try:
@@ -97,159 +99,23 @@ class OrganizationRepository:
             cursor.execute(
                 """
                 SET NOCOUNT ON;
-                INSERT INTO [Purpose] ([description], [project_id])
-                VALUES (?, ?);
+                INSERT INTO [Purpose] ([description], [project_id], [is_proposed])
+                VALUES (?, ?,?);
                 SELECT CAST(SCOPE_IDENTITY() AS INT);
                 """,
-                (description, project_id),
+                (description, project_id, is_proposed),
             )
             purpose_id = int(cursor.fetchone()[0])
             conn.commit()
             return Purpose(
-                id=purpose_id, description=description, project_id=project_id
+                id=purpose_id,
+                description=description,
+                project_id=project_id,
+                is_proposed=is_proposed,
             )
         except HTTPException:
             conn.rollback()
             raise
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-
-    def apply_sprint_proposal_to_db(
-        self,
-        project_id: int,
-        sprints: list[dict[str, Any]],
-        assignments: list[dict[str, Any]],
-        task_backend: TaskUpdater,
-    ) -> None:
-        """Atomically apply an approved AI sprint proposal in a single transaction."""
-        conn = self.connection_factory()
-        try:
-            conn.autocommit = False
-            cursor = conn.cursor()
-            self._require_project_exists(cursor, project_id)
-            used_keys = {key for item in assignments if (key := item.get("sprint_key"))}
-            key_to_id: dict[str, int] = {}
-            for sprint in sprints:
-                if sprint.get("sprint_id") is not None:
-                    sid = int(sprint["sprint_id"])
-                    cursor.execute(
-                        "SELECT 1 FROM [Sprint] WHERE [id] = ? AND [project_id] = ?",
-                        (sid, project_id),
-                    )
-                    if cursor.fetchone() is None:
-                        raise HTTPException(
-                            status_code=404,
-                            detail=f"Sprint {sid} not found in project {project_id}.",
-                        )
-                    key_to_id[sprint["sprint_key"]] = sid
-                elif sprint["sprint_key"] in used_keys:
-                    self._validate_sprint_date_order(
-                        sprint["start_date"], sprint["end_date"]
-                    )
-                    self.create_sprint(
-                        project_id=project_id,
-                        name=sprint["name"],
-                        description=sprint.get("description"),
-                        start_date=sprint["start_date"],
-                        end_date=sprint["end_date"],
-                    )
-                    key_to_id[sprint["sprint_key"]] = int(cursor.fetchone()[0])
-
-            for item in assignments:
-                sprint_key = item.get("sprint_key")
-                if not sprint_key:
-                    continue
-                if sprint_key not in key_to_id:
-                    raise HTTPException(
-                        status_code=400, detail=f"Unknown sprint_key '{sprint_key}'."
-                    )
-                updated = task_backend.update_task_record(
-                    cursor,
-                    None,
-                    {"sprint_id": key_to_id[sprint_key]},
-                    filters={
-                        "id": int(item["task_id"]),
-                        "project_id": project_id,
-                        "personal": False,
-                        "sprint_id": None,
-                    },
-                )
-                if not updated:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Task {item['task_id']} was already assigned to a sprint or does not exist.",
-                    )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
-
-    def apply_purpose_proposal_to_db(
-        self,
-        project_id: int,
-        purposes: list[dict[str, Any]],
-        assignments: list[dict[str, Any]],
-        task_backend: TaskUpdater,
-    ) -> None:
-        """Atomically apply an approved AI purpose proposal in a single transaction."""
-        conn = self.connection_factory()
-        try:
-            conn.autocommit = False
-            cursor = conn.cursor()
-            self._require_project_exists(cursor, project_id)
-            used_keys = {
-                key for item in assignments if (key := item.get("purpose_key"))
-            }
-            key_to_id: dict[str, int] = {}
-            for purpose in purposes:
-                if purpose.get("purpose_id") is not None:
-                    pid = int(purpose["purpose_id"])
-                    cursor.execute(
-                        "SELECT 1 FROM [Purpose] WHERE [id] = ? AND [project_id] = ?",
-                        (pid, project_id),
-                    )
-                    if cursor.fetchone() is None:
-                        raise HTTPException(
-                            status_code=404,
-                            detail=f"Purpose {pid} not found in project {project_id}.",
-                        )
-                    key_to_id[purpose["purpose_key"]] = pid
-                elif purpose["purpose_key"] in used_keys:
-                    self.create_purpose(
-                        project_id=project_id, description=purpose["description"]
-                    )
-                    key_to_id[purpose["purpose_key"]] = int(cursor.fetchone()[0])
-
-            for item in assignments:
-                purpose_key = item.get("purpose_key")
-                if not purpose_key:
-                    continue
-                if purpose_key not in key_to_id:
-                    raise HTTPException(
-                        status_code=400, detail=f"Unknown purpose_key '{purpose_key}'."
-                    )
-                updated = task_backend.update_task_record(
-                    cursor,
-                    None,
-                    {"purpose_id": key_to_id[purpose_key]},
-                    filters={
-                        "id": int(item["task_id"]),
-                        "project_id": project_id,
-                        "personal": False,
-                        "purpose_id": None,
-                    },
-                )
-                if not updated:
-                    raise HTTPException(
-                        status_code=409,
-                        detail=f"Task {item['task_id']} was already assigned to a purpose or does not exist.",
-                    )
-            conn.commit()
         except Exception:
             conn.rollback()
             raise
@@ -312,28 +178,6 @@ class OrganizationRepository:
                 )
             finally:
                 conn.close()
-
-    def promote_proposed_sprint(self, project_id: int, sprint_id: int) -> None:
-        """Promote a proposed sprint to an official sprint."""
-        conn = self.connection_factory()
-        try:
-            cursor = conn.cursor()
-            self._require_project_exists(cursor, project_id)
-            cursor.execute(
-                "UPDATE Sprint SET is_proposed = 0 WHERE id = ? AND project_id = ? AND is_proposed = 1",
-                (sprint_id, project_id),
-            )
-            if cursor.rowcount == 0:
-                raise HTTPException(
-                    status_code=404,
-                    detail=f"Proposed sprint {sprint_id} not found in project {project_id}.",
-                )
-            conn.commit()
-        except Exception:
-            conn.rollback()
-            raise
-        finally:
-            conn.close()
 
     def add_or_update_proposal(
         self, sprint_id: int, purpose_id: int, task_ids: list[int]
@@ -430,3 +274,141 @@ class OrganizationRepository:
                 raise
             finally:
                 conn.close()
+
+
+    def delete_proposal(
+        self,
+        task_id: int,
+        sprint: Optional[bool] = None,
+        purpose: Optional[bool] = None,
+    ) -> None:
+        """Clear sprint_id and/or purpose_id if the other remains populated;
+        otherwise delete the Temp_Proposal row if both fields would be empty.
+        """
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                if sprint and not purpose:
+                    cursor.execute(
+                        "UPDATE Temp_Proposal SET sprint_id = NULL WHERE task_id = ? AND purpose_id IS NOT NULL",
+                        (task_id,),
+                    )
+                    cursor.execute(
+                        "DELETE FROM Temp_Proposal WHERE task_id = ? AND purpose_id IS NULL",
+                        (task_id,),
+                    )
+                elif purpose and not sprint:
+                    cursor.execute(
+                        "UPDATE Temp_Proposal SET purpose_id = NULL WHERE task_id = ? AND sprint_id IS NOT NULL",
+                        (task_id,),
+                    )
+                    cursor.execute(
+                        "DELETE FROM Temp_Proposal WHERE task_id = ? AND sprint_id IS NULL",
+                        (task_id,),
+                    )
+                else:
+                    # Both flags set (both fields cleared -> empty) or neither set -> delete row
+                    cursor.execute(
+                        "DELETE FROM Temp_Proposal WHERE task_id = ?",
+                        (task_id,),
+                    )
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                logger.error(
+                    f"Error deleting proposal for task_id {task_id}, sprint {sprint}, purpose {purpose}: {e}"
+                )
+                raise
+            finally:
+                conn.close()
+
+    def delete_sprint(self, sprint_id: int) -> None:
+        """Delete a sprint from the database."""
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "DELETE FROM Sprint WHERE id = ? AND is_proposed = 1",
+                    (sprint_id,),
+                )
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                logger.error(f"Error deleting sprint with sprint_id {sprint_id}: {e}")
+                raise
+            finally:
+                conn.close()
+
+    def update_sprint_record(self, sprint_id: int, updates: dict) -> None:
+        """Update a sprint's details in the database."""
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                set_clause = ", ".join(f"{key} = ?" for key in updates.keys())
+                values = list(updates.values()) + [sprint_id]
+                cursor.execute(
+                    f"UPDATE Sprint SET {set_clause} WHERE id = ? AND is_proposed = 1",
+                    values,
+                )
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                logger.error(f"Error updating sprint with sprint_id {sprint_id}: {e}")
+                raise
+            finally:
+                conn.close()
+
+    def update_sprint_proposed_status(self, sprint_id: int, is_proposed: bool) -> None:
+        """Update the proposed status of a sprint."""
+        self.update_sprint_record(sprint_id, {"is_proposed": is_proposed})
+
+    def delete_purpose(self, purpose_id: int) -> None:
+        """Delete a purpose from the database."""
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "DELETE FROM Purpose WHERE id = ? AND is_proposed = 1",
+                    (purpose_id,),
+                )
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                logger.error(
+                    f"Error deleting purpose with purpose_id {purpose_id}: {e}"
+                )
+                raise
+            finally:
+                conn.close()
+
+    def update_purpose_record(self, purpose_id: int, updates: dict) -> None:
+        """Update a purpose's details in the database."""
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                set_clause = ", ".join(f"{key} = ?" for key in updates.keys())
+                values = list(updates.values()) + [purpose_id]
+                cursor.execute(
+                    f"UPDATE Purpose SET {set_clause} WHERE id = ? AND is_proposed = 1",
+                    values,
+                )
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                logger.error(
+                    f"Error updating purpose with purpose_id {purpose_id}: {e}"
+                )
+                raise
+            finally:
+                conn.close()
+
+    def update_purpose_proposed_status(
+        self, purpose_id: int, is_proposed: bool
+    ) -> None:
+        """Update the proposed status of a purpose."""
+        self.update_purpose_record(purpose_id, {"is_proposed": is_proposed})

@@ -215,7 +215,7 @@ export function useExtractedTaskActions() {
       api.extraction.discardExtractedTask(user_id, Number(scope), id),
     ),
     setConfirmed: useExtractionMutation((task: ExtractedTask) =>
-      api.extraction.setExtractedConfirmed(user_id, task.id, task.projectId),
+      api.extraction.setExtractedConfirmed(user_id, task.id, Number(scope)),
     ),
     confirmAll: useExtractionMutation(() =>
       api.extraction.confirmAllExtracted(user_id, Number(scope)),

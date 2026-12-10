@@ -584,65 +584,6 @@ class TaskRepository:
             finally:
                 conn.close()
 
-    def assign_tasks_to_sprint(
-        self, project_id: int, sprint_id: int, task_ids: list[int]
-    ) -> None:
-        """Assign multiple tasks to a sprint in a single operation."""
-        if not task_ids:
-            return  # No tasks to assign
-
-        with self.connection(transactional=True) as conn:
-            cursor = conn.cursor()
-            try:
-                for id in task_ids:
-                    # Call update task record to set sprint_id for each task
-                    updated = self.update_task_record(
-                        cursor,
-                        id,
-                        {"sprint_id": sprint_id},
-                        # filters={"id": id},
-                    )
-                    if not updated:
-                        logger.warning(
-                            f"Task with ID {id} not found or could not be updated. Rolling back."
-                        )
-                        return False
-                return True
-            except Exception as e:
-                conn.rollback()
-                logger.error(f"Error assigning tasks to sprint {sprint_id}: {e}")
-                logger.exception("Exception details:", exc_info=True)
-                return False
-
-    def assign_tasks_to_purpose(
-        self, project_id: int, purpose_id: int, task_ids: list[int]
-    ) -> None:
-        """Assign multiple tasks to a purpose in a single operation."""
-        if not task_ids:
-            return  # No tasks to assign
-
-        with self.connection(transactional=True) as conn:
-            cursor = conn.cursor()
-            try:
-                for id in task_ids:
-                    # Call update task record to set purpose_id for each task
-                    updated = self.update_task_record(
-                        cursor,
-                        id,
-                        {"purpose_id": purpose_id},
-                        # filters={"id": id},
-                    )
-                    if not updated:
-                        logger.warning(
-                            f"Task with ID {id} not found or could not be updated. Rolling back."
-                        )
-                        return False
-                return True
-            except Exception as e:
-                conn.rollback()
-                logger.error(f"Error assigning tasks to purpose {purpose_id}: {e}")
-                return False
-
     @staticmethod
     def to_utc_datetime(value: Optional[datetime]) -> Optional[datetime]:
         if value is None:
@@ -663,7 +604,18 @@ class TaskRepository:
                 cursor,
                 task_id,
                 {"sprint_id": sprint_id},
-                filters={"id": task_id},
+            )
+            if not updated:
+                raise TaskError(409, "Task changed while being updated.")
+
+    def update_task_purpose_id(self, task_id: int, purpose_id: Optional[int]) -> None:
+        """Update the purpose_id of a task."""
+        with self.connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            updated = self.update_task_record(
+                cursor,
+                task_id,
+                {"purpose_id": purpose_id},
             )
             if not updated:
                 raise TaskError(409, "Task changed while being updated.")

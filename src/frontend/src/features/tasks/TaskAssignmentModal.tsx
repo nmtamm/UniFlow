@@ -289,7 +289,7 @@ export function TaskAssignmentModal({
       </Button>
     ),
     onGenerate: () => {
-      if (selected && autoEnabled && auto.remainingCount) auto.generate(selected.project.id);
+      if (selected && autoEnabled) auto.generate(selected.project.id);
     },
     onReload: () => {
       if (selected && autoEnabled) auto.load(selected.project.id);

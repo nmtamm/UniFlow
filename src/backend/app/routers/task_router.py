@@ -108,7 +108,10 @@ async def request_auto_extract_task_router(
         for index, api_key in enumerate(GEMINI_API_KEYS):
             try:
                 result = await ExtractionService().auto_extract_task(
-                    genai.Client(api_key=api_key), project_id
+                    genai.Client(api_key=api_key),
+                    project_id,
+                    sprints=sprints,
+                    purposes=purposes,
                 )
 
                 if result is not None:
@@ -172,9 +175,22 @@ async def promote_extracted_task_router(
         if extracted_task is None:
             raise HTTPException(status_code=404, detail="Extracted task not found.")
 
+        # Convert extracted task to task before promoting
+        task = TaskCreate(
+            title=extracted_task.title,
+            description=extracted_task.description,
+            user_id=extracted_task.user_id,
+            personal=False,
+            resources=extracted_task.attachments,
+            parent_task_id=None,
+            sprint_id=extracted_task.sprint_id,
+            purpose_id=extracted_task.purpose_id,
+            due_date=extracted_task.due_date,
+            is_rework=False,
+        )
         task_add_success = await TaskService().create(
             project_id=project_id,
-            request=extracted_task,
+            request=task,
             files=[],
             actor_user_id=user_id,
         )
