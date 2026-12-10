@@ -85,6 +85,11 @@ def get_project_ai_user_id(authorization: Optional[str] = Header(default=None)) 
     return _bearer_user(authorization, allow_demo=False)
 
 
+def get_verified_user_id(authorization: Optional[str] = Header(default=None)) -> int:
+    """Resolve a signed session for account changes; reject demo identities."""
+    return _bearer_user(authorization, allow_demo=False)
+
+
 def _bearer_user(authorization: str | None, *, allow_demo: bool) -> int:
     if not authorization or not authorization.lower().startswith("bearer "):
         raise HTTPException(status_code=401, detail="Authentication required.")
