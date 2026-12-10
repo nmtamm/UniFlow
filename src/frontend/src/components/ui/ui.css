@@ -613,15 +613,99 @@ label.check-item {
   border-radius: var(--radius-sm);
   cursor: pointer;
 }
-.password-toggle:hover {
-  color: var(--primary);
-  background: var(--primary-tint);
+@media (hover: hover) {
+  .password-toggle:hover:not(:disabled) {
+    color: var(--primary);
+    background: var(--primary-tint);
+  }
+}
+.password-toggle:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
 }
 .pw-meter {
   margin-top: 8px;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+.pw-rule-group {
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--clay-surface);
+}
+.pw-rule-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.pw-rule-heading span,
+.pw-guidance {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.pw-optional-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.pw-optional-group .pw-rule-heading {
+  margin-bottom: 0;
+}
+.pw-meter .pw-required-rules {
+  grid-template-columns: 1fr;
+}
+.pw-meter .pw-rules li {
+  align-items: flex-start;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+.pw-meter .pw-rules svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.password-warning {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.4rem 0 0;
+  color: var(--cd-danger-ink, #c73b4e);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  line-height: 1.5;
+}
+.password-warning svg {
+  flex-shrink: 0;
+}
+.password-panel .panel-title {
+  font-size: 1.375rem;
+  font-weight: 700;
+  line-height: 1.25;
+}
+.password-panel .field-label,
+.password-form .field-label {
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.password-panel input,
+.password-form input {
+  font-family: var(--sans);
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
 }
 .pw-meter-row {
   display: flex;
@@ -719,7 +803,10 @@ label.check-item {
   text-align: left;
   cursor: pointer;
   box-shadow: var(--shadow-subtle);
-  transition: border-color 0.15s ease, box-shadow 0.15s ease, background-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background-color 0.15s ease;
 }
 
 .ui-select-trigger:hover:not(:disabled) {
@@ -753,7 +840,6 @@ label.check-item {
   box-shadow: var(--shadow-card-sm);
 }
 
-
 .ui-select-value {
   flex: 1;
   min-width: 0;
@@ -768,7 +854,9 @@ label.check-item {
   justify-content: center;
   flex-shrink: 0;
   color: var(--muted);
-  transition: transform 0.16s ease, color 0.16s ease;
+  transition:
+    transform 0.16s ease,
+    color 0.16s ease;
 }
 
 .ui-select-trigger[data-state='open'] .ui-select-chevron {
@@ -821,7 +909,9 @@ label.check-item {
   cursor: pointer;
   user-select: none;
   outline: none;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .ui-select-item[data-highlighted] {
@@ -873,7 +963,9 @@ label.check-item {
   font-weight: 650;
   text-align: left;
   cursor: pointer;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition:
+    background-color 0.12s ease,
+    color 0.12s ease;
 }
 
 .ui-select-footer-btn:hover,
@@ -957,7 +1049,9 @@ label.check-item {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);
   cursor: pointer;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
 }
 .dtp-trigger > svg {
   color: var(--muted);
@@ -1178,7 +1272,8 @@ label.check-item {
 }
 
 @keyframes dtp-shake {
-  0%, 100% {
+  0%,
+  100% {
     transform: translateX(0);
   }
   14% {

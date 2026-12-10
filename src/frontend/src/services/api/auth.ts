@@ -1,7 +1,14 @@
 import axios from 'axios';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { Member, Role, Session } from '@/types';
-import { validateNewPassword } from '@/utils/account';
+import {
+  normalizeFullName,
+  normalizePassword,
+  validatePassword,
+  validateFullName,
+  validateNewPassword,
+  validateUsername,
+} from '@/utils/account';
 import { ApiError, apiRoot, request } from './client';
 import type {
   Account,
@@ -22,11 +29,13 @@ export type * from './dto/auth.dto';
 
 /** Log in user via Backend */
 export async function login(input: LoginInput): Promise<Session> {
+  const error = validatePassword(input.password);
+  if (error) throw new ApiError(error, 400);
   const data = await request<AuthBackendResponse>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({
       username: input.username,
-      password: input.password,
+      password: normalizePassword(input.password),
     }),
   });
 
@@ -39,12 +48,19 @@ export async function login(input: LoginInput): Promise<Session> {
 
 /** Register new account via Backend */
 export async function register(input: RegisterInput): Promise<Session> {
+  const usernameError = validateUsername(input.username);
+  if (usernameError) throw new ApiError(usernameError, 400);
+  const fullNameError = validateFullName(input.full_name);
+  if (fullNameError) throw new ApiError(fullNameError, 400);
+  const passwordError = validateNewPassword(input.password);
+  if (passwordError) throw new ApiError(passwordError, 400);
+
   const data = await request<AuthBackendResponse>('/api/auth/register', {
     method: 'POST',
     body: JSON.stringify({
-      name: input.name,
-      password: input.password,
-      full_name: input.full_name,
+      username: input.username.trim(),
+      password: normalizePassword(input.password),
+      full_name: normalizeFullName(input.full_name),
     }),
   });
 
@@ -63,9 +79,11 @@ export async function loginAsDemo(role: Role): Promise<Session> {
 
 /** Reset forgotten password via Backend */
 export async function resetPassword(input: ResetPasswordInput): Promise<{ message: string }> {
+  const error = validateNewPassword(input.new_password);
+  if (error) throw new ApiError(error, 400);
   const data = await request<{ message: string }>('/api/auth/reset-password', {
     method: 'POST',
-    body: JSON.stringify(input),
+    body: JSON.stringify({ ...input, new_password: normalizePassword(input.new_password) }),
   });
 
   return data;
@@ -108,10 +126,12 @@ export async function getAccount(userId: number): Promise<Account> {
 
 /** Update user's full name in database */
 export async function updateProfile(input: UpdateProfileInput): Promise<Member> {
+  const fullNameError = validateFullName(input.full_name);
+  if (fullNameError) throw new ApiError(fullNameError, 400);
   const updatedMember = await request<Member>(`/api/auth/profile/${input.id}`, {
     method: 'PUT',
     body: JSON.stringify({
-      full_name: input.full_name,
+      full_name: normalizeFullName(input.full_name),
     }),
   });
 
@@ -120,10 +140,12 @@ export async function updateProfile(input: UpdateProfileInput): Promise<Member> 
 
 /** Change password for logged in user */
 export async function changePassword(input: ChangePasswordInput): Promise<{ changed: true }> {
+  const currentError = validatePassword(input.currentPassword);
+  if (currentError) throw new ApiError(currentError, 400);
   const passwordError = validateNewPassword(input.newPassword);
   if (passwordError) throw new ApiError(passwordError, 400);
-  if (input.newPassword === input.currentPassword) {
-    throw new ApiError('Choose a password you are not using now.', 400);
+  if (normalizePassword(input.newPassword) === normalizePassword(input.currentPassword)) {
+    throw new ApiError('New password must be different from current password.', 400);
   }
 
   try {
@@ -131,8 +153,8 @@ export async function changePassword(input: ChangePasswordInput): Promise<{ chan
       method: 'POST',
       body: JSON.stringify({
         user_id: input.userId,
-        current_password: input.currentPassword,
-        new_password: input.newPassword,
+        current_password: normalizePassword(input.currentPassword),
+        new_password: normalizePassword(input.newPassword),
       }),
     });
     return { changed: true };
@@ -146,9 +168,11 @@ export async function changePassword(input: ChangePasswordInput): Promise<{ chan
 
 /** Delete account for logged in user */
 export async function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
+  const error = validatePassword(input.password);
+  if (error) throw new ApiError(error, 400);
   const result = await request<{ success: boolean } | null>(`/api/auth/users/${input.userId}`, {
     method: 'DELETE',
-    body: JSON.stringify({ password: input.password }),
+    body: JSON.stringify({ password: normalizePassword(input.password) }),
   });
   if (result?.success !== true) {
     throw new ApiError('The server could not confirm that your account was deleted.');

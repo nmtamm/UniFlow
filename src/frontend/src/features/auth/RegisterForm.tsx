@@ -1,67 +1,121 @@
-import { useState, type SubmitEvent } from 'react';
+import { useEffect, useRef, useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
+import { Button, Icon, PasswordInput } from '@/components/ui';
 import { api, type RegisterInput } from '@/services/api';
-import { validateName, validateNewPassword } from '@/utils/account';
+import { normalizeFullName } from '@/utils/account';
 import { useSignIn } from './useSignIn';
+import { RegistrationHint } from './RegistrationHint';
+import {
+  registrationErrors,
+  registrationGuidance,
+  registrationServerField,
+  type RegistrationField,
+} from './registrationGuidance';
+
+const FIELD_IDS: Record<RegistrationField, string> = {
+  username: 'reg-username',
+  fullName: 'reg-fullname',
+  password: 'reg-password',
+  confirmation: 'reg-retype-password',
+};
+
+function focusField(form: HTMLFormElement | null, field: RegistrationField) {
+  form?.querySelector<HTMLInputElement>(`#${FIELD_IDS[field]}`)?.focus();
+}
 
 export function RegisterForm() {
   const navigate = useNavigate();
-  const [name, setName] = useState('');
+  const [username, setUsername] = useState('');
   const [fullName, setFullName] = useState('');
   const [password, setPassword] = useState('');
   const [retypePassword, setRetypePassword] = useState('');
-  const [localError, setLocalError] = useState<string | null>(null);
+  const [touched, setTouched] = useState<Partial<Record<RegistrationField, boolean>>>({});
+  const formRef = useRef<HTMLFormElement>(null);
+  const formErrorRef = useRef<HTMLParagraphElement>(null);
 
   const register = useSignIn((input: RegisterInput) => api.auth.register(input));
+  const values = { username, fullName, password, confirmation: retypePassword };
 
   const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
-    const error =
-      validateName(name) ??
-      (!fullName.trim() ? 'Enter your full name.' : null) ??
-      validateNewPassword(password) ??
-      (password !== retypePassword ? 'Passwords do not match.' : null);
-    setLocalError(error);
-    if (!error) {
+    if (register.isPending) return;
+    const errors = registrationErrors(values);
+    const firstError = (Object.keys(errors) as RegistrationField[]).find((field) => errors[field]);
+    if (firstError) {
+      setTouched((previous) => ({ ...previous, [firstError]: true }));
+      focusField(formRef.current, firstError);
+    } else {
       register.mutate({
-        name: name.trim(),
-        full_name: fullName.trim(),
+        username: username.trim(),
+        full_name: normalizeFullName(fullName),
         password,
       });
     }
   };
 
-  const clearError = () => setLocalError(null);
-  const errorMessage = localError || register.error?.message;
-  const mismatch = retypePassword.length > 0 && retypePassword !== password;
+  const serverError = register.error?.message;
+  const serverField = registrationServerField(serverError);
+  const clearError = (field: RegistrationField) => {
+    if (register.isError && (!serverField || serverField === field)) register.reset();
+  };
+  useEffect(() => {
+    if (!register.error) return;
+    if (serverField) focusField(formRef.current, serverField);
+    else formErrorRef.current?.focus();
+  }, [register.error, serverField]);
+  const guidance = (field: RegistrationField) =>
+    serverField === field && serverError
+      ? { kind: 'error' as const, message: serverError }
+      : registrationGuidance(field, values, touched[field]);
+  const onBlur = (field: RegistrationField) =>
+    setTouched((previous) => ({ ...previous, [field]: true }));
 
   return (
-    <form className="stack" onSubmit={onSubmit} noValidate>
-      {errorMessage && (
-        <div className="form-error" role="alert">
-          {errorMessage}
-        </div>
+    <form
+      ref={formRef}
+      className="stack"
+      onSubmit={onSubmit}
+      aria-busy={register.isPending}
+      noValidate
+    >
+      {serverError && !serverField && (
+        <p
+          ref={formErrorRef}
+          id="register-error"
+          className="register-warning"
+          role="alert"
+          tabIndex={-1}
+        >
+          <Icon name="alert" size={14} />
+          <span>{serverError}</span>
+        </p>
       )}
       <div>
-        <label className="field-label" htmlFor="reg-name">
+        <label className="field-label" htmlFor="reg-username">
           Username
         </label>
         <input
-          id="reg-name"
+          id="reg-username"
+          name="username"
           type="text"
           autoComplete="username"
-          value={name}
+          autoCapitalize="none"
+          spellCheck={false}
+          value={username}
           onChange={(e) => {
-            setName(e.target.value);
-            clearError();
+            setUsername(e.target.value);
+            clearError('username');
           }}
-          aria-describedby="reg-name-hint"
+          aria-describedby="reg-username-hint"
+          aria-invalid={guidance('username').kind === 'error' || undefined}
+          aria-errormessage={
+            guidance('username').kind === 'error' ? 'reg-username-hint' : undefined
+          }
+          disabled={register.isPending}
+          onBlur={() => onBlur('username')}
           required
         />
-        <p id="reg-name-hint" className="field-hint">
-          You sign in with this name, so it must be unique.
-        </p>
+        <RegistrationHint id="reg-username-hint" guidance={guidance('username')} />
       </div>
       <div>
         <label className="field-label" htmlFor="reg-fullname">
@@ -69,15 +123,25 @@ export function RegisterForm() {
         </label>
         <input
           id="reg-fullname"
+          name="full_name"
+          autoComplete="name"
           type="text"
           value={fullName}
           onChange={(e) => {
             setFullName(e.target.value);
-            clearError();
+            clearError('fullName');
           }}
-          placeholder="e.g. Alex Johnson"
+          placeholder="e.g. Nguyễn Chánh Chương, O’Connor"
+          aria-invalid={guidance('fullName').kind === 'error' || undefined}
+          aria-errormessage={
+            guidance('fullName').kind === 'error' ? 'reg-fullname-hint' : undefined
+          }
+          disabled={register.isPending}
+          aria-describedby="reg-fullname-hint"
+          onBlur={() => onBlur('fullName')}
           required
         />
+        <RegistrationHint id="reg-fullname-hint" guidance={guidance('fullName')} />
       </div>
       <div>
         <label className="field-label" htmlFor="reg-password">
@@ -85,16 +149,23 @@ export function RegisterForm() {
         </label>
         <PasswordInput
           id="reg-password"
+          placeholder="Create a password"
           autoComplete="new-password"
           value={password}
           onChange={(e) => {
             setPassword(e.target.value);
-            clearError();
+            clearError('password');
           }}
           aria-describedby="reg-password-meter"
+          aria-invalid={guidance('password').kind === 'error' || undefined}
+          aria-errormessage={
+            guidance('password').kind === 'error' ? 'reg-password-meter' : undefined
+          }
+          disabled={register.isPending}
+          onBlur={() => onBlur('password')}
           required
         />
-        {password && <PasswordStrengthMeter id="reg-password-meter" password={password} />}
+        <RegistrationHint id="reg-password-meter" guidance={guidance('password')} />
       </div>
       <div>
         <label className="field-label" htmlFor="reg-retype-password">
@@ -106,14 +177,27 @@ export function RegisterForm() {
           value={retypePassword}
           onChange={(e) => {
             setRetypePassword(e.target.value);
-            clearError();
+            clearError('confirmation');
           }}
-          aria-invalid={mismatch || undefined}
+          aria-invalid={guidance('confirmation').kind === 'error' || undefined}
+          aria-errormessage={
+            guidance('confirmation').kind === 'error' ? 'reg-retype-password-hint' : undefined
+          }
+          disabled={register.isPending}
+          aria-describedby="reg-retype-password-hint"
+          onBlur={() => onBlur('confirmation')}
           required
         />
-        {mismatch && <p className="field-hint field-hint-error">Passwords do not match yet.</p>}
+        <RegistrationHint id="reg-retype-password-hint" guidance={guidance('confirmation')} />
       </div>
-      <Button type="button" variant="outline" size="md" block onClick={() => navigate('/login')}>
+      <Button
+        type="button"
+        variant="outline"
+        size="md"
+        block
+        onClick={() => navigate('/login')}
+        disabled={register.isPending}
+      >
         Already have an account? Sign in.
       </Button>
       <Button type="submit" variant="dark" size="md" block disabled={register.isPending}>

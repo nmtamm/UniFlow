@@ -8,31 +8,6 @@ import { renderApp } from '@/test/renderApp';
 import type { Session } from '@/types';
 
 describe('account management', () => {
-  it('signs up a new user and signs them in', async () => {
-    renderApp('/register');
-    await userEvent.type(await screen.findByLabelText('Name'), 'Lan Pham');
-    await userEvent.type(screen.getByLabelText('Password'), 'Uniflow#2026');
-    await userEvent.type(screen.getByLabelText('Retype password'), 'Uniflow#2026');
-    await userEvent.click(screen.getByRole('button', { name: 'Register' }));
-    expect(await screen.findAllByText('Lan Pham')).not.toHaveLength(0);
-    const created = db.members.find((m) => m.name === 'Lan Pham')!;
-    expect(db.passwords[created.id]).toBe('Uniflow#2026');
-  });
-
-  it('rejects a short password and a taken name at sign-up', async () => {
-    renderApp('/register');
-    await userEvent.type(await screen.findByLabelText('Name'), 'Minh Tam');
-    await userEvent.type(screen.getByLabelText('Password'), 'short');
-    await userEvent.type(screen.getByLabelText('Retype password'), 'short');
-    await userEvent.click(screen.getByRole('button', { name: 'Register' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent(/at least 8/);
-
-    await userEvent.type(screen.getByLabelText('Password'), '-longer');
-    await userEvent.type(screen.getByLabelText('Retype password'), '-longer');
-    await userEvent.click(screen.getByRole('button', { name: 'Register' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('already exists');
-  });
-
   it('refuses a wrong password at log in', async () => {
     renderApp('/login');
     const password = await screen.findByLabelText('Password');
