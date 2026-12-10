@@ -102,18 +102,17 @@ class SummaryRepository:
             except Exception as exc:
                 raise SummaryError(500, "Unable to fetch project summaries.") from exc
 
+    @staticmethod
+    def insert_summary(cursor, project_id, summary, checkpoint):
+        cursor.execute(
+            """INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
+            VALUES (?, ?, ?)""",
+            utc(checkpoint).replace(tzinfo=None), summary, project_id,
+        )
+
     def save(self, project_id, summary, checkpoint):
-        conn = self.connection_factory()
-        if conn:
-            naive_cp = checkpoint.replace(tzinfo=None)
-            cursor = conn.cursor()
-            cursor.execute(
-                """INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
-                VALUES (?, ?, ?)""",
-                naive_cp,
-                summary,
-                project_id,
-            )
+        with self.connection() as conn:
+            self.insert_summary(conn.cursor(), project_id, summary, checkpoint)
 
     # =========================================================================
     # SAMPLE DATABASE CODE FOR SUMMARY SETTINGS TABLE (FOR DATABASE TEAM)

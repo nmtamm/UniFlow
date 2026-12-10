@@ -15,7 +15,7 @@ from ..schemas.task import TaskResponse, ExtractedTaskResponse
 from ..schemas.assignment_feedback import AssignmentFeedbackResponse
 from ..services.projects.repository import ProjectSettingsError
 from ..services.messaging.service import MessagingService
-from ..utils.auth_token import get_current_user_id
+from ..utils.auth_token import get_current_user_id, get_project_ai_user_id
 
 from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
 from fastapi.exceptions import RequestValidationError
@@ -292,7 +292,7 @@ def check_project_existence_router(
 )
 def get_project_settings_router(
     project_id: ProjectSettingsPathId,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: Annotated[int, Depends(get_project_ai_user_id)],
     service: ProjectService = Depends(get_project_service),
 ):
     return execute_project_settings(lambda: service.get_settings(project_id, user_id))
@@ -305,7 +305,7 @@ def get_project_settings_router(
 def patch_project_settings_router(
     project_id: ProjectSettingsPathId,
     patch: ProjectSettingsPatch,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: Annotated[int, Depends(get_project_ai_user_id)],
     service: ProjectService = Depends(get_project_service),
 ):
     return execute_project_settings(

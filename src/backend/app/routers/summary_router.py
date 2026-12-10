@@ -24,8 +24,10 @@ from ..schemas.project import AutoServiceStatus, Project
 from ..services.summaries.repository import SummaryError
 from ..services.summaries.service import SummaryService
 from ..services.projects.service import ProjectService
-from ..utils.config import GEMINI_API_KEYS
 from google import genai
+from ..utils.config import GEMINI_API_KEYS
+from .project_ai_run_routes import get_project_runs, get_project_ai_caller, run_project_ai
+from ..services.ai.feature import project_byo_enabled
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["AI Summary"])
@@ -68,6 +70,18 @@ def get_summary_checkpoints(
     response_model=SummaryStatusResponse,
 )
 async def summarize_project(
+    user_id: int,
+    project_id: Annotated[int, Path(gt=0, le=2147483647)],
+    response: Response,
+    caller_id: Annotated[int | None, Depends(get_project_ai_caller)],
+    runs=Depends(get_project_runs),
+):
+    if not project_byo_enabled():
+        return await legacy_summarize_project(user_id, project_id)
+    return await run_project_ai(runs, response, project_id, "summary", user_id, caller_id)
+
+
+async def legacy_summarize_project(
     user_id: int,
     project_id: int,
 ):

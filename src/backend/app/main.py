@@ -1,6 +1,7 @@
 # main.py
 import uvicorn
 import logging
+import os
 import asyncio
 import threading
 
@@ -25,6 +26,7 @@ from .routers import summary_router
 from .routers import manual_task_router
 from .routers import task_router
 from .routers import project_router
+from .routers import project_ai_key_router
 from .routers import organize_router
 from .routers import reminder_router
 from .routers import performance_review_router
@@ -36,6 +38,9 @@ from .discord_bot.bot import start_discord_client, client
 # Import Service Broker worker
 from .services.notifications.listener import notification_worker
 from .services.projects.scheduler import ProjectScheduler
+from .services.ai.feature import project_byo_enabled
+from .services.ai.key_crypto import KeyProtection
+from .services.ai.run_repository import RunRepository
 from .services.projects.listener import (
     project_scheduler_worker,
     summarization_status_worker,
@@ -50,6 +55,12 @@ from .services.performance_review.scheduler import PerformanceReviewScheduler
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
+    if project_byo_enabled():
+        if not os.getenv("AUTH_SECRET"):
+            raise RuntimeError("AUTH_SECRET is required for project AI key management.")
+        KeyProtection()
+        await asyncio.to_thread(RunRepository().verify_ready)
+
     logger.info("Starting Discord client...")
 
     discord_task = asyncio.create_task(start_discord_client())
@@ -225,6 +236,7 @@ app.include_router(summary_router.router, prefix="/api")
 app.include_router(manual_task_router.router, prefix="/api")
 app.include_router(task_router.router, prefix="/api")
 app.include_router(project_router.router, prefix="/api")
+app.include_router(project_ai_key_router.router, prefix="/api")
 app.include_router(organize_router.router, prefix="/api")
 app.include_router(reminder_router.router, prefix="/api")
 app.include_router(performance_review_router.router, prefix="/api")

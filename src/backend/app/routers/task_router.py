@@ -1,4 +1,8 @@
 from typing import Optional, List
+from google import genai
+from ..schemas.project import AutoServiceStatus
+from ..services.projects.service import ProjectService
+from ..utils.config import GEMINI_API_KEYS
 from ..services.tasks.service import ManualTaskService
 from ..services.extraction.repository import ExtractionError
 from ..services.extraction.service import ExtractionService
@@ -10,21 +14,19 @@ from ..schemas.task import (
     TaskStatusUpdateRequest,
     ExtractionStatusResponse,
 )
-from ..schemas.project import AutoServiceStatus
 
-from ..services.projects.service import ProjectService
 
 from ..schemas.assignment_feedback import (
     AssignmentFeedbackResponse,
     ReplyAssignmentFeedbackRequest,
 )
 
-from ..utils.config import GEMINI_API_KEYS
 
 from fastapi import (
     APIRouter,
     Depends,
     Request,
+    Response,
     HTTPException,
     Query,
     status,
@@ -35,9 +37,10 @@ from fastapi.exceptions import RequestValidationError
 # actually yields would fail an isinstance check against the subclass.
 from starlette.datastructures import UploadFile as FormFile
 from pydantic import ValidationError
-from google import genai
 from dotenv import load_dotenv
 from ..utils.auth_token import get_current_user_id
+from .project_ai_run_routes import get_project_runs, get_project_ai_caller, run_project_ai
+from ..services.ai.feature import project_byo_enabled
 
 import logging
 import os
@@ -66,7 +69,20 @@ def get_extraction_service() -> ExtractionService:
 async def request_auto_extract_task_router(
     user_id: int,
     project_id: int,
+    response: Response,
+    caller_id: int | None = Depends(get_project_ai_caller),
+    runs=Depends(get_project_runs),
     extraction_service: ExtractionService = Depends(get_extraction_service),
+):
+    if not project_byo_enabled():
+        return await legacy_extract_project(user_id, project_id, extraction_service)
+    return await run_project_ai(runs, response, project_id, "extract", user_id, caller_id)
+
+
+async def legacy_extract_project(
+    user_id: int,
+    project_id: int,
+    extraction_service: ExtractionService,
 ):
     # Get current summarization status
     project = ProjectService().get_project(project_id)

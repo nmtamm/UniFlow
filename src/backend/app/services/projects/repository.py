@@ -10,6 +10,9 @@ from ...schemas.purpose import Purpose
 from ...schemas.sprint import Sprint
 from typing import Optional
 
+from ..ai.feature import project_byo_enabled
+from .ai_policy import AI_INTERVALS, AUTOMATIONS, shared_settings
+
 logger = logging.getLogger(__name__)
 
 _PROJECT_UPDATE_COLUMNS = {
@@ -130,41 +133,60 @@ class ProjectRepository:
         }
 
     def get_settings(self, project_id: int, user_id: int) -> dict:
-        project = self.get_project(project_id)
-        if project is None:
+        with self.settings_connection() as conn:
+            cursor = conn.cursor()
+            self._require_project_manager(cursor, project_id, user_id)
+            settings = self._read_project_settings(cursor, project_id)
+            if settings is None:
+                raise ProjectSettingsError(404, "Project not found.")
+            return settings
+
+    @staticmethod
+    def lock_ai_policy(cursor, project_id: int):
+        cursor.execute(
+            "SELECT ai_limits_unlocked, ai_key_revision FROM Project WITH (UPDLOCK, HOLDLOCK) WHERE id = ?",
+            project_id,
+        )
+        row = cursor.fetchone()
+        if row is None:
             raise ProjectSettingsError(404, "Project not found.")
+        return bool(row[0]), row[1]
 
-        # Get project members
-        members = self.get_project_members(project_id)
-
-        return {
-            "project_id": project.id,
-            "name": project.name,
-            "server_id": project.server_id,
-            "platform": project.platform,
-            "channel": None,
-            "auto_extract_enabled": project.auto_extract_enabled,
-            "auto_extract_interval_minutes": project.auto_extract_interval_minutes,
-            "auto_summary_enabled": project.auto_summary_enabled,
-            "auto_summary_interval_minutes": project.auto_summary_interval_minutes,
-            "max_messages_per_llm_run": project.max_messages_per_llm_run,
-            "llm_cooldown_minutes": project.llm_cooldown_minutes,
-            "reminder_interval_minutes": project.reminder_interval_minutes,
-            "member_count": len(members),
-        }
-
-        # with self.settings_connection() as conn:
-        #     cursor = conn.cursor()
-        #     self._require_project_manager(cursor, project_id, user_id)
-        #     settings = self._read_project_settings(cursor, project_id)
-        #     if settings is None:
-        #         raise ProjectSettingsError(404, "Project not found.")
-        #     return settings
+    def reset_ai_policy(self, cursor, project_id: int) -> None:
+        settings = self._read_project_settings(cursor, project_id)
+        if settings is None:
+            raise ProjectSettingsError(404, "Project not found.")
+        adjusted = shared_settings(settings)
+        cursor.execute(
+            """
+            UPDATE Project SET ai_limits_unlocked = 0, auto_summary_interval_minutes = ?,
+                auto_extract_interval_minutes = ?, llm_cooldown_minutes = ?, max_messages_per_llm_run = ?
+            WHERE id = ?
+            """,
+            adjusted["auto_summary_interval_minutes"], adjusted["auto_extract_interval_minutes"],
+            adjusted["llm_cooldown_minutes"], adjusted["max_messages_per_llm_run"], project_id,
+        )
 
     def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict:
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
+            unlocked, _ = self.lock_ai_policy(cursor, project_id) if project_byo_enabled() else (False, 0)
             self._require_project_manager(cursor, project_id, user_id)
+
+            if set(updates).intersection(AI_INTERVALS) or any(enabled in updates for enabled, _ in AUTOMATIONS):
+                current = self._read_project_settings(cursor, project_id)
+                merged = {**current, **updates}
+                if not unlocked and any(merged[name] < 30 for name in AI_INTERVALS):
+                    raise ProjectSettingsError(
+                        422, "Shared AI limits require at least 30 minutes.",
+                        code="ai_limits_locked",
+                    )
+                for enabled, interval in AUTOMATIONS:
+                    if project_byo_enabled() and merged[enabled] and merged["llm_cooldown_minutes"] > merged[interval]:
+                        raise ProjectSettingsError(
+                            422, f"LLM cooldown cannot exceed {interval} while the automation is enabled.",
+                            code="llm_cooldown_above_interval",
+                        )
 
             if "name" in updates:
                 cursor.execute(

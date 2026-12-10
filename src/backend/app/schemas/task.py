@@ -151,6 +151,7 @@ class ExtractionStatusResponse(BaseModel):
     status: AutoServiceStatus = Field(
         ..., description="Current status of the extraction process"
     )
+    reason: str | None = None
     message: str | None = Field(
         None,
         description="Optional message providing additional context about the status",

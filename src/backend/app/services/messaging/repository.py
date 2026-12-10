@@ -115,6 +115,33 @@ class MessagingRepository:
             finally:
                 conn.close()
 
+    def get_telegram_ai_messages(self, chat_id, timestamp, message_id, limit):
+        """Use ingestion order so late Telegram updates remain visible to the next run."""
+        conn = self.connection_factory()
+        if conn is None:
+            raise RuntimeError("Telegram message storage is unavailable.")
+        try:
+            cursor = conn.cursor()
+            where = "chat_id = ?"
+            params = [limit, chat_id]
+            if message_id is not None:
+                where += " AND id > ?"
+                params.append(message_id)
+            elif timestamp is not None:
+                where += " AND [timestamp] > ?"
+                params.append(timestamp)
+            cursor.execute(
+                f"""SELECT TOP (?) id, sender_id, content, [timestamp]
+                    FROM Telegram_Message WHERE {where} ORDER BY id""",
+                *params,
+            )
+            return [
+                {"id": row[0], "sender_id": str(row[1]), "content": row[2], "timestamp": row[3]}
+                for row in cursor.fetchall()
+            ]
+        finally:
+            conn.close()
+
     def get_telegram_attachment(self, message_id: int):
         conn = self.connection_factory()
 

@@ -1,8 +1,11 @@
 """Discord and Telegram integration workflows."""
 
+import asyncio
 import logging
 import os
 import urllib.parse
+from datetime import timedelta, timezone
+from io import BytesIO
 from typing import Any, Optional, Protocol
 
 import requests
@@ -376,6 +379,74 @@ class MessagingService:
         except Exception as e:
             logging.error(f"Error fetching channels: {e}")
             raise HTTPException(status_code=400, detail=str(e))
+
+    async def get_discord_ai_messages(
+        self, project_id, server_id, cursor_time, cursor_id, limit, *, with_attachments
+    ):
+        if not client.is_ready():
+            raise RuntimeError("Discord is unavailable.")
+        guild = client.get_guild(int(server_id))
+        if guild is None:
+            raise RuntimeError("Discord server is unavailable.")
+        private_ids = await asyncio.to_thread(
+            self.database_services.projects.get_private_channel_ids, project_id
+        )
+        if private_ids is None:
+            raise RuntimeError("Discord private channels could not be resolved.")
+        private_ids = {str(channel_id) for channel_id in private_ids}
+        bot_member = guild.me
+        if bot_member is None:
+            raise RuntimeError("Discord bot membership is unavailable.")
+        after = (
+            cursor_time.replace(tzinfo=timezone.utc) - timedelta(milliseconds=1)
+            if cursor_time is not None else None
+        )
+        candidates = []
+        for channel in guild.text_channels:
+            permissions = channel.permissions_for(bot_member)
+            if str(channel.id) in private_ids or not permissions.view_channel or not permissions.read_message_history:
+                continue
+            count = 0
+            async for message in channel.history(limit=None, after=after, oldest_first=True):
+                timestamp = message.created_at.astimezone(timezone.utc).replace(tzinfo=None)
+                if cursor_time is not None and (
+                    timestamp < cursor_time
+                    or (timestamp == cursor_time and (cursor_id is None or message.id <= cursor_id))
+                ):
+                    continue
+                candidates.append((timestamp, message.id, message))
+                count += 1
+                if count == limit:
+                    break
+
+        result = []
+        for timestamp, message_id, message in sorted(candidates)[:limit]:
+            attachments = []
+            if with_attachments:
+                for attachment in message.attachments:
+                    data = await attachment.read()
+                    key = await asyncio.to_thread(
+                        self.external_services.backblaze.upload_stream_to_backblaze,
+                        BytesIO(data), attachment.filename, attachment.content_type,
+                    )
+                    attachments.append(key)
+            result.append({
+                "message_id": str(message_id), "sender_id": str(message.author.id),
+                "timestamp": timestamp.isoformat(), "content": message.content,
+                "attachments": attachments,
+            })
+        return result
+
+    def get_telegram_ai_messages(self, server_id, cursor_time, cursor_id, limit, *, with_attachments):
+        messages = self.backend.get_telegram_ai_messages(int(server_id), cursor_time, cursor_id, limit)
+        for message in messages:
+            attachments = []
+            if with_attachments:
+                attachments = self.backend.get_telegram_attachment(message["id"])
+                if attachments is None:
+                    raise RuntimeError("Telegram attachments are unavailable.")
+            message["attachments"] = attachments
+        return messages
 
     def add_bot(self):
         try:
