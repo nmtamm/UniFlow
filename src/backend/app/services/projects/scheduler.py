@@ -116,7 +116,7 @@ class ProjectScheduler:
 
     async def _get_project(self, project_id) -> Project | None:
 
-        return await asyncio.to_thread(ProjectService().get_project, project_id)
+        return await ProjectService().get_project(project_id)
 
     async def send_reminder(self, project_id):
         project = await self._get_project(project_id)
@@ -131,17 +131,17 @@ class ProjectScheduler:
         try:
             logger.info("Sending reminder for project %s", project_id)
 
-            project_members = ProjectService().get_project_members(project_id)
+            project_members = await ProjectService().get_project_members(project_id)
             for member in project_members:
                 user_id = member["user_id"]
-                role = ProjectService().get_role(user_id, project_id)
+                role = await ProjectService().get_role(user_id, project_id)
 
                 if role.lower() == "manager":
-                    reminders = ReminderService().list_pending(
+                    reminders = await ReminderService().list_pending(
                         user_id, project_id, "team"
                     )
                 else:
-                    reminders = ReminderService().list_pending(user_id, project_id)
+                    reminders = await ReminderService().list_pending(user_id, project_id)
 
                 contents = []
                 for reminder in reminders:
@@ -194,15 +194,15 @@ class ProjectScheduler:
                 await reminder_sse_manager.publish(user_id=user_id)
 
             # Update the latest reminder time for the project
-            ProjectService().update_latest_reminder_time(project.server_id)
+            await ProjectService().update_latest_reminder_time(project.server_id)
 
         except Exception:
             logger.exception("Failed to send reminder for project %s", project_id)
             raise
 
     async def auto_summarize(self, project_id):
-
-        if not ProjectService().llm_call_enabled(project_id):
+        llm_enabled = await ProjectService().llm_call_enabled(project_id)
+        if not llm_enabled:
             logger.info(
                 "Automatic summarization skipped for project %s due to LLM call restrictions.",
                 project_id,
@@ -235,14 +235,14 @@ class ProjectScheduler:
                 raise HTTPException(exc.status_code, exc.detail) from exc
 
         # If all API keys fail, update the project summarization status to "failed"
-        ProjectService().update_project_summarization_status(
+        await ProjectService().update_project_summarization_status(
             project_id, AutoServiceStatus.FAILED
         )
         return
 
     async def auto_extract(self, project_id):
-
-        if not ProjectService().llm_call_enabled(project_id):
+        llm_enabled = await ProjectService().llm_call_enabled(project_id)
+        if not llm_enabled:
             logger.info(
                 "Automatic extraction skipped for project %s due to LLM call restrictions.",
                 project_id,
@@ -274,7 +274,7 @@ class ProjectScheduler:
                     continue
                 raise HTTPException(exc.status_code, exc.detail) from exc
         # If all API keys fail, update the project extraction status to "failed"
-        ProjectService().update_project_extraction_status(
+        await ProjectService().update_project_extraction_status(
             project_id, AutoServiceStatus.FAILED
         )
         return

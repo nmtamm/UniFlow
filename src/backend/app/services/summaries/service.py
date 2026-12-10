@@ -1,19 +1,23 @@
-"""Incremental summary use case. Failed attempts never change the checkpoint."""
-
-import math
-import os
 import asyncio
+
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from typing import Any, ContextManager, Optional, Protocol, TypedDict
 
-from ...schemas.summary import SummaryResponse, SummaryCheckpointResponse
-from .repository import ProjectSummary, SummaryError, SummaryRepository, utc
-from ..database_services import DatabaseServices
+# Import necessary schemas
+from ...schemas.summary import (
+    SummaryResponse,
+    SummaryCheckpointResponse,
+    ProjectSummary,
+)
+from ...schemas.project import AutoServiceStatus
+
+# Import necessary services
 from ..messaging.service import MessagingService
 from ..external_services import ExternalServices
-from ..projects.service import ProjectService
-from ...schemas.project import AutoServiceStatus
+
+# Import necessary repositories
+from ..database_services import DatabaseServices
 
 
 class SummaryMessage(TypedDict):
@@ -48,16 +52,8 @@ class SummaryBackend(Protocol):
 
     def locked(self, conn: Any, project_id: int) -> ContextManager[None]: ...
 
-    def get_project(self, conn: Any, project_id: int) -> ProjectSummary: ...
-
-    def get_checkpoints(self, conn: Any, project_id: int) -> list[dict[str, Any]]: ...
-
     def save(
         self, conn: Any, project_id: int, summary: str, checkpoint: datetime
-    ) -> None: ...
-
-    def save_min_time(
-        self, conn: Any, project_id: int, min_time_minutes: int
     ) -> None: ...
 
     def get_project_summaries(self, project_id: int) -> list[ProjectSummary]: ...
@@ -81,12 +77,12 @@ class SummaryService:
         self.external_services = ExternalServices()
         self.clock = clock or (lambda: datetime.now(timezone.utc))
 
-    def get(self, project_id):
-        return self.backend.get_project_summaries(project_id)
+    async def get(self, project_id):
+        return await asyncio.to_thread(self.backend.get_project_summaries, project_id)
 
-    def get_checkpoints(self, project_id: int):
+    async def get_checkpoints(self, project_id: int):
         # Step 1: Get all project summaries from the database
-        summaries = self.get(project_id)
+        summaries = await self.get(project_id)
 
         # Step 2: Get checkpoints from the summaries
         checkpoints = [
@@ -102,21 +98,25 @@ class SummaryService:
 
         return checkpoints
 
-    def get_status(self, project_id: int):
-        return self.database_services.projects.get_project(
-            project_id
+    async def get_status(self, project_id: int):
+        return await asyncio.to_thread(
+            self.database_services.projects.get_project, project_id
         ).summarization_status
 
     async def summarize(self, client, project_id):
         # Get project
-        project = self.database_services.projects.get_project(project_id)
+        project = await asyncio.to_thread(
+            self.database_services.projects.get_project, project_id
+        )
         if project is None:
             raise ValueError(f"Project with ID {project_id} not found.")
 
         with self.backend.connection() as conn:
             # Update the project summarization status to "processing"
-            self.database_services.projects.update_project_summarization_status(
-                project_id, AutoServiceStatus.PROCESSING
+            await asyncio.to_thread(
+                self.database_services.projects.update_project_summarization_status,
+                project_id,
+                AutoServiceStatus.PROCESSING,
             )
             with self.backend.locked(conn, project_id):
                 # Step 1: Get project platform
@@ -156,18 +156,23 @@ class SummaryService:
                     checkpoint = datetime.fromisoformat(latest_timestamp).replace(
                         tzinfo=timezone.utc
                     )
-                    self.backend.save(project_id, summary.text, checkpoint)
+                    await asyncio.to_thread(
+                        self.backend.save, project_id, summary.text, checkpoint
+                    )
 
                     # Extend the total summaries list
                     total_summaries.append(summary)
 
                 # Update the latest summarization time for the project
-                self.database_services.projects.update_latest_summarization_time(
-                    server_id
+                await asyncio.to_thread(
+                    self.database_services.projects.update_latest_summarization_time,
+                    server_id,
                 )
 
                 # Update the project summarization status to "completed"
-                self.database_services.projects.update_project_summarization_status(
-                    project_id, AutoServiceStatus.COMPLETED
+                await asyncio.to_thread(
+                    self.database_services.projects.update_project_summarization_status,
+                    project_id,
+                    AutoServiceStatus.COMPLETED,
                 )
                 return total_summaries

@@ -3,14 +3,22 @@
 import logging
 import os
 import urllib.parse
-from typing import Any, Optional, Protocol
-
 import requests
+import asyncio
+
+from typing import Any, Optional, Protocol
 from dotenv import load_dotenv
 from fastapi import HTTPException, Request
 from fastapi.responses import HTMLResponse
 
+# Import all necessary services
+from ..database_services import DatabaseServices
+from ..external_services import ExternalServices
+
 from ...discord_bot.client import client
+from ...discord_bot.commands.messaging import send_discord_message
+
+# Import utilities
 from ...utils.config import (
     ADD_BOT_URL,
     CALLBACK_URL,
@@ -24,9 +32,6 @@ from ...utils.config import (
     TELEGRAM_BOT_URL,
     TELEGRAM_BOT_SERVER_URL,
 )
-from ..database_services import DatabaseServices
-from ..external_services import ExternalServices
-from ...discord_bot.commands.messaging import send_discord_message
 
 load_dotenv()
 logger = logging.getLogger(__name__)
@@ -82,7 +87,7 @@ class MessagingService:
         url = DISCORD_AUTHORIZE_ENDPOINT + "?" + urllib.parse.urlencode(params)
         return {"url": url}
 
-    def discord_callback(self, request: Request):
+    async def discord_callback(self, request: Request):
         code = request.query_params.get("code")
         user_id = request.query_params.get("state")
         if not code:
@@ -99,7 +104,9 @@ class MessagingService:
 
         try:
             servers = self.get_discord_servers(code)
-            self.backend.add_temp_discord_servers(servers, user_id)
+            await asyncio.to_thread(
+                self.backend.add_temp_discord_servers, servers, user_id
+            )
             return HTMLResponse(f"""
             <!DOCTYPE html>
             <html>
@@ -196,16 +203,18 @@ class MessagingService:
             logging.error(f"Error fetching members: {e}")
             raise HTTPException(status_code=400, detail=str(e))
 
-    def return_servers(self, user_id: int):
+    async def return_servers(self, user_id: int):
         try:
-            servers = self.backend.get_temp_discord_servers(user_id)
+            servers = await asyncio.to_thread(
+                self.backend.get_temp_discord_servers, user_id
+            )
             logging.info(f"Retrieved temporary Discord servers: {servers}")
             return servers
         except FileNotFoundError:
             return []
 
-    def get_telegram_chat(self, payload_token: str):
-        return self.backend.get_telegram_chat(payload_token)
+    async def get_telegram_chat(self, payload_token: str):
+        return await asyncio.to_thread(self.backend.get_telegram_chat, payload_token)
 
     def get_telegram_admins(self, chat_id: str):
         bot_token = os.getenv("TELEGRAM_BOT_TOKEN")
@@ -258,11 +267,15 @@ class MessagingService:
             )
         return admins
 
-    def delete_temp_discord_servers(self, user_id: int):
-        return self.backend.delete_temp_discord_servers(user_id)
+    async def delete_temp_discord_servers(self, user_id: int):
+        return await asyncio.to_thread(
+            self.backend.delete_temp_discord_servers, user_id
+        )
 
-    def delete_temp_telegram_groups(self, chat_id: str):
-        return self.backend.delete_temp_telegram_groups(chat_id)
+    async def delete_temp_telegram_groups(self, chat_id: str):
+        return await asyncio.to_thread(
+            self.backend.delete_temp_telegram_groups, chat_id
+        )
 
     def addbot_callback(self, request: Request):
         server_id = request.query_params.get("guild_id")
@@ -305,16 +318,18 @@ class MessagingService:
                 )
 
             # Get project id
-            project_id = self.database_services.projects.get_project_id(server_id)
+            project_id = await asyncio.to_thread(
+                self.database_services.projects.get_project_id, server_id
+            )
 
             messages_data = []
+
+            # Get private channel for this project
+            private_channel_ids = await asyncio.to_thread(
+                self.database_services.projects.get_private_channel_ids, project_id
+            )
+
             for channel in guild.text_channels:
-
-                # Get private channel for this project
-                private_channel_ids = (
-                    self.database_services.projects.get_private_channel_ids(project_id)
-                )
-
                 # Skip channels that are in the private channel list
                 if private_channel_ids and str(channel.id) in private_channel_ids:
                     logging.info(
@@ -384,36 +399,62 @@ class MessagingService:
             logger.error(f"Error generating Telegram bot URL: {e}")
             raise HTTPException(status_code=500, detail="Internal Server Error")
 
-    def get_telegram_messages(
+    async def get_telegram_messages(
         self, chat_id: int, latestTimestamp: Optional[str] = None
     ):
         try:
             if not latestTimestamp:
                 logger.info(f"No extraction time found for chat_id: {chat_id}")
 
-            messages = self.backend.get_telegram_message(chat_id)
-            if latestTimestamp and messages:
+            messages = await asyncio.to_thread(
+                self.backend.get_telegram_message, chat_id
+            )
+
+            if messages is None:
+                raise HTTPException(status_code=404, detail="Message not found")
+
+            if latestTimestamp:
                 messages = [
                     message
                     for message in messages
                     if message["timestamp"] > latestTimestamp
                 ]
 
-            if messages is None:
-                raise HTTPException(status_code=404, detail="Message not found")
-            for message in messages:
-                attachments = self.backend.get_telegram_attachment(message["id"])
+            async def process_message(message):
+                attachments = await asyncio.to_thread(
+                    self.backend.get_telegram_attachment,
+                    message["id"],
+                )
+
                 if attachments:
-                    message["attachments"] = [
-                        self.external_services.backblaze.get_backblaze_url(attachment)
-                        for attachment in attachments
-                    ]
+                    message["attachments"] = await asyncio.gather(
+                        *[
+                            asyncio.to_thread(
+                                self.external_services.backblaze.get_backblaze_url,
+                                attachment,
+                            )
+                            for attachment in attachments
+                        ]
+                    )
                 else:
                     message["attachments"] = None
+
+                return message
+
+            messages = await asyncio.gather(
+                *[process_message(message) for message in messages]
+            )
+
             return messages
+
+        except HTTPException:
+            raise
         except Exception as e:
-            logger.error(f"Error retrieving message for chat_id {chat_id}: {e}")
-            raise HTTPException(status_code=500, detail="Internal Server Error")
+            logger.error(f"Error retrieving messages for chat_id {chat_id}: {e}")
+            raise HTTPException(
+                status_code=500,
+                detail="Internal Server Error",
+            )
 
     async def notify_task_assigned(
         self,
@@ -457,8 +498,11 @@ class MessagingService:
             if response.status_code == 200:
                 # Update private_channel_id in the response.json is not None
                 response_data = response.json()
-                if isinstance(response_data, dict) and response_data.get("private_channel_id"):
-                    self.database_services.update_private_channel_id(
+                if isinstance(response_data, dict) and response_data.get(
+                    "private_channel_id"
+                ):
+                    await asyncio.to_thread(
+                        self.database_services.update_private_channel_id,
                         user_id=user_id,
                         project_id=project_id,
                         private_channel_id=response_data["private_channel_id"],

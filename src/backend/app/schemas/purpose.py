@@ -7,6 +7,9 @@ class Purpose(BaseModel):
     project_id: int = Field(
         ..., description="The ID of the project this purpose belongs to."
     )
+    is_proposed: bool = Field(
+        ..., description="Indicates whether this purpose is proposed or not."
+    )
 
 
 class PurposeCreate(BaseModel):

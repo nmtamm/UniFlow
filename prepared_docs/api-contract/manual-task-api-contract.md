@@ -15,16 +15,16 @@ project task listing filters personal tasks to that owner.
 
 All paths below include the `/api` prefix.
 
-| Method | Path                                                                       | Success                                              |
-| ------ | -------------------------------------------------------------------------- | ---------------------------------------------------- |
-| POST   | `/projects/{project_id}/tasks`                                             | 201 with the created task.                           |
-| PATCH  | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 200 with the updated task.                           |
-| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 204, empty body.                                     |
-| GET    | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 200 with a list of resource associations.            |
+| Method | Path                                                                       | Success                                                                                         |
+| ------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
+| POST   | `/projects/{project_id}/tasks`                                             | 201 with the created task.                                                                      |
+| PATCH  | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 200 with the updated task.                                                                      |
+| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 204, empty body.                                                                                |
+| GET    | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 200 with a list of resource associations.                                                       |
 | POST   | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 201 with the created resource association(s); JSON for a link, `multipart/form-data` for files. |
-| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}` | 204, empty body.                                     |
-| POST   | `/projects/{project_id}/purposes`                                          | 201 with the created project purpose (Manager only). |
-| POST   | `/projects/{project_id}/sprints`                                           | 201 with the created project sprint (Manager only).  |
+| DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}` | 204, empty body.                                                                                |
+| POST   | `/projects/{project_id}/purposes`                                          | 201 with the created project purpose (Manager only).                                            |
+| POST   | `/projects/{project_id}/sprints`                                           | 201 with the created project sprint (Manager only).                                             |
 
 Task-related endpoints use numeric path IDs representing positive SQL Server `INT` values (1–2147483647).
 
@@ -106,7 +106,7 @@ The service is responsible for:
 - Uploading binary files to the configured file-storage service.
 - Maintaining database transaction consistency.
 
-The endpoint returns a `TaskResponse` object rather than the previous `ManualTaskResponse` contract.
+The endpoint returns a `TaskResponse` object rather than the previous `TaskResponse` contract.
 
 Example response (`201`):
 
@@ -134,7 +134,7 @@ The exact response fields depend on the current `TaskResponse` schema.
 
 `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}`
 
-The endpoint updates task metadata using a `ManualTaskUpdate` JSON request body.
+The endpoint updates task metadata using a `TaskUpdate` JSON request body.
 
 Example request:
 
@@ -150,7 +150,7 @@ Example request:
 - `user_id` is a required path parameter and must match the authenticated user.
 - `project_id` is a required path parameter identifying the project containing the task.
 - `task_id` is a required path parameter identifying the task.
-- The request body must satisfy the `ManualTaskUpdate` schema.
+- The request body must satisfy the `TaskUpdate` schema.
 - At least one field should be supplied for an update.
 - Omitted fields remain unchanged.
 - Explicit `null` can clear fields when permitted by the schema and service.
@@ -429,7 +429,7 @@ does not undo an integration's writes, so the backend owns transaction correctne
 | 502    | Invalid assignment integration result.                   |
 | 503    | Assignment integration unavailable or not connected.     |
 
-Known service failures are raised as `ManualTaskError(status_code, detail)` and converted into HTTP errors.
+Known service failures are raised as `TaskError(status_code, detail)` and converted into HTTP errors.
 
 Unexpected exceptions are logged internally and return:
 

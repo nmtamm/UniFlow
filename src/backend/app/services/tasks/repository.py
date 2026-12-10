@@ -1,34 +1,27 @@
-"""Feature-owned SQL repository operations migrated from the legacy database module."""
-
 import logging
 from contextlib import contextmanager
 from ...database.database_connection import get_db_connection
 from datetime import timezone
 from datetime import datetime
 from typing import Any, Dict, Optional, Union
+
+# Tam's reminder: I will move the uploading phase to service, not in here
 from ..storage.backblaze import BackblazeStorageBackend
-from ...schemas.manual_tasks import (
-    ManualTaskCreate,
-    ManualTaskResponse,
-    ManualTaskUpdate,
+
+# Import all necessary schemas
+from ...schemas.task import (
+    TaskResponse,
     ResourceCreate,
     TaskResource,
 )
-from ...schemas.task import (
-    TaskResponse,
-)
-from ..projects.repository import ProjectRepository
+
+# Import all necessary error classes
+from ...error.task import TaskError
+
+# Import all necessary utilities
+from ...utils.datetime import to_utc_isoformat
 
 logger = logging.getLogger(__name__)
-
-
-class ManualTaskError(Exception):
-    """Known integration failure containing a safe client-facing message."""
-
-    def __init__(self, status_code: int, detail: str):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
 
 
 _TASK_UPDATE_COLUMNS = {
@@ -71,9 +64,7 @@ class TaskRepository:
     def connection(self, transactional: bool = False):
         conn = self._open_connection()
         if conn is None:
-            raise ManualTaskError(
-                503, "Database is unavailable for manual task assignment."
-            )
+            raise TaskError(503, "Database is unavailable for manual task assignment.")
         try:
             if transactional:
                 conn.autocommit = False
@@ -106,7 +97,7 @@ class TaskRepository:
                     getattr(upload, "content_type", None),
                 )
             except Exception as exc:
-                raise ManualTaskError(
+                raise TaskError(
                     502, f"Failed to upload file '{upload.filename}' to storage."
                 ) from exc
             resources.append(ResourceCreate(link=download_url))
@@ -120,7 +111,7 @@ class TaskRepository:
                 try:
                     request.due_date = datetime.fromisoformat(request.due_date)
                 except ValueError as exc:
-                    raise ManualTaskError(
+                    raise TaskError(
                         422, "Invalid due_date format. Must be ISO 8601."
                     ) from exc
             due_utc = request.due_date.astimezone(timezone.utc).replace(tzinfo=None)
@@ -140,10 +131,10 @@ class TaskRepository:
             )
             assignment_row = cursor.fetchone()
             if not assignment_row or assignment_row[0] is None:
-                raise ManualTaskError(503, "Database is unavailable.")
+                raise TaskError(503, "Database is unavailable.")
             assigned_time, stored_due_date = assignment_row
             if stored_due_date < assigned_time:
-                raise ManualTaskError(
+                raise TaskError(
                     422, "due_date must be on or after the task assignment time."
                 )
 
@@ -175,7 +166,7 @@ class TaskRepository:
             )
             inserted = cursor.fetchone()
             if not inserted:
-                raise ManualTaskError(500, "Failed to insert task.")
+                raise TaskError(500, "Failed to insert task.")
 
             task_id = int(inserted[0])
             assigned_time = self.to_utc_datetime(inserted[1])
@@ -192,13 +183,13 @@ class TaskRepository:
                     capture_updated_id=True,
                 )
                 if not parent_updated:
-                    raise ManualTaskError(409, "Parent task is no longer in review.")
+                    raise TaskError(409, "Parent task is no longer in review.")
 
             conn.commit()  # Commit before uploading resources to avoid holding locks during potentially long uploads
 
             # Insert web links if provided
             task_resources = []
-            for link in request.attachments or []:
+            for link in request.resources or []:
                 if link and link.strip():
                     resource = self.add_resource(
                         task_id, ResourceCreate(link=link.strip())
@@ -222,9 +213,7 @@ class TaskRepository:
 
             updates = request.model_dump(exclude_unset=True)
             if not updates:
-                raise ManualTaskError(
-                    400, "At least one field must be provided to update."
-                )
+                raise TaskError(400, "At least one field must be provided to update.")
 
             for field, value in updates.items():
                 if field == "due_date":
@@ -233,7 +222,7 @@ class TaskRepository:
                         try:
                             value = datetime.fromisoformat(value)
                         except ValueError as exc:
-                            raise ManualTaskError(
+                            raise TaskError(
                                 422, "Invalid due_date format. Must be ISO 8601."
                             ) from exc
                     updates[field] = value.astimezone(timezone.utc).replace(tzinfo=None)
@@ -258,7 +247,7 @@ class TaskRepository:
             )
             updated = cursor.fetchone()
             if not updated:
-                raise ManualTaskError(409, "Task changed while being updated.")
+                raise TaskError(409, "Task changed while being updated.")
 
     def add_resource(
         self, task_id: int, request: ResourceCreate
@@ -282,7 +271,7 @@ class TaskRepository:
             )
             res_row = cursor.fetchone()
             if not res_row:
-                raise ManualTaskError(500, "Failed to insert resource.")
+                raise TaskError(500, "Failed to insert resource.")
 
             return TaskResource(id=int(res_row[0]), task_id=task_id, link=request.link)
 
@@ -311,7 +300,7 @@ class TaskRepository:
             ]
 
     def task_context(self, task_id: int) -> Optional[Dict[str, Any]]:
-        """The facts ManualTaskService needs to decide who may change this task."""
+        """The facts TaskService needs to decide who may change this task."""
         with self.connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -376,7 +365,7 @@ class TaskRepository:
                 *delete_params,
             )
             if not cursor.fetchone():
-                raise ManualTaskError(409, "Task changed while being deleted.")
+                raise TaskError(409, "Task changed while being deleted.")
 
     @staticmethod
     def update_task_record(
@@ -448,63 +437,6 @@ class TaskRepository:
         update_sql = f"UPDATE [Task] SET {set_clause} WHERE {where_clause}"
         cursor.execute(update_sql, *params)
         return cursor.rowcount > 0
-
-    def get_task_by_id(self, task_id: int) -> Optional[TaskResponse]:
-        """Retrieve task details and attached resources by task_id."""
-        conn = self._open_connection()
-        if not conn:
-            return None
-        try:
-            cursor = conn.cursor()
-            cursor.execute(
-                """
-                SELECT
-                    t.[id], t.[title], t.[description], t.[due_date],
-                    t.[personal], t.[user_id], t.[project_id],
-                    t.[sprint_id], t.[purpose_id], t.[status],
-                    t.[assigned_time], r.[url], t.[parent_task_id],
-                    t.[review]
-                FROM [Task] t
-                LEFT JOIN [Resource] r ON r.[task_id] = t.[id]
-                WHERE t.[id] = ?
-                """,
-                task_id,
-            )
-            rows = cursor.fetchall()
-            if not rows:
-                return None
-
-            first = rows[0]
-            attachments = [r[11] for r in rows if r[11]]
-            assigned_time = (
-                first[10].isoformat() if hasattr(first[10], "isoformat") else first[10]
-            )
-            due_date = (
-                first[3].isoformat()
-                if hasattr(first[3], "isoformat")
-                else str(first[3])
-            )
-            return TaskResponse(
-                id=int(first[0]),
-                title=first[1] or "",
-                description=first[2] or "",
-                assigned_time=assigned_time,
-                due_date=due_date,
-                personal=bool(first[4]) if first[4] is not None else False,
-                user_id=int(first[5]),
-                project_id=int(first[6]),
-                sprint_id=first[7],
-                purpose_id=first[8],
-                attachments=attachments,
-                status=first[9],
-                parent_task_id=first[12],
-                review=first[13] if len(first) > 13 else None,
-            )
-        except Exception as e:
-            logger.error(f"Error retrieving task {task_id}: {e}")
-            return None
-        finally:
-            conn.close()
 
     def update_task_status_atomic(
         self,
@@ -580,45 +512,37 @@ class TaskRepository:
                         t.personal, t.user_id, t.project_id,
                         t.sprint_id, t.purpose_id, t.status,
                         t.assigned_time,
-                        r.url,
                         t.parent_task_id,
                         t.review
                     FROM Task t
-                    LEFT JOIN Resource r ON r.task_id = t.id
                     WHERE t.project_id = ?
-                    ORDER BY t.id
                     """,
                     (project_id,),
                 )
-
-                tasks_dict = {}
-
-                for row in cursor.fetchall():
-                    task_id = row[0]
-
-                    if task_id not in tasks_dict:
-                        tasks_dict[task_id] = {
-                            "id": row[0],
-                            "title": row[1],
-                            "description": row[2],
-                            "due_date": row[3].isoformat() if row[3] else None,
-                            "personal": row[4],
-                            "user_id": row[5],
-                            "project_id": row[6],
-                            "sprint_id": row[7],
-                            "purpose_id": row[8],
-                            "status": row[9],
-                            "assigned_time": row[10].isoformat() if row[10] else None,
-                            "parent_task_id": row[12] if len(row) > 12 else None,
-                            "review": row[13] if len(row) > 13 else None,
-                            "attachments": [],
-                        }
-
-                    if row[11] is not None:
-                        tasks_dict[task_id]["attachments"].append(row[11])
-
-                return [TaskResponse(**task) for task in tasks_dict.values()]
-
+                rows = cursor.fetchall()
+                tasks = []
+                for row in rows:
+                    # Get resources for each task
+                    resources = self.list_resources(row[0])
+                    tasks.append(
+                        TaskResponse(
+                            id=row[0],
+                            title=row[1],
+                            description=row[2],
+                            due_date=to_utc_isoformat(row[3]),
+                            personal=row[4],
+                            user_id=row[5],
+                            project_id=row[6],
+                            sprint_id=row[7],
+                            purpose_id=row[8],
+                            status=row[9],
+                            assigned_time=to_utc_isoformat(row[10]),
+                            parent_task_id=row[11],
+                            review=row[12],
+                            resources=resources,
+                        )
+                    )
+                return tasks
             except Exception as e:
                 logger.error(f"Error retrieving tasks for project_id {project_id}: {e}")
                 raise
@@ -660,7 +584,9 @@ class TaskRepository:
             finally:
                 conn.close()
 
-    def assign_tasks_to_sprint(self, sprint_id: int, task_ids: list[int]) -> None:
+    def assign_tasks_to_sprint(
+        self, project_id: int, sprint_id: int, task_ids: list[int]
+    ) -> None:
         """Assign multiple tasks to a sprint in a single operation."""
         if not task_ids:
             return  # No tasks to assign
@@ -674,7 +600,7 @@ class TaskRepository:
                         cursor,
                         id,
                         {"sprint_id": sprint_id},
-                        filters={"id": id},
+                        # filters={"id": id},
                     )
                     if not updated:
                         logger.warning(
@@ -685,9 +611,12 @@ class TaskRepository:
             except Exception as e:
                 conn.rollback()
                 logger.error(f"Error assigning tasks to sprint {sprint_id}: {e}")
+                logger.exception("Exception details:", exc_info=True)
                 return False
 
-    def assign_tasks_to_purpose(self, purpose_id: int, task_ids: list[int]) -> None:
+    def assign_tasks_to_purpose(
+        self, project_id: int, purpose_id: int, task_ids: list[int]
+    ) -> None:
         """Assign multiple tasks to a purpose in a single operation."""
         if not task_ids:
             return  # No tasks to assign
@@ -701,7 +630,7 @@ class TaskRepository:
                         cursor,
                         id,
                         {"purpose_id": purpose_id},
-                        filters={"id": id},
+                        # filters={"id": id},
                     )
                     if not updated:
                         logger.warning(
@@ -714,72 +643,6 @@ class TaskRepository:
                 logger.error(f"Error assigning tasks to purpose {purpose_id}: {e}")
                 return False
 
-    def get_unsprinted_tasks(self, project_id: int) -> list[dict[str, Any]]:
-        """Fetch all official tasks (`personal = 0`) in `project_id` where `sprint_id IS NULL`."""
-        conn = self._open_connection()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    SELECT [id], [title], [description], [due_date], [status], [purpose_id]
-                    FROM [Task]
-                    WHERE [project_id] = ? AND [personal] = 0 AND [sprint_id] IS NULL
-                    ORDER BY [due_date] ASC, [id] ASC
-                    """,
-                    (project_id,),
-                )
-                return [
-                    {
-                        "id": int(row[0]),
-                        "title": row[1],
-                        "description": row[2],
-                        "due_date": (
-                            row[3].isoformat()
-                            if hasattr(row[3], "isoformat")
-                            else row[3]
-                        ),
-                        "status": row[4],
-                        "purpose_id": row[5],
-                    }
-                    for row in cursor.fetchall()
-                ]
-            finally:
-                conn.close()
-
-    def get_unpurposed_tasks(self, project_id: int) -> list[dict[str, Any]]:
-        """Fetch all official tasks (`personal = 0`) in `project_id` where `purpose_id IS NULL`."""
-        conn = self._open_connection()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    SELECT [id], [title], [description], [due_date], [status], [sprint_id]
-                    FROM [Task]
-                    WHERE [project_id] = ? AND [personal] = 0 AND [purpose_id] IS NULL
-                    ORDER BY [id] ASC
-                    """,
-                    (project_id,),
-                )
-                return [
-                    {
-                        "id": int(row[0]),
-                        "title": row[1],
-                        "description": row[2],
-                        "due_date": (
-                            row[3].isoformat()
-                            if hasattr(row[3], "isoformat")
-                            else row[3]
-                        ),
-                        "status": row[4],
-                        "sprint_id": row[5],
-                    }
-                    for row in cursor.fetchall()
-                ]
-            finally:
-                conn.close()
-
     @staticmethod
     def to_utc_datetime(value: Optional[datetime]) -> Optional[datetime]:
         if value is None:
@@ -791,3 +654,16 @@ class TaskRepository:
             if value.tzinfo is None
             else value.astimezone(timezone.utc)
         )
+
+    def update_task_sprint_id(self, task_id: int, sprint_id: Optional[int]) -> None:
+        """Update the sprint_id of a task."""
+        with self.connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            updated = self.update_task_record(
+                cursor,
+                task_id,
+                {"sprint_id": sprint_id},
+                filters={"id": task_id},
+            )
+            if not updated:
+                raise TaskError(409, "Task changed while being updated.")

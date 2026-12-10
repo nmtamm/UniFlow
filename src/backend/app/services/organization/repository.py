@@ -51,6 +51,7 @@ class OrganizationRepository:
         description: Optional[str],
         start_date: str,
         end_date: str,
+        is_proposed: bool = False,
     ) -> Sprint:
         """Insert a new row into [Sprint] for `project_id` and return the created `Sprint`."""
         self._validate_sprint_date_order(start_date, end_date)
@@ -61,11 +62,11 @@ class OrganizationRepository:
             cursor.execute(
                 """
                 SET NOCOUNT ON;
-                INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id])
-                VALUES (?, ?, ?, ?, ?);
+                INSERT INTO [Sprint] ([name], [description], [start_date], [end_date], [project_id], [is_proposed])
+                VALUES (?, ?, ?, ?, ?, ?);
                 SELECT CAST(SCOPE_IDENTITY() AS INT);
                 """,
-                (name, description, start_date, end_date, project_id),
+                (name, description, start_date, end_date, project_id, is_proposed),
             )
             sprint_id = int(cursor.fetchone()[0])
             conn.commit()
@@ -76,6 +77,7 @@ class OrganizationRepository:
                 start_date=start_date,
                 end_date=end_date,
                 project_id=project_id,
+                is_proposed=is_proposed,
             )
         except HTTPException:
             conn.rollback()
@@ -253,3 +255,178 @@ class OrganizationRepository:
             raise
         finally:
             conn.close()
+
+    def get_project_sprints(self, project_id: int):
+        conn = self.connection_factory()
+
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT id, name, description, start_date, end_date, is_proposed FROM Sprint WHERE project_id = ?",
+                    (project_id,),
+                )
+                sprints = [
+                    Sprint(
+                        id=row[0],
+                        name=row[1],
+                        description=row[2],
+                        start_date=row[3].isoformat() if row[3] else None,
+                        end_date=row[4].isoformat() if row[4] else None,
+                        project_id=project_id,
+                        is_proposed=bool(row[5]),
+                    )
+                    for row in cursor.fetchall()
+                ]
+                return sprints
+            except Exception as e:
+                logger.error(
+                    f"Error retrieving sprints for project_id {project_id}: {e}"
+                )
+            finally:
+                conn.close()
+
+    def get_project_purposes(self, project_id: int):
+        conn = self.connection_factory()
+
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    "SELECT id, description, is_proposed FROM Purpose WHERE project_id = ?",
+                    (project_id,),
+                )
+                purposes = [
+                    Purpose(
+                        id=row[0],
+                        description=row[1],
+                        project_id=project_id,
+                        is_proposed=bool(row[2]),
+                    )
+                    for row in cursor.fetchall()
+                ]
+                return purposes
+            except Exception as e:
+                logger.error(
+                    f"Error retrieving purposes for project_id {project_id}: {e}"
+                )
+            finally:
+                conn.close()
+
+    def promote_proposed_sprint(self, project_id: int, sprint_id: int) -> None:
+        """Promote a proposed sprint to an official sprint."""
+        conn = self.connection_factory()
+        try:
+            cursor = conn.cursor()
+            self._require_project_exists(cursor, project_id)
+            cursor.execute(
+                "UPDATE Sprint SET is_proposed = 0 WHERE id = ? AND project_id = ? AND is_proposed = 1",
+                (sprint_id, project_id),
+            )
+            if cursor.rowcount == 0:
+                raise HTTPException(
+                    status_code=404,
+                    detail=f"Proposed sprint {sprint_id} not found in project {project_id}.",
+                )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
+
+    def add_or_update_proposal(
+        self, sprint_id: int, purpose_id: int, task_ids: list[int]
+    ):
+        if sprint_id is not None and purpose_id is not None:
+            raise ValueError("Cannot specify both sprint_id and purpose_id.")
+
+        if sprint_id is None and purpose_id is None:
+            raise ValueError("Must specify either sprint_id or purpose_id.")
+
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+
+                # Check if task id already existed in Temp_Proposal
+                already_exists_task_ids = []
+                for task_id in task_ids:
+                    cursor.execute(
+                        "SELECT 1 FROM Temp_Proposal WHERE task_id = ?",
+                        (task_id,),
+                    )
+                    if cursor.fetchone() is not None:
+                        already_exists_task_ids.append(task_id)
+
+                if already_exists_task_ids:
+                    # Update existing records
+                    for task_id in already_exists_task_ids:
+                        if sprint_id is not None:
+                            cursor.execute(
+                                "UPDATE Temp_Proposal SET sprint_id = ?, purpose_id = NULL WHERE task_id = ?",
+                                (sprint_id, task_id),
+                            )
+                        else:
+                            cursor.execute(
+                                "UPDATE Temp_Proposal SET purpose_id = ?, sprint_id = NULL WHERE task_id = ?",
+                                (purpose_id, task_id),
+                            )
+
+                else:
+                    # Insert new records
+                    for task_id in task_ids:
+                        cursor.execute(
+                            "INSERT INTO Temp_Proposal (task_id, sprint_id, purpose_id) VALUES (?, ?, ?)",
+                            (task_id, sprint_id, purpose_id),
+                        )
+                conn.commit()
+            except Exception as e:
+                conn.rollback()
+                logger.error(
+                    f"Error adding or updating proposal for sprint_id {sprint_id}, purpose_id {purpose_id}, task_ids {task_ids}: {e}"
+                )
+                raise
+
+    def get_proposal_assignments(
+        self, sprint_id: Optional[bool], purpose_id: Optional[bool]
+    ):
+        """Retrieve tasks that are assigned to sprints or purpose based on the requirement. If the spint is required, only return tasks whose sprint_id is not null. If the purpose is required, only return tasks whose purpose_id is not null."""
+
+        conn = self.connection_factory()
+        if conn:
+            try:
+                cursor = conn.cursor()
+                if sprint_id and purpose_id:
+                    cursor.execute(
+                        "SELECT task_id, sprint_id, purpose_id FROM Temp_Proposal WHERE sprint_id IS NOT NULL AND purpose_id IS NOT NULL"
+                    )
+                elif sprint_id:
+                    cursor.execute(
+                        "SELECT task_id, sprint_id, purpose_id FROM Temp_Proposal WHERE sprint_id IS NOT NULL"
+                    )
+                elif purpose_id:
+                    cursor.execute(
+                        "SELECT task_id, sprint_id, purpose_id FROM Temp_Proposal WHERE purpose_id IS NOT NULL"
+                    )
+                else:
+                    cursor.execute(
+                        "SELECT task_id, sprint_id, purpose_id FROM Temp_Proposal"
+                    )
+
+                assignments = [
+                    {
+                        "task_id": row[0],
+                        "sprint_id": row[1],
+                        "purpose_id": row[2],
+                    }
+                    for row in cursor.fetchall()
+                ]
+                return assignments
+            except Exception as e:
+                logger.error(
+                    f"Error retrieving proposal assignments for sprint_id {sprint_id}, purpose_id {purpose_id}: {e}"
+                )
+                raise
+            finally:
+                conn.close()

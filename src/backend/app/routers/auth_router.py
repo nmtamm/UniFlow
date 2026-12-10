@@ -84,3 +84,13 @@ def change_password(data: ChangePasswordRequest, service: Service):
 @router.delete("/users/{user_id}", response_model=AuthSuccessResponse)
 def delete_account(user_id: str, data: DeleteAccountRequest, service: Service):
     return execute(lambda: service.delete_account(user_id, data))
+
+
+@router.post("/users/autocomplete", summary="Query username by search string")
+async def autocomplete_usernames(
+    query: str, service: AuthService = Depends(get_auth_service)
+):
+    try:
+        return await service.query_username(query)
+    except AuthError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc

@@ -18,17 +18,16 @@ logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 # Import routers
 from .routers import test_database_router
 from .routers import discord_router
-from .routers import database_router
 from .routers import auth_router
 from .routers import telegram_router
 from .routers import summary_router
-from .routers import manual_task_router
 from .routers import task_router
 from .routers import project_router
 from .routers import organize_router
 from .routers import reminder_router
 from .routers import performance_review_router
 from .routers import notification_router
+from .routers import feedback_router
 
 # Import Discord client
 from .discord_bot.bot import start_discord_client, client
@@ -67,7 +66,7 @@ async def lifespan(app: FastAPI):
     pr_scheduler.start()
 
     # Load existing projects from database
-    projects = await asyncio.to_thread(ProjectService().get_all_projects)
+    projects = await ProjectService().get_all_projects()
     for project in projects:
         project_scheduler.update_project(project)
 
@@ -218,17 +217,16 @@ app.add_middleware(
 # Include routers
 app.include_router(test_database_router.router, prefix="/api")
 app.include_router(discord_router.router, prefix="/api")
-app.include_router(database_router.router, prefix="/api")
 app.include_router(auth_router.router, prefix="/api")
 app.include_router(telegram_router.router, prefix="/api")
 app.include_router(summary_router.router, prefix="/api")
-app.include_router(manual_task_router.router, prefix="/api")
 app.include_router(task_router.router, prefix="/api")
 app.include_router(project_router.router, prefix="/api")
 app.include_router(organize_router.router, prefix="/api")
 app.include_router(reminder_router.router, prefix="/api")
 app.include_router(performance_review_router.router, prefix="/api")
 app.include_router(notification_router.router, prefix="/api")
+app.include_router(feedback_router.router, prefix="/api")
 
 if __name__ == "__main__":
     uvicorn.run(app, host="0.0.0.0", port=8000)

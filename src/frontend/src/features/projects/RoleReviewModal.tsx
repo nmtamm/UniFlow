@@ -3,6 +3,7 @@ import { Modal } from '@/components/modals';
 import { Button } from '@/components/ui';
 import type { SocialAccount, ProjectMember, BackendRole } from '@/types';
 import { addProject } from '@/services/api/projects';
+import { useSession } from "@/hooks/useSession"
 
 interface RoleReviewModalProps {
     serverName?: string;
@@ -32,7 +33,11 @@ export function RoleReviewModal({
     isSaving = false,
 }: RoleReviewModalProps) {
     const [error, setError] = useState<string | null>(null);
-
+    const { session } = useSession();
+    const userId = session?.member.id ?? 0;
+    if (!userId) {
+        throw new Error('User ID is not available in session');
+    }
     async function confirm() {
         setError(null);
         try {
@@ -50,7 +55,7 @@ export function RoleReviewModal({
                 messaging_account_id: String(member.id),
                 role: roles[member.id].id,
             }));
-            await addProject(serverID, serverName ?? 'Unknown Server', platform, assignments);
+            await addProject(serverID, serverName ?? 'Unknown Server', platform, assignments, userId);
             alert('Project added successfully!');
             onComplete();
             window.location.reload();

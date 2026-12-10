@@ -19,8 +19,8 @@ from fastapi.testclient import TestClient
 
 from app.routers.manual_task_router import get_manual_task_service, router
 from app.schemas.manual_tasks import ResourceCreate, TaskResource
-from app.services.tasks.repository import ManualTaskError
-from app.services.tasks.service import ManualTaskService
+from app.services.tasks.repository import TaskError
+from app.services.tasks.service import TaskService
 from app.utils.auth_token import get_current_user_id
 
 ACTOR_ID = 7
@@ -103,7 +103,7 @@ class ResourceRouteTests(unittest.TestCase):
         self.service.add_resource_files.assert_not_called()
 
     def test_a_storage_failure_keeps_its_own_status(self):
-        self.service.add_resource_files.side_effect = ManualTaskError(
+        self.service.add_resource_files.side_effect = TaskError(
             502, "Failed to upload file 'spec.pdf' to storage."
         )
         response = self.client.post(URL, files=[self.part("spec.pdf")])
@@ -128,7 +128,7 @@ class ResourceFileServiceTests(unittest.TestCase):
     def service(
         self, status="to-do", personal=False, role="Manager", fail_upload=False
     ):
-        service = ManualTaskService(backend=Mock())
+        service = TaskService(backend=Mock())
         service.backend.get_project_tasks.return_value = [SimpleNamespace(id=TASK_ID)]
         service.backend.task_context.return_value = {
             "project_id": PROJECT_ID,
@@ -160,7 +160,7 @@ class ResourceFileServiceTests(unittest.TestCase):
         return service
 
     def refuses(self, service, files=None, user_id=ASSIGNEE_ID):
-        with self.assertRaises(ManualTaskError) as refusal:
+        with self.assertRaises(TaskError) as refusal:
             service.add_resource_files(
                 TASK_ID, files or [Upload("spec.pdf")], user_id, PROJECT_ID
             )

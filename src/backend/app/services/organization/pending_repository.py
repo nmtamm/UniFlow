@@ -1,6 +1,7 @@
 """Persistence boundary for organization drafts."""
 
-from collections.abc import Callable, Iterator, Set
+import asyncio
+from collections.abc import Callable, Iterator, Set, Awaitable
 from contextlib import AbstractContextManager, contextmanager
 from copy import deepcopy
 from threading import RLock
@@ -40,9 +41,13 @@ class PendingProposalRepository(Protocol):
         targets: DraftRows,
         assignments: DraftRows,
     ) -> Draft: ...
-    def assign_manually(
-        self, project_id: int, task_ids: list[int], write_tasks: Callable[[], None]
+    async def assign_manually(
+        self,
+        project_id: int,
+        task_ids: list[int],
+        write_tasks: Callable[[], Awaitable[None]],
     ) -> None: ...
+
     def apply_pending_proposal(
         self,
         project_id: int,
@@ -57,6 +62,7 @@ class InMemoryPendingProposalRepository:
         self.kind = kind
         self._drafts: dict[int, Draft] = {}
         self._lock = RLock()
+        self._async_lock = asyncio.Lock()
 
     @contextmanager
     def serialized(self) -> Iterator[None]:
@@ -74,7 +80,9 @@ class InMemoryPendingProposalRepository:
     ) -> Draft | None:
         current = self._drafts.get(project_id)
         if draft_version(current) != expected:
-            raise HTTPException(409, "Pending suggestions have changed. Review the latest draft.")
+            raise HTTPException(
+                409, "Pending suggestions have changed. Review the latest draft."
+            )
         return current
 
     def save_pending_proposal(
@@ -90,7 +98,11 @@ class InMemoryPendingProposalRepository:
         with self.serialized():
             current = self._require_current(project_id, expected)
             draft = {
-                "proposal_id": current["proposal_id"] if current else f"{self.kind}-prop-{uuid4().hex}",
+                "proposal_id": (
+                    current["proposal_id"]
+                    if current
+                    else f"{self.kind}-prop-{uuid4().hex}"
+                ),
                 "revision": current["revision"] + 1 if current else 1,
                 f"{self.kind}s": targets,
                 "assignments": assignments,
@@ -98,14 +110,20 @@ class InMemoryPendingProposalRepository:
             self._drafts[project_id] = deepcopy(draft)
             return draft
 
-    def assign_manually(
-        self, project_id: int, task_ids: list[int], write_tasks: Callable[[], None]
+    async def assign_manually(
+        self,
+        project_id: int,
+        task_ids: list[int],
+        write_tasks: Callable[[], Awaitable[None]],
     ) -> None:
-        # The SQL adapter can call write_tasks alone once the direct assignment
-        # repository performs draft cleanup on its own transaction cursor.
-        with self.serialized():
-            write_tasks()
-            self.remove_tasks_from_pending_proposal(project_id, set(task_ids))
+
+        async with self._async_lock:
+            await write_tasks()
+
+            self.remove_tasks_from_pending_proposal(
+                project_id,
+                set(task_ids),
+            )
 
     def remove_tasks_from_pending_proposal(
         self, project_id: int, task_ids: Set[int]
@@ -118,7 +136,9 @@ class InMemoryPendingProposalRepository:
             if current is None:
                 return
             remaining = [
-                item for item in current["assignments"] if item["task_id"] not in task_ids
+                item
+                for item in current["assignments"]
+                if item["task_id"] not in task_ids
             ]
             if len(remaining) != len(current["assignments"]):
                 self._drafts[project_id] = {

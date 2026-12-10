@@ -120,6 +120,7 @@ BEGIN
         [start_date] DATETIME NOT NULL,
         [end_date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
+        [is_proposed] BIT NOT NULL DEFAULT 0,
         CONSTRAINT [CK_Sprint_Dates] CHECK ([end_date] >= [start_date]),
         CONSTRAINT [FK_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
     );
@@ -133,6 +134,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [description] NVARCHAR(MAX) NULL,
         [project_id] INT NOT NULL,
+        [is_proposed] BIT NOT NULL DEFAULT 0,
         CONSTRAINT [FK_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
     );
 END;
@@ -331,33 +333,20 @@ BEGIN
 END;
 GO
 
--- 20. Temporary Sprint Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Sprint')
+-- 20. Temporary Sprint/Purpose Proposal Table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Proposal')
 BEGIN
-    CREATE TABLE [Temp_Sprint] (
+    CREATE TABLE [Temp_Proposal] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [name] NVARCHAR(100) NOT NULL,
-        [description] NVARCHAR(MAX) NULL,
-        [start_date] DATETIME NOT NULL,
-        [end_date] DATETIME NOT NULL,
-        [project_id] INT NOT NULL,
-        CONSTRAINT [CK_Temp_Sprint_Dates] CHECK ([end_date] >= [start_date]),
-        CONSTRAINT [FK_Temp_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
-    );
-END;
-GO
+        [task_id] INT NOT NULL,
+        [sprint_id] INT NULL,
+        [purpose_id] INT NULL,
 
--- 21. Temporary Purpose Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Purpose')
-BEGIN
-    CREATE TABLE [Temp_Purpose] (
-        [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [description] NVARCHAR(MAX) NULL,
-        [project_id] INT NOT NULL,
-        CONSTRAINT [FK_Temp_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
+        FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id]) ON DELETE NO ACTION
     );
 END;
-GO
 
 IF NOT EXISTS (SELECT 1 FROM [Role] WHERE [name] = 'Manager')
     INSERT INTO [Role] ([name]) VALUES ('Manager');

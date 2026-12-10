@@ -1,26 +1,7 @@
-from typing import Optional, List
-from ..services.tasks.service import ManualTaskService
-from ..services.extraction.repository import ExtractionError
-from ..services.extraction.service import ExtractionService
-from ..services.feedback.service import FeedbackService
-from ..schemas.task import (
-    ExtractedTaskResponse,
-    TaskResponse,
-    EditTaskRequest,
-    TaskStatusUpdateRequest,
-    ExtractionStatusResponse,
-)
-from ..schemas.project import AutoServiceStatus
+import logging
+import os
 
-from ..services.projects.service import ProjectService
-
-from ..schemas.assignment_feedback import (
-    AssignmentFeedbackResponse,
-    ReplyAssignmentFeedbackRequest,
-)
-
-from ..utils.config import GEMINI_API_KEYS
-
+from typing import Optional, List, Annotated, Union
 from fastapi import (
     APIRouter,
     Depends,
@@ -28,6 +9,10 @@ from fastapi import (
     HTTPException,
     Query,
     status,
+    UploadFile,
+    Form,
+    File,
+    Response,
 )
 from fastapi.exceptions import RequestValidationError
 
@@ -37,25 +22,41 @@ from starlette.datastructures import UploadFile as FormFile
 from pydantic import ValidationError
 from google import genai
 from dotenv import load_dotenv
+
+# Import all necessary schemas
+from ..schemas.task import (
+    ExtractedTaskResponse,
+    TaskResponse,
+    EditTaskRequest,
+    TaskStatusUpdateRequest,
+    ExtractionStatusResponse,
+    TaskUpdate,
+    TaskCreate,
+    ResourceCreate,
+    TaskResource,
+)
+from ..schemas.project import AutoServiceStatus
+
+# Import all necessary services
+from ..services.organization.service import OrganizationService
+from ..services.tasks.service import TaskService
+from ..services.extraction.service import ExtractionService
+from ..services.feedback.service import FeedbackService
+from ..services.projects.service import ProjectService
+
+# Import all necessary utilities
+from ..utils.config import GEMINI_API_KEYS
 from ..utils.auth_token import get_current_user_id
 
-import logging
-import os
+# Import all necessary error classes
+from ..error.extraction import ExtractionError
 
 load_dotenv()
 
 logger = logging.getLogger(__name__)
-# task_repository = TaskRepository()
-task_service = ManualTaskService()
 router = APIRouter(tags=["Task"])
 
-
-def get_feedback_service() -> FeedbackService:
-    return FeedbackService()
-
-
-def get_extraction_service() -> ExtractionService:
-    return ExtractionService()
+CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 
 
 @router.post(
@@ -66,17 +67,17 @@ def get_extraction_service() -> ExtractionService:
 async def request_auto_extract_task_router(
     user_id: int,
     project_id: int,
-    extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
     # Get current summarization status
-    project = ProjectService().get_project(project_id)
+    project = await ProjectService().get_project(project_id)
     if project is None:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND, detail="Project not found."
         )
 
     # Check if LLM is enabled or not
-    if not ProjectService().llm_call_enabled(project_id):
+    llm_enabled = await ProjectService().llm_call_enabled(project_id)
+    if not llm_enabled:
         logger.info(
             "Extraction skipped for project %s due to LLM call restriction", project_id
         )
@@ -99,17 +100,27 @@ async def request_auto_extract_task_router(
             message="Extraction is already in progress.",
         )
     else:
+        sprints = await OrganizationService().get_project_sprint_names(project_id)
+        purposes = await OrganizationService().get_project_purpose_descriptions(
+            project_id
+        )
+
         for index, api_key in enumerate(GEMINI_API_KEYS):
             try:
-                result = await extraction_service.auto_extract_task(
+                result = await ExtractionService().auto_extract_task(
                     genai.Client(api_key=api_key), project_id
                 )
+
                 if result is not None:
+                    project = await ProjectService().get_project(project_id)
+                    if project is None:
+                        raise HTTPException(
+                            status_code=status.HTTP_404_NOT_FOUND,
+                            detail=f"Project with ID {project_id} not found.",
+                        )
                     return ExtractionStatusResponse(
                         project_id=project_id,
-                        status=ProjectService()
-                        .get_project(project_id)
-                        .extraction_status,
+                        status=project.extraction_status,
                         message="Extraction completed successfully.",
                     )
             except Exception as e:
@@ -128,18 +139,19 @@ async def request_auto_extract_task_router(
     "/{user_id}/projects/{project_id}/extracted-tasks",
     summary="Get extracted tasks for a project",
 )
-def get_auto_extract_task_router(
+async def get_auto_extract_task_router(
     user_id: int,
     project_id: int,
-    extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
     try:
-        result = extraction_service.get_extracted_tasks(project_id)
+        result = await ExtractionService().get_extracted_tasks(project_id)
         if result is None:
+            logger.error(f"No extracted tasks found for project {project_id}.")
             raise HTTPException(status_code=404, detail="Server not found.")
         return result
     except Exception as e:
         logger.error(f"Error in get_auto_extract_task_router: {e}")
+        logger.exception(f"Stack trace: {e}")
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
@@ -147,19 +159,20 @@ def get_auto_extract_task_router(
     "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}/promote",
     summary="Promote an extracted task to a to-do task",
 )
-def promote_extracted_task_router(
+async def promote_extracted_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
-    extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
     try:
-        extracted_task = extraction_service.get_extracted_task(task_id)
+        extracted_task = await ExtractionService().get_extracted_task(
+            project_id, task_id
+        )
 
         if extracted_task is None:
             raise HTTPException(status_code=404, detail="Extracted task not found.")
 
-        task_add_success = task_service.create(
+        task_add_success = await TaskService().create(
             project_id=project_id,
             request=extracted_task,
             files=[],
@@ -169,15 +182,9 @@ def promote_extracted_task_router(
             raise HTTPException(
                 status_code=500, detail="Failed to promote extracted task."
             )
-        extracted_task_resource_delete_success = (
-            extraction_service.delete_extracted_task_resource(task_id)
-        )
-        if not extracted_task_resource_delete_success:
-            logger.info(
-                "No resource found for the extracted task, proceeding to delete the task itself."
-            )
 
-        extracted_task_delete_success = extraction_service.delete_extracted_task(
+        # Delete the extracted task after promotion
+        extracted_task_delete_success = await ExtractionService().delete_extracted_task(
             task_id
         )
         if not extracted_task_delete_success:
@@ -273,11 +280,10 @@ async def edit_extracted_task_router(
     project_id: int,
     task_id: int,
     request: Request,
-    extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
     task, files = await read_extracted_task_edit(request)
     try:
-        success = extraction_service.edit_extracted_task(task, files=files)
+        success = await ExtractionService().edit_extracted_task(task, files=files)
         if not success:
             raise HTTPException(
                 status_code=500, detail="Failed to edit extracted task."
@@ -304,22 +310,13 @@ async def edit_extracted_task_router(
     "/{user_id}/projects/{project_id}/extracted-tasks/{task_id}",
     summary="Discard an extracted task",
 )
-def discard_extracted_task_router(
+async def discard_extracted_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
-    extraction_service: ExtractionService = Depends(get_extraction_service),
 ):
     try:
-        resource_delete_success = extraction_service.delete_extracted_task_resource(
-            task_id
-        )
-        if not resource_delete_success:
-            logger.info(
-                "No resource found for the extracted task, proceeding to delete the task itself."
-            )
-
-        task_delete_success = extraction_service.delete_extracted_task(task_id)
+        task_delete_success = await ExtractionService().delete_extracted_task(task_id)
         if not task_delete_success:
             raise HTTPException(
                 status_code=500, detail="Failed to discard extracted task."
@@ -341,7 +338,7 @@ def discard_extracted_task_router(
     status_code=status.HTTP_200_OK,
     summary="Get tasks of a project",
 )
-def get_project_tasks_router(
+async def get_project_tasks_router(
     user_id: int,
     project_id: int,
     current_user_id: int = Depends(get_current_user_id),
@@ -352,9 +349,9 @@ def get_project_tasks_router(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The user in the task URL must match the authenticated user.",
             )
-        tasks = task_service.get_project_tasks(project_id) or []
+        tasks = await TaskService().get_project_tasks(project_id) or []
         # Return empty list 200 OK if no tasks exist
-        if not tasks:
+        if tasks is None:
             return []
         # Non-manager members can see tasks of other members in the project.
         # Personal tasks (personal=True) are strictly private to their owner (task.user_id == user_id).
@@ -374,7 +371,7 @@ def get_project_tasks_router(
     status_code=status.HTTP_200_OK,
     summary="Get a specific task of a project",
 )
-def get_task_router(
+async def get_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
@@ -386,7 +383,7 @@ def get_task_router(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The user in the task URL must match the authenticated user.",
             )
-        tasks = task_service.get_project_tasks(project_id) or []
+        tasks = await TaskService().get_project_tasks(project_id) or []
         for task in tasks:
             if task.id == task_id:
                 # Personal tasks are only visible to their creator/owner
@@ -405,13 +402,12 @@ def get_task_router(
     "/{user_id}/projects/{project_id}/tasks/{task_id}",
     summary="Edit a task of a project",
 )
-def edit_task_router(
+async def edit_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
     request: EditTaskRequest,
     current_user_id: int = Depends(get_current_user_id),
-    feedback_service: FeedbackService = Depends(get_feedback_service),
 ):
     try:
         if user_id != current_user_id:
@@ -419,7 +415,7 @@ def edit_task_router(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="The user in the task URL must match the authenticated user.",
             )
-        current_task = task_service.get_task_by_id(task_id)
+        current_task = await TaskService().get_task_by_id(project_id, task_id)
         if (
             current_task is None
             or current_task.project_id != project_id
@@ -432,13 +428,13 @@ def edit_task_router(
 
         if request.feedback:
             assignment_feedback_update_success = (
-                feedback_service.update_assignment_feedback(request.feedback)
+                await FeedbackService().update_assignment_feedback(request.feedback)
             )
             if not assignment_feedback_update_success:
                 raise HTTPException(
                     status_code=500, detail="Failed to update assignment feedback."
                 )
-        task_update_success = task_service.update(
+        task_update_success = await TaskService().update(
             task_id=task_id,
             request=request.task,
             user_id=user_id,
@@ -457,13 +453,13 @@ def edit_task_router(
     status_code=status.HTTP_200_OK,
     summary="Accept a task (transition from pending-accept to to-do)",
 )
-def accept_task_router(
+async def accept_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
 ):
     try:
-        return task_service.accept_task_service(
+        return await TaskService().accept_TaskService()(
             task_id=task_id, user_id=user_id, project_id=project_id
         )
     except HTTPException:
@@ -479,7 +475,7 @@ def accept_task_router(
     status_code=status.HTTP_200_OK,
     summary="Update task status with optimistic locking",
 )
-def update_task_status_router(
+async def update_task_status_router(
     user_id: int,
     project_id: int,
     task_id: int,
@@ -492,7 +488,7 @@ def update_task_status_router(
             detail="The user in the task URL must match the authenticated user.",
         )
     try:
-        return task_service.update_task_status_service(
+        return await TaskService().update_task_status_service(
             task_id=task_id,
             request=request,
             user_id=user_id,
@@ -505,63 +501,192 @@ def update_task_status_router(
         raise HTTPException(status_code=500, detail="Internal Server Error")
 
 
-@router.get(
-    "/{user_id}/projects/{project_id}/feedbacks",
-    summary="Get assignment feedbacks for a project",
-)
-def get_project_feedbacks_router(
-    user_id: int,
-    project_id: int,
-    service: FeedbackService = Depends(get_feedback_service),
-):
-    try:
-        feedbacks = service.get_assignment_feedback()
-
-        # Filter feedbacks for the specific project
-        feedbacks = [f for f in feedbacks if f.project_id == project_id]
-        return feedbacks
-    except Exception as e:
-        logger.error(
-            f"Error retrieving feedbacks for user {user_id} and project {project_id}: {e}"
-        )
-        raise HTTPException(status_code=500, detail="Failed to retrieve feedbacks.")
-
-
-@router.post(
-    "/{user_id}/projects/{project_id}/feedbacks/{feedback_id}/reply",
-    summary="Reply to assignment feedback for a task",
-)
-def reply_to_feedback_router(
-    user_id: int,
-    project_id: int,
-    feedback_id: int,
-    reply: ReplyAssignmentFeedbackRequest,
-    service: FeedbackService = Depends(get_feedback_service),
-):
-    try:
-        success = service.reply_to_assignment_feedback(
-            feedback_id, reply.manager_feedback, reply.status
-        )
-        if not success:
-            raise HTTPException(
-                status_code=500, detail="Failed to reply to assignment feedback."
-            )
-        return {"success": True, "message": "Replied to feedback successfully."}
-
-    except Exception as e:
-        logger.error(
-            f"Error replying to feedback {feedback_id} for user {user_id} and project {project_id}: {e}"
-        )
-        raise HTTPException(status_code=500, detail="Failed to reply to feedback.")
-
-
 @router.get("/tasks", summary="Get tasks for a messaging account and server")
-def get_task(messaging_account_id: str, server_id: str, status=None):
+async def get_task(messaging_account_id: str, server_id: str, status=None):
     try:
-        tasks = task_service.get_tasks(messaging_account_id, server_id, status)
+        tasks = await TaskService().get_tasks(messaging_account_id, server_id, status)
         return tasks
     except Exception as e:
         logger.error(
             f"Error retrieving tasks for messaging_account_id {messaging_account_id} and server_id {server_id}: {e}"
         )
         raise HTTPException(status_code=500, detail="Failed to retrieve tasks.")
+
+
+@router.post(
+    "/{user_id}/projects/{project_id}/tasks",
+    response_model=TaskResponse,
+)
+async def create_manual_task(
+    project_id: int,
+    user_id: int,
+    task: str = Form(...),
+    files: Annotated[list[UploadFile] | None, File()] = None,
+):
+    try:
+        task_data = TaskCreate.model_validate_json(task)
+    except ValidationError as exc:
+        logger.error(f"Validation error while parsing task JSON: {exc.errors()}")
+        logger.exception("Stack trace:", exc_info=exc)
+        raise RequestValidationError(exc.errors()) from exc
+    try:
+        return await TaskService().create(
+            project_id=project_id,
+            actor_user_id=user_id,
+            request=task_data,
+            files=files or [],
+        )
+    except Exception as e:
+        logger.error(
+            f"Error creating manual task for user {user_id} in project {project_id}: {e}"
+        )
+        logger.exception("Stack trace:", exc_info=e)
+        raise HTTPException(status_code=500, detail="Failed to create manual task.")
+
+
+@router.patch(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}",
+    response_model=TaskResponse,
+)
+async def update_task_metadata(
+    task_id: int,
+    user_id: int,
+    request: TaskUpdate,
+    actor_user_id: CurrentUserId,
+    project_id: int,
+):
+    """Update an owner's personal task or a Manager's editable project task."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
+    return await TaskService().update(task_id, request, user_id, project_id)
+
+
+@router.get(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/resources",
+    response_model=list[TaskResource],
+)
+async def list_task_resources(
+    task_id: int,
+    user_id: int,
+    actor_user_id: CurrentUserId,
+    project_id: int,
+):
+    """List a task's resource links, each with the id required to remove it."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
+    return await TaskService().list_resources(task_id, user_id, project_id)
+
+
+async def read_resource_create(
+    request: Request,
+) -> tuple[ResourceCreate | None, list[FormFile]]:
+    """A pasted link from a JSON body, or files from a multipart form.
+
+    One route, because both do the same thing to the same list, and because a file cannot
+    arrive as a link: its stored value is an object key only the server can mint. A JSON
+    body still means a link, so nothing that spoke to this route before has to change.
+    """
+    content_type = request.headers.get("content-type", "")
+    if content_type.startswith("multipart/form-data"):
+        form = await request.form()
+        files = [item for item in form.getlist("files") if isinstance(item, FormFile)]
+        if not files:
+            raise RequestValidationError(
+                [
+                    {
+                        "loc": ("body", "files"),
+                        "msg": "Attach at least one file.",
+                        "type": "value_error.missing",
+                    }
+                ]
+            )
+        return None, files
+
+    try:
+        return ResourceCreate.model_validate_json(await request.body()), []
+    except ValidationError as exc:
+        raise RequestValidationError(exc.errors()) from exc
+
+
+# The body is read by hand, so it is described by hand too: without this the route would
+# show up in /docs and in the generated client with no body at all.
+ADD_RESOURCE_BODY = {
+    "requestBody": {
+        "required": True,
+        "content": {
+            "application/json": {"schema": ResourceCreate.model_json_schema()},
+            "multipart/form-data": {
+                "schema": {
+                    "type": "object",
+                    "properties": {
+                        "files": {
+                            "type": "array",
+                            "items": {"type": "string", "format": "binary"},
+                            "description": "Files to upload and attach to the task.",
+                        },
+                    },
+                    "required": ["files"],
+                }
+            },
+        },
+    }
+}
+
+
+@router.post(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/resources",
+    response_model=Union[TaskResource, list[TaskResource]],
+    status_code=status.HTTP_201_CREATED,
+    openapi_extra=ADD_RESOURCE_BODY,
+)
+async def add_task_resource(
+    task_id: int,
+    user_id: int,
+    request: Request,
+    actor_user_id: CurrentUserId,
+    project_id: int,
+):
+    """Attach a resource link, or upload files and attach each one."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
+    link, files = await read_resource_create(request)
+    if files:
+        return await TaskService().add_resource_files(
+            task_id, files, user_id, project_id
+        )
+    return await TaskService().add_resource(task_id, link, user_id, project_id)
+
+
+@router.delete(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def remove_task_resource(
+    task_id: int,
+    resource_id: int,
+    user_id: int,
+    actor_user_id: CurrentUserId,
+    project_id: int,
+):
+    """Remove a task's resource association without deleting an underlying file."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
+    await TaskService().remove_resource(task_id, resource_id, user_id, project_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.delete(
+    "/{user_id}/projects/{project_id}/tasks/{task_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_pending_task(
+    user_id: int,
+    project_id: int,
+    task_id: int,
+    actor_user_id: CurrentUserId,
+):
+    """Delete an owner's personal task or a Manager's pending project task."""
+    if user_id != actor_user_id:
+        raise HTTPException(403, "user_id must match the authenticated user.")
+    await TaskService().delete_task(user_id, project_id, task_id)
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

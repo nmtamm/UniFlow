@@ -1,12 +1,11 @@
 import hashlib
 import logging
+import bcrypt
+import asyncio
+
 from typing import Any, Callable, Optional, Protocol
 
-try:
-    import bcrypt
-except ImportError:
-    bcrypt = None
-
+# Import all necessary schemas
 from ...schemas.auth import (
     AuthSuccessResponse,
     ChangePasswordRequest,
@@ -20,20 +19,17 @@ from ...schemas.auth import (
     ResetPasswordResponse,
     UpdateProfileRequest,
 )
-from ...utils.auth_token import create_access_token
 
+# Import all necessary repositories
 from ..database_services import DatabaseServices
 
+# Import utility functions
+from ...utils.auth_token import create_access_token
+
+# Import all necessary error classes
+from ...error.auth import AuthError
+
 logger = logging.getLogger(__name__)
-
-
-class AuthError(Exception):
-    """Authentication failure with a safe client-facing status and message."""
-
-    def __init__(self, status_code: int, detail: str):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
 
 
 class AuthBackend(Protocol):
@@ -253,8 +249,8 @@ class AuthService:
             raise AuthError(404, "Account not found.")
         return exists
 
-    def query_username(self, query: str) -> list[str]:
-        return self._translate_backend_errors(self.backend.query_username, query)
+    async def query_username(self, query: str) -> list[str]:
+        return await asyncio.to_thread(self.backend.query_username, query)
 
     def get_user_by_username(self, username: str) -> Any:
         user = self._translate_backend_errors(

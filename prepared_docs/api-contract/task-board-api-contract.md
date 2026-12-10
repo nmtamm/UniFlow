@@ -41,13 +41,13 @@ field containing `{id, task_id, link}` objects.
 
 ## Task routes
 
-| Method | Path | Success response |
-| --- | --- | --- |
-| `GET` | `/api/{user_id}/projects/{project_id}/tasks` | `200`, `TaskResponse[]`; an empty project returns `[]`. |
-| `GET` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}` | `200`, `TaskResponse`. |
-| `POST` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/accept` | `200`, accepted `TaskResponse`. |
-| `PATCH` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | `200`, updated `TaskResponse`. |
-| `POST` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}` | `200`, `{"success":true,"message":"Task edited successfully."}`. |
+| Method  | Path                                                          | Success response                                                 |
+| ------- | ------------------------------------------------------------- | ---------------------------------------------------------------- |
+| `GET`   | `/api/{user_id}/projects/{project_id}/tasks`                  | `200`, `TaskResponse[]`; an empty project returns `[]`.          |
+| `GET`   | `/api/{user_id}/projects/{project_id}/tasks/{task_id}`        | `200`, `TaskResponse`.                                           |
+| `POST`  | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/accept` | `200`, accepted `TaskResponse`.                                  |
+| `PATCH` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | `200`, updated `TaskResponse`.                                   |
+| `POST`  | `/api/{user_id}/projects/{project_id}/tasks/{task_id}`        | `200`, `{"success":true,"message":"Task edited successfully."}`. |
 
 ### List and detail
 
@@ -138,14 +138,14 @@ status changes.
 
 The current routes are:
 
-| Method | Path | Success |
-| --- | --- | --- |
-| `POST` | `/api/projects/{project_id}/tasks` | `201`, `ManualTaskResponse`. |
-| `PATCH` | `/api/tasks/{task_id}?user_id={user_id}` | `200`, `ManualTaskResponse`. |
-| `GET` | `/api/tasks/{task_id}/resources?user_id={user_id}` | `200`, `TaskResource[]`. |
-| `POST` | `/api/tasks/{task_id}/resources?user_id={user_id}` | `201`, `TaskResource`. |
-| `DELETE` | `/api/tasks/{task_id}/resources/{resource_id}?user_id={user_id}` | `204`, empty body. |
-| `DELETE` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}` | `204`, empty body. |
+| Method   | Path                                                             | Success                  |
+| -------- | ---------------------------------------------------------------- | ------------------------ |
+| `POST`   | `/api/projects/{project_id}/tasks`                               | `201`, `TaskResponse`.   |
+| `PATCH`  | `/api/tasks/{task_id}?user_id={user_id}`                         | `200`, `TaskResponse`.   |
+| `GET`    | `/api/tasks/{task_id}/resources?user_id={user_id}`               | `200`, `TaskResource[]`. |
+| `POST`   | `/api/tasks/{task_id}/resources?user_id={user_id}`               | `201`, `TaskResource`.   |
+| `DELETE` | `/api/tasks/{task_id}/resources/{resource_id}?user_id={user_id}` | `204`, empty body.       |
+| `DELETE` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}`           | `204`, empty body.       |
 
 Creation supports JSON and multipart form data. `personal` and `is_rework`
 default to `false`; personal tasks and rework tasks start at `to-do`, while
@@ -173,31 +173,31 @@ There is no `/api/tasks/{task_id}/rework` route.
 
 Project metadata routes currently include:
 
-| Method | Path | Response |
-| --- | --- | --- |
-| `GET` | `/api/{user_id}/projects` | Project array. |
-| `GET` | `/api/{user_id}/projects/{project_id}/role` | Role value. |
-| `GET` | `/api/{user_id}/projects/{project_id}/members` | Member array. |
-| `GET` | `/api/{user_id}/projects/{project_id}/sprints` | Sprint array. |
-| `GET` | `/api/{user_id}/projects/{project_id}/purposes` | Purpose array. |
+| Method | Path                                            | Response       |
+| ------ | ----------------------------------------------- | -------------- |
+| `GET`  | `/api/{user_id}/projects`                       | Project array. |
+| `GET`  | `/api/{user_id}/projects/{project_id}/role`     | Role value.    |
+| `GET`  | `/api/{user_id}/projects/{project_id}/members`  | Member array.  |
+| `GET`  | `/api/{user_id}/projects/{project_id}/sprints`  | Sprint array.  |
+| `GET`  | `/api/{user_id}/projects/{project_id}/purposes` | Purpose array. |
 
 These legacy project-read routes do not declare a verified-user dependency.
 Task organization routes do:
 
-| Method | Path | Success |
-| --- | --- | --- |
-| `POST` | `/api/projects/{project_id}/sprints` | `201`, created sprint. |
-| `POST` | `/api/projects/{project_id}/purposes` | `201`, created purpose. |
-| `POST` | `/api/projects/{project_id}/sprint-assignments` | `204`, assigned to an existing sprint. |
-| `POST` | `/api/projects/{project_id}/purpose-assignments` | `204`, assigned to an existing purpose. |
-| `GET` | `/api/projects/{project_id}/sprint-proposals` | `200`, pending sprint draft and remaining task count. |
-| `PUT` | `/api/projects/{project_id}/sprint-proposals` | `200`, saved sprint draft. |
-| `POST` | `/api/projects/{project_id}/sprint-proposals` | `200`, sprint draft after adding AI suggestions. |
-| `POST` | `/api/projects/{project_id}/sprint-proposals/{proposal_id}/apply` | `200`, with an Apply status. |
-| `GET` | `/api/projects/{project_id}/purpose-proposals` | `200`, pending purpose draft and remaining task count. |
-| `PUT` | `/api/projects/{project_id}/purpose-proposals` | `200`, saved purpose draft. |
-| `POST` | `/api/projects/{project_id}/purpose-proposals` | `200`, purpose draft after adding AI suggestions. |
-| `POST` | `/api/projects/{project_id}/purpose-proposals/{proposal_id}/apply` | `200`, with an Apply status. |
+| Method | Path                                                               | Success                                                |
+| ------ | ------------------------------------------------------------------ | ------------------------------------------------------ |
+| `POST` | `/api/projects/{project_id}/sprints`                               | `201`, created sprint.                                 |
+| `POST` | `/api/projects/{project_id}/purposes`                              | `201`, created purpose.                                |
+| `POST` | `/api/projects/{project_id}/sprint-assignments`                    | `204`, assigned to an existing sprint.                 |
+| `POST` | `/api/projects/{project_id}/purpose-assignments`                   | `204`, assigned to an existing purpose.                |
+| `GET`  | `/api/projects/{project_id}/sprint-proposals`                      | `200`, pending sprint draft and remaining task count.  |
+| `PUT`  | `/api/projects/{project_id}/sprint-proposals`                      | `200`, saved sprint draft.                             |
+| `POST` | `/api/projects/{project_id}/sprint-proposals`                      | `200`, sprint draft after adding AI suggestions.       |
+| `POST` | `/api/projects/{project_id}/sprint-proposals/{proposal_id}/apply`  | `200`, with an Apply status.                           |
+| `GET`  | `/api/projects/{project_id}/purpose-proposals`                     | `200`, pending purpose draft and remaining task count. |
+| `PUT`  | `/api/projects/{project_id}/purpose-proposals`                     | `200`, saved purpose draft.                            |
+| `POST` | `/api/projects/{project_id}/purpose-proposals`                     | `200`, purpose draft after adding AI suggestions.      |
+| `POST` | `/api/projects/{project_id}/purpose-proposals/{proposal_id}/apply` | `200`, with an Apply status.                           |
 
 All organization routes require an authenticated Manager of the project.
 
@@ -266,25 +266,25 @@ assignment, revision conflict and Apply. The Python boundary is
 `PendingProposalRepository` in
 [`pending_repository.py`](../../src/backend/app/services/organization/pending_repository.py).
 
-| Operation | Input | Output and effects |
-| --- | --- | --- |
-| Read eligible tasks for GET, PUT, POST, and Apply | `project_id` and kind | List of official task IDs and metadata for that project where the matching assignment field is `NULL`. A read does not write any records. |
-| Read existing destinations for PUT, POST, and Apply | `project_id` and kind | Sprint or Purpose records owned by the project. Apply checks each existing destination referenced by the draft. |
-| Read or save a pending draft | `project_id`, kind, and for writes the expected proposal ID/revision, destinations and assignments | Read returns a draft or null. Save compares the expected version, replaces or merges the draft, increments the revision and returns the saved state. A version conflict leaves the current draft intact. |
-| `remove_tasks_from_pending_proposal` from a direct assignment | The open transaction, `project_id`, kind and committed task IDs | Remove only the matching draft assignment rows. Increment its revision once when any rows are removed. The SQL hook belongs before the direct assignment commits so both updates succeed or roll back together. The hook is currently commented and draft cleanup runs in process after SQL commits. |
-| `apply_pending_proposal` | `project_id`, kind, `proposal_id`, expected revision, referenced destination definitions and task assignments | Recheck the revision and task eligibility inside the transaction. Create only referenced new destinations, assign tasks using conditional updates and delete the pending draft on success. On conflict, roll back all destination and task writes and return `409`. The SQL call is currently commented. |
+| Operation                                                     | Input                                                                                                         | Output and effects                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Read eligible tasks for GET, PUT, POST, and Apply             | `project_id` and kind                                                                                         | List of official task IDs and metadata for that project where the matching assignment field is `NULL`. A read does not write any records.                                                                                                                                                                |
+| Read existing destinations for PUT, POST, and Apply           | `project_id` and kind                                                                                         | Sprint or Purpose records owned by the project. Apply checks each existing destination referenced by the draft.                                                                                                                                                                                          |
+| Read or save a pending draft                                  | `project_id`, kind, and for writes the expected proposal ID/revision, destinations and assignments            | Read returns a draft or null. Save compares the expected version, replaces or merges the draft, increments the revision and returns the saved state. A version conflict leaves the current draft intact.                                                                                                 |
+| `remove_tasks_from_pending_proposal` from a direct assignment | The open transaction, `project_id`, kind and committed task IDs                                               | Remove only the matching draft assignment rows. Increment its revision once when any rows are removed. The SQL hook belongs before the direct assignment commits so both updates succeed or roll back together. The hook is currently commented and draft cleanup runs in process after SQL commits.     |
+| `apply_pending_proposal`                                      | `project_id`, kind, `proposal_id`, expected revision, referenced destination definitions and task assignments | Recheck the revision and task eligibility inside the transaction. Create only referenced new destinations, assign tasks using conditional updates and delete the pending draft on success. On conflict, roll back all destination and task writes and return `409`. The SQL call is currently commented. |
 
 ## Feedback and notifications
 
 The current feedback routes are project-scoped, not the task-scoped routes
 proposed by the frontend:
 
-| Method | Path | Behavior |
-| --- | --- | --- |
-| `GET` | `/api/{user_id}/projects/{project_id}/feedbacks` | Return feedback rows filtered to the project. |
-| `POST` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks` | Create feedback from an `AssignmentFeedbackResponse` body. |
-| `GET` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks/{assignment_feedback_id}` | Get a feedback row by ID. |
-| `POST` | `/api/{user_id}/projects/{project_id}/feedbacks/{feedback_id}/reply` | Reply using `{manager_feedback, status}`. |
+| Method | Path                                                                                      | Behavior                                                   |
+| ------ | ----------------------------------------------------------------------------------------- | ---------------------------------------------------------- |
+| `GET`  | `/api/{user_id}/projects/{project_id}/feedbacks`                                          | Return feedback rows filtered to the project.              |
+| `POST` | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks`                          | Create feedback from an `AssignmentFeedbackResponse` body. |
+| `GET`  | `/api/{user_id}/projects/{project_id}/tasks/{task_id}/feedbacks/{assignment_feedback_id}` | Get a feedback row by ID.                                  |
+| `POST` | `/api/{user_id}/projects/{project_id}/feedbacks/{feedback_id}/reply`                      | Reply using `{manager_feedback, status}`.                  |
 
 The backend does not currently register `GET/POST /api/tasks/{task_id}/feedback`
 or `PATCH /api/tasks/{task_id}/feedback/{feedback_id}`. Those task-scoped

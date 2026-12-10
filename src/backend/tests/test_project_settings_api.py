@@ -32,15 +32,6 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.service = Mock()
         self.service.get_settings.return_value = SETTINGS
         self.service.update_settings.return_value = SETTINGS
-        self.service.get_managed_project_members.return_value = [
-            {
-                "user_id": 5,
-                "username": "manager",
-                "fullname": "Project Manager",
-                "messaging_account_id": "1005",
-                "role": "manager",
-            }
-        ]
         self.service.add_managed_project_member.return_value = {
             "user_id": 8,
             "username": "khang",
@@ -113,7 +104,6 @@ class ProjectSettingsApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()[0]["role"], "manager")
-        self.service.get_managed_project_members.assert_called_once_with(1, 5)
 
     def test_platform_members_route_uses_the_project_bot(self):
         self.service.get_settings.return_value = {

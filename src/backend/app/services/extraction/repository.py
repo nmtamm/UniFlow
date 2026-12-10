@@ -1,20 +1,25 @@
-"""SQL Server persistence for task extraction and assignment."""
-
 import logging
+import pandas as pd
+
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Any, Optional
 
-import pandas as pd
-
+# Import necessary schemas
 from ...schemas.task import (
     ExtractedTask,
     ExtractedTaskResponse,
     TaskResponse,
+    TaskResource,
 )
 
-# from ..database_services import DatabaseServices
+# Import necessary error classes
+from ...error.extraction import ExtractionError
+
+# Import necessary utilities
+from ...database.database_connection import get_db_connection
+from ...utils.datetime import to_utc_isoformat
 
 logger = logging.getLogger(__name__)
 
@@ -25,18 +30,6 @@ class ProjectInfo:
     name: str
     server_id: str
     platform: str
-
-
-class ExtractionError(Exception):
-    """An integration failure with a client-safe HTTP message."""
-
-    def __init__(
-        self, status_code: int, detail: str, retry_after: Optional[int] = None
-    ):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
-        self.retry_after = retry_after
 
 
 class ExtractionRepository:
@@ -51,13 +44,12 @@ class ExtractionRepository:
 
     def __init__(self, connection_factory=None):
         # self.database_services = DatabaseServices()
-        self.connection_factory = connection_factory
+        self.connection_factory = connection_factory or get_db_connection
 
     @contextmanager
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            from ...database.database_connection import get_db_connection
 
             factory = get_db_connection
         conn = factory()
@@ -70,43 +62,6 @@ class ExtractionRepository:
             raise
         finally:
             conn.close()
-
-    # def accept_extracted_task(
-    #     self, conn, task_id: int, user_id: Optional[int] = None
-    # ) -> bool:
-    #     """Confirm candidate task acceptance (Round 2 review), changing status to 'to-do'."""
-    #     cursor = conn.cursor()
-    #     filters = {"id": task_id, "status": "pending-accept"}
-    #     if user_id:
-    #         filters["user_id"] = user_id
-    #     updated = self.database_services.tasks.update_task_record(
-    #         cursor, None, {"status": "to-do"}, filters=filters
-    #     )
-
-    #     if not updated:
-    #         cursor.execute(
-    #             "SELECT [user_id], [status] FROM [Task] WHERE [id] = ?", task_id
-    #         )
-    #         row = cursor.fetchone()
-    #         if not row:
-    #             raise ExtractionError(404, f"Task ID = {task_id} not found.")
-
-    #         task_owner_id, task_status = row[0], row[1]
-    #         if user_id and task_owner_id != user_id:
-    #             raise ExtractionError(
-    #                 403,
-    #                 f"User (User ID = {user_id}) does not have permission to accept Task ID = {task_id} "
-    #                 f"(this task is assigned to User ID = {task_owner_id}).",
-    #             )
-
-    #         if task_status == "to-do":
-    #             return True
-    #         raise ExtractionError(
-    #             400,
-    #             f"Task ID = {task_id} is currently in '{task_status}' status and cannot be accepted again.",
-    #         )
-
-    #     return True
 
     @staticmethod
     def update_temp_extracted_task_record(
@@ -235,7 +190,7 @@ class ExtractionRepository:
                 task_id = cursor.fetchone()[0]
                 conn.commit()
 
-            self.save_extracted_task_resource(task_id, task.attachments)
+            self.save_extracted_task_resource(task_id, task.resources)
         except Exception as exc:
             logger.error("Error saving extracted tasks: %s", exc)
 
@@ -271,40 +226,54 @@ class ExtractionRepository:
                 exc,
             )
 
-    def get_extracted_tasks(self, project_id: int):
-        try:
-            with self.connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    SELECT id, title, project_id, description, due_date, user_id, sprint_id, purpose_id
-                    FROM Temp_Extracted_Task
-                    WHERE project_id = ?
-                    """,
-                    (project_id,),
-                )
-                tasks = [
-                    {
-                        "id": row[0],
-                        "title": row[1],
-                        "project_id": row[2],
-                        "description": row[3],
-                        "due_date": row[4],
-                        "user_id": row[5],
-                        "sprint_id": row[6],
-                        "purpose_id": row[7],
-                    }
-                    for row in cursor.fetchall()
-                ]
+    def get_extracted_tasks(
+        self, project_id: int
+    ) -> Optional[list[ExtractedTaskResponse]]:
+        conn = self.connection_factory()
 
-                for task in tasks:
-                    cursor.execute(
-                        "SELECT url FROM Temp_Extracted_Task_Resource "
-                        "WHERE extracted_task_id = ?",
-                        (task["id"],),
+        if not conn:
+            return None
+
+        try:
+            cursor = conn.cursor()
+
+            cursor.execute(
+                """
+                SELECT
+                    et.id,
+                    et.title,
+                    et.project_id,
+                    et.description,
+                    et.assigned_time,
+                    et.due_date,
+                    et.user_id,
+                    et.sprint_id,
+                    et.purpose_id
+                FROM Temp_Extracted_Task et
+                WHERE et.project_id = ?
+                """,
+                (project_id,),
+            )
+            rows = cursor.fetchall()
+            extracted_tasks = []
+            for row in rows:
+                # Get resources for each task
+                resources = self.list_extracted_resources(row[0])
+                extracted_tasks.append(
+                    ExtractedTaskResponse(
+                        id=row[0],
+                        title=row[1],
+                        description=row[3],
+                        due_date=to_utc_isoformat(row[5]),
+                        user_id=row[6],
+                        project_id=row[2],
+                        sprint_id=row[7],
+                        purpose_id=row[8],
+                        attachments=resources,
                     )
-                    task["attachments"] = [row[0] for row in cursor.fetchall()]
-                return tasks
+                )
+
+            return extracted_tasks
         except Exception as exc:
             logger.error(
                 "Error retrieving extracted tasks for project_id %s: %s",
@@ -312,6 +281,9 @@ class ExtractionRepository:
                 exc,
             )
             return None
+
+        finally:
+            conn.close()
 
     def delete_extracted_task(self, task_id: int) -> bool:
         try:
@@ -359,51 +331,23 @@ class ExtractionRepository:
             )
             return False
 
-    def get_extracted_task(self, task_id: int):
-        try:
-            with self.connection() as conn:
-                cursor = conn.cursor()
-                cursor.execute(
-                    """
-                    SELECT title, description, assigned_time, due_date, user_id, project_id, sprint_id, purpose_id
-                    FROM Temp_Extracted_Task
-                    WHERE id = ?
-                    """,
-                    (task_id,),
-                )
-                row = cursor.fetchone()
-                if row is None:
-                    logger.info("No extracted task found with id: %s", task_id)
-                    return None
-
-                cursor.execute(
-                    "SELECT url FROM Temp_Extracted_Task_Resource "
-                    "WHERE extracted_task_id = ?",
-                    (task_id,),
-                )
-                attachments = [resource[0] for resource in cursor.fetchall()]
-                assigned_time = row[2].isoformat() if row[2] else None
-                due_date = row[3].isoformat() if row[3] else None
-                return TaskResponse(
-                    title=row[0],
-                    description=row[1],
-                    assigned_time=assigned_time,
-                    due_date=due_date,
-                    user_id=row[4],
-                    project_id=row[5],
-                    sprint_id=row[6],
-                    purpose_id=row[7],
-                    attachments=attachments,
-                    personal=False,
-                    id=task_id,
-                    status="",
-                    parent_task_id=None,
-                    review=None,
-                    is_rework=False,
-                )
-        except Exception as exc:
-            logger.error("Error retrieving extracted task with id %s: %s", task_id, exc)
-            return None
+    # def get_extracted_task(self, project_id: int, task_id: int):
+    #     try:
+    #         extracted_tasks = self.get_extracted_tasks(project_id)
+    #         if extracted_tasks is None:
+    #             return None
+    #         for task in extracted_tasks:
+    #             if task.id == task_id:
+    #                 return task
+    #         logger.warning(
+    #             "No extracted task found with id %s in project_id %s.",
+    #             task_id,
+    #             project_id,
+    #         )
+    #         return None
+    #     except Exception as exc:
+    #         logger.error("Error retrieving extracted task with id %s: %s", task_id, exc)
+    #         return None
 
     def edit_extracted_task(self, task: ExtractedTaskResponse) -> bool:
         try:
@@ -457,56 +401,14 @@ class ExtractionRepository:
             logger.error("Error editing extracted task with id %s: %s", task.id, exc)
             return False
 
-    # def get_project_tasks(
-    #     self, conn, project_id: int, status: Optional[str] = None
-    # ) -> List[Dict[str, Any]]:
-    #     """Query project tasks with resources and assignee details."""
-    #     cursor = conn.cursor()
-    #     query = """
-    #         SELECT t.[id], t.[description], t.[assigned_time], t.[due_date],
-    #                t.[complete_time], t.[status], t.[personal], t.[parent_task_id],
-    #                t.[user_id], u.[user_name], u.[fullname]
-    #         FROM [Task] t
-    #         LEFT JOIN [User] u ON t.[user_id] = u.[id]
-    #         WHERE t.[project_id] = ?
-    #     """
-    #     params = [project_id]
-    #     if status:
-    #         query += " AND t.[status] = ?"
-    #         params.append(status)
-
-    #     query += " ORDER BY t.[id] DESC"
-    #     cursor.execute(query, params)
-
-    #     tasks = []
-    #     for r in cursor.fetchall():
-    #         tid = r[0]
-    #         full_desc = r[1] or ""
-    #         parts = full_desc.split("\n\n", 1)
-    #         title = parts[0]
-    #         desc = parts[1] if len(parts) > 1 else ""
-
-    #         cursor.execute("SELECT [link] FROM [Resource] WHERE [task_id] = ?", tid)
-    #         resources = [res[0] for res in cursor.fetchall()]
-
-    #         tasks.append(
-    #             {
-    #                 "id": f"TASK-{tid}",
-    #                 "task_id": tid,
-    #                 "project_id": project_id,
-    #                 "title": title,
-    #                 "description": desc,
-    #                 "user_id": r[8],
-    #                 "user_name": r[9],
-    #                 "fullname": r[10],
-    #                 "status": r[5],
-    #                 "due_date": r[3].strftime("%Y-%m-%d") if r[3] else None,
-    #                 "assigned_time": r[2].isoformat() if r[2] else None,
-    #                 "complete_time": r[4].isoformat() if r[4] else None,
-    #                 "is_personal": bool(r[6]),
-    #                 "parent_task_id": r[7],
-    #                 "resources": resources,
-    #             }
-    #         )
-
-    #     return tasks
+    def list_extracted_resources(self, extracted_task_id: int) -> list[TaskResource]:
+        conn = self.connection_factory()
+        if conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """SELECT [id], [extracted_task_id], [url]
+                FROM [Temp_Extracted_Task_Resource]
+                WHERE [extracted_task_id] = ?""",
+                extracted_task_id,
+            )
+            return [row[2] for row in cursor.fetchall()]

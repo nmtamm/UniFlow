@@ -1,22 +1,26 @@
-"""Project organization use cases and validation."""
+import asyncio
+import logging
 
 from datetime import date
 from typing import Any, Optional, Protocol
 
 from fastapi import HTTPException, status
 
+# Import all necessary schemas
 from ...schemas.purpose import Purpose
 from ...schemas.sprint import Sprint
+from ...schemas.task import TaskResponse
+
+# Import all necessary repositories
 from ..database_services import DatabaseServices
 
+# Import all necessary services
+from ..external_services import ExternalServices
 
-class OrganizationError(Exception):
-    """Organization failure with a safe client-facing status and message"""
+# Import all necessary error classes
+from ...error.organization import OrganizationError
 
-    def __init__(self, status_code: int, detail: str):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
+logger = logging.getLogger(__name__)
 
 
 class OrganizationBackend(Protocol):
@@ -33,6 +37,7 @@ class OrganizationBackend(Protocol):
         description: Optional[str],
         start_date: str,
         end_date: str,
+        is_proposed: bool = False,
     ) -> Sprint: ...
 
     def create_purpose(self, project_id: int, description: str) -> Purpose: ...
@@ -44,8 +49,6 @@ class OrganizationBackend(Protocol):
     def assign_tasks_to_purpose(
         self, project_id: int, purpose_id: int, task_ids: list[int]
     ) -> None: ...
-
-    def get_unsprinted_tasks(self, project_id: int) -> list[dict[str, Any]]: ...
 
     def get_unpurposed_tasks(self, project_id: int) -> list[dict[str, Any]]: ...
 
@@ -63,6 +66,16 @@ class OrganizationBackend(Protocol):
         assignments: list[dict[str, Any]],
     ) -> None: ...
 
+    def promote_proposed_sprint(self, project_id: int, sprint_id: int) -> None: ...
+
+    def add_or_update_proposal(
+        self, project_id: int, sprint_id: int, task_ids: list[int]
+    ) -> None: ...
+
+    def get_proposal_assignments(
+        self, sprint_id: Optional[bool], purpose_id: Optional[bool]
+    ) -> list[dict[str, Any]]: ...
+
 
 class OrganizationService:
     """Coordinates project-organization use cases through a backend."""
@@ -75,9 +88,12 @@ class OrganizationService:
         self.backend = (
             backend if backend is not None else self.database_services.organization
         )
+        self.external_services = ExternalServices()
 
-    def require_manager(self, user_id: int, project_id: int) -> None:
-        role = self.database_services.projects.get_role(user_id, project_id)
+    async def require_manager(self, user_id: int, project_id: int) -> None:
+        role = await asyncio.to_thread(
+            self.database_services.projects.get_role, user_id, project_id
+        )
         if role.lower() != "manager":
             raise OrganizationError(
                 status_code=status.HTTP_403_FORBIDDEN,
@@ -100,13 +116,13 @@ class OrganizationService:
                 detail="End date must be on or after start date.",
             )
 
-    def get_project_sprints(self, project_id: int):
-        return self.database_services.projects.get_project_sprints(project_id)
+    async def get_project_sprints(self, project_id: int):
+        return await asyncio.to_thread(self.backend.get_project_sprints, project_id)
 
-    def get_project_purposes(self, project_id: int):
-        return self.database_services.projects.get_project_purposes(project_id)
+    async def get_project_purposes(self, project_id: int):
+        return await asyncio.to_thread(self.backend.get_project_purposes, project_id)
 
-    def create_sprint(
+    async def create_sprint(
         self,
         project_id: int,
         name: str,
@@ -114,7 +130,8 @@ class OrganizationService:
         start_date: str,
         end_date: str,
     ):
-        return self.backend.create_sprint(
+        return await asyncio.to_thread(
+            self.backend.create_sprint,
             project_id=project_id,
             name=name,
             description=description,
@@ -122,27 +139,52 @@ class OrganizationService:
             end_date=end_date,
         )
 
-    def create_purpose(self, project_id: int, description: str):
-        return self.backend.create_purpose(
-            project_id=project_id, description=description
+    async def get_project_sprint_names(self, project_id: int) -> Optional[list[str]]:
+        sprints = await asyncio.to_thread(self.backend.get_project_sprints, project_id)
+        if sprints is None:
+            raise OrganizationError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No sprints found for project {project_id}.",
+            )
+        return [sprint.name for sprint in sprints]
+
+    async def get_project_purpose_descriptions(
+        self, project_id: int
+    ) -> Optional[list[str]]:
+        purposes = await asyncio.to_thread(
+            self.backend.get_project_purposes, project_id
+        )
+        if purposes is None:
+            raise OrganizationError(
+                status_code=status.HTTP_404_NOT_FOUND,
+                detail=f"No purposes found for project {project_id}.",
+            )
+        return [purpose.description for purpose in purposes]
+
+    async def create_purpose(self, project_id: int, description: str):
+        return await asyncio.to_thread(
+            self.backend.create_purpose, project_id=project_id, description=description
         )
 
-    def assign_tasks_to_sprint(
+    async def assign_tasks_to_sprint(
         self, project_id: int, sprint_id: int, task_ids: list[int]
     ):
+
         # Step 1: Check sprint existence
-        exist = self.database_services.projects.check_sprint_existence(
-            project_id, sprint_id
-        )
-        if not exist:
+        sprints = await asyncio.to_thread(self.backend.get_project_sprints, project_id)
+
+        if sprints is None or not any(sprint.id == sprint_id for sprint in sprints):
             raise OrganizationError(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Sprint with ID {sprint_id} does not exist in project {project_id}.",
             )
 
         # Step 2: Assign tasks to sprint
-        success = self.database_services.tasks.assign_tasks_to_sprint(
-            project_id, sprint_id, task_ids
+        success = await asyncio.to_thread(
+            self.database_services.tasks.assign_tasks_to_sprint,
+            project_id,
+            sprint_id,
+            task_ids,
         )
         if not success:
             raise OrganizationError(
@@ -150,22 +192,28 @@ class OrganizationService:
                 detail=f"One or more tasks could not be assigned to sprint {sprint_id}.",
             )
 
-    def assign_tasks_to_purpose(
+    async def assign_tasks_to_purpose(
         self, project_id: int, purpose_id: int, task_ids: list[int]
     ):
         # Step 1: Check purpose existence
-        exist = self.database_services.projects.check_purpose_existence(
-            project_id, purpose_id
+        purposes = await asyncio.to_thread(
+            self.backend.get_project_purposes, project_id=project_id
         )
-        if not exist:
+
+        if purposes is None or not any(
+            purpose.id == purpose_id for purpose in purposes
+        ):
             raise OrganizationError(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Purpose with ID {purpose_id} does not exist in project {project_id}.",
             )
 
         # Step 2: Assign tasks to purpose
-        success = self.database_services.tasks.assign_tasks_to_purpose(
-            project_id, purpose_id, task_ids
+        success = await asyncio.to_thread(
+            self.database_services.tasks.assign_tasks_to_purpose,
+            project_id,
+            purpose_id,
+            task_ids,
         )
         if not success:
             raise OrganizationError(
@@ -173,35 +221,130 @@ class OrganizationService:
                 detail=f"One or more tasks could not be assigned to purpose {purpose_id}.",
             )
 
-    def get_unsprinted_tasks(self, project_id: int):
-        return self.database_services.tasks.get_unsprinted_tasks(project_id)
+    async def get_unsprinted_tasks(self, project_id: int):
+        tasks = await asyncio.to_thread(
+            self.database_services.tasks.get_project_tasks, project_id
+        )
 
-    def get_unpurposed_tasks(self, project_id: int):
-        return self.database_services.tasks.get_unpurposed_tasks(project_id)
+        # Filter tasks that are not assigned to any sprint
+        unsprinted_tasks = [task for task in tasks if task.sprint_id is None]
 
-    def apply_sprint_proposal_to_db(
+        logger.info("Unsprinted tasks for project %s: %s", project_id, unsprinted_tasks)
+        return unsprinted_tasks
+
+    async def get_unpurposed_tasks(self, project_id: int):
+        tasks = await asyncio.to_thread(
+            self.database_services.tasks.get_project_tasks, project_id
+        )
+
+        # Filter tasks that are not assigned to any purpose
+        unpurposed_tasks = [task for task in tasks if task.purpose_id is None]
+        return unpurposed_tasks
+
+    async def apply_sprint_proposal_to_db(
         self,
         project_id: int,
         sprints: list[dict[str, Any]],
         assignments: list[dict[str, Any]],
     ):
-        return self.backend.apply_sprint_proposal_to_db(
+        return await asyncio.to_thread(
+            self.backend.apply_sprint_proposal_to_db,
             project_id=project_id,
             sprints=sprints,
             assignments=assignments,
             task_backend=self.database_services.tasks,
         )
 
-    def apply_purpose_proposal_to_db(
+    async def apply_purpose_proposal_to_db(
         self,
         project_id: int,
         purposes: list[dict[str, Any]],
         assignments: list[dict[str, Any]],
         database_services: Optional[DatabaseServices] = None,
     ):
-        return self.backend.apply_purpose_proposal_to_db(
+        return await asyncio.to_thread(
+            self.backend.apply_purpose_proposal_to_db,
             project_id=project_id,
             purposes=purposes,
             assignments=assignments,
             task_backend=self.database_services.tasks,
+        )
+
+    async def create_sprint_proposal(
+        self,
+        client,
+        project_id: int,
+        unsprinted_tasks: list[TaskResponse],
+        existing_sprints: list[Sprint],
+    ):
+        # Step 1: Generate proposals
+        result = await asyncio.to_thread(
+            self.external_services.gemini.sprint_propose,
+            client=client,
+            unsprinted_tasks=unsprinted_tasks,
+            existing_sprints=existing_sprints,
+        )
+
+        if result is None:
+            return None
+
+        # Step 2: Create new sprints and assign tasks
+        for proposal in result.proposals:
+            sprint = proposal.sprint
+
+            if sprint.id is None:
+                # Create a new proposed sprint
+                created_sprint = await self.create_sprint(
+                    project_id=project_id,
+                    name=sprint.name,
+                    description=sprint.description,
+                    start_date=sprint.start_date,
+                    end_date=sprint.end_date,
+                    is_proposed=True,
+                )
+
+                # IMPORTANT: create_sprint must return the created Sprint
+                sprint_id = created_sprint.id
+
+            else:
+                # Reuse an existing sprint
+                sprint_id = sprint.id
+
+            # Assign tasks
+            if proposal.task_ids:
+                await self.backend.add_or_update_proposal(
+                    project_id=project_id,
+                    sprint_id=sprint_id,
+                    task_ids=proposal.task_ids,
+                )
+
+        return result
+
+    def promote_sprint_proposal(self, project_id: int, sprints: list[int]):
+        # Step 1: Get all proposed sprints for the project
+        proposed_sprints = [
+            sprint
+            for sprint in self.backend.get_project_sprints(project_id)
+            if sprint.is_proposed
+        ]
+
+        # Step 2: Filter the proposed sprints to only include those in the provided list
+        sprints_to_promote = [
+            sprint for sprint in proposed_sprints if sprint.id in sprints
+        ]
+
+        # Step 3: Apply the promotion to the database
+        for sprint in sprints_to_promote:
+            sprint_id = sprint.id
+            self.backend.promote_proposed_sprint(
+                project_id=project_id, sprint_id=sprint_id
+            )
+
+    async def get_proposal_assignments(
+        self, sprint_id: Optional[bool] = None, purpose_id: Optional[bool] = None
+    ):
+        return await asyncio.to_thread(
+            self.backend.get_proposal_assignments,
+            sprint_id=sprint_id,
+            purpose_id=purpose_id,
         )

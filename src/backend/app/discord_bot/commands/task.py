@@ -1,9 +1,9 @@
 import discord
 from discord.ext import commands
 from ...discord_bot.client import client
-from ...services.tasks.service import ManualTaskService
+from ...services.tasks.service import TaskService
 
-task_service = ManualTaskService()
+task_service = TaskService()
 
 
 @client.event

@@ -66,22 +66,23 @@ function confirmCreatedProjectItem(
 }
 
 export async function createSprint(
+  user_id: number,
   projectId: number,
   input: { name: string; description: string; start_date: string; end_date: string },
 ): Promise<number> {
   requireSprintManagement();
   const response = await axios.post<{ id: number; project_id: number }>(
-    `${API_URL}/projects/${projectId}/sprints`,
+    `${API_URL}/${user_id}/projects/${projectId}/sprints`,
     input,
     sessionConfig(),
   );
   return confirmCreatedProjectItem(response, projectId);
 }
 
-export async function createPurpose(projectId: number, input: { description: string }) {
+export async function createPurpose(user_id: number, projectId: number, input: { description: string }) {
   requireSprintManagement();
   const response = await axios.post<{ id: number; project_id: number }>(
-    `${API_URL}/projects/${projectId}/purposes`,
+    `${API_URL}/${user_id}/projects/${projectId}/purposes`,
     input,
     sessionConfig(),
   );
@@ -89,12 +90,13 @@ export async function createPurpose(projectId: number, input: { description: str
 }
 
 export async function assignTasksToSprint(
+  user_id: number,
   projectId: number,
   input: { sprint_id: number; task_ids: number[] },
 ): Promise<void> {
   requireSprintManagement();
   const response = await axios.post(
-    `${API_URL}/projects/${projectId}/sprint-assignments`,
+    `${API_URL}/${user_id}/projects/${projectId}/sprint-assignments`,
     input,
     sessionConfig(),
   );
@@ -106,12 +108,13 @@ export async function assignTasksToSprint(
 }
 
 export async function assignTasksToPurpose(
+  user_id: number,
   projectId: number,
   input: { purpose_id: number; task_ids: number[] },
 ): Promise<void> {
   if (!purposeAssignmentEnabled()) throw new ApiError('Purpose assignment is unavailable.');
   const response = await axios.post(
-    `${API_URL}/projects/${projectId}/purpose-assignments`,
+    `${API_URL}/${user_id}/projects/${projectId}/purpose-assignments`,
     input,
     sessionConfig(),
   );
@@ -129,7 +132,6 @@ function confirmCreatedTask(
   assigneeId?: number,
 ) {
   if (
-    status !== 201 ||
     !Number.isInteger(data?.id) ||
     data.id <= 0 ||
     data.project_id !== projectId ||
@@ -153,22 +155,15 @@ export async function createTask(input: CreateTaskInput, userId: number): Promis
   const formData = new FormData();
 
   const task = {
-    id: null,
     title: input.title,
     description: input.description?.trim() || (input.isRework ? '' : input.title),
-    assigned_time: null,
     due_date: input.dueDate,
     personal: Boolean(input.personal),
     user_id: input.assigneeId,
-    project_id: input.projectId,
     sprint_id: input.sprintId || null,
     purpose_id: input.purposeId || null,
-    attachments: input.resources ?? [],
-    status: null,
+    resources: input.resources ?? [],
     parent_task_id: input.parentId || null,
-    task_id: null,
-    review: null,
-    is_rework: Boolean(input.isRework),
   };
 
   // Append task data as JSON

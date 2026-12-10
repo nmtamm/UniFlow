@@ -39,10 +39,6 @@ class ExtractionAutoServiceTests(unittest.TestCase):
             ) as repository_class,
         ):
             project_service = project_service_class.return_value
-            project_service.get_server_platform.return_value = "Discord"
-            project_service.get_server_id.return_value = "server-1"
-            project_service.get_project_sprint_names.return_value = ["Sprint 1"]
-            project_service.get_project_purpose_descriptions.return_value = ["Testing"]
             result = asyncio.run(
                 ExtractionService().auto_extract_task(client, project_id=12)
             )

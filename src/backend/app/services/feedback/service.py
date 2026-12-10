@@ -1,8 +1,12 @@
-"""Assignment-feedback use cases."""
+import asyncio
+import logging
 
 from typing import Any, Optional, Protocol
 
+# Import necessary schemas
 from ...schemas.assignment_feedback import AssignmentFeedbackResponse
+
+# Import all necessary repositories
 from ..database_services import DatabaseServices
 
 
@@ -33,35 +37,44 @@ class FeedbackService:
             backend if backend is not None else self.database_services.feedback
         )
 
-    def get_assignment_feedback(self):
-        return self.backend.get_assignment_feedback()
+    async def get_assignment_feedback(self):
+        return await asyncio.to_thread(self.backend.get_assignment_feedback)
 
-    def get_assignment_feedback_by_id(
+    async def get_assignment_feedback_by_id(
         self, project_id: int, assignment_feedback_id: int
     ):
+        feedback_list = await asyncio.to_thread(self.backend.get_assignment_feedback)
+
         return next(
             (
                 feedback
-                for feedback in self.backend.get_assignment_feedback()
+                for feedback in feedback_list
                 if feedback.id == assignment_feedback_id
                 and feedback.project_id == project_id
             ),
             None,
         )
 
-    def create_assignment_feedback(
+    async def create_assignment_feedback(
         self, feedback: AssignmentFeedbackResponse
     ) -> Optional[bool]:
-        return self.backend.create_assignment_feedback(feedback)
+        return await asyncio.to_thread(
+            self.backend.create_assignment_feedback, feedback
+        )
 
-    def update_assignment_feedback(
+    async def update_assignment_feedback(
         self, feedback: AssignmentFeedbackResponse
     ) -> Optional[bool]:
-        return self.backend.update_assignment_feedback(feedback)
+        return await asyncio.to_thread(
+            self.backend.update_assignment_feedback, feedback
+        )
 
-    def reply_to_assignment_feedback(
+    async def reply_to_assignment_feedback(
         self, assignment_feedback_id: int, manager_response: str, status: str
     ) -> Optional[bool]:
-        return self.backend.reply_to_assignment_feedback(
-            assignment_feedback_id, manager_response, status
+        return await asyncio.to_thread(
+            self.backend.reply_to_assignment_feedback,
+            assignment_feedback_id,
+            manager_response,
+            status,
         )
