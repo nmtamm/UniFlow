@@ -1,17 +1,7 @@
 import axios from 'axios';
-import type { PendingCheckIn, ReminderSettings } from '@/types';
+import type { PendingCheckIn } from '@/types';
 import { apiRoot as API_URL, sessionConfig } from './client';
-import {
-  toPendingCheckIn,
-  toReminderSettings,
-  type ReminderResponse,
-  type ReminderSettingsResponse,
-} from './dto/reminder.dto';
-import {
-  mockListReminders,
-  mockReminderSettings,
-  mockUpdateReminderSettings,
-} from './reminders.mock';
+import { toPendingCheckIn, type ReminderResponse } from './dto/reminder.dto';
 
 export type * from './dto/reminder.dto';
 export { cadenceLabel, timeAgo } from './dto/reminder.dto';
@@ -41,9 +31,6 @@ export async function listPendingCheckIns(
   userId: number,
   options: CheckInScope = {},
 ): Promise<PendingCheckIn[]> {
-  // if (!proactiveApiEnabled()) {
-  //   return (await mockListReminders(userId, options)).map(toPendingCheckIn);
-  // }
   console.log('listPendingCheckIns', userId, options);
   const { data } = await axios.get<ReminderResponse[]>(`${API_URL}/${userId}/reminders`, {
     ...sessionConfig(),
@@ -60,7 +47,6 @@ export async function markRemindersRead(
   userId: number,
   projectId: number,
 ): Promise<void> {
-  // if (!proactiveApiEnabled()) return;
   await axios.post(
     `${API_URL}/${userId}/projects/${projectId}/reminders/read`,
     undefined,

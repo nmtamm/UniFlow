@@ -8,7 +8,7 @@ import { useSessionStore } from '@/stores/sessionStore';
 import type { Role, Session } from '@/types';
 import { db } from '@/services/mock';
 
-const DEMO: Record<Role, string> = { manager: 'u_tam', member: 'u_anh' };
+const DEMO: Record<Role, number> = { manager: 7, member: 8 };
 
 /** Renders the whole app at `path`, optionally already signed in. */
 export function renderApp(path: string, signedInAs?: Role | Session) {

@@ -15,43 +15,42 @@ import {
 } from './logic';
 
 const base: ExtractedTask = {
-  id: 'e1',
-  projectId: 'P1',
+  id: 1,
+  projectId: 1,
   title: 'Task',
   description: '',
-  assigneeId: 'alice',
-  recommendedAssigneeId: 'alice',
-  fitScore: 90,
+  assigneeId: 8,
   dueDate: '2026-10-18',
-  rationale: '',
-  candidates: [],
   confirmed: false,
   memberReady: false,
+  purpose_id: null,
+  sprint_id: null,
+  status: null,
 };
 
 const tasks: ExtractedTask[] = [
   base,
-  { ...base, id: 'e2', assigneeId: 'bob', confirmed: true, memberReady: true },
-  { ...base, id: 'e3', projectId: 'P2', assigneeId: 'alice' },
+  { ...base, id: 2, assigneeId: 9, confirmed: true, memberReady: true },
+  { ...base, id: 3, projectId: 2, assigneeId: 8 },
 ];
 
 describe('visibleExtractedTasks', () => {
   it('gives a manager every task in scope', () => {
     const visible = visibleExtractedTasks(tasks, {
       role: 'manager',
-      memberId: 'zoe',
-      projectIds: ['P1'],
+      memberId: 10,
+      projectIds: [1],
     });
-    expect(visible.map((t) => t.id)).toEqual(['e1', 'e2']);
+    expect(visible.map((t) => t.id)).toEqual([1, 2]);
   });
 
   it('gives a member only the tasks assigned to them', () => {
     const visible = visibleExtractedTasks(tasks, {
       role: 'member',
-      memberId: 'alice',
-      projectIds: ['P1', 'P2'],
+      memberId: 8,
+      projectIds: [1, 2],
     });
-    expect(visible.map((t) => t.id)).toEqual(['e1', 'e3']);
+    expect(visible.map((t) => t.id)).toEqual([1, 3]);
   });
 });
 

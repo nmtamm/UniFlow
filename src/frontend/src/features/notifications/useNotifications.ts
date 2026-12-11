@@ -196,7 +196,7 @@ export function useMarkAllRead(user_id: number, project_id: number) {
 export function usePendingCheckIns() {
   const { role, isManager, member } = useRole();
 
-  const { scope, isAll } = useProjectScope(member.id);
+  const { scope } = useProjectScope(member.id);
 
   const projectId = Number(scope);
   return useQuery({

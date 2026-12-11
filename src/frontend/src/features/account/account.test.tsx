@@ -25,7 +25,7 @@ describe('account management', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Profile saved.')).toBeInTheDocument();
     expect(useSessionStore.getState().session?.member.name).toBe('Tuan Anh Doan');
-    expect(db.members.find((m) => m.id === 'u_anh')?.initials).toBe('AD');
+    expect(db.members.find((m) => m.id === 8)?.initials).toBe('AD');
   });
 
   it('changes the password only with the current one', async () => {
@@ -41,7 +41,7 @@ describe('account management', () => {
     await userEvent.type(current, 'demo-password');
     await userEvent.click(screen.getByRole('button', { name: 'Update password' }));
     expect(await screen.findByText(/Password changed/)).toBeInTheDocument();
-    expect(db.passwords.u_anh).toBe('Fresh-pass-1');
+    expect(db.passwords[8]).toBe('Fresh-pass-1');
   });
 });
 

@@ -4,12 +4,18 @@
 import { AxiosError, AxiosHeaders } from 'axios';
 import { respond } from './client';
 import type {
-  SummaryCheckpointResponse,
   SummaryResponse,
   SummarySettingsResponse,
   SummaryStatusResponse,
 } from './dto/summary.dto';
 import type { SummaryCheckpointItem, SummaryProjectSettings } from '@/types';
+
+interface MockSummaryResponse extends SummaryResponse {
+  is_new: boolean;
+  latest_summarization_time: string;
+  new_messages_count: number;
+  tokens_used: number;
+}
 import {
   AFTER_NEW_MESSAGES,
   SCENARIOS,
@@ -61,7 +67,7 @@ interface MockProjectState {
 
 const INITIAL_CHECKPOINT = '2026-10-21T14:30:00.000Z';
 
-function createDefaultPastCheckpoints(projectId: number): MockHistoricalCheckpoint[] {
+function createDefaultPastCheckpoints(): MockHistoricalCheckpoint[] {
   return [
     {
       id: 101,
@@ -99,12 +105,12 @@ function createDefaultPastCheckpoints(projectId: number): MockHistoricalCheckpoi
   ];
 }
 
-function initialState(script: ScenarioScript = 'up_to_date', projectId = 1): MockProjectState {
+function initialState(): MockProjectState {
   return {
-    script,
-    markdown: scenarioToMarkdown(SCENARIOS[script]),
+    script: 'up_to_date',
+    markdown: scenarioToMarkdown(SCENARIOS.up_to_date),
     latestIso: INITIAL_CHECKPOINT,
-    pastCheckpoints: createDefaultPastCheckpoints(projectId),
+    pastCheckpoints: createDefaultPastCheckpoints(),
     job: {
       status: 'idle',
       reason: null,
@@ -125,7 +131,7 @@ const projects = new Map<number, MockProjectState>();
 function stateFor(projectId: number): MockProjectState {
   let state = projects.get(projectId);
   if (!state) {
-    state = initialState('up_to_date', projectId);
+    state = initialState();
     projects.set(projectId, state);
   }
   return state;
@@ -160,7 +166,7 @@ function httpError(status: number, detail: string, headers: Record<string, strin
   return error;
 }
 
-function base(projectId: number, state: MockProjectState): SummaryResponse {
+function base(projectId: number, state: MockProjectState): MockSummaryResponse {
   return {
     project_id: projectId,
     summary: state.markdown,
@@ -174,7 +180,7 @@ function base(projectId: number, state: MockProjectState): SummaryResponse {
 }
 
 /** Reading never calls a model, so it works for every script, including the offline one. */
-export function mockGetSummary(projectId: number): Promise<SummaryResponse> {
+export function mockGetSummary(projectId: number): Promise<MockSummaryResponse> {
   return respond(base(projectId, stateFor(projectId)), 120);
 }
 
@@ -319,7 +325,7 @@ export function mockUpdateSummarySettings(
   );
 }
 
-export function mockSummarize(projectId: number): Promise<SummaryResponse> {
+export function mockSummarize(projectId: number): Promise<MockSummaryResponse> {
   const state = stateFor(projectId);
 
   if (state.script === 'over_quota') {

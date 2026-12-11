@@ -9,7 +9,7 @@ import {
 import type { Member, Session } from '@/types';
 
 const mockMember: Member = {
-  id: 'm1',
+  id: 1,
   name: 'Test Member',
   fullName: 'Test Member Full',
   initials: 'TM',

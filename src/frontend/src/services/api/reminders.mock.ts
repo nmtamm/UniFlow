@@ -19,14 +19,18 @@
 // The cadence differs per project (project 1 keeps the 1-day default, project 2 is 90
 // minutes, anything else 240) so the prompt and the settings dialog read different values.
 import { AxiosError, AxiosHeaders } from 'axios';
-import type { TaskStatus } from '@/types';
+import type { ReminderChannel, TaskStatus } from '@/types';
 import { respond } from './client';
 import type {
   ReminderResponse,
   ReminderSettingsResponse,
-  RespondInput,
-  RespondResponse,
 } from './dto/reminder.dto';
+
+interface MockReminderResponse extends ReminderResponse {
+  reason: string;
+  attempt: number;
+  delivered_to: ReminderChannel[];
+}
 
 const HOURS = 60 * 60 * 1000;
 const DEFAULT_INTERVAL_MINUTES = 1440;
@@ -55,7 +59,7 @@ interface MockTask {
   dueInHours: number;
   parentTaskId: number | null;
   attempt: number;
-  deliveredTo: ReminderResponse['delivered_to'];
+  deliveredTo: ReminderChannel[];
 }
 
 const MEMBER_CONTENT: Partial<Record<TaskStatus, string>> = {
@@ -216,7 +220,7 @@ function intervalOf(projectId: number): number {
   return intervals.get(projectId) ?? DEMO_INTERVALS[projectId] ?? FALLBACK_INTERVAL;
 }
 
-function toReminder(task: MockTask, audience: 'member' | 'manager'): ReminderResponse {
+function toReminder(task: MockTask, audience: 'member' | 'manager'): MockReminderResponse {
   const now = Date.now();
   const assigned = new Date(now - task.assignedHoursAgo * HOURS).toISOString();
   const template =
@@ -269,8 +273,8 @@ export function mockListReminders(
 export function mockRespondToReminder(
   userId: number,
   taskId: number,
-  body: RespondInput,
-): Promise<RespondResponse> {
+  body: { response: 'Yes' | 'No'; note?: string },
+): Promise<{ reminder: MockReminderResponse; task_status: TaskStatus }> {
   const task = tasks.get(taskId);
   if (!task) return Promise.reject(httpError(404, 'Task not found.'));
   if (MANAGER_WINDOW.includes(task.status)) {

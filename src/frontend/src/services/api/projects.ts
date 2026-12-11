@@ -1,4 +1,3 @@
-import { db } from '@/services/mock';
 import { avatarColorFor, initialsFor } from '@/utils/account';
 import type {
   CrawlRequest,
@@ -6,8 +5,6 @@ import type {
   DetectedParticipant,
   Member,
   Project,
-  ProjectId,
-  Role,
 } from '@/types';
 import { apiRoot as API_URL, fail, respond } from './client';
 import axios from 'axios';

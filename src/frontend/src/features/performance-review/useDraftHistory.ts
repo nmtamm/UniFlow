@@ -38,6 +38,11 @@ export function useDraftHistory(
     typingBurstRef.current[targetId] = false;
   };
 
+  const clearDraftHistory = (targetId: string) => {
+    clearPendingBurst(targetId);
+    setHistoryByTarget((prev) => ({ ...prev, [targetId]: { past: [], future: [] } }));
+  };
+
   const updateDraftWithHistory = (
     targetId: string,
     nextText: string,
@@ -133,6 +138,7 @@ export function useDraftHistory(
     canUndo,
     canRedo,
     updateDraftWithHistory,
+    clearDraftHistory,
     handleUndo,
     handleRedo,
     handleEditorKeyDown,

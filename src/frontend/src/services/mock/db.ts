@@ -17,16 +17,16 @@ import type {
 import * as seed from './data';
 
 export interface CheckInRecord {
-  taskId: string;
-  memberId: string;
+  taskId: number;
+  memberId: number;
   assignedAgo: string;
 }
 
 export interface MockDb {
   members: Member[];
   projects: Project[];
-  projectMembers: Record<ProjectId, string[]>;
-  projectRoles: Record<ProjectId, Record<string, Role>>;
+  projectMembers: Record<ProjectId, number[]>;
+  projectRoles: Record<ProjectId, Record<number, Role>>;
   tasks: Task[];
   pendingTasks: Task[];
   extractedTasks: ExtractedTask[];
@@ -39,8 +39,8 @@ export interface MockDb {
   /** Extracted task id to the board task it became once both sides confirmed. */
   promotedTasks: Record<string, string>;
   pendingCheckIns: CheckInRecord[];
-  checkInLog: Array<{ taskId: string; memberId: string; response: string }>;
-  crawlParticipants: Array<{ memberId: string; note: string }>;
+  checkInLog: Array<{ taskId: number; memberId: number; response: string }>;
+  crawlParticipants: Array<{ memberId: number; note: string }>;
   sprint: { initialized: boolean; nextNumber: number };
   sequence: number;
   /**

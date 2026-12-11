@@ -149,10 +149,9 @@ function renderCheckIn(
     return Promise.reject(new Error(`Unexpected POST ${url}`));
   });
 
-  const patch = vi.spyOn(axios, 'patch').mockImplementation((url: string, body) => {
-    const path = new URL(url).pathname;
-    return Promise.reject(new Error(`Unexpected PATCH ${url}`));
-  });
+  const patch = vi.spyOn(axios, 'patch').mockImplementation((url: string) =>
+    Promise.reject(new Error(`Unexpected PATCH ${url}`)),
+  );
 
   const view = render(
     <QueryClientProvider client={createQueryClient()}>
@@ -198,7 +197,7 @@ describe('member reminder prompt (UC 2.13)', () => {
   });
 
   it('records a blocked member as "No" and keeps the reminder for the next send', async () => {
-    const { post, pendingNow } = renderCheckIn();
+    const { post } = renderCheckIn();
     const user = userEvent.setup();
     await user.click(await screen.findByRole('button', { name: 'No' }));
     expect(post).toHaveBeenCalledWith(

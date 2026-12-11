@@ -167,6 +167,7 @@ export function MemberWorkspace({
     canUndo,
     canRedo,
     updateDraftWithHistory,
+    clearDraftHistory,
     handleUndo,
     handleRedo,
     handleEditorKeyDown,
@@ -766,10 +767,7 @@ export function MemberWorkspace({
                             ...prev,
                             [activeTarget.id]: activeTarget.draftMarkdown,
                           }));
-                          setHistoryByTarget((prev) => ({
-                            ...prev,
-                            [activeTarget.id]: { past: [], future: [] },
-                          }));
+                          clearDraftHistory(activeTarget.id);
                           setEditingSubmitted((prev) => ({ ...prev, [activeTarget.id]: false }));
                         }}
                       >

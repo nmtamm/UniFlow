@@ -939,7 +939,7 @@ export function createDemoBackend() {
     if (prSkip && req.method === 'POST') {
       const cycleId = prSkip[2];
       const cycle = demoCycles.find((c) => c.id === cycleId) ?? demoCycles[0];
-      cycle.status = 'calibration';
+      cycle.status = 'manager_reviewing';
       cycle.hasPending = false;
       return reply(200, cycle);
     }

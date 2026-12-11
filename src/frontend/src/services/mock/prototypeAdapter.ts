@@ -1,9 +1,8 @@
 import axios, { AxiosError, type InternalAxiosRequestConfig } from 'axios';
+import type { Purpose } from '@/types';
 import type {
-  Purpose,
   PurposeProposal,
   PurposeProposalDraft,
-  Sprint,
   SprintProposal,
   SprintProposalDraft,
   TaskResponse,
@@ -35,7 +34,14 @@ interface PrototypeState {
   nextId: number;
   projects: Array<{ id: number; name: string; platform: string }>;
   members: Array<{ user_id: number; username: string; fullname: string }>;
-  sprints: Array<Sprint & { project_id: number }>;
+  sprints: Array<{
+    id: number;
+    project_id: number;
+    name: string;
+    description: string;
+    start_date: string;
+    end_date: string;
+  }>;
   purposes: Array<Purpose & { project_id: number }>;
   tasks: TaskResponse[];
   sprintProposals: Record<string, SprintProposal>;
@@ -475,7 +481,7 @@ export function installPrototypeMockAdapter() {
             id,
             project_id: pid,
             name: s.name,
-            description: s.description,
+            description: s.description ?? '',
             start_date: s.start_date,
             end_date: s.end_date,
           });

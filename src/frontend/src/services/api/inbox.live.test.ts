@@ -129,7 +129,9 @@ describe.runIf(live)('inbox against the live backend', () => {
     }
 
     // The table itself is empty, so nothing can be read back for these historical cards.
-    const rows = await listTaskFeedback(feedbackCards[0].taskId);
+    const taskId = feedbackCards[0].taskId;
+    if (taskId === null) throw new Error('Expected feedback associated with a task');
+    const rows = await listTaskFeedback(taskId);
     console.log(`feedback rows stored for task ${feedbackCards[0].taskId}:`, rows.length);
   });
 
@@ -148,9 +150,11 @@ describe.runIf(live)('inbox against the live backend', () => {
     const managerInbox = await listInbox(MANAGER_ID);
     console.log('manager inbox cards:', managerInbox.map((card) => `${card.kind}`).join(', '));
     for (const card of managerInbox) {
-      expect(card.taskId).toBeGreaterThan(0);
       expect(card.projectId).toBeGreaterThan(0);
-      expect(card.taskTitle.length).toBeGreaterThan(0);
+      if (card.kind !== 'performance_review') {
+        expect(card.taskId).toBeGreaterThan(0);
+        expect(card.taskTitle.length).toBeGreaterThan(0);
+      }
     }
   });
 });

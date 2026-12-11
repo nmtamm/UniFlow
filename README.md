@@ -24,7 +24,7 @@ Once the workflow is on `main`, you can also start it from **Actions → Build U
 
 Open the run summary and download the files under **Artifacts**.
 
-- `uniflow-frontend` contains the Vite bundle. The workflow uploads it before running the TypeScript check, so you can download it for preview even if the check fails.
+- `uniflow-frontend` contains the Vite bundle. The build checks TypeScript before bundling.
 - `uniflow-backend` and `uniflow-telegram_server` contain Docker image archives tagged with the build commit SHA. The archives are kept for seven days.
 
 Extract the downloaded Docker artifact ZIPs, then load the images locally.

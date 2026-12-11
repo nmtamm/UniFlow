@@ -196,7 +196,7 @@ export function CheckpointCarousel({
               onClick={() => onSearchChange('')}
               aria-label="Clear search"
             >
-              <Icon name="x" size={14} />
+              <Icon name="close" size={14} />
             </button>
           )}
         </div>

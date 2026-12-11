@@ -1,7 +1,5 @@
 import { Topbar } from '@/components/layout';
 import { DashboardCalendar } from '@/features/calendar';
-import { AiSummaryButton, FetchMessagesButton } from '@/features/extraction';
-import { AlertsButton } from '@/features/notifications';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useEffect, useState, useRef } from 'react';
@@ -152,16 +150,14 @@ export function DashboardPage() {
             serverName={discordServer.name || 'Unknown Server'}
             platform={"discord"}
             onClose={() => setDiscordServer(null)}
-            onConfirm={(members, roles, usernames) => {
-
-            }}
+            onConfirm={() => {}}
           />
         )}
       {
         showDiscordServerModal && (
           <ServerModal
             onClose={() => setShowDiscordServerModal(false)}
-            onSelect={(server) => {
+            onSelect={() => {
               setShowDiscordServerModal(false);
             }}
           />
@@ -174,8 +170,7 @@ export function DashboardPage() {
           members={telegramGroupData?.members || []}
           platform="telegram"
           onClose={() => setShowTelegramRoleModal(false)}
-          onConfirm={(members, roles, usernames) => {
-          }}
+            onConfirm={() => {}}
         />
       )}
       <div className="page">

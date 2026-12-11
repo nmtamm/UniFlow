@@ -1,11 +1,10 @@
 import { Modal } from '@/components/modals';
-import { Avatar, Button, EmptyState, Tag } from '@/components/ui';
+import { Avatar, Button, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
-import { useMemberLookup, useScopeMembers } from '@/hooks/useWorkspace';
 import { api, queryKeys } from '@/services/api';
 import { useConfirmAll } from './useExtractionCommands';
-import { useExtractedTaskActions, useVisibleExtractedTasks } from './useExtraction';
+import { useScopeMembers } from '@/hooks/useWorkspace';
 import { useQuery } from '@tanstack/react-query';
 interface TaskDivisionModalProps {
   onClose: () => void;
@@ -54,20 +53,16 @@ export function TaskDivisionModal({ onClose }: TaskDivisionModalProps) {
 
 function AllocationView() {
   const members = useScopeMembers();
-  const memberOf = useMemberLookup();
   const { member } = useRole();
   const user_id = member.id;
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
   const { projectIds, scope } = useProjectScope(user_id);
-  const { tasks } = useVisibleExtractedTasks();
-  const { setAssignee } = useExtractedTaskActions();
   const { data: boardTasks = [] } = useQuery({
     queryKey: queryKeys.tasks,
     queryFn: () => api.tasks.listTasks(user_id, Number(scope)),
   });
-  const proposals = tasks.filter((t) => !t.confirmed);
 
   const activeLoad = (memberId: number) =>
     boardTasks.filter(

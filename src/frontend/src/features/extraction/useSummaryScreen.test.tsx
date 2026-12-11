@@ -1,21 +1,19 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { act, renderHook } from '@testing-library/react';
+import { act, renderHook, waitFor } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/app/queryClient';
 import * as projectScope from '@/hooks/useProjectScope';
-import { api, queryKeys } from '@/services/api';
+import { api } from '@/services/api';
 import { useSessionStore } from '@/stores/sessionStore';
-import type { Project, ProjectSummary, SummaryProjectSettings } from '@/types';
+import type { Project } from '@/types';
 import { useSummaryScreen } from './useSummaryScreen';
 
 afterEach(() => {
-  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
-it('keeps the auto-summary timer through renders and resets it on scope changes, disable and unmount', async () => {
-  vi.useFakeTimers();
+it('loads the latest checkpoint, lets users select older summaries, and resets selection when switching projects', async () => {
   const projects: Project[] = [1, 2].map((id) => ({
     id,
     name: `Project ${id}`,
@@ -44,90 +42,42 @@ it('keeps the auto-summary timer through renders and resets it on scope changes,
     member: { id: 7, name: 'Manager', fullName: 'Manager', initials: 'M', avatarColor: '#4361ee' },
   });
   const queryClient = createQueryClient();
-  for (const { id } of projects) {
-    queryClient.setQueryData<SummaryProjectSettings>(queryKeys.summarySettings(id), {
-      projectId: id,
-      autoSummaryEnabled: true,
-      minTimeMinutes: 30,
-      minMessages: 10,
-    });
-  }
-  vi.spyOn(api.summary, 'getProjectSummary').mockImplementation(
-    async (projectId): Promise<ProjectSummary> => ({
-      projectId,
-      markdown: null,
-      isNew: false,
-      latestSummarizationTime: null,
-      newMessagesCount: 0,
-      model: null,
-      tokensUsed: 0,
-      reason: 'cached',
-    }),
+  const checkpoints = vi.spyOn(api.summary, 'getProjectCheckpoints').mockImplementation(
+    async (_userId, projectId) => [
+      {
+        id: projectId * 10,
+        projectId,
+        summary: 'Earlier summary',
+        checkpoint: '2026-10-20T07:30:00Z',
+        isLatest: false,
+      },
+      {
+        id: projectId * 10 + 1,
+        projectId,
+        summary: `Latest summary for project ${projectId}`,
+        checkpoint: '2026-10-21T07:30:00Z',
+        isLatest: true,
+      },
+    ],
   );
-  vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
-  vi.spyOn(api.summary, 'getSummaryStatus').mockResolvedValue({
-    projectId: 1,
-    status: 'completed',
-    reason: null,
-    latestCheckpointId: null,
-    message: null,
-    updatedAt: null,
-  });
-  const trigger = vi
-    .spyOn(api.summary, 'triggerSummarize')
-    .mockImplementation(async (projectId) => ({
-      status: 'processing',
-      projectId,
-    }));
-  const { result, rerender, unmount } = renderHook(useSummaryScreen, {
+  const { result, rerender } = renderHook(useSummaryScreen, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
     ),
   });
-  const advance = async (minutes: number) => {
-    await act(async () => {
-      await vi.advanceTimersByTimeAsync(minutes * 60_000 + 10);
-    });
-  };
 
-  await advance(15);
-  act(() => result.current.setSearchQuery('a checkpoint'));
-  await advance(15);
-  expect(trigger).toHaveBeenCalledExactlyOnceWith(1);
-
-  await advance(15);
-  queryClient.setQueryData<SummaryProjectSettings>(queryKeys.summarySettings(2), {
-    projectId: 2,
-    autoSummaryEnabled: true,
-    minTimeMinutes: 30,
-    minMessages: 10,
+  await waitFor(() => expect(result.current.selectedCheckpointId).toBe(11));
+  expect(result.current.markdown).toBe('Latest summary for project 1');
+  act(() => {
+    result.current.selectCheckpoint(result.current.checkpoints[0]);
+    result.current.setSearchQuery('earlier');
   });
+  expect(result.current.markdown).toBe('Earlier summary');
+
   project = projects[1];
   rerender();
-  await advance(15);
-  expect(trigger).toHaveBeenCalledTimes(1);
-  await advance(15);
-  expect(trigger).toHaveBeenLastCalledWith(2);
-
-  await act(async () => {
-    queryClient.setQueryData<SummaryProjectSettings>(
-      queryKeys.summarySettings(2),
-      (settings) => settings && { ...settings, autoSummaryEnabled: false },
-    );
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  await advance(30);
-  expect(trigger).toHaveBeenCalledTimes(2);
-
-  await act(async () => {
-    queryClient.setQueryData<SummaryProjectSettings>(
-      queryKeys.summarySettings(2),
-      (settings) => settings && { ...settings, autoSummaryEnabled: true },
-    );
-    await vi.advanceTimersByTimeAsync(10);
-  });
-  unmount();
-  await advance(30);
-  expect(trigger).toHaveBeenCalledTimes(2);
-  queryClient.clear();
+  await waitFor(() => expect(result.current.selectedCheckpointId).toBe(21));
+  expect(result.current.markdown).toBe('Latest summary for project 2');
+  expect(result.current.searchQuery).toBe('');
+  expect(checkpoints.mock.calls).toEqual([[7, 1], [7, 2]]);
 });

@@ -35,25 +35,15 @@ function renderSummaryWorkspace(path: string, role: Role) {
     },
   ]);
   vi.spyOn(api.projects, 'getProjectRole').mockResolvedValue(role);
-  const readSettings = vi
-    .spyOn(api.summary, 'getSummarySettings')
-    .mockImplementation(async (projectId) => ({
-      projectId,
-      autoSummaryEnabled: false,
-      minTimeMinutes: 30,
-      minMessages: projectId === 1 ? 7 : 12,
-    }));
-  vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
-  const readSummary = vi.spyOn(api.summary, 'getProjectSummary').mockResolvedValue({
-    projectId: 1,
-    markdown: '# What the team agreed\n\nStart with the task board.',
-    isNew: false,
-    latestSummarizationTime: '2026-10-21T07:30:00Z',
-    newMessagesCount: 0,
-    model: null,
-    tokensUsed: 0,
-    reason: 'up_to_date',
-  });
+  vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([
+    {
+      projectId: 1,
+      id: 1,
+      summary: '# What the team agreed\n\nStart with the task board.',
+      checkpoint: '2026-10-21T07:30:00Z',
+      isLatest: true,
+    },
+  ]);
   renderApp(path, {
     role,
     member: {
@@ -64,7 +54,6 @@ function renderSummaryWorkspace(path: string, role: Role) {
       avatarColor: '#4361ee',
     },
   });
-  return { readSettings, readSummary };
 }
 
 describe('role-based views', () => {
@@ -99,7 +88,7 @@ describe('role-based views', () => {
 
   it('keeps Task extraction for managers only', async () => {
     const { db } = await import('@/services/mock');
-    const phat = db.members.find((m) => m.id === 'u_phat')!;
+    const phat = db.members.find((m) => m.id === 9)!;
     renderApp('/extraction', { role: 'member', member: phat });
     // A member who opens the address directly lands on the dashboard
     expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
@@ -111,16 +100,8 @@ describe('role-based views', () => {
     const trigger = vi.spyOn(api.summary, 'triggerSummarize').mockResolvedValue({
       projectId: 1,
       status: 'processing',
+      message: 'Summary queued.',
     });
-    vi.spyOn(api.summary, 'getSummaryStatus').mockResolvedValue({
-      projectId: 1,
-      status: 'completed',
-      reason: 'up_to_date',
-      latestCheckpointId: null,
-      message: 'Conversation is up to date.',
-      updatedAt: null,
-    });
-
     // Left panel does NOT have "Fetch messages"
     expect(screen.queryByRole('button', { name: /Fetch messages/i })).not.toBeInTheDocument();
 
@@ -136,9 +117,9 @@ describe('role-based views', () => {
       await screen.findByRole('heading', { name: 'What the team agreed' }),
     ).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Check for new messages' }));
-    expect(await screen.findByText(/Conversation is up to date/i)).toBeInTheDocument();
-    expect(trigger).toHaveBeenCalledWith(1);
+    await userEvent.click(screen.getByRole('button', { name: 'Summarize' }));
+    expect(await screen.findByText(/Summary queued/i)).toBeInTheDocument();
+    expect(trigger).toHaveBeenCalledWith(7, 1);
   });
 
   it('renders Tam as a manager in CS300_Project and as a member in AI_Research_Lab', async () => {

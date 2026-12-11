@@ -42,7 +42,6 @@ export type {
 } from './auth';
 export type { FetchResult, Scenario6Key, UpdateExtractedTaskInput } from './extraction';
 export type { SendFeedbackInput, TaskDetail } from './inbox';
-export type { CheckInResult, CheckInScope } from './reminders';
 export type {
   CreateTaskInput,
   TaskResource,

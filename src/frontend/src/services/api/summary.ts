@@ -4,7 +4,7 @@ import type {
   SummaryDepth,
 } from '@/types';
 
-import { apiRoot as API_URL, sessionConfig, fail } from './client';
+import { apiRoot as API_URL, sessionConfig } from './client';
 import {
   toSummaryCheckpointItem,
   type SummarizeInput,

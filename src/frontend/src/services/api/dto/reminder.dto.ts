@@ -1,7 +1,6 @@
 import type {
   PendingCheckIn,
   ReminderAudience,
-  ReminderChannel,
   ReminderSettings,
   TaskStatus,
 } from '@/types';

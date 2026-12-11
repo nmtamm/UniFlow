@@ -126,7 +126,7 @@ export async function assignTasksToPurpose(
 }
 
 function confirmCreatedTask(
-  { status, data }: AxiosResponse<CreatedTaskReceipt>,
+  { data }: AxiosResponse<CreatedTaskReceipt>,
   projectId: number,
   personal: boolean,
   assigneeId?: number,

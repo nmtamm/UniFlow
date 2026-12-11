@@ -5,25 +5,11 @@ import { Modal } from '@/components/modals';
 import { Button, EmptyState, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
-import type { PendingCheckIn, ReminderChannel } from '@/types';
+import type { PendingCheckIn } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE, taskBoardSpotlightHref } from '@/utils/task';
-import { nextReminderLabel } from './logic';
 import { usePendingCheckIns } from './useNotifications';
 import { api, queryKeys } from '@/services/api';
 // import { relative } from 'path';
-
-const CHANNEL_LABEL: Record<ReminderChannel, string> = {
-  app: 'UniFlow',
-  discord: 'Discord',
-  telegram: 'Telegram',
-};
-
-function deliveryLabel(channels: ReminderChannel[]): string | null {
-  const names = channels.map((channel) => CHANNEL_LABEL[channel] ?? channel);
-  if (names.length === 0) return null;
-  if (names.length === 1) return names[0];
-  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`;
-}
 
 /**
  * Read-only reminder modal showing all tasks in the user's current scope:
@@ -101,8 +87,6 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
         <div className="checkin-list">
           {reminders.map((item: PendingCheckIn) => {
             const project = projects.find((p) => p.id === item.task.projectId);
-            // const delivered = deliveryLabel(item.deliveredTo);
-            // const nextAt = nextReminderLabel(item.nextReminderAt);
 
             return (
               <div key={`${item.audience}-${item.taskId}`} className="checkin-task" style={{ marginBottom: 10 }}>

@@ -122,10 +122,14 @@ describe('task board API', () => {
       .spyOn(axios, 'post')
       .mockResolvedValueOnce({ status: 201, data: source })
       .mockResolvedValueOnce({ status: 200, data: '<html>Unexpected page</html>' });
-    await createTask(input);
+    await createTask(input, 7);
     expect(post).toHaveBeenCalledWith(
-      expect.stringContaining('/projects/3/tasks'),
-      {
+      expect.stringContaining('/7/projects/3/tasks'),
+      expect.any(FormData),
+      expect.anything(),
+    );
+    const form = post.mock.calls[0][1] as FormData;
+    expect(JSON.parse(String(form.get('task')))).toEqual({
         title: 'Title',
         // The title travels in its own field; repeating it here would duplicate it on the card.
         description: 'Details',
@@ -136,10 +140,8 @@ describe('task board API', () => {
         sprint_id: 8,
         purpose_id: 5,
         resources: source.attachments,
-      },
-      expect.anything(),
-    );
-    await expect(createTask(input)).rejects.toThrow(
+      });
+    await expect(createTask(input, 7)).rejects.toThrow(
       'The server did not confirm task creation.',
     );
   });
@@ -169,12 +171,16 @@ describe('task board API', () => {
         status: 201,
         data: { ...source, personal: false },
       });
-    const result = await createTask(input);
+    const result = await createTask(input, 7);
     expect(result.id).toBe(source.id);
     expect(result.resources).toEqual(['https://example.com/personal']);
     expect(post).toHaveBeenCalledWith(
-      expect.stringContaining('/projects/3/tasks'),
-      {
+      expect.stringContaining('/7/projects/3/tasks'),
+      expect.any(FormData),
+      expect.anything(),
+    );
+    const form = post.mock.calls[0][1] as FormData;
+    expect(JSON.parse(String(form.get('task')))).toEqual({
         title: 'Personal checklist',
         description: 'Personal checklist',
         due_date: '2026-11-25T10:00:00Z',
@@ -184,10 +190,8 @@ describe('task board API', () => {
         sprint_id: null,
         purpose_id: null,
         resources: [],
-      },
-      expect.anything(),
-    );
-    await expect(createTask(input)).rejects.toThrow(
+      });
+    await expect(createTask(input, 7)).rejects.toThrow(
       'The server did not confirm task creation.',
     );
   });
@@ -208,17 +212,19 @@ describe('task board API', () => {
       status: 201,
       data: source,
     });
-    const result = await createTask(input);
+    const result = await createTask(input, 7);
     expect(result.id).toBe(source.id);
     expect(post).toHaveBeenCalledWith(
       expect.stringContaining('/projects/3/tasks'),
       expect.any(FormData),
       expect.objectContaining({
         headers: expect.objectContaining({
-          'Content-Type': 'multipart/form-data',
+          'Content-Type': undefined,
         }),
       }),
     );
+    const form = post.mock.calls[0][1] as FormData;
+    expect(form.getAll('files')).toEqual([fakeFile]);
   });
 
   it('patches only the metadata fields and names the caller', async () => {

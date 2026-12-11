@@ -41,27 +41,19 @@ function createMockScreen(overrides: Partial<SummaryScreen> = {}): SummaryScreen
   return {
     project: mockProject,
     isAll: false,
-    isLive: false,
     markdown: SAMPLE_MARKDOWN,
     latestTime: formatSyncTime(state.latestTime),
     model: state.model,
-    newMessagesCount: state.newMessagesCount,
-    hasNew: state.newMessagesCount > 0,
     hasSummary: true,
     isLoading: false,
-    isSummarizing: false,
-    reason: null,
+    summaryStatus: null,
     failure: null,
-    retrySeconds: 0,
-    activeScript: 'up_to_date',
     summarize: vi.fn(),
-    selectScript: vi.fn(),
     checkpoints: [],
     selectedCheckpointId: null,
     selectCheckpoint: vi.fn(),
     searchQuery: '',
     setSearchQuery: vi.fn(),
-    isCheckpointsLoading: false,
     ...overrides,
   };
 }
@@ -146,54 +138,32 @@ describe('SummaryCard', () => {
   });
 
   it('renders active summarization indicator and aria-busy when summarizing', () => {
-    const { container } = render(<SummaryCard screen={createMockScreen({ isSummarizing: true })} />);
+    const { container } = render(<SummaryCard screen={createMockScreen({ summaryStatus: 'processing' })} />);
     expect(screen.getByText('Summarizing new messages…')).toBeInTheDocument();
     expect(container.querySelector('.summary-card')).toHaveAttribute('aria-busy', 'true');
-  });
-
-  it('renders new message count in sync indicator when new messages are available', () => {
-    render(<SummaryCard screen={createMockScreen({ hasNew: true, newMessagesCount: 14 })} />);
-    expect(screen.getByText('14 new messages since the last summary')).toBeInTheDocument();
   });
 
   it('keeps the saved markdown visible when a failure or throttle occurs', () => {
     render(
       <SummaryCard
         screen={createMockScreen({
-          isLive: true,
           failure: {
             kind: 'throttled',
             message: 'Summaries are rate limited right now.',
             retryAfterSeconds: 90,
           },
-          retrySeconds: 90,
         })}
       />,
     );
 
-    expect(screen.getByRole('status')).toHaveTextContent('You can try again in 1m 30s.');
+    expect(screen.getByRole('status')).toHaveTextContent('Summaries are rate limited right now.');
     expect(screen.getByRole('heading', { level: 1, name: 'Sprint 1 Summary' })).toBeVisible();
     expect(screen.queryByRole('group', { name: 'Demo scenario' })).not.toBeInTheDocument();
   });
 
-  it('explains an insufficient_messages outcome', () => {
-    render(
-      <SummaryCard
-        screen={createMockScreen({
-          isLive: true,
-          reason: 'insufficient_messages',
-          newMessagesCount: 3,
-        })}
-      />,
-    );
-
-    expect(screen.getByRole('status')).toHaveTextContent('Not enough new messages yet.');
-    expect(screen.getByRole('status')).toHaveTextContent('counted 3');
-  });
-
   it('invites a first run when the project has no summary yet and hides document actions', () => {
     render(
-      <SummaryCard screen={createMockScreen({ isLive: true, markdown: null, hasSummary: false })} />,
+      <SummaryCard screen={createMockScreen({ markdown: null, hasSummary: false })} />,
     );
 
     expect(
@@ -203,94 +173,35 @@ describe('SummaryCard', () => {
   });
 
   it('shows a loading state while the stored summary is read', () => {
-    render(<SummaryCard screen={createMockScreen({ isLive: true, isLoading: true })} />);
+    render(<SummaryCard screen={createMockScreen({ isLoading: true })} />);
     expect(screen.getByRole('status')).toHaveTextContent('Loading the saved summary…');
   });
 
   it('omits the timestamp before the first summary exists', () => {
     const { container } = render(
-      <SummaryCard screen={createMockScreen({ isLive: true, latestTime: '' })} />,
+      <SummaryCard screen={createMockScreen({ latestTime: '' })} />,
     );
     expect(container.querySelector('.summary-meta-time')).toBeNull();
   });
 
-  it('triggers selectScript when clicking scenario demo buttons in DEV mode', async () => {
+  it('runs summarization on click', async () => {
     const screenState = createMockScreen();
-    render(<SummaryCard screen={screenState} />);
-
-    await userEvent.click(screen.getByRole('button', { name: '14 new messages' }));
-    expect(screenState.selectScript).toHaveBeenCalledWith('new_gemini');
-  });
-  it('renders checkpoints carousel and allows selecting past checkpoints', async () => {
-    const user = userEvent.setup();
-    const selectCheckpoint = vi.fn();
-    const checkpoints = [
-      {
-        id: 1,
-        projectId: 1,
-        checkpoint: '2026-10-07T14:30:00Z',
-        summary: '# Oct 7 Summary\nInitial kick-off notes.',
-        isLatest: false,
-      },
-      {
-        id: 2,
-        projectId: 1,
-        checkpoint: '2026-10-14T14:30:00Z',
-        summary: '# Oct 14 Summary\nSecond week progress.',
-        isLatest: true,
-      },
-    ];
-
-    render(
-      <SummaryCard
-        screen={createMockScreen({
-          checkpoints,
-          selectedCheckpointId: 2,
-          selectCheckpoint,
-        })}
-      />,
-    );
-
-    expect(screen.getByRole('region', { name: 'Historical checkpoints' })).toBeInTheDocument();
-    expect(screen.getByText('#1')).toBeInTheDocument();
-    expect(screen.getByText('#2')).toBeInTheDocument();
-    expect(screen.getAllByText('Latest').length).toBeGreaterThanOrEqual(1);
-
-    const firstCard = screen.getByRole('button', { name: /Checkpoint #1/i });
-    await user.click(firstCard);
-    expect(selectCheckpoint).toHaveBeenCalledWith(checkpoints[0]);
-  });
-});
-
-describe('SummarizeButton', () => {
-  it('returns null when project is null', () => {
-    const { container } = render(<SummarizeButton screen={createMockScreen({ project: null })} />);
-    expect(container.firstChild).toBeNull();
-  });
-
-  it('renders Check for new messages when hasNew is false and handles click', async () => {
-    const screenState = createMockScreen({ hasNew: false });
     render(<SummarizeButton screen={screenState} />);
 
-    const btn = screen.getByRole('button', { name: 'Check for new messages' });
+    const btn = screen.getByRole('button', { name: 'Summarize' });
     await userEvent.click(btn);
     expect(screenState.summarize).toHaveBeenCalledTimes(1);
   });
 
-  it('renders Summarize N new messages when hasNew is true', () => {
-    render(<SummarizeButton screen={createMockScreen({ hasNew: true, newMessagesCount: 14 })} />);
-    expect(screen.getByRole('button', { name: 'Summarize 14 new messages' })).toBeInTheDocument();
-  });
-
-  it('blocks and counts down while throttled', async () => {
+  it('blocks while summarizing', async () => {
     const summarize = vi.fn();
     render(
       <SummarizeButton
-        screen={createMockScreen({ isLive: true, retrySeconds: 90, summarize })}
+        screen={createMockScreen({ summaryStatus: 'processing', summarize })}
       />,
     );
 
-    const button = screen.getByRole('button', { name: 'Retry in 1m 30s' });
+    const button = screen.getByRole('button', { name: 'Summarizing…' });
     expect(button).toBeDisabled();
     await userEvent.click(button).catch(() => undefined);
     expect(summarize).not.toHaveBeenCalled();

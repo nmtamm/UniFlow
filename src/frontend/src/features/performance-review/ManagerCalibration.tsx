@@ -828,7 +828,7 @@ export function ManagerCalibration({
                         size="sm"
                       />
                       <strong>{activeSlide.reviewerName}</strong>
-                      <Tag tone={activeSlide.reviewType === 'self' ? 'blue' : 'ghost'}>
+                      <Tag tone={activeSlide.reviewType === 'self' ? 'klein' : 'ghost'}>
                         {activeSlide.typeLabel}
                       </Tag>
                       <Tag tone={activeSlide.submitted ? 'green' : 'amber'}>
@@ -1393,7 +1393,7 @@ export function ManagerCalibration({
                       size="sm"
                     />
                     <span>{activeSlide.reviewerName}</span>
-                    <Tag tone={activeSlide.reviewType === 'self' ? 'blue' : 'ghost'}>
+                    <Tag tone={activeSlide.reviewType === 'self' ? 'klein' : 'ghost'}>
                       {activeSlide.typeLabel}
                     </Tag>
                   </DialogTitle>

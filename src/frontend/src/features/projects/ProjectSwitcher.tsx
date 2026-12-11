@@ -3,7 +3,6 @@ import { UNIFLOW_LOGO_SRC } from '@/assets/mascots';
 import { Icon, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
-import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import type { ProjectScope } from '@/types';
 import { useSession } from "@/hooks/useSession";
@@ -16,7 +15,6 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
     throw new Error('User ID is not available in session');
   }
   const { scope, setScope, isAll, label, projects } = useProjectScope(user_id);
-  const { isManager } = useRole();
   const { openModal } = useModals();
   const showToast = useToast();
   const [open, setOpen] = useState(false);
