@@ -74,12 +74,12 @@ export function validateKeyError(error: unknown): string {
 }
 
 /** The project's keys, oldest first. Never carries a key itself. Managers only. */
-export async function listProjectApiKeys(projectId: number): Promise<ProjectApiKeys> {
+export async function listProjectApiKeys(userId: number, projectId: number): Promise<ProjectApiKeys> {
   if (!projectApiKeyEnabled()) {
     return toProjectApiKeys(await mockListProjectApiKeys(projectId));
   }
   const { data } = await axios.get<ProjectApiKeysResponse>(
-    `${API_URL}/projects/${projectId}/ai-keys`,
+    `${API_URL}/${userId}/projects/${projectId}/ai-keys`,
     sessionConfig(),
   );
   return toProjectApiKeys(data);
@@ -92,13 +92,13 @@ export function listKeysError(error: unknown): string {
 /**
  * Adds one key and returns the updated collection, with the new key last.
  */
-export async function addProjectApiKey(projectId: number, apiKey: string): Promise<ProjectApiKeys> {
+export async function addProjectApiKey(userId: number, projectId: number, apiKey: string): Promise<ProjectApiKeys> {
   const body: ProjectApiKeyRequest = { api_key: apiKey.trim() };
   if (!projectApiKeyEnabled()) {
     return toProjectApiKeys(await mockAddProjectApiKey(projectId, body.api_key));
   }
   const { data } = await axios.post<ProjectApiKeysResponse>(
-    `${API_URL}/projects/${projectId}/ai-keys`,
+    `${API_URL}/${userId}/projects/${projectId}/ai-keys`,
     body,
     sessionConfig(),
   );
@@ -109,12 +109,12 @@ export async function addProjectApiKey(projectId: number, apiKey: string): Promi
  * Removes one stored key. Removing the last one sends the project's AI limits back to
  * their defaults, so the caller must refetch the project settings afterwards.
  */
-export async function removeProjectApiKey(projectId: number, keyId: number): Promise<void> {
+export async function removeProjectApiKey(userId: number, projectId: number, keyId: number): Promise<void> {
   if (!projectApiKeyEnabled()) {
     await mockRemoveProjectApiKey(projectId, keyId);
     return;
   }
-  await axios.delete(`${API_URL}/projects/${projectId}/ai-keys/${keyId}`, sessionConfig());
+  await axios.delete(`${API_URL}/${userId}/projects/${projectId}/ai-keys/${keyId}`, sessionConfig());
 }
 
 /**

@@ -17,7 +17,6 @@ logger = logging.getLogger(__name__)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s | %(message)s")
 
 # Import routers
-from .routers import test_database_router
 from .routers import discord_router
 from .routers import auth_router
 from .routers import telegram_router
@@ -226,7 +225,6 @@ app.add_middleware(
 
 
 # Include routers
-app.include_router(test_database_router.router, prefix="/api")
 app.include_router(discord_router.router, prefix="/api")
 app.include_router(auth_router.router, prefix="/api")
 app.include_router(telegram_router.router, prefix="/api")

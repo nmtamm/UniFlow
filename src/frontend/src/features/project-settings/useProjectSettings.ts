@@ -8,10 +8,10 @@ import {
 } from '@/services/api/projectSettings';
 
 /** The project's current configuration. */
-export function useProjectSettings(projectId: number, previewProject?: Project) {
+export function useProjectSettings(userId: number, projectId: number, previewProject?: Project) {
   return useQuery({
     queryKey: queryKeys.projectSettings(projectId),
-    queryFn: () => api.projectSettings.getProjectSettings(projectId, previewProject),
+    queryFn: () => api.projectSettings.getProjectSettings(userId, projectId, previewProject),
     enabled: Number.isInteger(projectId) && projectId > 0,
   });
 }
@@ -43,11 +43,11 @@ export function useUsernameSearch(query: string, enabled: boolean) {
  * Saves a subset of the settings. The summary and reminder screens read two of these
  * fields through their own endpoints, so their caches are dropped on every write.
  */
-export function useSaveProjectSettings(projectId: number) {
+export function useSaveProjectSettings(userId: number, projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (changes: Partial<ProjectSettingsDraft>) =>
-      api.projectSettings.updateProjectSettings(projectId, changes),
+      api.projectSettings.updateProjectSettings(userId, projectId, changes),
     // Let a failure land in the form rather than pausing the save behind a locked screen.
     networkMode: 'always',
     onSuccess: (saved: ProjectSettings) => {
@@ -67,11 +67,11 @@ export function useSaveProjectSettings(projectId: number) {
 }
 
 /** Adds selected platform accounts in one server transaction. */
-export function useAddProjectMembers(projectId: number) {
+export function useAddProjectMembers(userId: number, projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (members: ProjectMemberAssignment[]) =>
-      api.projectSettings.addProjectMembers(projectId, members),
+      api.projectSettings.addProjectMembers(userId, projectId, members),
     networkMode: 'always',
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
@@ -83,10 +83,10 @@ export function useAddProjectMembers(projectId: number) {
 }
 
 /** Removes one member from the project. */
-export function useRemoveProjectMember(projectId: number) {
+export function useRemoveProjectMember(userId: number, projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (userId: number) => api.projectSettings.removeProjectMember(projectId, userId),
+    mutationFn: (target_userId: number) => api.projectSettings.removeProjectMember(userId, projectId, target_userId),
     networkMode: 'always',
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
@@ -103,11 +103,11 @@ export function useRemoveProjectMember(projectId: number) {
  * Deletes the project. The active scope is reset first, so no screen keeps reading a
  * project the server no longer has.
  */
-export function useDeleteProject(projectId: number) {
+export function useDeleteProject(userId: number, projectId: number) {
   const queryClient = useQueryClient();
   const resetScope = useProjectScopeStore((s) => s.resetScope);
   return useMutation({
-    mutationFn: () => api.projectSettings.deleteProject(projectId),
+    mutationFn: () => api.projectSettings.deleteProject(userId, projectId),
     networkMode: 'always',
     onSuccess: () => {
       resetScope();
@@ -124,10 +124,10 @@ export function useDeleteProject(projectId: number) {
 }
 
 /** The project's own AI provider keys, oldest first. */
-export function useProjectApiKeys(projectId: number) {
+export function useProjectApiKeys(userId: number, projectId: number) {
   return useQuery({
     queryKey: queryKeys.projectApiKeys(projectId),
-    queryFn: () => api.projectApiKey.listProjectApiKeys(projectId),
+    queryFn: () => api.projectApiKey.listProjectApiKeys(userId, projectId),
     enabled: Number.isInteger(projectId) && projectId > 0,
   });
 }
@@ -146,10 +146,10 @@ export function useValidateApiKey() {
 }
 
 /** Adds one key and refreshes the settings tied to the project’s AI limits. */
-export function useAddProjectApiKey(projectId: number) {
+export function useAddProjectApiKey(userId: number, projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (apiKey: string) => api.projectApiKey.addProjectApiKey(projectId, apiKey),
+    mutationFn: (apiKey: string) => api.projectApiKey.addProjectApiKey(userId, projectId, apiKey),
     networkMode: 'always',
     onSuccess: async (keys: ProjectApiKeys) => {
       const queryKey = queryKeys.projectApiKeys(projectId);
@@ -162,10 +162,10 @@ export function useAddProjectApiKey(projectId: number) {
 }
 
 /** Removes one key. Removing the last one sends the AI limits back to their defaults. */
-export function useRemoveProjectApiKey(projectId: number) {
+export function useRemoveProjectApiKey(userId: number, projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (keyId: number) => api.projectApiKey.removeProjectApiKey(projectId, keyId),
+    mutationFn: (keyId: number) => api.projectApiKey.removeProjectApiKey(userId, projectId, keyId),
     networkMode: 'always',
     onSuccess: async () => {
       const queryKey = queryKeys.projectApiKeys(projectId);

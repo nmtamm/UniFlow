@@ -119,7 +119,7 @@ export async function discordMembers(type: string, serverId: string): Promise<an
 export async function queryUsername(username: string): Promise<any> {
   try {
     const response = await axios.post(
-      `${API_URL}/auth/users/autocomplete`,
+      `${API_URL}/users/autocomplete`,
       null, // body
       {
         params: {
@@ -171,7 +171,7 @@ export async function getRoles(): Promise<any> {
 
 export async function addTelegramBot(user_id: number): Promise<any> {
   try {
-    const response = await axios.post(`${API_URL}/telegram/addbot`, { id: user_id });
+    const response = await axios.post(`${API_URL}/telegram/add-bot`, { id: user_id });
     return response.data.url;
   } catch (error) {
     console.error('addTelegramBot error:', error);

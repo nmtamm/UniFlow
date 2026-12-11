@@ -10,16 +10,12 @@ router = APIRouter(prefix="/discord", tags=["Discord"])
 
 
 @router.post("/login", summary="Login with Discord")
-def login(
-    request: LoginRequest
-):
+def login(request: LoginRequest):
     return MessagingService().discord_login(request.user_id)
 
 
-@router.get("/callback/login", summary="Discord login callback")
-async def callback(
-    request: Request
-):
+@router.get("/login/callback", summary="Discord login callback")
+async def callback(request: Request):
     return await MessagingService().discord_callback(request)
 
 
@@ -29,33 +25,25 @@ def add_bot(server_id: str):
 
 
 @router.get("/servers", summary="Get Discord servers for a user")
-async def get_servers(
-    user_id: int
-):
+async def get_servers(user_id: int):
     servers = await MessagingService().return_servers(user_id=user_id)
     return {"servers": servers}
 
 
 @router.get("/servers/{server_id}/members", summary="Get members of a Discord server")
-async def get_server_members(
-    server_id: str
-):
+async def get_server_members(server_id: str):
     logging.info(f"Getting members for server: {server_id}")
     members = await MessagingService().get_members(server_id)
     return {"members": members}
 
 
-@router.get("/callback/addbot", summary="Discord add bot callback")
-def discord_addbot_callback(
-    request: Request
-):
+@router.get("/bot/callback", summary="Discord add bot callback")
+def discord_addbot_callback(request: Request):
     return MessagingService().addbot_callback(request)
 
 
 @router.delete("/servers", summary="Delete temporary Discord servers for a user")
-async def delete_temp_servers(
-    user_id: int
-):
+async def delete_temp_servers(user_id: int):
     try:
         success = await MessagingService().delete_temp_discord_servers(user_id)
         if not success:

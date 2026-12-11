@@ -6,7 +6,7 @@ import { useToast } from '@/hooks/useToast';
 import { deleteProjectError } from '@/services/api/projectSettings';
 import type { ProjectSettings } from '@/types';
 import { useDeleteProject } from './useProjectSettings';
-
+import { useSession } from "@/hooks/useSession";
 /** What the person loses, named with this project's own numbers. */
 function consequences(settings: ProjectSettings): string[] {
   const channel = settings.channel
@@ -57,7 +57,13 @@ function DeleteProjectModal({
   settings: ProjectSettings;
   onClose: () => void;
 }) {
-  const remove = useDeleteProject(settings.projectId);
+  const { session } = useSession();
+  const userId = session?.member.id ?? 0;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
+
+  const remove = useDeleteProject(userId, settings.projectId);
   const navigate = useNavigate();
   const showToast = useToast();
   const [typed, setTyped] = useState('');

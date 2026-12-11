@@ -130,8 +130,8 @@ describe('losing the quota that bought a limit', () => {
   afterEach(() => resetProjectApiKeyMock());
 
   it('sends a limit the project may no longer hold to one hour, and leaves the rest', async () => {
-    await addProjectApiKey(1, studioKey);
-    await updateProjectSettings(1, {
+    await addProjectApiKey(1, 1, studioKey);
+    await updateProjectSettings(1, 1, {
       // Only legal while the project pays for its own AI.
       llmCooldownMinutes: 5,
       extractIntervalMinutes: 10,
@@ -139,9 +139,9 @@ describe('losing the quota that bought a limit', () => {
       summaryIntervalMinutes: 180,
     });
 
-    const { keys } = await listProjectApiKeys(1);
-    await removeProjectApiKey(1, keys[0].id);
-    const settings = await getProjectSettings(1);
+    const { keys } = await listProjectApiKeys(1, 1);
+    await removeProjectApiKey(1, 1, keys[0].id);
+    const settings = await getProjectSettings(1, 1);
 
     expect(settings.llmCooldownMinutes).toBe(60);
     expect(settings.extractIntervalMinutes).toBe(60);
@@ -150,8 +150,8 @@ describe('losing the quota that bought a limit', () => {
 
   it('refreshes the open form after key removal and preserves pending edits', async () => {
     const user = userEvent.setup();
-    await addProjectApiKey(1, studioKey);
-    await updateProjectSettings(1, { llmCooldownMinutes: 5 });
+    await addProjectApiKey(1, 1, studioKey);
+    await updateProjectSettings(1, 1, { llmCooldownMinutes: 5 });
 
     renderSettings();
     const cooldown = await screen.findByLabelText('LLM cooldown');
@@ -168,18 +168,18 @@ describe('losing the quota that bought a limit', () => {
   });
 
   it('keeps the reset cooldown within the shortest enabled interval', async () => {
-    await addProjectApiKey(1, studioKey);
-    await updateProjectSettings(1, {
+    await addProjectApiKey(1, 1, studioKey);
+    await updateProjectSettings(1, 1, {
       llmCooldownMinutes: 5,
       autoExtractEnabled: true,
       extractIntervalMinutes: 30,
       autoSummaryEnabled: true,
       summaryIntervalMinutes: 10,
     });
-    const { keys } = await listProjectApiKeys(1);
-    await removeProjectApiKey(1, keys[0].id);
+    const { keys } = await listProjectApiKeys(1, 1);
+    await removeProjectApiKey(1, 1, keys[0].id);
 
-    expect(await getProjectSettings(1)).toMatchObject({
+    expect(await getProjectSettings(1, 1)).toMatchObject({
       llmCooldownMinutes: 30,
       extractIntervalMinutes: 30,
       summaryIntervalMinutes: 60,
@@ -192,7 +192,7 @@ describe('the dialog raised when a project’s keys run dry', () => {
     render(
       <AppProviders queryClient={createQueryClient()}>
         <MemoryRouter>
-          <AiLimitsResetModal projectId={1} onClose={() => {}} />
+          <AiLimitsResetModal projectId={1} onClose={() => { }} />
         </MemoryRouter>
       </AppProviders>,
     );

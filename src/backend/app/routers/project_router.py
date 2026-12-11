@@ -161,24 +161,24 @@ async def check_project_existence_router(
 
 
 @router.get(
-    "/projects/{project_id}/settings",
+    "/{user_id}/projects/{project_id}/settings",
     response_model=ProjectSettingsResponse,
 )
 async def get_project_settings_router(
     project_id: int,
-    user_id: Annotated[int, Depends(get_project_ai_user_id)],
+    user_id: int,
 ):
     return await ProjectService().get_settings(project_id, user_id)
 
 
 @router.patch(
-    "/projects/{project_id}/settings",
+    "/{user_id}/projects/{project_id}/settings",
     response_model=ProjectSettingsResponse,
 )
 async def patch_project_settings_router(
     project_id: int,
     patch: ProjectSettingsPatch,
-    user_id: Annotated[int, Depends(get_project_ai_user_id)],
+    user_id: int,
 ):
     return await ProjectService().update_settings(
         project_id, user_id, patch.model_dump(exclude_unset=True)
@@ -186,12 +186,12 @@ async def patch_project_settings_router(
 
 
 @router.get(
-    "/projects/{project_id}/platform-members",
+    "/{user_id}/projects/{project_id}/platform-members",
     summary="Get messaging platform members not yet assigned to a project account",
 )
 async def get_project_platform_members_router(
     project_id: int,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: int,
 ):
     settings = await ProjectService().get_settings(project_id, user_id)
     if isinstance(settings, JSONResponse):
@@ -217,33 +217,35 @@ async def get_project_platform_members_router(
         )
 
 
-@router.post(
-    "/projects/{project_id}/members",
-    response_model=ProjectSettingsMemberResponse,
-    status_code=status.HTTP_201_CREATED,
-)
-async def add_managed_project_member_router(
-    project_id: int,
-    request: AddProjectSettingsMemberRequest,
-    user_id: Annotated[int, Depends(get_current_user_id)],
-):
-    return await ProjectService().add_managed_project_member(
-        project_id,
-        user_id,
-        request.username,
-        request.messaging_account_id,
-    )
+# @router.post(
+#     "/{user_id}/projects/{project_id}/members",
+#     response_model=ProjectSettingsMemberResponse,
+#     status_code=status.HTTP_201_CREATED,
+#     summary="Add a member to a project with a specific role and messaging account",
+# )
+# async def add_managed_project_member_router(
+#     project_id: int,
+#     request: AddProjectSettingsMemberRequest,
+#     user_id: int,
+# ):
+#     return await ProjectService().add_managed_project_member(
+#         project_id,
+#         user_id,
+#         request.username,
+#         request.messaging_account_id,
+#     )
 
 
 @router.post(
-    "/projects/{project_id}/members/batch",
+    "/{user_id}/projects/{project_id}/members",
     response_model=list[ProjectSettingsMemberResponse],
     status_code=status.HTTP_201_CREATED,
+    summary="Add multiple members to a project with specific roles and messaging accounts",
 )
 async def add_managed_project_members_router(
     project_id: int,
     request: AddProjectSettingsMembersRequest,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: int,
 ):
     return await ProjectService().add_managed_project_members(
         project_id,
@@ -253,13 +255,13 @@ async def add_managed_project_members_router(
 
 
 @router.delete(
-    "/projects/{project_id}/members/{target_user_id}",
+    "/{user_id}/projects/{project_id}/members/{target_user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def remove_managed_project_member_router(
     project_id: int,
     target_user_id: int,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: int,
 ):
     result = await ProjectService().remove_managed_project_member(
         project_id, user_id, target_user_id
@@ -270,12 +272,12 @@ async def remove_managed_project_member_router(
 
 
 @router.delete(
-    "/projects/{project_id}",
+    "/{user_id}/projects/{project_id}",
     status_code=status.HTTP_204_NO_CONTENT,
 )
 async def delete_managed_project_router(
     project_id: int,
-    user_id: Annotated[int, Depends(get_current_user_id)],
+    user_id: int,
 ):
     result = await ProjectService().delete_managed_project(project_id, user_id)
     if isinstance(result, JSONResponse):

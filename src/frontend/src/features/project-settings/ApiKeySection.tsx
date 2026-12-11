@@ -23,14 +23,19 @@ import {
   useRemoveProjectApiKey,
   useValidateApiKey,
 } from './useProjectSettings';
-
+import { useSession } from "@/hooks/useSession";
 const HELP = [
   'Project keys are tried in the order you add them. UniFlow’s shared AI is the fallback.',
   'Keys belong to this project. Only a masked version is shown after you add one.',
 ];
 
 export function ApiKeySection({ projectId }: { projectId: number }) {
-  const { data, isPending, isError, error, refetch, isFetching } = useProjectApiKeys(projectId);
+  const { session } = useSession();
+  const userId = session?.member.id ?? 0;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
+  const { data, isPending, isError, error, refetch, isFetching } = useProjectApiKeys(userId, projectId);
 
   return (
     <SettingCard
@@ -58,16 +63,16 @@ export function ApiKeySection({ projectId }: { projectId: number }) {
           </Button>
         </div>
       ) : (
-        <ApiKeyList projectId={projectId} collection={data} />
+        <ApiKeyList userId={userId} projectId={projectId} collection={data} />
       )}
     </SettingCard>
   );
 }
 
-function ApiKeyList({ projectId, collection }: { projectId: number; collection: ProjectApiKeys }) {
-  const add = useAddProjectApiKey(projectId);
+function ApiKeyList({ userId, projectId, collection }: { userId: number, projectId: number; collection: ProjectApiKeys }) {
+  const add = useAddProjectApiKey(userId, projectId);
   const check = useValidateApiKey();
-  const remove = useRemoveProjectApiKey(projectId);
+  const remove = useRemoveProjectApiKey(userId, projectId);
   const showToast = useToast();
   const [typed, setTyped] = useState('');
   const [touched, setTouched] = useState(false);

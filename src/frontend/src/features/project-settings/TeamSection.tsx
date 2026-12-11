@@ -17,7 +17,7 @@ const displayName = (member: ProjectSettingsMember) => member.fullName ?? member
 
 export function TeamSection({ userId, projectId, platform }: { userId: number, projectId: number; platform: Platform }) {
   const members = useProjectSettingsMembers(userId, projectId);
-  const add = useAddProjectMembers(projectId);
+  const add = useAddProjectMembers(userId, projectId);
   const showToast = useToast();
   const [problem, setProblem] = useState<string | null>(null);
   const [removing, setRemoving] = useState<ProjectSettingsMember | null>(null);
@@ -31,7 +31,7 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
     setProblem(null);
     setFetchingPlatformMembers(true);
     try {
-      const foundMembers = await api.projectSettings.listPlatformMembers(projectId);
+      const foundMembers = await api.projectSettings.listPlatformMembers(userId, projectId);
       setPlatformMembers(foundMembers);
       setShowMemberModal(true);
     } catch (error) {
@@ -154,6 +154,7 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
 
       {removing && (
         <RemoveMemberDialog
+          userId={userId}
           projectId={projectId}
           member={removing}
           onClose={() => setRemoving(null)}
@@ -176,15 +177,17 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
 }
 
 function RemoveMemberDialog({
+  userId,
   projectId,
   member,
   onClose,
 }: {
+  userId: number;
   projectId: number;
   member: ProjectSettingsMember;
   onClose: () => void;
 }) {
-  const remove = useRemoveProjectMember(projectId);
+  const remove = useRemoveProjectMember(userId, projectId);
   const showToast = useToast();
   const name = displayName(member);
 

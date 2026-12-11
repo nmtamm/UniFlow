@@ -114,6 +114,21 @@ class ReminderService:
         project_id: int,
         scope: str = "self",
     ) -> list[ReminderRead]:
+        # Only send reminders for tasks in unread projects
+        unread_project_ids = await asyncio.to_thread(
+            self.database_services.projects.get_unread_project_ids, user_id
+        )
+
+        # If the project_id is not in the unread list, return an empty list
+        if project_id not in unread_project_ids:
+            logger.info(
+                "list_pending: user_id=%s scope=%s project_id=%s is read, returning 0 reminders",
+                user_id,
+                scope,
+                project_id,
+            )
+            return []
+
         # Load lightweight task rows (no resources) for reminder derivation.
         tasks = await asyncio.to_thread(
             self.database_services.tasks.get_project_tasks_for_reminders, project_id
@@ -124,13 +139,17 @@ class ReminderService:
         if audience == "manager":
             MANAGER_EXCLUDED_STATUSES = {"done", "rework-requested"}
             filtered_tasks = [
-                task for task in tasks if task.get("status") not in MANAGER_EXCLUDED_STATUSES
+                task
+                for task in tasks
+                if task.get("status") not in MANAGER_EXCLUDED_STATUSES
             ]
         elif audience == "member":
             # If audience is "member", filter out tasks with status "done" or "in-review"
             MEMBER_EXCLUDED_STATUSES = {"done", "in-review", "rework-requested"}
             filtered_tasks = [
-                task for task in tasks if task.get("status") not in MEMBER_EXCLUDED_STATUSES
+                task
+                for task in tasks
+                if task.get("status") not in MEMBER_EXCLUDED_STATUSES
             ]
         else:
             raise ReminderError(400, f"Invalid audience: {audience}")

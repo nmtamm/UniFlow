@@ -69,6 +69,7 @@ export function toSettingsPatch(draft: Partial<ProjectSettingsDraft>): ProjectSe
 
 /** Reads one project's name, platform and automation config. Managers only. */
 export async function getProjectSettings(
+  userId: number,
   projectId: number,
   previewProject?: Project,
 ): Promise<ProjectSettings> {
@@ -76,7 +77,7 @@ export async function getProjectSettings(
     return toProjectSettings(await mockGetProjectSettings(projectId, previewProject));
   }
   const { data } = await axios.get<ProjectSettingsResponse>(
-    `${API_URL}/projects/${projectId}/settings`,
+    `${API_URL}/${userId}/projects/${projectId}/settings`,
     sessionConfig(),
   );
   return toProjectSettings(data);
@@ -84,6 +85,7 @@ export async function getProjectSettings(
 
 /** Writes only the fields that changed. All-or-nothing: a bad value writes nothing. */
 export async function updateProjectSettings(
+  userId: number,
   projectId: number,
   changes: Partial<ProjectSettingsDraft>,
 ): Promise<ProjectSettings> {
@@ -92,7 +94,7 @@ export async function updateProjectSettings(
     return toProjectSettings(await mockPatchProjectSettings(projectId, patch));
   }
   const { data } = await axios.patch<ProjectSettingsResponse>(
-    `${API_URL}/projects/${projectId}/settings`,
+    `${API_URL}/${userId}/projects/${projectId}/settings`,
     patch,
     sessionConfig(),
   );
@@ -121,12 +123,12 @@ export async function listSettingsMembers(user_id: number, projectId: number): P
 }
 
 /** Fetches the connected platform's members for a manager to add to this project. */
-export async function listPlatformMembers(projectId: number): Promise<SocialAccount[]> {
+export async function listPlatformMembers(userId: number, projectId: number): Promise<SocialAccount[]> {
   if (!projectSettingsApiEnabled()) {
     return mockListPlatformMembers(projectId);
   }
   const { data } = await axios.get<SocialAccount[]>(
-    `${API_URL}/projects/${projectId}/platform-members`,
+    `${API_URL}/${userId}/projects/${projectId}/platform-members`,
     sessionConfig(),
   );
   return data;
@@ -134,6 +136,7 @@ export async function listPlatformMembers(projectId: number): Promise<SocialAcco
 
 /** Adds one account to the project as a member. */
 export async function addProjectMember(
+  userId: number,
   projectId: number,
   username: string,
   messagingAccountId: string,
@@ -143,9 +146,10 @@ export async function addProjectMember(
       await mockAddProjectMember(projectId, username, messagingAccountId),
     );
   }
+  const request = { username: username.trim(), messaging_account_id: messagingAccountId };
   const { data } = await axios.post<ProjectMemberResponse>(
-    `${API_URL}/projects/${projectId}/members`,
-    { username: username.trim(), messaging_account_id: messagingAccountId },
+    `${API_URL}/${userId}/projects/${projectId}/members`,
+    { members: [request] },
     sessionConfig(),
   );
   return toProjectSettingsMember(data);
@@ -153,6 +157,7 @@ export async function addProjectMember(
 
 /** Adds a selected set of platform accounts atomically as project members. */
 export async function addProjectMembers(
+  userId: number,
   projectId: number,
   members: ProjectMemberAssignment[],
 ): Promise<ProjectSettingsMember[]> {
@@ -164,7 +169,7 @@ export async function addProjectMembers(
     return (await mockAddProjectMembers(projectId, members)).map(toProjectSettingsMember);
   }
   const { data } = await axios.post<ProjectMemberResponse[]>(
-    `${API_URL}/projects/${projectId}/members/batch`,
+    `${API_URL}/${userId}/projects/${projectId}/members`,
     { members: request },
     sessionConfig(),
   );
@@ -172,12 +177,12 @@ export async function addProjectMembers(
 }
 
 /** Removes one member. The server rejects removal while that member has open project tasks. */
-export async function removeProjectMember(projectId: number, userId: number): Promise<void> {
+export async function removeProjectMember(userId: number, projectId: number, target_userId: number): Promise<void> {
   if (!projectSettingsApiEnabled()) {
-    await mockRemoveProjectMember(projectId, userId);
+    await mockRemoveProjectMember(projectId, target_userId);
     return;
   }
-  await axios.delete(`${API_URL}/projects/${projectId}/members/${userId}`, sessionConfig());
+  await axios.delete(`${API_URL}/${userId}/projects/${projectId}/members/${target_userId}`, sessionConfig());
 }
 
 /** Account names matching what the manager has typed into the add field. */
@@ -191,16 +196,12 @@ export async function searchUsernames(query: string): Promise<string[]> {
   return Array.isArray(data) ? data : (data.usernames ?? []);
 }
 
-/**
- * Deletes the project and everything recorded against it. The caller must manage the
- * project. Errors carry the contract's `detail` sentence; read it with deleteProjectError.
- */
-export async function deleteProject(projectId: number): Promise<void> {
+export async function deleteProject(userId: number, projectId: number): Promise<void> {
   if (!projectSettingsApiEnabled()) {
     await mockDeleteProject(projectId);
     return;
   }
-  await axios.delete(`${API_URL}/projects/${projectId}`, sessionConfig());
+  await axios.delete(`${API_URL}/${userId}/projects/${projectId}`, sessionConfig());
 }
 
 /**

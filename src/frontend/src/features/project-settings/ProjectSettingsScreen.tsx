@@ -49,6 +49,7 @@ export function ProjectSettingsScreen({
   previewProject?: Project;
 }) {
   const { data, isPending, isError, error, refetch, isFetching } = useProjectSettings(
+    userId,
     projectId,
     previewProject,
   );
@@ -95,7 +96,7 @@ function SettingsForm({
   settings: ProjectSettings;
   preview: boolean;
 }) {
-  const save = useSaveProjectSettings(settings.projectId);
+  const save = useSaveProjectSettings(userId, settings.projectId);
   const showToast = useToast();
   // The project's own AI keys decide how low these limits may go. While that answer is
   // still loading, or could not be read, the limits stay locked: too strict for a
@@ -177,11 +178,11 @@ function SettingsForm({
           `Maximum messages per run caps how many messages AI processes in one run. Enter 1–${MAX_MESSAGES_PER_LLM_RUN}.`,
           limitsUnlocked
             ? `This project runs on its own AI key, so the intervals here and below can go as low as ${formatDuration(
-                floor,
-              )}. The ${MAX_MESSAGES_PER_LLM_RUN}-message cap stays either way.`
+              floor,
+            )}. The ${MAX_MESSAGES_PER_LLM_RUN}-message cap stays either way.`
             : `On UniFlow's shared AI quota the minimum is ${formatDuration(
-                MIN_AUTOMATION_INTERVAL_MINUTES,
-              )}. Add your own AI key below to go lower.`,
+              MIN_AUTOMATION_INTERVAL_MINUTES,
+            )}. Add your own AI key below to go lower.`,
         ]}
       >
         <div className="settings-fields">

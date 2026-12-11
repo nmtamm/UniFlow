@@ -128,7 +128,7 @@ export async function getAccount(userId: number): Promise<Account> {
 export async function updateProfile(input: UpdateProfileInput): Promise<Member> {
   const fullNameError = validateFullName(input.full_name);
   if (fullNameError) throw new ApiError(fullNameError, 400);
-  const updatedMember = await request<Member>(`/api/auth/profile/${input.id}`, {
+  const updatedMember = await request<Member>(`/api/users/${input.id}`, {
     method: 'PUT',
     body: JSON.stringify({
       full_name: normalizeFullName(input.full_name),
@@ -170,7 +170,7 @@ export async function changePassword(input: ChangePasswordInput): Promise<{ chan
 export async function deleteAccount(input: DeleteAccountInput): Promise<{ deleted: true }> {
   const error = validatePassword(input.password);
   if (error) throw new ApiError(error, 400);
-  const result = await request<{ success: boolean } | null>(`/api/auth/users/${input.userId}`, {
+  const result = await request<{ success: boolean } | null>(`/api/users/${input.userId}`, {
     method: 'DELETE',
     body: JSON.stringify({ password: normalizePassword(input.password) }),
   });

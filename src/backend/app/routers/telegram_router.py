@@ -9,7 +9,7 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/telegram", tags=["Telegram"])
 
 
-@router.post("/addbot", summary="Add bot to a Telegram group")
+@router.post("/add-bot", summary="Add bot to a Telegram group")
 def add_bot_router():
     return MessagingService().add_bot()
 

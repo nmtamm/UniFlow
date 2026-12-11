@@ -378,7 +378,6 @@ class TaskRepository:
         capture_updated_id: bool = False,
     ) -> bool:
         """Apply allowlisted Task updates and filters using an existing cursor."""
-        logger.info(f"Updating Task record with updates={updates}, filters={filters}")
         unknown_fields = updates.keys() - _TASK_UPDATE_COLUMNS.keys()
         if unknown_fields:
             raise ValueError(

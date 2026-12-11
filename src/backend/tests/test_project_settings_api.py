@@ -119,7 +119,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
         )
 
         response = self.client.get(
-            "/api/projects/1/platform-members", headers=self.headers
+            "/api/1/projects/1/platform-members", headers=self.headers
         )
 
         self.assertEqual(response.status_code, 200)
@@ -143,7 +143,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
         )
 
         response = self.client.get(
-            "/api/projects/1/platform-members", headers=self.headers
+            "/api/1/projects/1/platform-members", headers=self.headers
         )
 
         self.assertEqual(response.status_code, 200)
@@ -167,7 +167,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
         )
 
         response = self.client.get(
-            "/api/projects/1/platform-members", headers=self.headers
+            "/api/1/projects/1/platform-members", headers=self.headers
         )
 
         self.assertEqual(response.status_code, 200)

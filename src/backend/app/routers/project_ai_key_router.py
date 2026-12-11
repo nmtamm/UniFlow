@@ -74,25 +74,28 @@ def get_project_key_service():
 
 
 Service = Annotated[ProjectKeyService, Depends(get_project_key_service)]
-Caller = Annotated[int, Depends(get_project_ai_user_id)]
 
 
-@router.get("/projects/{project_id}/ai-keys", response_model=KeyCollection)
-def list_keys(project_id: int, user_id: Caller, service: Service):
+@router.get("/{user_id}/projects/{project_id}/ai-keys", response_model=KeyCollection)
+def list_keys(project_id: int, user_id: int, service: Service):
     return service.list_keys(project_id, user_id)
 
 
-@router.post("/projects/{project_id}/ai-keys", status_code=201, response_model=KeyCollection)
-def add_key(project_id: int, body: KeyInput, user_id: Caller, service: Service):
+@router.post(
+    "/{user_id}/projects/{project_id}/ai-keys",
+    status_code=201,
+    response_model=KeyCollection,
+)
+def add_key(project_id: int, body: KeyInput, user_id: int, service: Service):
     return service.add_key(project_id, user_id, body.api_key.get_secret_value())
 
 
-@router.delete("/projects/{project_id}/ai-keys/{key_id}", status_code=204)
-def delete_key(project_id: int, key_id: int, user_id: Caller, service: Service):
+@router.delete("/{user_id}/projects/{project_id}/ai-keys/{key_id}", status_code=204)
+def delete_key(project_id: int, key_id: int, user_id: int, service: Service):
     service.delete_key(project_id, user_id, key_id)
     return Response(status_code=204)
 
 
 @router.post("/ai-keys/validate", response_model=KeyVerdict)
-def validate_key(body: KeyInput, user_id: Caller, service: Service):
+def validate_key(body: KeyInput, user_id: int, service: Service):
     return service.validate(body.api_key.get_secret_value())

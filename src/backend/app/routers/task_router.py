@@ -499,7 +499,7 @@ async def accept_task_router(
     task_id: int,
 ):
     try:
-        return await TaskService().accept_TaskService()(
+        return await TaskService().accept_task_service(
             task_id=task_id, user_id=user_id, project_id=project_id
         )
     except HTTPException:

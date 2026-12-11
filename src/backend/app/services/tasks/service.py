@@ -246,27 +246,24 @@ class TaskService:
                 raise TaskError(400, "An official task description cannot be cleared.")
 
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
                 404, f"Task with ID {task_id} not found in project {project_id}."
             )
 
+        # Step 2:
+
         # Step 3: Verify parent task id is valid if provided
         if request.parent_task_id is not None:
-            parent_task = next(
-                (task for task in tasks if task.id == request.parent_task_id), None
+            parent_task = await asyncio.to_thread(
+                self.backend.get_task_by_id, request.parent_task_id
             )
-            if parent_task is None:
+            if not parent_task or parent_task.project_id != project_id:
                 raise TaskError(
                     400,
-                    f"Parent task with ID {request.parent_task_id} not found in project {project_id}.",
+                    "Parent task not found or belongs to another project.",
                 )
-
         # Step 4: Verify sprint id is valid if provided
         if request.sprint_id is not None:
             project_sprints = await asyncio.to_thread(
@@ -291,13 +288,7 @@ class TaskService:
 
         await asyncio.to_thread(self.backend.update, task_id, request)
 
-        # Get newly updated task and return it
-        task = next((task for task in tasks if task.id == task_id), None)
-        if task is None:
-            raise TaskError(
-                404, f"Task with ID {task_id} not found in project {project_id}."
-            )
-        return task
+        return self.get_task_by_id(project_id=project_id, task_id=task_id)
 
     async def may_reach(self, context, user_id):
         """The owner of a personal task, or the assignee or a manager of a project task."""
@@ -321,12 +312,8 @@ class TaskService:
     async def list_resources(self, task_id, user_id, project_id):
         """Reading links follows reading the task: any project member, or a personal owner."""
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
                 404, f"Task with ID {task_id} not found in project {project_id}."
             )
@@ -360,43 +347,22 @@ class TaskService:
         await self.require_resource_access(task_id, user_id)
 
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
-                404,
-                f"Task with ID {task_id} not found in project {project_id}.",
+                404, f"Task with ID {task_id} not found in project {project_id}."
             )
-
         result = await asyncio.to_thread(self.backend.add_resource, task_id, request)
         return result
 
     async def add_resource_files(self, task_id, files, user_id, project_id):
-        """Attach uploaded files to a saved task, one resource row per file.
-
-        The link form of this route cannot do it: a file's stored value is a Backblaze
-        object key the client never sees, so it has to be minted here rather than sent.
-        The upload happens before anything is written, so a storage failure leaves the
-        task's resources exactly as they were instead of half-changed.
-
-        The keys are returned as stored, unsigned — the same thing ``add_resource``
-        returns for a pasted link. ``list_resources`` is what signs them for display.
-        """
         await self.require_resource_access(task_id, user_id)
 
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
-                404,
-                f"Task with ID {task_id} not found in project {project_id}.",
+                404, f"Task with ID {task_id} not found in project {project_id}."
             )
 
         keys = upload_attachments(
@@ -422,32 +388,21 @@ class TaskService:
         await self.require_resource_access(task_id, user_id)
 
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
-                404,
-                f"Task with ID {task_id} not found in project {project_id}.",
+                404, f"Task with ID {task_id} not found in project {project_id}."
             )
-
         await asyncio.to_thread(self.backend.remove_resource, task_id, resource_id)
 
     async def delete_task(self, user_id, project_id, task_id):
         """Delete a personal task as its owner, or a pending task as its manager."""
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
                 404, f"Task with ID {task_id} not found in project {project_id}."
             )
-
         context = await self.context(task_id)
         # Step 3: Check if the task is personal and if the user is the owner
         if context.get("personal"):
@@ -474,37 +429,14 @@ class TaskService:
         user_id: int,
         project_id: int,
     ) -> TaskResponse:
-        """
-        Business service for a member accepting an assigned task (Accept Task) on the Task Board.
-        According to the Task Board REST API contract:
-        - Verifies task existence in the database (404 Not Found).
-        - Checks project association: if project_id is provided, task must belong to that project (404 Not Found).
-        - Checks authorization: user_id (if provided) must match the task assignee (403 Forbidden).
-        - Checks current status:
-          * If 'pending-accept': update status to 'to-do' in database.
-          * If already 'to-do': idempotent success, return current task data (200 OK).
-          * If in another status ('on-going', 'in-review', 'done'): reject with 409 Conflict.
-        - Returns the full updated TaskResponse object.
-        """
 
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
                 404, f"Task with ID {task_id} not found in project {project_id}."
             )
-
         task_backend = self.backend
-        task = next((task for task in tasks if task.id == task_id), None)
-        if task is None:
-            raise TaskError(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Task with ID {task_id} not found.",
-            )
 
         # Step 3: Check if only the assignee can accept the task
         if user_id is not None and task.user_id != user_id:
@@ -514,15 +446,13 @@ class TaskService:
             )
 
         # Step 4: Get the url for attachments if the string does not start with "http" or "https"
-        if task.attachments:
-            task.attachments = [
-                (
-                    self.external_services.backblaze.get_backblaze_url(attachment)
-                    if not attachment.startswith(("http://", "https://"))
-                    else attachment
+        if task.resources:
+            for res in task.resources:
+                res.link = (
+                    self.external_services.backblaze.get_backblaze_url(res.link)
+                    if not res.link.startswith(("http://", "https://"))
+                    else res.link
                 )
-                for attachment in task.attachments
-            ]
 
         # Step 5: Handle status transitions
         if task.status == "pending-accept":
@@ -555,20 +485,6 @@ class TaskService:
         user_id: int,
         project_id: int,
     ) -> TaskResponse:
-        """
-        Business service to update a task's status with optimistic locking (Kanban workflow).
-        According to the Task Board REST API contract:
-        - Verifies task existence in database (404 Not Found).
-        - Checks project association: if project_id is provided, task must belong to project (404 Not Found).
-        - Checks expected_status against current database status for optimistic concurrency control (409 Conflict).
-        - Validates sequential progression: to-do -> on-going -> in-review -> done (409 Conflict).
-        - Enforces role-based permissions:
-          * to-do -> on-going: Assignee only.
-          * on-going -> in-review: Assignee only.
-          * in-review -> done: Project Manager only (for project tasks) or Owner (for personal tasks).
-        - Atomically updates status in the database.
-        - Returns the full updated TaskResponse.
-        """
         # Allowed sequential transitions for execution states
         ALLOWED_NEXT_STATUS = {
             "to-do": "on-going",
@@ -578,23 +494,13 @@ class TaskService:
         }
 
         # Step 1: Get project tasks
-        tasks = await asyncio.to_thread(
-            self.backend.get_project_tasks, project_id=project_id
-        )
-
-        # Step 2: Check if the task_id exists in the list of tasks
-        if not any(task.id == task_id for task in tasks):
-            raise TaskError(
-                404, f"Task with ID {task_id} not found in project {project_id}."
-            )
-
-        task_backend = self.backend
-        task = next((task for task in tasks if task.id == task_id), None)
-        if task is None:
+        task = await asyncio.to_thread(self.backend.get_task_by_id, task_id)
+        if not task:
             raise TaskError(
                 status_code=status.HTTP_404_NOT_FOUND,
                 detail=f"Task with ID {task_id} not found.",
             )
+        task_backend = self.backend
 
         if task.status != request.expected_status:
             raise TaskError(
@@ -610,14 +516,12 @@ class TaskService:
 
         # Get the url for attachments if the string does not start with "http" or "https"
         if task.resources:
-            task.resources = [
-                (
-                    self.external_services.backblaze.get_backblaze_url(attachment)
-                    if not attachment.startswith(("http://", "https://"))
-                    else attachment
+            for res in task.resources:
+                res.link = (
+                    self.external_services.backblaze.get_backblaze_url(res.link)
+                    if not res.link.startswith(("http://", "https://"))
+                    else res.link
                 )
-                for attachment in task.resources
-            ]
 
         is_assignee = user_id == task.user_id
         if task.personal:
