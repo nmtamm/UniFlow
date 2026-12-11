@@ -111,50 +111,34 @@ class ReminderService:
     async def list_pending(
         self,
         user_id: int,
-        project_id: Optional[int] = None,
+        project_id: int,
         scope: str = "self",
     ) -> list[ReminderRead]:
-        # Step 1: Get all unread project ids of this user
-        unread_project_ids = await asyncio.to_thread(
-            self.database_services.projects.get_unread_project_ids, user_id=user_id
-        )
-
-        # Step 2: Filter by project_id if provided
-        if project_id is not None:
-            if project_id not in unread_project_ids:
-                logger.info(
-                    "User_id=%s has no unread reminders for project_id=%s, returning empty list.",
-                    user_id,
-                    project_id,
-                )
-                return []
-
-        # Step 3: Get all tasks of the current project
+        # Load lightweight task rows (no resources) for reminder derivation.
         tasks = await asyncio.to_thread(
-            self.database_services.tasks.get_project_tasks, project_id
+            self.database_services.tasks.get_project_tasks_for_reminders, project_id
         )
 
-        # Step 4: Filter using backend tasks_awaiting
         audience = audience_for(scope)
 
         if audience == "manager":
             MANAGER_EXCLUDED_STATUSES = {"done", "rework-requested"}
             filtered_tasks = [
-                task for task in tasks if task.status not in MANAGER_EXCLUDED_STATUSES
+                task for task in tasks if task.get("status") not in MANAGER_EXCLUDED_STATUSES
             ]
         elif audience == "member":
             # If audience is "member", filter out tasks with status "done" or "in-review"
             MEMBER_EXCLUDED_STATUSES = {"done", "in-review", "rework-requested"}
             filtered_tasks = [
-                task for task in tasks if task.status not in MEMBER_EXCLUDED_STATUSES
+                task for task in tasks if task.get("status") not in MEMBER_EXCLUDED_STATUSES
             ]
         else:
             raise ReminderError(400, f"Invalid audience: {audience}")
 
         reminders = [
             self.build(
-                row,
-                audience=audience_for(scope),
+                ReminderTaskRow(**row),
+                audience=audience,
             )
             for row in filtered_tasks
         ]

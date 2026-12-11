@@ -105,6 +105,8 @@ class TaskBackend(Protocol):
         self, task_id: int, purpose_id: Optional[int]
     ) -> None: ...
 
+    def get_task_by_id(self, task_id: int) -> Optional[TaskResponse]: ...
+
 
 class TaskService:
     def __init__(
@@ -694,7 +696,7 @@ class TaskService:
             if tasks:
                 if status:
                     tasks = [task for task in tasks if task["status"] == status]
-                    
+
                 task_info = "\n".join(
                     [
                         f"{task['id']}: {task['title']}\n{task['description']}\nDeadline: {task['due_date']}"
@@ -737,17 +739,7 @@ class TaskService:
     async def get_task_by_id(
         self, project_id: int, task_id: int
     ) -> Optional[TaskResponse]:
-        # Step 1: Get project tasks
-        tasks = await self.get_project_tasks(project_id)
-
-        # Step 2: Return the task with the given task_id if it exists in the list of tasks
-        task = next((task for task in tasks if task.id == task_id), None)
-
-        if task is None:
-            raise TaskError(
-                404, f"Task with ID {task_id} not found in project {project_id}."
-            )
-        return task
+        return await asyncio.to_thread(self.backend.get_task_by_id, task_id)
 
     async def update_task_sprint_id(
         self,

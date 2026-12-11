@@ -520,10 +520,35 @@ class TaskRepository:
                     (project_id,),
                 )
                 rows = cursor.fetchall()
+
+                # Fetch all resources for the project tasks in one query to avoid N+1.
+                task_ids = [row[0] for row in rows]
+                resources_by_task: dict[int, list[TaskResource]] = {
+                    tid: [] for tid in task_ids
+                }
+                if task_ids:
+                    placeholders = ",".join("?" for _ in task_ids)
+                    cursor.execute(
+                        f"""
+                        SELECT [id], [url], [task_id]
+                        FROM [Resource]
+                        WHERE [task_id] IN ({placeholders})
+                        """,
+                        tuple(task_ids),
+                    )
+                    for resource_row in cursor.fetchall():
+                        task_id = int(resource_row[2])
+                        resources_by_task.setdefault(task_id, []).append(
+                            TaskResource(
+                                id=int(resource_row[0]),
+                                link=resource_row[1],
+                                task_id=task_id,
+                            )
+                        )
+
                 tasks = []
                 for row in rows:
-                    # Get resources for each task
-                    resources = self.list_resources(row[0])
+                    resources = resources_by_task.get(row[0], [])
                     tasks.append(
                         TaskResponse(
                             id=row[0],
@@ -584,6 +609,54 @@ class TaskRepository:
             finally:
                 conn.close()
 
+    def get_project_tasks_for_reminders(self, project_id: int):
+        """Return lightweight task rows for reminder derivation (no resources)."""
+        conn = self._open_connection()
+        if not conn:
+            return []
+
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT
+                    t.id,
+                    t.title,
+                    t.description,
+                    t.status,
+                    t.project_id,
+                    t.user_id,
+                    t.assigned_time,
+                    t.due_date
+                FROM Task t
+                WHERE t.project_id = ?
+                """,
+                (project_id,),
+            )
+            rows = cursor.fetchall()
+            tasks = []
+            for row in rows:
+                tasks.append(
+                    {
+                        "id": row[0],
+                        "title": row[1],
+                        "description": row[2],
+                        "status": row[3],
+                        "project_id": row[4],
+                        "user_id": row[5],
+                        "assigned_time": row[6],
+                        "due_date": row[7],
+                    }
+                )
+            return tasks
+        except Exception as e:
+            logger.error(
+                f"Error retrieving reminder tasks for project_id {project_id}: {e}"
+            )
+            raise
+        finally:
+            conn.close()
+
     @staticmethod
     def to_utc_datetime(value: Optional[datetime]) -> Optional[datetime]:
         if value is None:
@@ -619,3 +692,61 @@ class TaskRepository:
             )
             if not updated:
                 raise TaskError(409, "Task changed while being updated.")
+
+    def get_task_by_id(self, task_id: int) -> Optional[TaskResponse]:
+        """Retrieve a task by its ID."""
+        conn = self._open_connection()
+        if not conn:
+            return None
+
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT
+                    t.id, t.title, t.description, t.due_date,
+                    t.personal, t.user_id, t.project_id,
+                    t.sprint_id, t.purpose_id, t.status,
+                    t.assigned_time,
+                    t.parent_task_id,
+                    t.review
+                FROM Task t
+                WHERE t.id = ?
+                """,
+                (task_id,),
+            )
+            row = cursor.fetchone()
+            if not row:
+                return None
+
+            # Fetch resources for the task
+            cursor.execute(
+                "SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?",
+                (task_id,),
+            )
+            resources = [
+                TaskResource(id=int(r[0]), link=r[1], task_id=int(r[2]))
+                for r in cursor.fetchall()
+            ]
+
+            return TaskResponse(
+                id=row[0],
+                title=row[1],
+                description=row[2],
+                due_date=to_utc_isoformat(row[3]),
+                personal=row[4],
+                user_id=row[5],
+                project_id=row[6],
+                sprint_id=row[7],
+                purpose_id=row[8],
+                status=row[9],
+                assigned_time=to_utc_isoformat(row[10]),
+                parent_task_id=row[11],
+                review=row[12],
+                resources=resources,
+            )
+        except Exception as e:
+            logger.error(f"Error retrieving task by id {task_id}: {e}")
+            raise
+        finally:
+            conn.close()
