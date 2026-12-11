@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { UNIFLOW_LOGO_SRC } from '@/assets/mascots';
 import { Icon, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
@@ -55,7 +56,14 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
       >
         <div>
           <div className="wordmark">
-            <span className="wordmark-dot" />
+            <img
+              src={UNIFLOW_LOGO_SRC}
+              alt=""
+              className="wordmark-badge"
+              width={26}
+              height={26}
+              decoding="async"
+            />
             <span>UniFlow</span>
           </div>
           <div className="wordmark-sub">
