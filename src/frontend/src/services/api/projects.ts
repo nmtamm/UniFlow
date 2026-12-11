@@ -122,7 +122,7 @@ export async function discordMembers(type: string, serverId: string): Promise<an
 export async function queryUsername(username: string): Promise<any> {
   try {
     const response = await axios.post(
-      `${API_URL}/query-username`,
+      `${API_URL}/auth/users/autocomplete`,
       null, // body
       {
         params: {
@@ -142,10 +142,11 @@ export async function addProject(
   server_id: string,
   name: string,
   platform: string,
-  members: ProjectMember[]
+  members: ProjectMember[],
+  user_id: number
 ): Promise<any> {
   const response = await axios.post(
-    `${API_URL}/add-project`,
+    `${API_URL}/${user_id}/projects`,
     { members },
     {
       params: {

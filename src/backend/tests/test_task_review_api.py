@@ -7,7 +7,7 @@ from fastapi.testclient import TestClient
 from app.routers.task_router import router as task_router
 from app.schemas.task import TaskResponse, TaskStatusUpdateRequest
 from app.services.tasks.repository import TaskRepository
-from app.services.tasks.service import ManualTaskService
+from app.services.tasks.service import TaskService
 from app.utils.auth_token import get_current_user_id
 
 
@@ -32,7 +32,7 @@ def task_payload(*, personal=False, status="in-review", owner=2):
 
 class TaskReviewServiceTests(unittest.TestCase):
     def setUp(self):
-        self.service = ManualTaskService(backend=TaskRepository())
+        self.service = TaskService(backend=TaskRepository())
 
     @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_accept_task_promotes_pending_task(self, get_task, update_status):
@@ -65,9 +65,7 @@ class TaskReviewServiceTests(unittest.TestCase):
         self.assertEqual(result.review, "Looks complete.")
         atomic.assert_called_once_with(10, "in-review", "done", "Looks complete.")
 
-    @patch(
-        "app.services.tasks.repository.TaskRepository.update_task_status_atomic"
-    )
+    @patch("app.services.tasks.repository.TaskRepository.update_task_status_atomic")
     @patch(
         "app.services.projects.repository.ProjectRepository.get_role",
         return_value="Member",
@@ -85,9 +83,7 @@ class TaskReviewServiceTests(unittest.TestCase):
         self.assertEqual(exc.exception.status_code, 403)
         atomic.assert_not_called()
 
-    @patch(
-        "app.services.tasks.repository.TaskRepository.update_task_status_atomic"
-    )
+    @patch("app.services.tasks.repository.TaskRepository.update_task_status_atomic")
     @patch(
         "app.services.projects.repository.ProjectRepository.get_role",
         return_value="Manager",
@@ -121,9 +117,7 @@ class TaskReviewServiceTests(unittest.TestCase):
         self.assertIsNone(result.review)
         atomic.assert_called_once_with(10, "in-review", "done", None)
 
-    @patch(
-        "app.services.tasks.repository.TaskRepository.update_task_status_atomic"
-    )
+    @patch("app.services.tasks.repository.TaskRepository.update_task_status_atomic")
     @patch("app.services.tasks.repository.TaskRepository.get_task_by_id")
     def test_other_user_cannot_complete_personal_task(self, get_task, atomic):
         get_task.return_value = task_payload(personal=True)
@@ -161,7 +155,7 @@ class TaskListingServiceTests(unittest.TestCase):
         messaging_backend.get_user_id.return_value = 2
         project_backend = Mock()
         project_backend.get_project_id.return_value = 1
-        service = ManualTaskService(
+        service = TaskService(
             backend=task_backend,
             messaging_backend=messaging_backend,
             project_backend=project_backend,
@@ -215,7 +209,9 @@ class TaskReviewRouterTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 403)
 
-    def test_legacy_edit_route_rejects_a_user_id_that_differs_from_bearer_identity(self):
+    def test_legacy_edit_route_rejects_a_user_id_that_differs_from_bearer_identity(
+        self,
+    ):
         app = FastAPI()
         app.include_router(task_router, prefix="/api")
         app.dependency_overrides[get_current_user_id] = lambda: 1

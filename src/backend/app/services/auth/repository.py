@@ -108,10 +108,12 @@ class AuthRepository:
             return cursor.fetchone()
 
     def username_exists(self, username: str) -> bool:
+        # Match case-sensitive identity lookups. The database UNIQUE constraint is
+        # still required for concurrent inserts; see auth-database-handoff.md.
         with self.connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT [id] FROM [User] WHERE [user_name] = ?",
+                "SELECT [id] FROM [User] WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CS_AS = ?",
                 username,
             )
             return cursor.fetchone() is not None
@@ -146,6 +148,8 @@ class AuthRepository:
             return updated
 
     def query_username(self, query: str) -> list[str]:
+        # LIKE inherits the column collation, so the CS migration also makes this
+        # autocomplete case-sensitive. Keep identity selection exact downstream.
         with self.connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
@@ -155,10 +159,11 @@ class AuthRepository:
             return [row[0] for row in cursor.fetchall()]
 
     def get_user_by_username(self, username: str):
+        # Preserve exact casing when resolving an account; Alice and alice differ.
         with self.connection() as conn:
             cursor = conn.cursor()
             cursor.execute(
-                "SELECT [id], [user_name], [fullname] FROM [User] WHERE [user_name] = ?",
+                "SELECT [id], [user_name], [fullname] FROM [User] WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CS_AS = ?",
                 username,
             )
             return cursor.fetchone()

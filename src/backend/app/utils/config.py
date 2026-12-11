@@ -20,6 +20,12 @@ BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 TASK_EXTRACTION_INS_FILE_PATH = os.path.join(
     BASE_DIR, "instructions", "task_extraction.md"
 )
+SPRINT_PROPOSAL_INS_FILE_PATH = os.path.join(
+    BASE_DIR, "instructions", "sprint_proposal.md"
+)
+PURPOSE_PROPOSAL_INS_FILE_PATH = os.path.join(
+    BASE_DIR, "instructions", "purpose_proposal.md"
+)
 
 GEMINI_MODELS = [
     "gemini-4-argon",

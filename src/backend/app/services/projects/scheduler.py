@@ -3,23 +3,32 @@ import logging
 
 from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-
-logger = logging.getLogger(__name__)
-
-from .service import ProjectService
-from ..reminders.service import ReminderService
-from ...schemas.project import AutoServiceStatus, Project
 from google import genai
 from fastapi import HTTPException
 
+logger = logging.getLogger(__name__)
+
+# Import necessary schemas
+from ...schemas.project import Project, AutoServiceStatus
+
+from .dispatcher import handle_project_event
+from .service import ProjectService
+from ..reminders.service import ReminderService
+from ..messaging.service import MessagingService
+from ..summaries.service import SummaryService
+from ..extraction.service import ExtractionService
+from ..organization.service import OrganizationService
+
+# Import necessary SSE managers
+from .see_manager import reminder_sse_manager
+
+# Import necessary utilities
 from ...utils.config import GEMINI_API_KEYS
 from ..ai.feature import project_byo_enabled
 from ..ai.project_runs import ProjectRuns
-from ..extraction.service import ExtractionService
-from ..summaries.service import SummaryService
-from .repository import ProjectSettingsError
-from ..messaging.service import MessagingService
-from .see_manager import reminder_sse_manager
+
+# Import necessary error classes
+from ...error.project import ProjectSettingsError
 
 
 class ProjectScheduler:
@@ -68,9 +77,12 @@ class ProjectScheduler:
 
         if project.auto_summary_enabled or project.auto_extract_enabled:
             settings = (
-                project.auto_summary_enabled, project.auto_extract_enabled,
-                project.auto_summary_interval_minutes, project.auto_extract_interval_minutes,
-                project.llm_cooldown_minutes, project.latest_summarization_time,
+                project.auto_summary_enabled,
+                project.auto_extract_enabled,
+                project.auto_summary_interval_minutes,
+                project.auto_extract_interval_minutes,
+                project.llm_cooldown_minutes,
+                project.latest_summarization_time,
                 project.latest_extraction_time,
             )
             if self.ai_settings.get(project_id) != settings:
@@ -83,8 +95,13 @@ class ProjectScheduler:
     def _schedule_ai(self, project_id, due):
         if project_id in self.ai_settings and self.scheduler.running:
             self.scheduler.add_job(
-                self._run_ai_job, trigger="date", args=[project_id], id=f"ai_{project_id}",
-                run_date=due, replace_existing=True, misfire_grace_time=None,
+                self._run_ai_job,
+                trigger="date",
+                args=[project_id],
+                id=f"ai_{project_id}",
+                run_date=due,
+                replace_existing=True,
+                misfire_grace_time=None,
             )
 
     def _remove_job(self, job_id):
@@ -103,10 +120,18 @@ class ProjectScheduler:
             if exc.status_code == 404:
                 self.remove_project(project_id)
             else:
-                self._schedule_ai(project_id, datetime.now(timezone.utc) + timedelta(seconds=30))
+                self._schedule_ai(
+                    project_id, datetime.now(timezone.utc) + timedelta(seconds=30)
+                )
         except Exception as exc:
-            logger.warning("Unable to schedule project AI for %s: %s", project_id, type(exc).__name__)
-            self._schedule_ai(project_id, datetime.now(timezone.utc) + timedelta(seconds=30))
+            logger.warning(
+                "Unable to schedule project AI for %s: %s",
+                project_id,
+                type(exc).__name__,
+            )
+            self._schedule_ai(
+                project_id, datetime.now(timezone.utc) + timedelta(seconds=30)
+            )
 
     def _update_job(self, job_id, enabled, interval, latest_time, callback):
 
@@ -164,7 +189,7 @@ class ProjectScheduler:
 
     async def _get_project(self, project_id) -> Project | None:
 
-        return await asyncio.to_thread(ProjectService().get_project, project_id)
+        return await ProjectService().get_project(project_id)
 
     async def send_reminder(self, project_id):
         project = await self._get_project(project_id)
@@ -179,17 +204,19 @@ class ProjectScheduler:
         try:
             logger.info("Sending reminder for project %s", project_id)
 
-            project_members = ProjectService().get_project_members(project_id)
+            project_members = await ProjectService().get_project_members(project_id)
             for member in project_members:
                 user_id = member["user_id"]
-                role = ProjectService().get_role(user_id, project_id)
+                role = await ProjectService().get_role(user_id, project_id)
 
                 if role.lower() == "manager":
-                    reminders = ReminderService().list_pending(
+                    reminders = await ReminderService().list_pending(
                         user_id, project_id, "team"
                     )
                 else:
-                    reminders = ReminderService().list_pending(user_id, project_id)
+                    reminders = await ReminderService().list_pending(
+                        user_id, project_id
+                    )
 
                 contents = []
                 for reminder in reminders:
@@ -242,15 +269,15 @@ class ProjectScheduler:
                 await reminder_sse_manager.publish(user_id=user_id)
 
             # Update the latest reminder time for the project
-            ProjectService().update_latest_reminder_time(project.server_id)
+            await ProjectService().update_latest_reminder_time(project.server_id)
 
         except Exception:
             logger.exception("Failed to send reminder for project %s", project_id)
             raise
 
     async def auto_summarize(self, project_id):
-
-        if not ProjectService().llm_call_enabled(project_id):
+        llm_enabled = await ProjectService().llm_call_enabled(project_id)
+        if not llm_enabled:
             logger.info(
                 "Automatic summarization skipped for project %s due to LLM call restrictions.",
                 project_id,
@@ -283,14 +310,14 @@ class ProjectScheduler:
                 raise HTTPException(exc.status_code, exc.detail) from exc
 
         # If all API keys fail, update the project summarization status to "failed"
-        ProjectService().update_project_summarization_status(
+        await ProjectService().update_project_summarization_status(
             project_id, AutoServiceStatus.FAILED
         )
         return
 
     async def auto_extract(self, project_id):
-
-        if not ProjectService().llm_call_enabled(project_id):
+        llm_enabled = await ProjectService().llm_call_enabled(project_id)
+        if not llm_enabled:
             logger.info(
                 "Automatic extraction skipped for project %s due to LLM call restrictions.",
                 project_id,
@@ -305,10 +332,18 @@ class ProjectScheduler:
         # Call your extraction service here
         logger.info("Starting automatic extraction: %s", project_id)
 
+        sprints = await OrganizationService().get_project_sprint_names(project_id)
+        purposes = await OrganizationService().get_project_purpose_descriptions(
+            project_id
+        )
+
         for index, api_key in enumerate(GEMINI_API_KEYS):
             try:
                 result = await ExtractionService().auto_extract_task(
-                    genai.Client(api_key=api_key), project_id
+                    genai.Client(api_key=api_key),
+                    project_id,
+                    sprints=sprints,
+                    purposes=purposes,
                 )
                 if (
                     result is not None
@@ -322,7 +357,7 @@ class ProjectScheduler:
                     continue
                 raise HTTPException(exc.status_code, exc.detail) from exc
         # If all API keys fail, update the project extraction status to "failed"
-        ProjectService().update_project_extraction_status(
+        await ProjectService().update_project_extraction_status(
             project_id, AutoServiceStatus.FAILED
         )
         return

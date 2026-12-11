@@ -44,10 +44,11 @@ export async function listPendingCheckIns(
   // if (!proactiveApiEnabled()) {
   //   return (await mockListReminders(userId, options)).map(toPendingCheckIn);
   // }
+  console.log('listPendingCheckIns', userId, options);
   const { data } = await axios.get<ReminderResponse[]>(`${API_URL}/${userId}/reminders`, {
     ...sessionConfig(),
     params: {
-      ...(options.projectId !== undefined && { project_id: options.projectId }),
+      project_id: options.projectId,
       ...(options.scope && { scope: options.scope }),
     },
   });

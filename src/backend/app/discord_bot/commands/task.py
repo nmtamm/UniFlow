@@ -1,9 +1,7 @@
 import discord
 from discord.ext import commands
 from ...discord_bot.client import client
-from ...services.tasks.service import ManualTaskService
-
-task_service = ManualTaskService()
+from ...services.tasks.service import TaskService
 
 
 @client.event
@@ -21,7 +19,7 @@ async def hello(interaction: discord.Interaction):
 async def get_tasks(interaction: discord.Interaction):
     guild = interaction.guild
     user = interaction.user
-    message = task_service.get_tasks(str(user.id), str(guild.id))
+    message = await TaskService().get_tasks(str(user.id), str(guild.id))
     await interaction.response.send_message(message)
 
 
@@ -32,7 +30,7 @@ async def get_pending_tasks(interaction: discord.Interaction):
     guild = interaction.guild
     user = interaction.user
 
-    message = task_service.get_tasks(
+    message = await TaskService().get_tasks(
         str(user.id), str(guild.id), status="pending-accept"
     )
     await interaction.response.send_message(message)
@@ -44,7 +42,7 @@ async def get_pending_tasks(interaction: discord.Interaction):
 async def get_todo_tasks(interaction: discord.Interaction):
     guild = interaction.guild
     user = interaction.user
-    message = task_service.get_tasks(str(user.id), str(guild.id), status="to-do")
+    message = await TaskService().get_tasks(str(user.id), str(guild.id), status="to-do")
     await interaction.response.send_message(message)
 
 
@@ -54,7 +52,7 @@ async def get_todo_tasks(interaction: discord.Interaction):
 async def get_done_tasks(interaction: discord.Interaction):
     guild = interaction.guild
     user = interaction.user
-    message = task_service.get_tasks(str(user.id), str(guild.id), status="done")
+    message = await TaskService().get_tasks(str(user.id), str(guild.id), status="done")
     await interaction.response.send_message(message)
 
 
@@ -65,7 +63,9 @@ async def get_done_tasks(interaction: discord.Interaction):
 async def get_in_progress_tasks(interaction: discord.Interaction):
     guild = interaction.guild
     user = interaction.user
-    message = task_service.get_tasks(str(user.id), str(guild.id), status="on-going")
+    message = await TaskService().get_tasks(
+        str(user.id), str(guild.id), status="on-going"
+    )
     await interaction.response.send_message(message)
 
 
@@ -75,5 +75,7 @@ async def get_in_progress_tasks(interaction: discord.Interaction):
 async def get_in_review_tasks(interaction: discord.Interaction):
     guild = interaction.guild
     user = interaction.user
-    message = task_service.get_tasks(str(user.id), str(guild.id), status="in-review")
+    message = await TaskService().get_tasks(
+        str(user.id), str(guild.id), status="in-review"
+    )
     await interaction.response.send_message(message)

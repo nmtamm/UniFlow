@@ -2,7 +2,7 @@ import { useState, type SubmitEvent } from 'react';
 import { Avatar, Button, Icon, Panel, Tag } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
-import { NAME_MAX_LENGTH, validateName } from '@/utils/account';
+import { FULL_NAME_MAX_LENGTH, normalizeFullName, validateFullName } from '@/utils/account';
 import { useAccount, useUpdateProfile } from './useAccount';
 
 /** Who you are: avatar, user id and the editable name. */
@@ -22,14 +22,14 @@ export function ProfileCard() {
     setName(savedName);
   }
 
-  const dirty = name.trim() !== savedName;
+  const dirty = normalizeFullName(name) !== normalizeFullName(savedName);
   const userId = account?.id ?? member.id;
 
   const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
-    const problem = validateName(name);
+    const problem = validateFullName(name);
     setError(problem);
-    if (!problem) update.mutate({ id: userId, full_name: name.trim() });
+    if (!problem) update.mutate({ id: userId, full_name: normalizeFullName(name) });
   };
 
   const copyId = async () => {
@@ -45,7 +45,7 @@ export function ProfileCard() {
 
   return (
     <Panel
-      className="account-panel"
+      className="account-panel profile-panel"
       title={
         <>
           <Icon name="user" size={16} /> Profile
@@ -73,35 +73,41 @@ export function ProfileCard() {
 
       <form className="stack" onSubmit={onSubmit} noValidate>
         {message && (
-          <div className="form-error" role="alert">
-            {message}
-          </div>
+          <p id="account-name-error" className="profile-warning" role="alert">
+            <Icon name="alert" size={14} />
+            <span>{message}</span>
+          </p>
         )}
         <div>
           <div className="row-between">
             <label className="field-label" htmlFor="account-name">
-              Name
+              Full name
             </label>
             <span className="field-counter">
-              {name.trim().length}/{NAME_MAX_LENGTH}
+              {Array.from(normalizeFullName(name)).length}/{FULL_NAME_MAX_LENGTH}
             </span>
           </div>
           <input
             id="account-name"
             type="text"
-            autoComplete="username"
+            name="full_name"
+            autoComplete="name"
+            placeholder="e.g. Nguyễn Chánh Chương, O’Connor"
             value={name}
-            maxLength={NAME_MAX_LENGTH + 10}
             onChange={(e) => {
               setName(e.target.value);
               setError(null);
               update.reset();
             }}
             aria-invalid={!!message || undefined}
-            aria-describedby="account-name-hint"
+            aria-describedby={
+              message ? 'account-name-hint account-name-error' : 'account-name-hint'
+            }
+            required
           />
           <p id="account-name-hint" className="field-hint">
-            Shown to your team and used to sign in.
+            This is the name shown to your team. Use 8–50 characters: Latin letters (including
+            accents), spaces, apostrophes or hyphens.
           </p>
         </div>
         <div className="account-actions">

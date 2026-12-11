@@ -38,10 +38,11 @@ function readSprintProposal(data: PendingProposal<SprintProposal>) {
   return pending;
 }
 
-async function getPendingProposal<T>(projectId: number, type: 'sprint' | 'purpose') {
+async function getPendingProposal<T>(userId: number, projectId: number, type: 'sprint' | 'purpose') {
   try {
+    console.log(`Fetching pending ${type} proposal for user ${userId} and project ${projectId}`);
     const { data } = await axios.get<PendingProposal<T>>(
-      `${API_URL}/projects/${projectId}/${type}-proposals`,
+      `${API_URL}/${userId}/projects/${projectId}/${type}-proposals`,
       sessionConfig(),
     );
     return data;
@@ -53,15 +54,15 @@ async function getPendingProposal<T>(projectId: number, type: 'sprint' | 'purpos
   }
 }
 
-export async function getSprintProposal(projectId: number) {
-  return readSprintProposal(await getPendingProposal<SprintProposal>(projectId, 'sprint'));
+export async function getSprintProposal(userId: number, projectId: number) {
+  return readSprintProposal(await getPendingProposal<SprintProposal>(userId, projectId, 'sprint'));
 }
 
-export async function createSprintProposal(projectId: number, expected: ProposalVersion | null) {
+export async function createSprintProposal(user_id: number, projectId: number, expected: ProposalVersion | null) {
   if (!sprintProposalEnabled())
     throw new ApiError('Automatic sprint assignment is currently unavailable.');
   const { data } = await axios.post<PendingProposal<SprintProposal>>(
-    `${API_URL}/projects/${projectId}/sprint-proposals`,
+    `${API_URL}/${user_id}/projects/${projectId}/sprint-proposals`,
     { expected_proposal: expected },
     sessionConfig(),
   );
@@ -69,12 +70,13 @@ export async function createSprintProposal(projectId: number, expected: Proposal
 }
 
 export async function saveSprintProposal(
+  user_id: number,
   projectId: number,
   expected: ProposalVersion | null,
   draft: SprintProposalDraft,
 ) {
   const { data } = await axios.put<PendingProposal<SprintProposal>>(
-    `${API_URL}/projects/${projectId}/sprint-proposals`,
+    `${API_URL}/${user_id}/projects/${projectId}/sprint-proposals`,
     { ...draft, expected_proposal: expected },
     sessionConfig(),
   );
@@ -85,13 +87,14 @@ export type ProposalApplyStatus = 'not_persisted' | 'persisted';
 
 async function applyProposal(
   kind: 'sprint' | 'purpose',
+  memberId: number,
   projectId: number,
   proposalId: string,
   revision: number,
 ): Promise<ProposalApplyStatus> {
   try {
     const { status, data } = await axios.post<{ status: ProposalApplyStatus }>(
-      `${API_URL}/projects/${projectId}/${kind}-proposals/${encodeURIComponent(proposalId)}/apply`,
+      `${API_URL}/${memberId}/projects/${projectId}/${kind}-proposals/${encodeURIComponent(proposalId)}/apply`,
       { expected_revision: revision },
       sessionConfig(),
     );
@@ -111,13 +114,14 @@ async function applyProposal(
 }
 
 export async function applySprintProposal(
+  memberId: number,
   projectId: number,
   proposalId: string,
   revision: number,
 ): Promise<ProposalApplyStatus> {
   if (!sprintProposalEnabled())
     throw new ApiError('Automatic sprint assignment is currently unavailable.');
-  return applyProposal('sprint', projectId, proposalId, revision);
+  return applyProposal('sprint', memberId, projectId, proposalId, revision);
 }
 
 function readPurposeProposal(response: PendingProposal<PurposeProposal>) {
@@ -157,14 +161,14 @@ function readPurposeProposal(response: PendingProposal<PurposeProposal>) {
   return pending;
 }
 
-export async function getPurposeProposal(projectId: number) {
-  return readPurposeProposal(await getPendingProposal<PurposeProposal>(projectId, 'purpose'));
+export async function getPurposeProposal(userId: number, projectId: number) {
+  return readPurposeProposal(await getPendingProposal<PurposeProposal>(userId, projectId, 'purpose'));
 }
 
-export async function createPurposeProposal(projectId: number, expected: ProposalVersion | null) {
+export async function createPurposeProposal(memberId: number, projectId: number, expected: ProposalVersion | null) {
   if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
   const { data } = await axios.post<PendingProposal<PurposeProposal>>(
-    `${API_URL}/projects/${projectId}/purpose-proposals`,
+    `${API_URL}/${memberId}/projects/${projectId}/purpose-proposals`,
     { expected_proposal: expected },
     sessionConfig(),
   );
@@ -172,12 +176,13 @@ export async function createPurposeProposal(projectId: number, expected: Proposa
 }
 
 export async function savePurposeProposal(
+  memberId: number,
   projectId: number,
   expected: ProposalVersion | null,
   draft: PurposeProposalDraft,
 ) {
   const { data } = await axios.put<PendingProposal<PurposeProposal>>(
-    `${API_URL}/projects/${projectId}/purpose-proposals`,
+    `${API_URL}/${memberId}/projects/${projectId}/purpose-proposals`,
     { ...draft, expected_proposal: expected },
     sessionConfig(),
   );
@@ -185,10 +190,11 @@ export async function savePurposeProposal(
 }
 
 export async function applyPurposeProposal(
+  memberId: number,
   projectId: number,
   proposalId: string,
   revision: number,
 ): Promise<ProposalApplyStatus> {
   if (!purposeProposalEnabled()) throw new ApiError('Automatic purpose assignment is unavailable.');
-  return applyProposal('purpose', projectId, proposalId, revision);
+  return applyProposal('purpose', memberId, projectId, proposalId, revision);
 }

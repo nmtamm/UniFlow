@@ -33,13 +33,13 @@ Example:
 
 ## Routes
 
-| Method and path | Behavior | Success |
-| --- | --- | --- |
-| `GET /api/{user_id}/projects/{project_id}/tasks` | List project tasks; personal tasks are filtered to their owner. | `200`, `TaskResponse[]` |
-| `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}` | Get a project task, including `review` and `parent_task_id`. | `200`, `TaskResponse` |
-| `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept` | Accept an assigned `pending-accept` task. | `200`, `TaskResponse` |
-| `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | Progress a task with optimistic status checking and optional review text. | `200`, `TaskResponse` |
-| `POST /api/projects/{project_id}/tasks` | Create an official, personal, or rework task. | `201`, `ManualTaskResponse` |
+| Method and path                                                     | Behavior                                                                  | Success                 |
+| ------------------------------------------------------------------- | ------------------------------------------------------------------------- | ----------------------- |
+| `GET /api/{user_id}/projects/{project_id}/tasks`                    | List project tasks; personal tasks are filtered to their owner.           | `200`, `TaskResponse[]` |
+| `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}`          | Get a project task, including `review` and `parent_task_id`.              | `200`, `TaskResponse`   |
+| `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept`  | Accept an assigned `pending-accept` task.                                 | `200`, `TaskResponse`   |
+| `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | Progress a task with optimistic status checking and optional review text. | `200`, `TaskResponse`   |
+| `POST /api/projects/{project_id}/tasks`                             | Create an official, personal, or rework task.                             | `201`, `TaskResponse`   |
 
 The status request body is:
 
@@ -114,7 +114,7 @@ of the project may create it. The parent must be a non-personal task in the same
 project, in `in-review`, with no open child. Violations return `403`, `400`, or
 `409` as applicable.
 
-Successful creation returns `201` with a `ManualTaskResponse`. The child starts
+Successful creation returns `201` with a `TaskResponse`. The child starts
 at `to-do`; in the same database transaction, the parent moves from `in-review`
 to `rework-requested`. Resource links and optional uploaded files are accepted
 by the same endpoint; see the [Manual Task API Contract](manual-task-api-contract.md).
@@ -131,12 +131,12 @@ to that user. Clients must not treat that path value as proof of identity.
 
 Errors use FastAPI's `{"detail": "..."}` shape.
 
-| Status | Meaning |
-| --- | --- |
-| `400` | Missing required review text or invalid task data. |
-| `401` | Missing or invalid authentication for routes that require a token. |
-| `403` | Caller is not the assignee, personal-task owner, or required project Manager. |
-| `404` | Task does not exist or is outside the requested project. |
-| `409` | Stale expected status, invalid transition, open child, or conflicting rework. |
-| `422` | Invalid request body or path parameter. |
-| `500` | Unexpected persistence or route failure. |
+| Status | Meaning                                                                       |
+| ------ | ----------------------------------------------------------------------------- |
+| `400`  | Missing required review text or invalid task data.                            |
+| `401`  | Missing or invalid authentication for routes that require a token.            |
+| `403`  | Caller is not the assignee, personal-task owner, or required project Manager. |
+| `404`  | Task does not exist or is outside the requested project.                      |
+| `409`  | Stale expected status, invalid transition, open child, or conflicting rework. |
+| `422`  | Invalid request body or path parameter.                                       |
+| `500`  | Unexpected persistence or route failure.                                      |

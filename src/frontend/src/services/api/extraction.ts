@@ -75,6 +75,7 @@ export async function setExtractedConfirmed(
   id: number,
   projectId: number,
 ): Promise<number | null> {
+  console.log(`Promoting extracted task ${id} for user ${userId} in project ${projectId}`);
   const { data } = await axios.post<{ task_id?: number; success?: boolean; message?: string }>(
     `${API_URL}/${userId}/projects/${projectId}/extracted-tasks/${id}/promote`,
     undefined,

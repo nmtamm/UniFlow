@@ -6,6 +6,7 @@ import type { Project } from '@/types';
 import { BoardRequestForm } from './BoardRequestForm';
 import { useBoardRefresh } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
+import { useSession } from "@/hooks/useSession";
 
 type SetupProps = {
   project: Project;
@@ -81,6 +82,11 @@ export function NewSprintModal({
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
   const invalidRange = Boolean(start && end && end < start);
+  const { session } = useSession();
+  const userId = session?.member.id ?? 0;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
 
   const submit = () => {
     const values = {
@@ -94,7 +100,7 @@ export function NewSprintModal({
       return;
     }
     void run(async () => {
-      const id = await api.tasks.createSprint(targetProject.id, values);
+      const id = await api.tasks.createSprint(userId, targetProject.id, values);
       await refresh(targetProject.id, { sprints: true });
       showToast('Sprint created.', 'success');
       onCreated(id);
@@ -171,14 +177,18 @@ export function NewPurposeModal({
   const { run, busy, error } = useBoardRequest('Could not create the purpose. Try again.');
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
-
+  const { session } = useSession();
+  const userId = session?.member.id ?? 0;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
   const submit = () => {
     if (edit) {
       edit.onUpdate(name.trim());
       return;
     }
     void run(async () => {
-      const id = await api.tasks.createPurpose(project.id, { description: name.trim() });
+      const id = await api.tasks.createPurpose(userId, project.id, { description: name.trim() });
       await refresh(project.id, { purposes: true });
       showToast('Purpose created and selected for assignment.', 'success');
       onCreated(id);

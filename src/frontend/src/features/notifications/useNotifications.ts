@@ -195,8 +195,10 @@ export function useMarkAllRead(user_id: number, project_id: number) {
 
 export function usePendingCheckIns() {
   const { role, isManager, member } = useRole();
+
   const { scope, isAll } = useProjectScope(member.id);
-  const projectId = isAll ? undefined : Number(scope);
+
+  const projectId = Number(scope);
   return useQuery({
     queryKey: [...queryKeys.checkIn, role, member.id, scope],
     queryFn: async () => {

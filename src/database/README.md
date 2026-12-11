@@ -6,6 +6,15 @@ If you run with SSMS in Windows, get to the database name (e.g., UniFlowDB), rig
 ## Create new database 
 Run [schema.sql](schema.sql).
 
+For an existing database, run [username_case_sensitive.sql](username_case_sensitive.sql)
+once to update username collation and its unique constraint. It preserves the
+stored names and makes `Alice` and `alice` distinct. The migration is transactional
+and can be run again; it does nothing when the collation is already correct.
+
+Before applying the auth migration, follow the dependency checks, rollout and
+rollback notes in [Auth database handoff](../../prepared_docs/api-contract/auth-database-handoff.md).
+This existing-database migration does not require dropping/recreating the database.
+
 ## Create or update triggers
 Run [trigger.sql](trigger.sql).
 Run this script again after trigger changes so existing database triggers and the notification event constraint are updated. The script normalizes the legacy `rework_requested` event to `rework-requested`.

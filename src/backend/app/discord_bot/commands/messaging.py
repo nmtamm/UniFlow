@@ -31,7 +31,7 @@ async def create_channel(
         topic=channel_topic,
         reason="UniFlow notification channel creation",
     )
-    ProjectService().update_private_channel_id(
+    await ProjectService().update_private_channel_id(
         user_id=user_id, project_id=project_id, private_channel_id=str(channel.id)
     )
     return channel

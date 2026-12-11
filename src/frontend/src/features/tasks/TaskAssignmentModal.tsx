@@ -19,6 +19,7 @@ import { useBoardRefresh, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
 import { usePurposeProposal, useSprintProposal } from './useAssignmentProposal';
 import './sprintManagement.css';
+import { useSession } from "@/hooks/useSession";
 
 type Mode = 'manual' | 'auto';
 type AssignmentType = 'sprint' | 'purpose';
@@ -79,6 +80,11 @@ export function TaskAssignmentModal({
   const manualEnabled = isPurpose ? purposeAssignmentEnabled() : setupEnabled;
   const auto = isPurpose ? purposeAuto : sprintAuto;
   const autoEnabled = isPurpose ? purposeProposalEnabled() : sprintProposalEnabled();
+  const { session } = useSession();
+  const userId = session?.member.id ?? 0;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
   const selected = projects.find(({ project }) => String(project.id) === projectId);
   const held = (destinationId: number) =>
     tasks.filter(
@@ -89,17 +95,17 @@ export function TaskAssignmentModal({
     ).length;
   const targets = isPurpose
     ? (selected?.purposes ?? []).map(({ id, description }) => ({
-        id,
-        label: description,
-        window: '',
-        current: false,
-      }))
+      id,
+      label: description,
+      window: '',
+      current: false,
+    }))
     : (selected?.sprints ?? []).map(({ id, name, start_date, end_date }) => ({
-        id,
-        label: name,
-        window: [day(start_date), day(end_date)].filter(Boolean).join(' – '),
-        current: isCurrentWindow(start_date, end_date),
-      }));
+      id,
+      label: name,
+      window: [day(start_date), day(end_date)].filter(Boolean).join(' – '),
+      current: isCurrentWindow(start_date, end_date),
+    }));
   const target = targets.find(({ id }) => String(id) === destination);
   const destinations = targets.map((item) => ({ ...item, load: held(item.id) }));
   const targetTerm = targetSearch.trim().toLowerCase();
@@ -115,22 +121,22 @@ export function TaskAssignmentModal({
     : sprintAuto.proposal?.assignments.filter(({ sprint_key }) => sprint_key !== null).length;
   const invalidProposal = isPurpose
     ? purposeAuto.proposal?.purposes.some(
-        ({ purpose_id, purpose_key, description }) =>
-          purpose_id === null &&
-          !description.trim() &&
-          purposeAuto.proposal?.assignments.some(
-            (assignment) => assignment.purpose_key === purpose_key,
-          ),
-      )
+      ({ purpose_id, purpose_key, description }) =>
+        purpose_id === null &&
+        !description.trim() &&
+        purposeAuto.proposal?.assignments.some(
+          (assignment) => assignment.purpose_key === purpose_key,
+        ),
+    )
     : sprintAuto.proposal?.sprints.some(
-        (item) =>
-          item.sprint_id === null &&
-          (!item.name.trim() ||
-            !item.start_date ||
-            !item.end_date ||
-            item.end_date < item.start_date) &&
-          sprintAuto.proposal?.assignments.some(({ sprint_key }) => sprint_key === item.sprint_key),
-      );
+      (item) =>
+        item.sprint_id === null &&
+        (!item.name.trim() ||
+          !item.start_date ||
+          !item.end_date ||
+          item.end_date < item.start_date) &&
+        sprintAuto.proposal?.assignments.some(({ sprint_key }) => sprint_key === item.sprint_key),
+    );
 
   const changeProject = (id: string) => {
     setProjectId(id);
@@ -172,9 +178,9 @@ export function TaskAssignmentModal({
       const id = selected.project.id;
       try {
         if (isPurpose) {
-          await api.tasks.assignTasksToPurpose(id, { purpose_id: target.id, task_ids: taskIds });
+          await api.tasks.assignTasksToPurpose(userId, id, { purpose_id: target.id, task_ids: taskIds });
         } else {
-          await api.tasks.assignTasksToSprint(id, { sprint_id: target.id, task_ids: taskIds });
+          await api.tasks.assignTasksToSprint(userId, id, { sprint_id: target.id, task_ids: taskIds });
         }
       } catch (error) {
         if (isTaskConflict(error)) {
@@ -283,7 +289,7 @@ export function TaskAssignmentModal({
       </Button>
     ),
     onGenerate: () => {
-      if (selected && autoEnabled && auto.remainingCount) auto.generate(selected.project.id);
+      if (selected && autoEnabled) auto.generate(selected.project.id);
     },
     onReload: () => {
       if (selected && autoEnabled) auto.load(selected.project.id);

@@ -27,17 +27,20 @@ function useAssignmentProposal<T extends AssignmentProposal>(
   projectId: number,
   onApplied: () => void,
   kind: 'sprint' | 'purpose',
-  getProposal: (projectId: number) => Promise<PendingProposal<T>>,
+  getProposal: (memberId: number, projectId: number) => Promise<PendingProposal<T>>,
   createProposal: (
+    memberId: number,
     projectId: number,
     version: ProposalVersion | null,
   ) => Promise<PendingProposal<T>>,
   updateDraft: (
+    memberId: number,
     projectId: number,
     version: ProposalVersion | null,
     draft: T,
   ) => Promise<PendingProposal<T>>,
   applyProposal: (
+    memberId: number,
     projectId: number,
     proposalId: string,
     revision: number,
@@ -67,7 +70,7 @@ function useAssignmentProposal<T extends AssignmentProposal>(
   };
 
   const read = async (id: number) => {
-    setPending(await getProposal(id));
+    setPending(await getProposal(memberId, id));
     setNewTaskIds([]);
   };
 
@@ -89,13 +92,12 @@ function useAssignmentProposal<T extends AssignmentProposal>(
       if (!pending || !projectId) return;
       const next = edit(proposal);
       if (!next || next === proposal) return;
-      setPending(await updateDraft(projectId, version, next));
+      setPending(await updateDraft(memberId, projectId, version, next));
     });
 
   const generate = (id: number) =>
     runWithReconciliation(id, async () => {
-      if (!remainingCount) return;
-      const result = await createProposal(id, version);
+      const result = await createProposal(memberId, id, version);
       setPending(result);
       setNewTaskIds(
         result.proposal?.assignments
@@ -108,7 +110,7 @@ function useAssignmentProposal<T extends AssignmentProposal>(
     runWithReconciliation(id, async () => {
       if (!proposal || !version) return;
       setApplyNotPersisted(false);
-      const status = await applyProposal(id, version.proposal_id, version.revision);
+      const status = await applyProposal(memberId, id, version.proposal_id, version.revision);
       if (status === 'not_persisted' && import.meta.env.MODE !== 'prototype') {
         setApplyNotPersisted(true);
         return;

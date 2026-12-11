@@ -20,6 +20,7 @@ from app.services.auth.service import (
     AuthService,
 )
 from app.services.auth.repository import AuthRepository
+from app.utils.auth_token import create_access_token
 
 
 class AuthApiTests(unittest.TestCase):
@@ -71,7 +72,7 @@ class AuthApiTests(unittest.TestCase):
         response = self.client.post(
             "/api/auth/register",
             json={
-                "name": "newuser",
+                "username": "newuser",
                 "password": "password123",
                 "full_name": "New User",
             },
@@ -91,6 +92,7 @@ class AuthApiTests(unittest.TestCase):
 
         response = self.client.put(
             "/api/auth/profile/u_1",
+            headers={"Authorization": f"Bearer {create_access_token(1)}"},
             json={"full_name": "Updated Name"},
         )
         self.assertEqual(response.status_code, 200)
@@ -175,17 +177,17 @@ class AuthServiceRulesTests(unittest.TestCase):
         from app.schemas.auth import ChangePasswordRequest
         from app.services.auth.service import AuthError
 
-        stored_hash = AuthService.hash_password("OldPass123!")
+        stored_hash = AuthService.hash_password("OldPassword12345!")
         conn, _ = self._make_conn((1, stored_hash))
         svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
 
-        # Even if new == current ("WrongPass1!"), wrong current password must raise 401 first
+        # Even if new == current ("WrongPassword123!"), wrong current password must raise 401 first
         with self.assertRaises(AuthError) as ctx:
             svc.change_password(
                 ChangePasswordRequest(
                     user_id=1,
-                    current_password="WrongPass1!",
-                    new_password="WrongPass1!",
+                    current_password="WrongPassword123!",
+                    new_password="WrongPassword123!",
                 )
             )
         self.assertEqual(ctx.exception.status_code, 401)
@@ -195,8 +197,8 @@ class AuthServiceRulesTests(unittest.TestCase):
             svc.change_password(
                 ChangePasswordRequest(
                     user_id=1,
-                    current_password="OldPass123!",
-                    new_password="OldPass123!",
+                    current_password="OldPassword12345!",
+                    new_password="OldPassword12345!",
                 )
             )
         self.assertEqual(ctx2.exception.status_code, 400)
@@ -204,21 +206,21 @@ class AuthServiceRulesTests(unittest.TestCase):
     def test_reset_password_rejects_same_as_old_password(self):
         from app.services.auth.service import AuthError
 
-        stored_hash = AuthService.hash_password("OldPass123!")
+        stored_hash = AuthService.hash_password("OldPassword12345!")
         conn, _ = self._make_conn((1, stored_hash, "dtanh"))
         svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
 
         # Wrong username casing must raise 404
         with self.assertRaises(AuthError) as ctx_case:
             svc.reset_password(
-                ResetPasswordRequest(username="DTANH", new_password="NewPass123!")
+                ResetPasswordRequest(username="DTANH", new_password="NewPassword12345!")
             )
         self.assertEqual(ctx_case.exception.status_code, 404)
 
         # Exact casing with same old password must raise 400
         with self.assertRaises(AuthError) as ctx:
             svc.reset_password(
-                ResetPasswordRequest(username="dtanh", new_password="OldPass123!")
+                ResetPasswordRequest(username="dtanh", new_password="OldPassword12345!")
             )
         self.assertEqual(ctx.exception.status_code, 400)
 

@@ -9,11 +9,13 @@ ReminderService defaults to the SQL repository and can accept an alternate backe
 """
 
 import logging
+import asyncio
+
 from datetime import datetime, timedelta
 from typing import Optional, get_args
-
 from pydantic import BaseModel
-from ..database_services import DatabaseServices
+
+# Import all necessary schemas
 from ...schemas.project import Project
 from ...schemas.reminder import (
     DEFAULT_INTERVAL_MINUTES,
@@ -23,6 +25,12 @@ from ...schemas.reminder import (
     ReminderTask,
     TaskStatusName,
 )
+
+# Import all necessary repositories
+from ..database_services import DatabaseServices
+
+# Import all necessary error classes
+from ...error.reminder import ReminderError
 
 logger = logging.getLogger(__name__)
 
@@ -52,15 +60,6 @@ MANAGER_CONTENT = '"{title}" is waiting for your review.'
 
 MEMBER_REASON = "Activity check-in"
 MANAGER_REASON = "Review pending"
-
-
-class ReminderError(Exception):
-    """Known integration failure containing a safe client-facing message."""
-
-    def __init__(self, status_code: int, detail: str):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
 
 
 class ReminderTaskRow(BaseModel):
@@ -102,20 +101,22 @@ class ReminderService:
     ):
         self.database_services = DatabaseServices()
 
-    def mark_read(self, user_id: int, project_id: Optional[int] = None) -> None:
-        self.database_services.projects.mark_project_reminders_read(
-            user_id=user_id, project_id=project_id
+    async def mark_read(self, user_id: int, project_id: Optional[int] = None) -> None:
+        await asyncio.to_thread(
+            self.database_services.projects.mark_project_reminders_read,
+            user_id=user_id,
+            project_id=project_id,
         )
 
-    def list_pending(
+    async def list_pending(
         self,
         user_id: int,
         project_id: Optional[int] = None,
         scope: str = "self",
     ) -> list[ReminderRead]:
         # Step 1: Get all unread project ids of this user
-        unread_project_ids = self.database_services.projects.get_unread_project_ids(
-            user_id=user_id
+        unread_project_ids = await asyncio.to_thread(
+            self.database_services.projects.get_unread_project_ids, user_id=user_id
         )
 
         # Step 2: Filter by project_id if provided
@@ -129,7 +130,9 @@ class ReminderService:
                 return []
 
         # Step 3: Get all tasks of the current project
-        tasks = self.database_services.tasks.get_project_tasks(project_id)
+        tasks = await asyncio.to_thread(
+            self.database_services.tasks.get_project_tasks, project_id
+        )
 
         # Step 4: Filter using backend tasks_awaiting
         audience = audience_for(scope)

@@ -728,12 +728,6 @@ BEGIN
     DELETE FROM [Project_Member]
     WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
 
-    DELETE FROM [Temp_Sprint]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
-
-    DELETE FROM [Temp_Purpose]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
-
     DELETE FROM [Performance_Cycle]
     WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
 

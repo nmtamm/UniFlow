@@ -1,5 +1,6 @@
-import hashlib
+import asyncio
 import logging
+import re
 from typing import Any, Callable, Optional, Protocol
 
 try:
@@ -7,6 +8,7 @@ try:
 except ImportError:
     bcrypt = None
 
+# Import all necessary schemas
 from ...schemas.auth import (
     AuthSuccessResponse,
     ChangePasswordRequest,
@@ -20,20 +22,19 @@ from ...schemas.auth import (
     ResetPasswordResponse,
     UpdateProfileRequest,
 )
-from ...utils.auth_token import create_access_token
+from .full_name import full_name_error, normalize_full_name
+from .password import normalize_password, password_error
 
+# Import all necessary repositories
 from ..database_services import DatabaseServices
 
+# Import utility functions
+from ...utils.auth_token import create_access_token
+
+# Import all necessary error classes
+from ...error.auth import AuthError
+
 logger = logging.getLogger(__name__)
-
-
-class AuthError(Exception):
-    """Authentication failure with a safe client-facing status and message."""
-
-    def __init__(self, status_code: int, detail: str):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
 
 
 class AuthBackend(Protocol):
@@ -90,28 +91,32 @@ class AuthService:
 
     @staticmethod
     def hash_password(password: str) -> str:
-        """Hash a password with bcrypt, retaining the existing fallback behavior."""
-        if bcrypt is not None:
-            salt = bcrypt.gensalt(rounds=12)
-            return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
-        return "$2b$12$" + hashlib.sha256(password.encode("utf-8")).hexdigest()
+        """Hash with bcrypt only; never silently downgrade password storage."""
+        if bcrypt is None:
+            raise AuthError(503, "Password service is unavailable. Please try again later.")
+        password = normalize_password(password)
+        if error := password_error(password, new=False):
+            raise AuthError(400, error)
+        salt = bcrypt.gensalt(rounds=12)
+        return bcrypt.hashpw(password.encode("utf-8"), salt).decode("utf-8")
 
     @staticmethod
     def verify_password(plain_password: str, hashed_or_plain: str) -> bool:
         """Verify bcrypt hashes and legacy plaintext passwords."""
+        if bcrypt is None:
+            raise AuthError(503, "Password service is unavailable. Please try again later.")
+        plain_password = normalize_password(plain_password)
+        if error := password_error(plain_password, new=False):
+            raise AuthError(400, error)
         if hashed_or_plain.startswith(("$2a$", "$2b$", "$2y$")):
-            if bcrypt is not None:
-                try:
-                    return bcrypt.checkpw(
-                        plain_password.encode("utf-8"),
-                        hashed_or_plain.encode("utf-8"),
-                    )
-                except Exception:
-                    return False
-            return hashed_or_plain == (
-                "$2b$12$" + hashlib.sha256(plain_password.encode("utf-8")).hexdigest()
-            )
-        return plain_password == hashed_or_plain
+            try:
+                return bcrypt.checkpw(
+                    plain_password.encode("utf-8"),
+                    hashed_or_plain.encode("utf-8"),
+                )
+            except ValueError:
+                return False
+        return plain_password == normalize_password(hashed_or_plain)
 
     @classmethod
     def generate_avatar_color(cls, seed: str) -> str:
@@ -147,7 +152,9 @@ class AuthService:
 
     def login(self, data: LoginRequest) -> LoginResponse:
         username = data.username.strip()
-        password = data.password.strip()
+        password = normalize_password(data.password)
+        if error := password_error(password, new=False):
+            raise AuthError(400, error)
         user = self._translate_backend_errors(self.backend.get_login_user, username)
 
         if not user or user.user_name != username:
@@ -170,16 +177,25 @@ class AuthService:
         return LoginResponse(user=member, token=create_access_token(member.id))
 
     def register(self, data: RegisterRequest) -> RegisterResponse:
-        username = data.name.strip()
-        full_name = data.full_name.strip()
-        password = data.password.strip()
+        username = data.username.strip()
+        full_name = normalize_full_name(data.full_name)
+        password = normalize_password(data.password)
 
         if not username:
             raise AuthError(400, "Username cannot be empty.")
-        if not full_name:
-            raise AuthError(400, "Full name cannot be empty.")
-        if len(password) < 8:
-            raise AuthError(400, "Password must be at least 8 characters long.")
+        if len(username) < 5:
+            raise AuthError(400, "Username must be at least 5 characters long.")
+        if len(username) > 24:
+            raise AuthError(400, "Username must be at most 24 characters long.")
+        if not re.fullmatch(r"[A-Za-z0-9_-]+", username):
+            raise AuthError(
+                400,
+                "Username can only contain Latin letters, digits, underscores or dashes.",
+            )
+        if error := full_name_error(full_name):
+            raise AuthError(400, error)
+        if error := password_error(password):
+            raise AuthError(400, error)
         if self._translate_backend_errors(self.backend.username_exists, username):
             raise AuthError(400, "This username is already taken.")
 
@@ -199,9 +215,9 @@ class AuthService:
     def update_profile(
         self, user_id: str, data: UpdateProfileRequest
     ) -> MemberResponse:
-        full_name = data.full_name.strip()
-        if not full_name:
-            raise AuthError(400, "Full name cannot be empty.")
+        full_name = normalize_full_name(data.full_name)
+        if error := full_name_error(full_name):
+            raise AuthError(400, error)
 
         db_user_id = self._parse_user_id(user_id)
         user = self._translate_backend_errors(self.backend.get_profile_user, db_user_id)
@@ -219,7 +235,9 @@ class AuthService:
 
     def reset_password(self, data: ResetPasswordRequest) -> ResetPasswordResponse:
         username = data.username.strip()
-        new_password = data.new_password.strip()
+        new_password = normalize_password(data.new_password)
+        if error := password_error(new_password):
+            raise AuthError(400, error)
         user = self._translate_backend_errors(self.backend.get_username_user, username)
 
         if not user or user[2] != username:
@@ -228,8 +246,6 @@ class AuthService:
             raise AuthError(
                 400, "New password must be different from current password."
             )
-        if len(new_password) < 8:
-            raise AuthError(400, "New password must be at least 8 characters long.")
 
         self._translate_backend_errors(
             self.backend.update_user,
@@ -253,8 +269,8 @@ class AuthService:
             raise AuthError(404, "Account not found.")
         return exists
 
-    def query_username(self, query: str) -> list[str]:
-        return self._translate_backend_errors(self.backend.query_username, query)
+    async def query_username(self, query: str) -> list[str]:
+        return await asyncio.to_thread(self.backend.query_username, query)
 
     def get_user_by_username(self, username: str) -> Any:
         user = self._translate_backend_errors(
@@ -279,8 +295,12 @@ class AuthService:
 
     def change_password(self, data: ChangePasswordRequest) -> AuthSuccessResponse:
         user_id = self._parse_user_id(data.user_id)
-        current_password = data.current_password.strip()
-        new_password = data.new_password.strip()
+        current_password = normalize_password(data.current_password)
+        new_password = normalize_password(data.new_password)
+        if error := password_error(current_password, new=False):
+            raise AuthError(400, error)
+        if error := password_error(new_password):
+            raise AuthError(400, error)
         user = self._translate_backend_errors(self.backend.get_user_password, user_id)
 
         if not user:
@@ -293,8 +313,6 @@ class AuthService:
             raise AuthError(
                 400, "New password must be different from current password."
             )
-        if len(new_password) < 8:
-            raise AuthError(400, "New password must be at least 8 characters long.")
 
         self._translate_backend_errors(
             self.backend.update_user,
@@ -307,7 +325,9 @@ class AuthService:
         self, user_id: str, data: DeleteAccountRequest
     ) -> AuthSuccessResponse:
         db_user_id = self._parse_user_id(user_id)
-        password = data.password.strip()
+        password = normalize_password(data.password)
+        if error := password_error(password, new=False):
+            raise AuthError(400, error)
         try:
             # Step 1: Verify user exists and password is correct
             user = self._translate_backend_errors(

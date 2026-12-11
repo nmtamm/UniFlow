@@ -226,34 +226,6 @@ class ProjectRepository:
                 raise ProjectSettingsError(404, "Project not found.")
             return settings
 
-    def get_managed_project_members(self, project_id: int, user_id: int) -> list[dict]:
-        with self.settings_connection() as conn:
-            cursor = conn.cursor()
-            self._require_project_manager(cursor, project_id, user_id)
-            cursor.execute(
-                """
-                SELECT pm.[user_id], u.[user_name], u.[fullname],
-                    pm.[messaging_account_id], LOWER(r.[name])
-                FROM [Project_Member] pm
-                JOIN [User] u ON u.[id] = pm.[user_id]
-                JOIN [Role] r ON r.[id] = pm.[role_id]
-                WHERE pm.[project_id] = ?
-                ORDER BY CASE WHEN LOWER(r.[name]) = 'manager' THEN 0 ELSE 1 END,
-                    u.[user_name]
-                """,
-                project_id,
-            )
-            return [
-                {
-                    "user_id": row[0],
-                    "username": row[1],
-                    "fullname": row[2],
-                    "messaging_account_id": str(row[3]),
-                    "role": row[4],
-                }
-                for row in cursor.fetchall()
-            ]
-
     def add_managed_project_member(
         self,
         project_id: int,
@@ -697,90 +669,6 @@ class ProjectRepository:
             finally:
                 conn.close()
 
-    def get_server_platform(self, project_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT platform FROM Project WHERE id = ?",
-                    (project_id,),
-                )
-                row = cursor.fetchone()
-                if row is None:
-                    logger.info(f"No platform found for project_id: {project_id}")
-                    return None
-                platform = row[0]
-                return platform
-            except Exception as e:
-                logger.error(
-                    f"Error retrieving platform for project_id {project_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def get_project_sprint_names(self, project_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT name FROM Sprint WHERE project_id = ?",
-                    (project_id,),
-                )
-                sprints = [row[0] for row in cursor.fetchall()]
-                return sprints
-            except Exception as e:
-                logger.error(
-                    f"Error retrieving sprints for project_id {project_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def get_project_purpose_descriptions(self, project_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT description FROM Purpose WHERE project_id = ?",
-                    (project_id,),
-                )
-                purposes = [row[0] for row in cursor.fetchall()]
-                return purposes
-            except Exception as e:
-                logger.error(
-                    f"Error retrieving purposes for project_id {project_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def get_server_id(self, project_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT server_id FROM Project WHERE id = ?",
-                    (project_id,),
-                )
-                row = cursor.fetchone()
-                if row is None:
-                    logger.info(f"No server_id found for project_id: {project_id}")
-                    return None
-                server_id = row[0]
-                return server_id
-            except Exception as e:
-                logger.error(
-                    f"Error retrieving server_id for project_id {project_id}: {e}"
-                )
-            finally:
-                conn.close()
-
     def get_projects(self, user_id: int):
         conn = self.connection_factory()
 
@@ -860,26 +748,6 @@ class ProjectRepository:
             except Exception as e:
                 logger.error(
                     f"Error retrieving role for user_id {user_id} in project_id {project_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def check_project_existence(self, server_id: str):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT COUNT(*) FROM Project WHERE server_id = ?",
-                    (server_id,),
-                )
-                count = cursor.fetchone()[0]
-                exists = count > 0
-                return exists
-            except Exception as e:
-                logger.error(
-                    f"Error checking project existence for server_id {server_id}: {e}"
                 )
             finally:
                 conn.close()
@@ -967,101 +835,6 @@ class ProjectRepository:
             except Exception as e:
                 logger.error(
                     f"Error updating latest reminder time for server_id {server_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def check_sprint_existence(self, project_id: int, sprint_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT COUNT(*) FROM Sprint WHERE project_id = ? AND id = ?",
-                    (project_id, sprint_id),
-                )
-                count = cursor.fetchone()[0]
-                exists = count > 0
-                return exists
-            except Exception as e:
-                logger.error(
-                    f"Error checking sprint existence for project_id {project_id} and sprint_id {sprint_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def check_purpose_existence(self, project_id: int, purpose_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT COUNT(*) FROM Purpose WHERE project_id = ? AND id = ?",
-                    (project_id, purpose_id),
-                )
-                count = cursor.fetchone()[0]
-                exists = count > 0
-                return exists
-            except Exception as e:
-                logger.error(
-                    f"Error checking purpose existence for project_id {project_id} and purpose_id {purpose_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def get_project_sprints(self, project_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT id, name, description, start_date, end_date FROM Sprint WHERE project_id = ?",
-                    (project_id,),
-                )
-                sprints = [
-                    Sprint(
-                        id=row[0],
-                        name=row[1],
-                        description=row[2],
-                        start_date=row[3].isoformat() if row[3] else None,
-                        end_date=row[4].isoformat() if row[4] else None,
-                        project_id=project_id,
-                    )
-                    for row in cursor.fetchall()
-                ]
-                return sprints
-            except Exception as e:
-                logger.error(
-                    f"Error retrieving sprints for project_id {project_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def get_project_purposes(self, project_id: int):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "SELECT id, description FROM Purpose WHERE project_id = ?",
-                    (project_id,),
-                )
-                purposes = [
-                    Purpose(
-                        id=row[0],
-                        description=row[1],
-                        project_id=project_id,
-                    )
-                    for row in cursor.fetchall()
-                ]
-                return purposes
-            except Exception as e:
-                logger.error(
-                    f"Error retrieving purposes for project_id {project_id}: {e}"
                 )
             finally:
                 conn.close()

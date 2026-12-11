@@ -11,14 +11,12 @@ from datetime import datetime, timezone
 async def get_summary(interaction: discord.Interaction, summary_number: int):
     guild = interaction.guild
     user = interaction.user
-    summary_service = SummaryService()
-    project_service = ProjectService()
 
     # Get project id
-    project_id = project_service.get_project_id(str(guild.id))
+    project_id = await ProjectService().get_project_id(str(guild.id))
 
     # Get all summaries checkpoints
-    checkpoints = summary_service.get_checkpoints(project_id)
+    checkpoints = await SummaryService().get_checkpoints(project_id)
 
     # Get the specific summary
     if summary_number < 1 or summary_number > len(checkpoints):
@@ -41,14 +39,12 @@ async def get_summary(interaction: discord.Interaction, summary_number: int):
 async def get_all_summaries(interaction: discord.Interaction):
     guild = interaction.guild
     user = interaction.user
-    summary_service = SummaryService()
-    project_service = ProjectService()
 
     # Get project id
-    project_id = project_service.get_project_id(str(guild.id))
+    project_id = await ProjectService().get_project_id(str(guild.id))
 
     # Get all summaries checkpoints
-    checkpoints = summary_service.get_checkpoints(project_id)
+    checkpoints = await SummaryService().get_checkpoints(project_id)
 
     if not checkpoints:
         await interaction.response.send_message(

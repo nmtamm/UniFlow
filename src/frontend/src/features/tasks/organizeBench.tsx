@@ -308,6 +308,7 @@ export function ProposalTaskQueues({
   children: ReactNode;
 }) {
   const remaining = tasks.filter(({ id }) => !queue.pendingTaskIds.has(id));
+  const remainingCount = queue.loadFailed ? 0 : remaining.length;
   return (
     <div className="organize-ai-queues">
       <BenchPile
@@ -335,13 +336,13 @@ export function ProposalTaskQueues({
       <BenchPile
         label="Needs a suggestion"
         heading="Needs a suggestion"
-        count={queue.remainingCount}
+        count={queue.loading ? queue.remainingCount : remainingCount}
         tools={
           <Button
             size="sm"
             variant="primary"
             icon="sparkles"
-            disabled={!queue.enabled || !queue.remainingCount}
+            disabled={!queue.enabled || queue.loading || remainingCount === 0}
             onClick={queue.onGenerate}
           >
             Get suggestions

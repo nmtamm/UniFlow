@@ -29,7 +29,7 @@ class LoginResponse(BaseModel):
 class RegisterRequest(BaseModel):
     """Dữ liệu Client gửi lên để đăng ký tài khoản mới."""
 
-    name: str
+    username: str
     password: str
     full_name: str
 

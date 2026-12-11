@@ -1,6 +1,7 @@
 import { useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
-import { Button, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
+import { Button, Icon, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
+import { normalizePassword, validateNewPassword } from '@/utils/account';
 import { useToast } from '@/hooks/useToast';
 import { api } from '@/services/api';
 
@@ -11,13 +12,20 @@ interface ForgotPasswordModalProps {
   onComplete: () => void;
 }
 
-export function ForgotPasswordModal({ open, onClose, username, onComplete }: ForgotPasswordModalProps) {
+export function ForgotPasswordModal({
+  open,
+  onClose,
+  username,
+  onComplete,
+}: ForgotPasswordModalProps) {
   const showToast = useToast();
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const mismatch = confirmPassword.length > 0 && confirmPassword !== newPassword;
+  const mismatch =
+    confirmPassword.length > 0 &&
+    normalizePassword(confirmPassword) !== normalizePassword(newPassword);
   const resetForm = () => {
     setNewPassword('');
     setConfirmPassword('');
@@ -35,12 +43,13 @@ export function ForgotPasswordModal({ open, onClose, username, onComplete }: For
 
     const cleanUsername = username.trim();
 
-    if (newPassword.length < 8) {
-      setError('New password must be at least 8 characters.');
+    const passwordError = validateNewPassword(newPassword);
+    if (passwordError) {
+      setError(passwordError);
       return;
     }
 
-    if (newPassword !== confirmPassword) {
+    if (normalizePassword(newPassword) !== normalizePassword(confirmPassword)) {
       setError('Passwords do not match.');
       return;
     }
@@ -54,8 +63,8 @@ export function ForgotPasswordModal({ open, onClose, username, onComplete }: For
       showToast(res.message || 'Password reset successfully!', 'success');
       handleClose();
       onComplete();
-    } catch (err: any) {
-      setError(err.message || 'Failed to reset password.');
+    } catch (err: unknown) {
+      setError(err instanceof Error ? err.message : 'Failed to reset password.');
     } finally {
       setLoading(false);
     }
@@ -87,11 +96,17 @@ export function ForgotPasswordModal({ open, onClose, username, onComplete }: For
       }
       footerAlign="end"
     >
-      <form id="forgot-password-form" className="stack" onSubmit={onSubmit}>
+      <form
+        id="forgot-password-form"
+        className="stack password-form"
+        onSubmit={onSubmit}
+        noValidate
+      >
         {error && (
-          <div className="form-error" role="alert">
-            {error}
-          </div>
+          <p className="password-warning" role="alert">
+            <Icon name="alert" size={14} />
+            <span>{error}</span>
+          </p>
         )}
         <div>
           <label className="field-label" htmlFor="reset-new-password">
@@ -99,12 +114,14 @@ export function ForgotPasswordModal({ open, onClose, username, onComplete }: For
           </label>
           <PasswordInput
             id="reset-new-password"
+            placeholder="Create a new password"
+            aria-describedby="reset-password-meter"
             value={newPassword}
             onChange={(e) => setNewPassword(e.target.value)}
             autoComplete="new-password"
             required
           />
-          {newPassword && <PasswordStrengthMeter id="reg-password-meter" password={newPassword} />}
+          <PasswordStrengthMeter id="reset-password-meter" password={newPassword} />
         </div>
         <div>
           <label className="field-label" htmlFor="reset-confirm-password">
@@ -118,7 +135,12 @@ export function ForgotPasswordModal({ open, onClose, username, onComplete }: For
             aria-invalid={mismatch || undefined}
             required
           />
-          {mismatch && <p className="field-hint field-hint-error">Passwords do not match yet.</p>}
+          {mismatch && (
+            <p className="password-warning">
+              <Icon name="alert" size={14} />
+              <span>Passwords do not match yet.</span>
+            </p>
+          )}
         </div>
       </form>
     </Modal>

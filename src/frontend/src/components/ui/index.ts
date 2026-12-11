@@ -1,6 +1,7 @@
 ﻿import './ui.css';
 
 export { Avatar } from './Avatar';
+export { BrandLogo, type BrandLogoProps } from './BrandLogo';
 export { DateInput } from './DateInput';
 export { DateTimePicker, type DateTimePickerProps } from './DateTimePicker';
 export { Button, type ButtonVariant, type ButtonSize, buttonVariants } from './Button';

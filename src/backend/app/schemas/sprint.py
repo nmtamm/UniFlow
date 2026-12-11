@@ -1,4 +1,5 @@
 from pydantic import BaseModel, Field
+from typing import Optional
 
 
 class Sprint(BaseModel):
@@ -16,6 +17,9 @@ class Sprint(BaseModel):
     project_id: int = Field(
         ...,
         description="The unique identifier of the project associated with the sprint.",
+    )
+    is_proposed: bool = Field(
+        ..., description="Indicates whether this sprint is proposed or not."
     )
 
 
@@ -35,7 +39,7 @@ class SprintProposalItem(BaseModel):
     sprint_key: str
     sprint_id: int | None = None
     name: str = Field(..., min_length=1, max_length=100)
-    description: str = ""
+    description: str | None = None
     start_date: str
     end_date: str
 
@@ -53,3 +57,21 @@ class SprintProposalDraft(BaseModel):
 
 class SprintProposal(SprintProposalDraft):
     proposal_id: str
+
+
+class GeneratedSprint(BaseModel):
+    id: int | None = None
+    name: str
+    description: str | None = None
+    start_date: str
+    end_date: str
+    project_id: int | None = None
+
+
+class GeneratedSprintProposal(BaseModel):
+    sprint: GeneratedSprint
+    task_ids: list[int]
+
+
+class GeneratedSprintProposals(BaseModel):
+    proposals: list[GeneratedSprintProposal]

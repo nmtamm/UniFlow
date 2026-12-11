@@ -1,13 +1,15 @@
 import logging
 import asyncio
+
 from typing import Any
 
-from .see_manager import summary_status_sse_manager, extraction_status_sse_manager
+# Import all necessary services
 from .service import ProjectService
+
+# Import all necessary SSE manager
+from .see_manager import summary_status_sse_manager, extraction_status_sse_manager
 
 logger = logging.getLogger(__name__)
-
-from .service import ProjectService
 
 
 async def handle_project_event(events, project_scheduler):
@@ -28,7 +30,7 @@ async def handle_project_event(events, project_scheduler):
 
             continue
 
-        project = await asyncio.to_thread(ProjectService().get_project, project_id)
+        project = await ProjectService().get_project(project_id)
 
         if project is None:
             project_scheduler.remove_project(project_id)
@@ -69,7 +71,7 @@ async def handle_summarization_status_event(event: dict[str, Any]) -> None:
         return
 
     # Get all project members for this project
-    project_members = ProjectService().get_project_members(int(project_id))
+    project_members = await ProjectService().get_project_members(int(project_id))
 
     for member in project_members:
         user_id = member["user_id"]
@@ -108,7 +110,7 @@ async def handle_extraction_status_event(event: dict[str, Any]) -> None:
         return
 
     # Get all project members for this project
-    project_members = ProjectService().get_project_members(int(project_id))
+    project_members = await ProjectService().get_project_members(int(project_id))
 
     for member in project_members:
         user_id = member["user_id"]

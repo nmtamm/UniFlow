@@ -1,13 +1,16 @@
 import asyncio
 import logging
-from typing import Any
 import requests
+
+from typing import Any
+
+# Import all necessary services
 from .service import NotificationService
 from ..projects.service import ProjectService
-from .sse_manager import notification_sse_manager
-from ...discord_bot.commands.messaging import send_discord_message
-from ...utils.config import TELEGRAM_BOT_SERVER_URL
 from ..messaging.service import MessagingService
+
+# Import all necessary SSE manager
+from .sse_manager import notification_sse_manager
 
 logger = logging.getLogger(__name__)
 
@@ -50,9 +53,18 @@ async def handle_notification_event(event: dict[str, Any]) -> None:
         return
 
     # Get all project members to send the notification message to
-    platform = ProjectService().get_project(project_id).platform
-    server_id = ProjectService().get_project(project_id).server_id
-    project_members = ProjectService().get_project_members(project_id)
+    project = await ProjectService().get_project(project_id)
+    if project is None:
+        logger.warning(
+            "Project with ID %s not found for notification_id: %s",
+            project_id,
+            notification_id,
+        )
+        return
+
+    platform = project.platform
+    server_id = project.server_id
+    project_members = await ProjectService().get_project_members(project_id)
     for member in project_members:
         if member["user_id"] in user_ids:
             messaging_account_id = member["messaging_account_id"]
