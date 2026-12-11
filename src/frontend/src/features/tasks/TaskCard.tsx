@@ -4,6 +4,7 @@ import { Avatar, Icon, Tag } from '@/components/ui';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, parseDate, today } from '@/utils/date';
+import { formatResourceLabel } from '@/utils/task';
 import { openChildOf, type BoardViewer } from './logic';
 import type { BoardProject, MoveTask } from './useBoard';
 import { TaskStatusActions } from './TaskStatusActions';
@@ -27,8 +28,11 @@ interface TaskCardProps {
   busy: boolean;
   onOpen: () => void;
   onRework?: (task: Task) => void;
+  onDelete?: (task: Task) => void;
   provided?: DraggableProvided;
   isDragging?: boolean;
+  /** Marked for a few seconds because the person arrived on the board to see this task. */
+  isSpotlit?: boolean;
 }
 
 export function TaskCard({
@@ -40,9 +44,12 @@ export function TaskCard({
   busy,
   onOpen,
   onRework,
+  onDelete,
   provided,
   isDragging,
+  isSpotlit,
 }: TaskCardProps) {
+  const dragHandle = provided?.dragHandleProps;
   const openChild = openChildOf(task, allTasks);
   const child =
     openChild ??
@@ -68,15 +75,21 @@ export function TaskCard({
       aria-label={`${task.title}. Open details`}
       onClick={(e) => {
         // Buttons and links on the card do their own thing.
-        if ((e.target as HTMLElement).closest('button, a, [data-rfd-drag-handle-draggable-id]'))
-          return;
+        if (e.defaultPrevented || (e.target as HTMLElement).closest('button, a')) return;
         onOpen();
       }}
       onKeyDown={(e) => {
-        if (e.key === 'Enter' && e.target === e.currentTarget) onOpen();
+        if (
+          e.key === 'Enter' &&
+          (e.target === e.currentTarget ||
+            (e.target as HTMLElement).hasAttribute('data-rfd-drag-handle-draggable-id'))
+        ) {
+          onOpen();
+        }
       }}
       className={cn(
         'cursor-pointer',
+        isSpotlit && 'task-spotlight',
         'bg-clay-card rounded-[11px] p-2.5 md:p-3 shadow-card-sm border border-border transition-[border-color,box-shadow] duration-150 hover:border-primary/35 hover:shadow-card',
         task.parentId && 'border-l-[3px] border-l-red',
         task.isPersonal && 'border-l-[3px] border-l-purple',
@@ -84,102 +97,105 @@ export function TaskCard({
           'shadow-[0_14px_28px_-4px_rgba(0,0,0,0.22),0_8px_12px_-6px_rgba(0,0,0,0.12)] !cursor-grabbing opacity-[0.96] !border-primary',
       )}
     >
-      {/* Tier 1: Top - Task ID pill + Project dot + Assignee Avatar */}
-      <div className="flex items-center justify-between gap-1.5 mb-2">
-        <div className="flex items-center gap-1.5 flex-wrap min-w-0">
-          {provided?.dragHandleProps && (
+      <div
+        {...dragHandle}
+        aria-label={dragHandle ? `Drag handle for task ${task.id}` : undefined}
+        title={dragHandle ? 'Drag to move card' : undefined}
+        className={cn(dragHandle && (isDragging ? 'cursor-grabbing' : 'cursor-grab'))}
+      >
+        {/* Tier 1: Top - Task ID pill + Project dot + Assignee Avatar */}
+        <div className="flex items-center justify-between gap-1.5 mb-2">
+          <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+            {dragHandle && (
+              <GripVertical size={15} className="shrink-0 text-muted" aria-hidden="true" />
+            )}
+
+            {task.isPersonal ? (
+              <Tag tone="purple">Personal</Tag>
+            ) : (
+              <span className="font-mono text-[10.5px] font-semibold tracking-wide text-ink-secondary bg-surface2 px-1.5 py-0.5 rounded border border-border/80 shrink-0">
+                {task.id}
+              </span>
+            )}
+
             <span
-              {...provided.dragHandleProps}
-              className="inline-flex items-center justify-center cursor-grab text-muted2 hover:text-ink transition-colors shrink-0"
-              title="Drag to move card"
-              aria-label={`Drag handle for task ${task.id}`}
+              className="inline-flex items-center gap-1 text-[10.5px] text-muted font-medium truncate max-w-[110px]"
+              title={project.project.name}
             >
-              <GripVertical size={13} className="text-muted" />
+              <span
+                className={cn(
+                  'w-1.5 h-1.5 rounded-full shrink-0 inline-block',
+                  PROJECT_DOT_COLORS[project.project.tone] ?? 'bg-purple',
+                )}
+              />
+              <span className="truncate">{project.project.name}</span>
             </span>
-          )}
 
-          {task.isPersonal ? (
-            <Tag tone="purple">Personal</Tag>
-          ) : (
-            <span className="font-mono text-[10.5px] font-semibold tracking-wide text-ink-secondary bg-surface2 px-1.5 py-0.5 rounded border border-border/80 shrink-0">
-              {task.id}
-            </span>
-          )}
+            {task.sprint && (
+              <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-surface2 text-ink-secondary border border-border/60 shrink-0">
+                {task.sprint}
+              </span>
+            )}
+          </div>
 
-          <span
-            className="inline-flex items-center gap-1 text-[10.5px] text-muted font-medium truncate max-w-[110px]"
-            title={project.project.name}
+          <div className="shrink-0 ml-1">
+            <Avatar member={assignee} size="sm" />
+          </div>
+        </div>
+
+        {/* Tier 2: Middle - Title + 1-line description + dependency tags */}
+        <h3 className="font-sans text-[13.5px] font-bold text-ink tracking-[-0.015em] leading-snug mb-1 break-words">
+          {task.title}
+        </h3>
+
+        {task.description ? (
+          <p
+            className="font-sans text-[11px] text-ink-secondary/80 font-normal truncate mb-2"
+            title={task.description}
           >
-            <span
-              className={cn(
-                'w-1.5 h-1.5 rounded-full shrink-0 inline-block',
-                PROJECT_DOT_COLORS[project.project.tone] ?? 'bg-purple',
-              )}
-            />
-            <span className="truncate">{project.project.name}</span>
-          </span>
+            {task.description}
+          </p>
+        ) : null}
 
-          {task.sprint && (
-            <span className="font-mono text-[10px] font-semibold px-1.5 py-0.5 rounded bg-surface2 text-ink-secondary border border-border/60 shrink-0">
-              {task.sprint}
-            </span>
-          )}
-        </div>
+        {task.parentId && (
+          <div className="mb-2">
+            <Tag tone="red">Rework · Parent {task.parentId}</Tag>
+          </div>
+        )}
 
-        <div className="shrink-0 ml-1">
-          <Avatar member={assignee} size="sm" />
-        </div>
+        {child && (
+          <div className="mb-2">
+            {openChild ? (
+              <Tag tone="amber">
+                <span className="inline-flex items-center gap-1">
+                  <Icon name="lock" size={10} className="shrink-0" />
+                  <span>Waiting on {child.id}</span>
+                </span>
+              </Tag>
+            ) : (
+              <Tag tone="green">
+                <span className="inline-flex items-center gap-1">
+                  <Icon name="check" size={10} className="shrink-0" />
+                  <span>Child {child.id} finished</span>
+                </span>
+              </Tag>
+            )}
+          </div>
+        )}
       </div>
-
-      {/* Tier 2: Middle - Title + 1-line description + dependency tags */}
-      <h3 className="font-sans text-[13.5px] font-bold text-ink tracking-[-0.015em] leading-snug mb-1 break-words">
-        {task.title}
-      </h3>
-
-      {task.description ? (
-        <p
-          className="font-sans text-[11px] text-ink-secondary/80 font-normal truncate mb-2"
-          title={task.description}
-        >
-          {task.description}
-        </p>
-      ) : null}
-
-      {task.parentId && (
-        <div className="mb-2">
-          <Tag tone="red">Rework · Parent {task.parentId}</Tag>
-        </div>
-      )}
-
-      {child && (
-        <div className="mb-2">
-          {openChild ? (
-            <Tag tone="amber">
-              <span className="inline-flex items-center gap-1">
-                <Icon name="lock" size={10} className="shrink-0" />
-                <span>Waiting on {child.id}</span>
-              </span>
-            </Tag>
-          ) : (
-            <Tag tone="green">
-              <span className="inline-flex items-center gap-1">
-                <Icon name="check" size={10} className="shrink-0" />
-                <span>Child {child.id} finished</span>
-              </span>
-            </Tag>
-          )}
-        </div>
-      )}
 
       {task.resources && task.resources.length > 0 && (
         <div className="flex items-center gap-1.5 flex-wrap mb-2">
           {task.resources.map((link, idx) => {
-            let label = link;
-            try {
-              const u = new URL(link);
-              label = u.hostname + (u.pathname !== '/' && u.pathname.length < 20 ? u.pathname : '');
-            } catch {
-              label = link.length > 25 ? `${link.slice(0, 22)}...` : link;
+            const parsed = formatResourceLabel(link);
+            let label = parsed.label;
+            if (!parsed.isFile) {
+              try {
+                const u = new URL(link);
+                label = u.hostname + (u.pathname !== '/' && u.pathname.length < 20 ? u.pathname : '');
+              } catch {
+                label = link.length > 25 ? `${link.slice(0, 22)}...` : link;
+              }
             }
             return (
               <a
@@ -191,7 +207,7 @@ export function TaskCard({
                 className="inline-flex items-center gap-1 font-mono text-[10px] text-primary hover:text-primary-hover bg-primary-light/70 hover:bg-primary-light px-1.5 py-0.5 rounded border border-primary-border/60 transition-colors max-w-[180px] truncate"
                 onClick={(e) => e.stopPropagation()}
               >
-                <Icon name="externalLink" size={9} className="shrink-0" />
+                <Icon name={parsed.isFile ? 'paperclip' : 'externalLink'} size={9} className="shrink-0" />
                 <span className="truncate">{label}</span>
               </a>
             );
@@ -214,21 +230,16 @@ export function TaskCard({
           <span>{dueLabel}</span>
         </div>
 
-        {task.status === 'pending-accept' ? (
-          <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
-            <Icon name="clock" size={12} />
-            Waiting for acceptance
-          </span>
-        ) : (
-          <TaskStatusActions
-            onRework={onRework}
-            task={task}
-            allTasks={allTasks}
-            viewer={viewer}
-            move={move}
-            busy={busy}
-          />
-        )}
+        <TaskStatusActions
+          onRework={onRework}
+          onOpen={onOpen}
+          onDelete={onDelete}
+          task={task}
+          allTasks={allTasks}
+          viewer={viewer}
+          move={move}
+          busy={busy}
+        />
       </div>
     </article>
   );

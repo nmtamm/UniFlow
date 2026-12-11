@@ -5,23 +5,221 @@ config:
 erDiagram
 	direction LR
 	User {
-		int id PK ""  
-		nvarchar user_name UK "Not null"  
-		nvarchar password  "Not null"  
-		nvarchar fullname  "Not null"  
+		int id PK ""
+		nvarchar(100) user_name UK "Not null"
+		nvarchar(255) password  "Not null"
+		nvarchar(100) fullname  "Not null"
 	}
 
 	Project {
-		int id PK ""  
-		nvarchar name  "Not null"  
-		nvarchar server_id UK "Not null"  
-		nvarchar platform  "Not null; Values: Discord, Telegram"  
-		datetime latest_summarization_time  ""  
-		nvarchar latest_summary  ""
-		nvarchar latest_extraction_time  ""  
+		int id PK ""
+		nvarchar(100) name  "Not null"
+		nvarchar(100) server_id UK "Not null"
+		nvarchar(50) platform  "Not null; Values: Discord, Telegram"
+		datetime latest_summarization_time  "Null"
+		datetime latest_extraction_time  "Null"
+		int auto_summary_interval_minutes  "Not null; >= 30; Default: 1440"
+		int auto_extract_interval_minutes  "Not null; >= 30; Default: 1440"
+		int llm_cooldown_minutes  "Not null; >= 30; Default: 30"
+		int max_messages_per_llm_run "Not null; <= 200; Default: 200"
+		datetime latest_reminder_time  "Not null; Default: GETUTCDATE()"
+		int reminder_interval_minutes  "Not null; >= 30; Default: 1440"
+	}
+
+	Summary {
+		int id PK ""
+		datetime checkpoint  "Not null"
+		nvarchar(MAX) summary  "Not null"
+		int project_id FK "Not null"
 	}
 
 	Sprint {
+		int id PK ""
+		nvarchar(100) name  "Not null"
+		nvarchar(MAX) description  "Null"
+		datetime start_date  "Not null"
+		datetime end_date  "Not null; end_date >= start_date"
+		int project_id FK "Not null"
+	}
+
+	Purpose {
+		int id PK ""
+		nvarchar(MAX) description  "Null"
+		int project_id FK "Not null"
+	}
+
+	Task {
+		int id PK ""
+		nvarchar(100) title "Not null"
+		nvarchar(MAX) description  "Null"
+		datetime assigned_time  "Not null"
+		datetime due_date  "Not null; due_date >= assigned_time"
+		datetime complete_time  "Null; complete_time >= assigned_time when set"
+		nvarchar(50) status  "Values: pending-accept, to-do, on-going, in-review, rework-requested, done; Default: pending-accept"
+		bit personal  "Not null; Default: 0"
+		int parent_task_id FK "Null"
+		int user_id FK "Not null"
+		int project_id FK "Not null"
+		int sprint_id FK "Null"
+		int purpose_id FK "Null"
+		nvarchar(MAX) review "Null"
+	}
+
+	Resource {
+		int id PK ""
+		nvarchar(MAX) url  "Not null"
+		int task_id FK "Not null"
+	}
+
+	Notification {
+		int id PK ""
+		nvarchar(MAX) content  "Not null"
+		datetime date  "Not null"
+		nvarchar(50) event "Not null; Values: assigned, submitted_for_review, task_updated, rework_requested, completed, resent, feedback_rejected, feedback, summary_created, reply; Default: assigned"
+		int project_id FK "Not null"
+		int task_id FK "Null"
+	}
+
+	Role {
+		int id PK
+		nvarchar(50) name UK "Not null"
+	}
+
+	Notification_User {
+		int notification_id PK,FK ""
+		int user_id PK,FK ""
+		nvarchar(20) status  "Not null; Values: unread, read; Default: unread"
+	}
+
+	Feedback {
+		int id PK ""
+		int task_id FK "Not null"
+		nvarchar(MAX) member_feedback  "Null"
+		nvarchar(MAX) manager_response  "Null"
+		nvarchar(50) reason "Not null; Values: deadline, scope, assignee, other; Default: deadline"
+		datetime requested_due_date "Null"
+		nvarchar(20) status "Not null; Values: open, resent, feedback_rejected, closed; Default: open"
+	}
+
+	Project_Member {
+		int project_id PK,FK ""
+		int user_id PK,FK ""
+		nvarchar(100) messaging_account_id  "Not null"
+		int role_id FK "Not null"
+		bit is_read_remind "Not null; Default: 1"
+	}
+
+	Temp_Discord_Server {
+		int id PK
+		int user_id FK "Null"
+		nvarchar(30) server_id "Not null"
+		nvarchar(30) server_name "Not null"
+	}
+
+	Temp_Telegram_Group {
+		bigint id PK
+		bigint chat_id "Not null"
+		nvarchar(50) chat_name "Not null"
+		bigint user_id "Not null"
+		nvarchar(30) user_name "Not null"
+		nvarchar(30) role "Not null"
+	}
+
+	Telegram_Message {
+		bigint id PK
+		bigint message_id UK "Not null"
+		bigint chat_id "Not null"
+		bigint sender_id "Not null"
+		nvarchar(255) content "Not null"
+		nvarchar(30) timestamp "Not null"
+	}
+
+	Temp_Telegram_Resource {
+		int id PK
+		bigint message_id FK "Not null"
+		nvarchar(255) url "Null"
+	}
+
+	Temp_Extracted_Task {
+		int id PK ""
+		nvarchar(100) title "Not null"
+		nvarchar(MAX) description  "Null"
+		datetime assigned_time  "Null"
+		datetime due_date  "Not null; assigned_time is null or due_date >= assigned_time"
+		int user_id FK "Null"
+		int project_id FK "Not null"
+		int sprint_id FK "Null"
+		int purpose_id FK "Null"
+	}
+
+	Temp_Extracted_Task_Resource {
+		int id PK ""
+		nvarchar(255) url  "Not null"
+		int extracted_task_id FK "Not null"
+	}
+
+	Performance_Cycle {
+		varchar(64) id PK "Not null"
+		int project_id FK "Not null; ON DELETE CASCADE"
+		nvarchar(255) name "Not null"
+		varchar(20) preset "Not null; Default: custom"
+		date start_date "Not null"
+		date end_date "Not null"
+		date deadline "Not null"
+		varchar(30) status "Not null; Default: peer_reviewing"
+		nvarchar(MAX) metrics_json "Not null; Default: [completion_rate, on_time_rate, calibrated_points]"
+		int created_by FK "Null"
+		datetime created_at "Not null; Default: GETUTCDATE()"
+	}
+
+	Performance_Reviewee {
+		int id PK
+		varchar(64) cycle_id FK "Not null; ON DELETE CASCADE; Unique with user_id"
+		int user_id FK "Not null; Unique with cycle_id"
+		bit excluded "Not null; Default: 0"
+		bit self_submitted "Not null; Default: 0"
+		datetime self_submitted_at "Null"
+		nvarchar(MAX) self_markdown "Not null; Default: empty"
+		bit self_skipped "Not null; Default: 0"
+		nvarchar(MAX) manager_markdown "Not null; Default: empty"
+		int final_rating "Null; 1-5 when set"
+		bit is_calibrated "Not null; Default: 0"
+		datetime published_at "Null"
+	}
+
+	Performance_Peer_Assignment {
+		int id PK
+		varchar(64) cycle_id FK "Not null; ON DELETE CASCADE; Unique with reviewee_id and reviewer_id"
+		int reviewee_id FK "Not null; Unique with cycle_id and reviewer_id"
+		int reviewer_id FK "Not null; Unique with cycle_id and reviewee_id"
+		bit submitted "Not null; Default: 0"
+		datetime submitted_at "Null"
+		nvarchar(MAX) markdown "Not null; Default: empty"
+		bit skipped "Not null; Default: 0"
+	}
+
+	Performance_Task_Weight {
+		int id PK
+		varchar(64) cycle_id FK "Not null; ON DELETE CASCADE; Unique with reviewee_id and task_id"
+		int reviewee_id FK "Not null; Unique with cycle_id and task_id"
+		int task_id FK "Not null; ON DELETE CASCADE; Unique with cycle_id and reviewee_id"
+		varchar(16) self_weight "Not null; Default: normal"
+		varchar(16) manager_weight "Not null; Default: normal"
+	}
+
+	Performance_Cycle_Reminder {
+		int id PK
+		varchar(64) cycle_id FK "Not null; ON DELETE CASCADE"
+		int project_id "Not null"
+		int reviewee_id "Not null"
+		int reviewer_id "Not null"
+		varchar(16) review_type "Not null"
+		varchar(24) scope "Not null"
+		int sent_by "Null"
+		datetime sent_at "Not null; Default: GETUTCDATE()"
+	}
+
+	Temp_Sprint {
 		int id PK ""  
 		nvarchar name  "Not null"  
 		nvarchar description  ""  
@@ -30,136 +228,21 @@ erDiagram
 		int project_id FK "Not null"  
 	}
 
-	Purpose {
+	Temp_Purpose {
 		int id PK ""  
 		nvarchar description  ""  
 		int project_id FK "Not null"  
-	}
-
-	Task {
-		int id PK ""  
-		nvarchar title "Not null"
-		nvarchar description  ""  
-		datetime assigned_time  "Not null"  
-		datetime due_date  "Not null; due_date >= assigned_time"  
-		datetime complete_time  "Null or complete_time >= assigned_time"  
-		nvarchar status  "Values: pending-accept, to-do, on-going, in-review, done; Default: pending-accept"  
-		boolean personal  "Not null; Default: 0"  
-		int parent_task_id FK ""  
-		int user_id FK "Not null"  
-		int project_id FK "Not null"  
-		int sprint_id FK ""  
-		int purpose_id FK ""  
-	}
-
-	Resource {
-		int id PK ""  
-		nvarchar url  "Not null"  
-		int task_id FK "Not null"  
-	}
-
-	Notification {
-		int id PK ""  
-		nvarchar content  "Not null"  
-		datetime date  "Not null"  
-		nvarchar event "Not null; Values: assigned, resent, feedback_rejected, Default: assigned"
-		int project_id FK "Not null"  
-		int task_id FK ""  
-	}
-
-	Reminder {
-		int id PK ""  
-		nvarchar content  "Not null"  
-		datetime date  "Not null"  
-		nvarchar reason  ""  
-		nvarchar response  "Values: Yes, No"  
-		int user_id FK "Not null"  
-		int task_id FK "Not null"  
-	}
-
-	Role {
-		int id PK
-		nvarchar name UK "Not null"
-	}
-
-	Notification_User {
-		int notification_id PK,FK ""  
-		int user_id PK,FK ""  
-		nvarchar status  "Values: unread, read; Default: unread"  
-	}
-
-	Assignment_Feedback {
-		int id PK ""  
-		int task_id FK "Not null"  
-		nvarchar member_feedback  ""  
-		nvarchar manager_response  ""  
-		nvarchar reason "Not null; Values: deadline, scope, assignee, other; Default: deadline"
-		datetime requested_due_date ""
-		nvarchar status "Not null; Values: open, resent, rejected; Default: open"
-	}
-
-	Project_Member {
-		int project_id PK,FK ""  
-		int user_id PK,FK ""  
-		nvarchar messaging_account_id  "Not null" 
-		int role_id FK "Not null" 
-	}
-
-	Temp_Discord_Server {
-		int id PK
-		int user_id FK
-		nvarchar server_id "Not null"
-		nvarchar server_name "Not null"
-	}
-
-	Temp_Telegram_Group {
-		bigint id PK
-		bigint chat_id "Not null"
-		nvarchar chat_name "Not null"
-		bigint user_id "Not null"
-		nvarchar user_name "Not null"
-		nvarchar role "Not null"
-	}
-
-	Telegram_Message {
-		bigint id PK
-		bigint message_id UK "Not null"
-		bigint chat_id "Not null"
-		bigint sender_id "Not null"
-		nvarchar content "Not null"
-		nvarchar timestamp "Not null"
-	}
-
-	Temp_Telegram_Resource {
-		int id PK
-		bigint message_id FK
-		nvarchar url
-	}
-
-	Temp_Extracted_Task {
-		int id PK ""  
-		nvarchar title "Not null"
-		nvarchar description  ""  
-		datetime assigned_time  ""  
-		datetime due_date  "Not null; due_date >= assigned_time"  
-		int user_id FK "Not null"  
-		int project_id FK "Not null"  
-		int sprint_id FK ""  
-		int purpose_id FK ""  
-	}
-
-	Temp_Extracted_Task_Resource {
-		int id PK ""  
-		nvarchar url  "Not null"  
-		int extracted_task_id FK "Not null"  
 	}
 
 	User||--o{Project_Member:"joins"
 	User||--o{Task:"performs"
 	User||--o{Temp_Discord_Server:"has"
 	Project||--|{Project_Member:"has"
+	Project||--o{Summary:"has"
 	Project||--o{Sprint:"has"
 	Project||--o{Purpose:"has"
+	Project||--o{Temp_Sprint:"has"
+	Project||--o{Temp_Purpose:"has"
 	Project||--o{Task:"contains"
 	Project||--o{Notification:"has"
 	Sprint||--|{Task:"includes"
@@ -168,10 +251,19 @@ erDiagram
 	Resource}o--||Task:"related to"
 	Notification}o--o|Task:"about"
 	Notification||--|{Notification_User:""
-	Reminder}o--||User:"reminds"
-	Reminder}o--||Task:"about"
-	Assignment_Feedback}o--||Task:"about"
+	Feedback}o--||Task:"about"
 	Project_Member}o--||Role:"plays"
 	Notification_User}o--||User:"notifys"
 	Temp_Telegram_Resource}o--||Telegram_Message:"attached to"
 	Temp_Extracted_Task_Resource}o--||Temp_Extracted_Task:"attached to"
+	Project||--o{Performance_Cycle:"has"
+	User o|--o{Performance_Cycle:"creates"
+	Performance_Cycle||--o{Performance_Reviewee:"includes"
+	User||--o{Performance_Reviewee:"reviews"
+	Performance_Cycle||--o{Performance_Peer_Assignment:"assigns"
+	User||--o{Performance_Peer_Assignment:"is reviewee"
+	User||--o{Performance_Peer_Assignment:"is reviewer"
+	Performance_Cycle||--o{Performance_Task_Weight:"weights"
+	User||--o{Performance_Task_Weight:"owns"
+	Task||--o{Performance_Task_Weight:"weighted in"
+	Performance_Cycle||--o{Performance_Cycle_Reminder:"sends"

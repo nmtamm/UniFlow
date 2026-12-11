@@ -2,7 +2,7 @@
 
 Stack: React + TypeScript (Vite), React Router, TanStack Query, plain CSS with theme variables, Vitest.
 
-The frontend uses REST APIs for sign-in, projects and Task Board workflows. Some other screens still use sample data.
+The frontend uses the same API client for local mock data and the FastAPI server.
 
 ## Setup
 
@@ -25,16 +25,11 @@ npm run dev          # http://localhost:5173
 | `npm test`                        | Vitest, once (`npm run test:watch` to keep watching) |
 | `npm run check`                   | Type-check, lint, format check and tests together    |
 
-### Task Board creation
+### Task Board and Organize tasks
 
-Set `VITE_API_BASE_URL` in `.env.local` to the base URL of the backend and sign in with a backend account that belongs to a project. Restart Vite or rebuild the frontend after changing the environment.
+The standalone UI prototypes use an in-memory demo backend. The regular frontend does not switch into a global mock mode; API requests use the backend configured by `VITE_API_BASE_URL` (or the `/api` Vite proxy when the base URL is empty).
 
-| Button | REST request | Configuration |
-| --- | --- | --- |
-| **New project task** → **Project Deliverable** | `POST /api/projects/{project_id}/tasks` | For project managers. Uses the manual assignment API independently of the Task Board flags. |
-| **New personal task**, or **New project task** → **Personal Task** | `POST /api/projects/{project_id}/personal-tasks` | Set `VITE_TASK_PERSONAL_API=true` only when the server provides this route and restricts personal task reads to the owner. The backend in this repository uses preview mode. |
-
-Both forms expect `201 Created` with the saved task and reload the Board on success. The project endpoint and the database compatibility issues in the current backend are documented in the [Task Board REST contract](../../docs/api-contract/task-board-api-contract.md#tạo-task-từ-task-board).
+**Organize tasks** uses the Sprint and Purpose proposal APIs configured for the app. **Get suggestions** uses Gemini on the backend. Until SQL persistence is available, Apply validates the proposal and leaves the draft available for review. Drafts are kept in memory until the backend restarts. See the [Task Board API contract](../../prepared_docs/api-contract/task-board-api-contract.md#project-data-and-task-organization).
 
 ## Folder structure
 
@@ -52,7 +47,7 @@ frontend/
     │   ├── Auth/               Login / register, logged-out screen
     │   ├── Dashboard/          Overview + calendar
     │   ├── Extraction/         Fetch chat -> AI summary -> extracted tasks -> AI task division
-    │   ├── Tasks/              Board: To do, In progress, In review, Done
+    │   ├── Tasks/              Board: To Do, On Going, In Review, Done
     │   └── Reports/            Tabs: velocity, rework, workload, risk, digest, salary
     ├── features/               Each exports its public parts from index.ts
     │   ├── auth/               Login, register, demo sign-in
@@ -61,7 +56,7 @@ frontend/
     │   ├── tasks/              Task board, task cards, rework, sprints, new task dialog
     │   ├── calendar/           Deadline calendar and day details
     │   ├── reports/            Report modules, salary review, Markdown/CSV/LaTeX export
-    │   └── notifications/      Notifications drawer, activity check-in, sidebar monitor card
+    │   └── notifications/      Inbox, notifications drawer, inactivity check-in prompt, sidebar monitor card
     ├── components/
     │   ├── ui/                 Button, Tag, Avatar, Panel, StatTile, Segmented, StepTabs, Icon, Toasts
     │   ├── layout/             Sidebar, Topbar
@@ -84,6 +79,7 @@ frontend/
 - **Data.** Pages and features read and change data through TanStack Query hooks that call `api.*` from `@/services/api`. Query keys are in `services/api/queryKeys.ts`, so a change in one feature refreshes the others (for example, moving a task updates the calendar). To connect the backend, replace the function bodies in `services/api/*.ts` with HTTP calls and keep their signatures.
 - **Role and scope.** `useRole()` says whether the signed-in person is a manager or a member. `useProjectScope()` gives the active project or the "All projects" view. Both are set up in `app/providers`.
 - **Dialogs opened from several places** (AI summary, check-in, task division, add project, notifications drawer) are opened with `useModals().openModal(...)` and rendered by `app/providers/ModalsProvider.tsx`. Dialogs used in one place stay inside their feature.
+- **Reminders (UC 2.13).** `features/notifications/useNotifications.ts` polls the pending reminders every minute; `useCheckInPrompt()`, mounted once in `AppShell`, raises the prompt when reminders are found. Member reminders cover assigned `pending-accept`, `to-do` and `on-going` tasks; managers also see project tasks in `in-review`. Selecting **View tasks** marks all of the current user's project reminders as read before navigating to the task board. Project managers set the cadence (minute-accurate, at least 30 minutes, 1 day by default) in `ReminderSettings.tsx`. The client lives in `services/api/reminders.ts` and follows `prepared_docs/api-contract/proactive-notification-api-contract.md`; while `VITE_PROACTIVE_API` is off it runs `reminders.mock.ts`, which answers the same shapes.
 - **Pure logic** (board filtering, grouping, visibility rules, report figures and exports) is in each feature's `logic.ts`, next to its tests.
 
 ## Rules

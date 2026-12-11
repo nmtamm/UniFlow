@@ -1,6 +1,12 @@
 import type { ProjectId } from './project';
 
-export type TaskStatus = 'pending-accept' | 'to-do' | 'on-going' | 'in-review' | 'done';
+export type TaskStatus =
+    | 'pending-accept'
+    | 'to-do'
+    | 'on-going'
+    | 'in-review'
+    | 'rework-requested'
+    | 'done';
 
 export interface Task {
     id: number;
@@ -18,8 +24,14 @@ export interface Task {
     parentId: number | null;
     /** Set on a task that was sent back: its rework task. */
     childId: number | null;
-    /** Initial embedded documents or shared resource links (UC 2.7 / Scenario 7) */
+    /**
+     * Embedded documents or shared resource links (UC 2.7 / Scenario 7). Set at creation and
+     * changed afterwards from Task Detail; these are URLs only, so removing one needs the ids
+     * from GET /api/tasks/{id}/resources.
+     */
     resources?: string[];
+    /** Manager review comment stored when approving a task from in-review to done. */
+    review?: string | null;
     sprint_id: number | null;
     purpose_id: number | null;
 }
@@ -73,7 +85,7 @@ export interface DivisionFeedback {
 }
 
 export type FeedbackReason = 'deadline' | 'scope' | 'assignee' | 'other';
-export type TaskFeedbackStatus = 'open' | 'resent' | 'rejected';
+export type TaskFeedbackStatus = 'open' | 'resent' | 'feedback_rejected' | 'closed';
 
 /** A member's feedback on a task assigned to them, reviewed by the project's managers. */
 export interface TaskFeedback {
@@ -105,9 +117,16 @@ export interface ManagedTask {
     purpose: string | null;
     sprint: string | null;
     resources: string[];
+    review?: string | null;
     isRework: boolean;
     isPersonal?: boolean;
     parentId?: number | null;
     purpose_id: number | null;
     sprint_id: number | null;
+}
+
+export interface ExtractionStatusResponse {
+    project_id: ProjectId;
+    status: 'idle' | 'processing' | 'failed' | 'completed';
+    message: string | null;
 }

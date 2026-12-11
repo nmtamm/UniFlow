@@ -1,0 +1,25 @@
+/*
+ * Opening one status drops four columns and re-flows the cards, which is a large jump to make
+ * with no transition. The number of grid tracks changes, so grid-template-columns cannot be
+ * interpolated; the column that stays fades in instead. This is the only motion here.
+ */
+@keyframes task-focus-in {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+section.task-focus-column {
+  animation: task-focus-in 160ms ease-out 1 both;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  section.task-focus-column {
+    animation: none;
+  }
+}

@@ -1,0 +1,46 @@
+import logging
+
+from typing import Annotated, Literal, Optional
+from fastapi import APIRouter, Depends, HTTPException, Path, Query
+
+# Import necessary schemas
+from ..schemas.reminder import (
+    ReminderRead,
+)
+
+# Import necessary services
+from ..services.reminders.service import ReminderService
+
+logger = logging.getLogger(__name__)
+router = APIRouter(tags=["Reminder"])
+Scope = Annotated[Literal["self", "team"], Query()]
+
+
+@router.get(
+    "/{user_id}/reminders",
+    response_model=list[ReminderRead],
+)
+async def list_reminders(
+    user_id: int,
+    project_id: int,
+    scope: Scope = "self",
+):
+    """List the reminders aimed at this user, newest baseline first.
+
+    scope='self' is the member window (to-do / on-going); scope='team'
+    is the manager window (in-review) over the projects they manage.
+    """
+    return await ReminderService().list_pending(user_id, project_id, scope)
+
+
+@router.post(
+    "/{user_id}/projects/{project_id}/reminders/read",
+    status_code=204,
+)
+async def mark_reminders_read(
+    user_id: int,
+    project_id: int,
+):
+    """Mark unread reminder flags as read for this user's selected projects."""
+    await ReminderService().mark_read(user_id, project_id)
+    return None

@@ -5,3 +5,5 @@ telegram
 uvicorn
 pandas
 boto3
+requests
+fastapi

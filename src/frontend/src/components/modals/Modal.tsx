@@ -7,6 +7,7 @@ interface ModalProps {
   open: boolean;
   onClose: () => void;
   closeDisabled?: boolean;
+  hideCloseButton?: boolean;
   title: ReactNode;
   subtitle?: ReactNode;
   icon?: IconName;
@@ -21,11 +22,19 @@ interface ModalProps {
   children: ReactNode;
 }
 
+/**
+ * Every open dialog, oldest first. Escape answers the last one only: a dialog opened over
+ * another (a resend form over a task, a new sprint over a task being created) used to close
+ * both at once, because each listened on the document.
+ */
+const openStack: symbol[] = [];
+
 /** Dialog shell: icon, title, subtitle, close button, scrolling body and footer. */
 export function Modal({
   open,
   onClose,
   closeDisabled = false,
+  hideCloseButton = false,
   title,
   subtitle,
   icon,
@@ -50,12 +59,17 @@ export function Modal({
     if (!open) return;
     const previous = document.activeElement as HTMLElement | null;
     cardRef.current?.focus();
+    const level = Symbol('modal');
+    openStack.push(level);
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onCloseRef.current();
+      if (event.key !== 'Escape') return;
+      if (openStack[openStack.length - 1] !== level) return;
+      onCloseRef.current();
     };
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
+      openStack.splice(openStack.indexOf(level), 1);
       previous?.focus?.();
     };
   }, [open]);
@@ -95,15 +109,17 @@ export function Modal({
               {subtitle && <div className="modal-subtitle">{subtitle}</div>}
             </div>
           </div>
-          <button
-            type="button"
-            className="close-btn"
-            onClick={close}
-            disabled={closeDisabled}
-            aria-label="Close"
-          >
-            <Icon name="close" size={14} />
-          </button>
+          {!hideCloseButton && (
+            <button
+              type="button"
+              className="close-btn"
+              onClick={close}
+              disabled={closeDisabled}
+              aria-label="Close"
+            >
+              <Icon name="close" size={14} />
+            </button>
+          )}
         </div>
         <div className="modal-body">{children}</div>
         {footer && (

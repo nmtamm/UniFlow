@@ -1,14 +1,15 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { render } from '@testing-library/react';
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
 import { Link, MemoryRouter, Route, Routes } from 'react-router-dom';
 import { vi } from 'vitest';
 import { createQueryClient } from '@/app/queryClient';
 import { ToastProvider } from '@/app/providers/ToastProvider';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import { useSessionStore } from '@/stores/sessionStore';
+import { addDays, today } from '@/utils/date';
 import type { TaskFeedback, TaskStatus } from '@/types';
-import { NotificationList } from '@/features/notifications';
+import { NotificationsPage } from '@/pages/Notifications/NotificationsPage';
 import { ExtractedTaskList } from '@/features/extraction';
 import { TaskBoardView } from './TaskBoardView';
 
@@ -27,8 +28,20 @@ function task(id: number, title: string, status: TaskStatus, projectId = 1, user
     purpose_id: 21 as number | null,
     parent_task_id: null as number | null,
     attachments: [] as string[],
+    review: null as string | null,
   };
 }
+
+/** What a presigned Backblaze URL looks like, so attachment rows render as they really do. */
+const B2_HOST = 'https://s3.us-west-000.backblazeb2.com/uniflow';
+const B2_QUERY = '?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=sig';
+
+/**
+ * The extraction candidate's deadline: still in time, whenever the suite runs. A candidate
+ * whose deadline has passed cannot be confirmed, so a fixed date here would turn the
+ * promotion test red once the calendar passed it.
+ */
+export const CANDIDATE_DUE_DATE = `${addDays(today(), 14)}T17:00:00+07:00`;
 
 export function renderBoard(
   options: {
@@ -38,11 +51,17 @@ export function renderBoard(
     feedback?: TaskFeedback[];
     showNotifications?: boolean;
     wrappedNotifications?: boolean;
+    /** Extra rows served by GET /{user}/notifications, e.g. inactivity reminders. */
+    extraNotifications?: Array<Record<string, unknown>>;
     showExtraction?: boolean;
     legacyTaskApi?: boolean;
     memberId?: number;
+    managerId?: number;
     extraTasks?: ReturnType<typeof task>[];
     sprints?: Array<{ id: number; name: string }>;
+    purposes?: Array<{ id: number; description: string }>;
+    /** The extraction candidate's deadline; defaults to one still in time. */
+    candidateDueDate?: string | null;
   } = {},
 ) {
   const {
@@ -52,13 +71,16 @@ export function renderBoard(
     feedback = [],
     showNotifications = false,
     wrappedNotifications = false,
+    extraNotifications = [],
     showExtraction = false,
     legacyTaskApi = false,
     memberId = 7,
+    managerId = role === 'manager' ? memberId : undefined,
     extraTasks = [],
     sprints = [{ id: 11, name: 'Sprint 1' }],
+    purposes = [{ id: 21, description: 'Backend' }],
+    candidateDueDate = CANDIDATE_DUE_DATE,
   } = options;
-  vi.stubEnv('VITE_TASK_BOARD_API', legacyTaskApi ? '' : 'contract');
   useSessionStore.getState().setSession({
     role,
     token: 'board-test-session',
@@ -91,11 +113,21 @@ export function renderBoard(
   ];
   const candidate = {
     ...task(15, 'Prepare release notes', 'pending-accept', 1),
+    due_date: candidateDueDate,
     parent_ref: null,
   };
   candidate.attachments = ['https://example.com/release'];
   let promoted = false;
+  let discarded = false;
   const feedbackRows = feedback.map((entry) => ({ ...entry }));
+  // Resource rows carry the id that removing a link needs; the task's attachments stay in step.
+  const resourceRows = rows.flatMap((row) =>
+    row.attachments.map((link, index) => ({
+      id: 400 + row.id * 10 + index,
+      task_id: row.id,
+      link,
+    })),
+  );
   const response = (data: unknown) => Promise.resolve({ data });
   const serializeFeedback = (entry: TaskFeedback) => ({
     id: entry.id,
@@ -116,19 +148,24 @@ export function renderBoard(
         { id: 2, name: 'Second Project', platform: 'Telegram' },
       ]);
     if (path === '/api/7/projects/1/extracted-tasks') {
-      return response(promoted ? [] : [candidate]);
+      return response(promoted || discarded ? [] : [candidate]);
     }
     if (path.endsWith('/member-ids')) return response([7, 8]);
-    if (path.endsWith('/role')) return response(path.includes('/projects/2/') ? 'member' : role);
+    const rolePath = path.match(/^\/api\/(\d+)\/projects\/(\d+)\/role$/);
+    if (rolePath) {
+      return response(
+        rolePath[2] === '1' && Number(rolePath[1]) === managerId ? 'manager' : 'member',
+      );
+    }
     if (path.endsWith('/members'))
       return response([
         { user_id: 7, username: 'Alex', fullname: 'Alex Nguyen' },
         { user_id: 8, username: 'Robin', fullname: 'Robin Tran' },
       ]);
-    if (path.endsWith('/purposes')) return response([{ id: 21, description: 'Backend' }]);
+    if (path.endsWith('/purposes')) return response(purposes);
     if (path.endsWith('/sprints')) return response(sprints);
     if (path === '/api/7/notifications') {
-      const notifications = feedbackRows
+      const notifications: Array<Record<string, unknown>> = feedbackRows
         .filter((entry) => entry.projectId === 1 && role === 'manager')
         .map((entry) => ({
           id: entry.id + 100,
@@ -146,37 +183,53 @@ export function renderBoard(
           feedback_id: entry.id,
           feedback_reason: entry.reason,
         }));
+      notifications.push(...extraNotifications);
       return response(wrappedNotifications ? { success: true, notifications } : notifications);
     }
-    const feedbackMatch = path.match(/\/tasks\/(\d+)\/feedback$/);
-    if (feedbackMatch) {
-      return response(
-        feedbackRows
-          .filter((entry) => entry.taskId === Number(feedbackMatch[1]))
-          .map(serializeFeedback),
-      );
+    // The server serves every feedback the person can see; the client filters by task.
+    if (path === `/api/${memberId}/feedbacks`) {
+      return response(feedbackRows.map(serializeFeedback));
     }
-    const taskPath = legacyTaskApi
-      ? path.match(/^\/api\/7\/projects\/(\d+)\/tasks(?:\/(\d+))?$/)
-      : path.match(/^\/api\/projects\/(\d+)\/tasks$/);
+    const taskPath = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks(?:\/(\d+))?$/);
     if (taskPath) {
       const tasks = rows.filter((row) => row.project_id === Number(taskPath[1]));
       return response(taskPath[2] ? tasks.find((row) => row.id === Number(taskPath[2])) : tasks);
     }
-    const detail = path.match(/^\/api\/tasks\/(\d+)$/);
-    if (!legacyTaskApi && detail) return response(rows.find((row) => row.id === Number(detail[1])));
+    const resourceList = path.match(/^\/api\/\d+\/projects\/\d+\/tasks\/(\d+)\/resources$/);
+    if (resourceList) {
+      const taskId = Number(resourceList[1]);
+      return response(resourceRows.filter((row) => row.task_id === taskId));
+    }
     return Promise.reject(new Error(`Unexpected GET ${url}`));
   });
   const post = vi.spyOn(axios, 'post').mockImplementation((url, data) => {
     const body = data as
       | {
+          title?: string;
           description?: string;
           user_id?: number;
+          personal?: boolean;
+          is_rework?: boolean;
+          parent_task_id?: number | null;
           resources?: string[];
           reason?: TaskFeedback['reason'];
           member_feedback?: string;
           requested_due_date?: string;
-          task?: { status: TaskStatus };
+          task?: {
+            status: TaskStatus;
+            review?: string | null;
+            title?: string;
+            description?: string;
+            due_date?: string | null;
+            user_id?: number;
+            sprint_id?: number | null;
+            purpose_id?: number | null;
+          };
+          feedback?: {
+            id: number;
+            manager_response: string | null;
+            status: TaskFeedback['status'];
+          };
         }
       | undefined;
     const path = new URL(url).pathname;
@@ -185,15 +238,49 @@ export function renderBoard(
       const row = rows.find(
         ({ id, project_id }) => id === Number(edit[2]) && project_id === Number(edit[1]),
       );
-      if (row) row.status = body.task.status;
+      if (row) {
+        row.status = body.task.status;
+        if (body.task.review !== undefined) row.review = body.task.review;
+      }
       return response({ success: Boolean(row) });
     }
     if (path.endsWith('/extracted-tasks/15/promote')) {
-      if (!promoted) rows.push({ ...candidate, id: 16 });
+      if (!promoted) {
+        const fresh = { ...candidate, id: 16 };
+        rows.push(fresh);
+        // A promoted task's links have to exist for the resources endpoint too, not only in
+        // its attachments: the two are one list on the server, and an edit view reads the
+        // endpoint because that is the only place the id for removing a link comes from.
+        resourceRows.push(
+          ...fresh.attachments.map((link, index) => ({
+            id: 400 + fresh.id * 10 + index,
+            task_id: fresh.id,
+            link,
+          })),
+        );
+      }
       promoted = true;
       return response(legacyTaskApi ? { success: true } : { success: true, task_id: 16 });
     }
     if (path.endsWith('/extracted-tasks/15')) {
+      // A candidate's edit carries files when any were attached, so it arrives as a
+      // multipart form with the candidate itself as a JSON part — the same shape manual
+      // task creation uses. The server uploads each file, stores its Backblaze object key
+      // and hands back a presigned URL on the next read; the mock reproduces both halves,
+      // because the clean filename the dialog shows is derived from that URL.
+      if (data instanceof FormData) {
+        const parsed = JSON.parse(String(data.get('task'))) as Record<string, unknown>;
+        const uploaded = data.getAll('files').filter((item): item is File => item instanceof File);
+        Object.assign(candidate, parsed, {
+          attachments: [
+            ...((parsed.attachments as string[] | undefined) ?? []),
+            ...uploaded.map(
+              (file) => `${B2_HOST}/tasks/${'a1b2c3d4'.repeat(4)}_${file.name}${B2_QUERY}`,
+            ),
+          ],
+        });
+        return response({ success: true });
+      }
       Object.assign(candidate, body);
       return response({ success: true });
     }
@@ -201,16 +288,16 @@ export function renderBoard(
     if (accept) {
       const task = rows.find(({ id }) => id === Number(accept[1]))!;
       task.status = 'to-do';
-      return response(legacyTaskApi ? { task_id: task.id, status: task.status } : task);
+      return response(task);
     }
-    const feedbackMatch = path.match(/\/tasks\/(\d+)\/feedback$/);
+    const feedbackMatch = path.match(/\/projects\/(\d+)\/tasks\/(\d+)\/feedbacks$/);
     if (feedbackMatch && body?.reason && body.member_feedback) {
-      const row = rows.find(({ id }) => id === Number(feedbackMatch[1]))!;
+      const row = rows.find(({ id }) => id === Number(feedbackMatch[2]))!;
       const item: TaskFeedback = {
         id: 20 + feedbackRows.length,
         taskId: row.id,
         projectId: row.project_id,
-        fromId: 7,
+        fromId: memberId,
         reason: body.reason,
         message: body.member_feedback,
         proposedDueDate: body.requested_due_date ?? null,
@@ -218,11 +305,79 @@ export function renderBoard(
         reply: null,
       };
       feedbackRows.push(item);
-      return response(serializeFeedback(item));
+      return response({ success: true, message: 'Assignment feedback created successfully.' });
+    }
+
+    // A manager answers: reply and reject go to the feedback, resending also saves the task.
+    const replyMatch = path.match(/\/projects\/(\d+)\/feedbacks\/(\d+)\/reply$/);
+    if (replyMatch) {
+      const item = feedbackRows.find(({ id }) => id === Number(replyMatch[2]))!;
+      const answer = body as unknown as {
+        manager_feedback: string;
+        status: TaskFeedback['status'];
+      };
+      item.reply = answer.manager_feedback || null;
+      item.status = answer.status;
+      return response({ success: true, message: 'Replied to assignment feedback.' });
+    }
+    const resendMatch = path.match(/^\/api\/\d+\/projects\/(\d+)\/tasks\/(\d+)$/);
+    if (resendMatch && body?.feedback) {
+      const item = feedbackRows.find(({ id }) => id === body.feedback!.id)!;
+      item.reply = body.feedback.manager_response ?? null;
+      item.status = body.feedback.status;
+      const row = rows.find(({ id }) => id === Number(resendMatch[2]))!;
+      const wasPending = row.status === 'pending-accept';
+      Object.assign(row, {
+        title: body.task?.title ?? row.title,
+        description: body.task?.description ?? row.description,
+        due_date: body.task?.due_date ?? row.due_date,
+        user_id: body.task?.user_id ?? row.user_id,
+        sprint_id: body.task?.sprint_id ?? row.sprint_id,
+        purpose_id: body.task?.purpose_id ?? row.purpose_id,
+        status: body.task?.status ?? row.status,
+      });
+      // trg_UniFlow_Notifications_And_Workflows section 5 clears a task's feedback once it is
+      // accepted, which is what leaving pending-accept means.
+      if (wasPending && row.status === 'to-do') {
+        for (let index = feedbackRows.length - 1; index >= 0; index -= 1) {
+          if (feedbackRows[index].taskId === row.id) feedbackRows.splice(index, 1);
+        }
+      }
+      return response({ success: true, message: 'Task edited successfully.' });
+    }
+    const addResource = path.match(/^\/api\/\d+\/projects\/\d+\/tasks\/(\d+)\/resources$/);
+    if (addResource) {
+      const taskId = Number(addResource[1]);
+      const row = rows.find(({ id }) => id === taskId)!;
+      // The same route takes a pasted link as JSON and uploaded files as a multipart form,
+      // because the browser cannot know the object key a file is stored under. The mock
+      // reproduces both halves of an upload: the key is stored, and a read hands back a
+      // presigned URL, which is what the clean filename on screen is derived from.
+      if (data instanceof FormData) {
+        const created = data
+          .getAll('files')
+          .filter((item): item is File => item instanceof File)
+          .map((file, index) => ({
+            id: 500 + resourceRows.length + index,
+            task_id: taskId,
+            link: `${B2_HOST}/tasks/${'a1b2c3d4'.repeat(4)}_${file.name}${B2_QUERY}`,
+          }));
+        resourceRows.push(...created);
+        row.attachments = [...row.attachments, ...created.map(({ link }) => link)];
+        return Promise.resolve({ status: 201, data: created });
+      }
+      const link = (data as { link: string }).link;
+      const fresh = { id: 500 + resourceRows.length, task_id: taskId, link };
+      resourceRows.push(fresh);
+      row.attachments = [...row.attachments, fresh.link];
+      return Promise.resolve({ status: 201, data: fresh });
     }
     if (path.endsWith('/notifications/mark-all-read')) return response({ success: true });
     if (path === '/api/projects/1/tasks') {
-      const fresh = task(10, body?.description?.split('\n\n')[0] ?? '', 'to-do', 1, body?.user_id);
+      // The server stores the title it was sent, and only falls back to the description.
+      const title = body?.title || (body?.description?.split('\n\n')[0] ?? '');
+      const fresh = task(10, title, 'to-do', 1, body?.user_id);
+      fresh.parent_task_id = body?.parent_task_id ?? null;
       fresh.attachments = body?.resources ?? [];
       rows.push(fresh);
       return Promise.resolve({ status: 201, data: fresh });
@@ -231,24 +386,65 @@ export function renderBoard(
   });
   const patch = vi.spyOn(axios, 'patch').mockImplementation((url, data) => {
     const path = new URL(url).pathname;
-    const reply = path.match(/\/tasks\/(\d+)\/feedback\/(\d+)$/);
-    if (reply) {
-      const item = feedbackRows.find(
-        ({ id, taskId }) => id === Number(reply[2]) && taskId === Number(reply[1]),
-      )!;
-      const body = data as { action: string; manager_response: string };
-      item.reply = body.manager_response;
-      if (body.action === 'reject') item.status = 'rejected';
-      if (body.action === 'resend') item.status = 'resent';
-      return response(serializeFeedback(item));
-    }
     const status = path.match(/\/tasks\/(\d+)\/status$/);
     if (status) {
       const row = rows.find(({ id }) => id === Number(status[1]))!;
-      row.status = (data as { status: TaskStatus }).status;
+      const payload = data as { status: TaskStatus; review?: string };
+      row.status = payload.status;
+      if (payload.review !== undefined) row.review = payload.review;
+      return response(row);
+    }
+    const metadata = path.match(/^\/api\/(?:\d+\/projects\/\d+\/)?tasks\/(\d+)$/);
+    if (metadata) {
+      const row = rows.find(({ id }) => id === Number(metadata[1]))!;
+      // The server refuses the edit once the task is under review or signed off.
+      if (row.status === 'in-review' || row.status === 'done') {
+        return Promise.reject(
+          new AxiosError('Conflict', '409', undefined, null, {
+            status: 409,
+            data: { detail: 'A task in review or done can no longer be edited.' },
+          } as never),
+        );
+      }
+      Object.assign(row, data as Record<string, unknown>);
       return response(row);
     }
     return Promise.reject(new Error(`Unexpected PATCH ${url}`));
+  });
+  const del = vi.spyOn(axios, 'delete').mockImplementation((url) => {
+    const path = new URL(url).pathname;
+    const taskMatch = path.match(/^\/api\/(\d+)\/projects\/(\d+)\/tasks\/(\d+)$/);
+    if (taskMatch) {
+      const userId = Number(taskMatch[1]);
+      const projectId = Number(taskMatch[2]);
+      const id = Number(taskMatch[3]);
+      const index = rows.findIndex(
+        (row) =>
+          row.id === id &&
+          row.project_id === projectId &&
+          (!row.personal || row.user_id === userId),
+      );
+      if (index === -1) return Promise.reject(new Error(`Task ${id} not found or inaccessible`));
+      rows.splice(index, 1);
+      return Promise.resolve({ status: 204, data: undefined });
+    }
+    const dropResource = path.match(/^\/api\/\d+\/projects\/\d+\/tasks\/(\d+)\/resources\/(\d+)$/);
+    if (dropResource) {
+      const taskId = Number(dropResource[1]);
+      const index = resourceRows.findIndex(
+        (row) => row.id === Number(dropResource[2]) && row.task_id === taskId,
+      );
+      if (index === -1) return Promise.reject(new Error('Resource not found for this task'));
+      const [gone] = resourceRows.splice(index, 1);
+      const row = rows.find(({ id }) => id === taskId)!;
+      row.attachments = row.attachments.filter((link) => link !== gone.link);
+      return Promise.resolve({ status: 204, data: undefined });
+    }
+    if (path.match(/^\/api\/\d+\/projects\/\d+\/extracted-tasks\/15$/)) {
+      discarded = true;
+      return Promise.resolve({ status: 200, data: { success: true } });
+    }
+    return Promise.reject(new Error(`Unexpected DELETE ${url}`));
   });
   const view = render(
     <QueryClientProvider client={createQueryClient()}>
@@ -256,7 +452,7 @@ export function renderBoard(
         <ToastProvider>
           {showNotifications || showExtraction ? (
             <Routes>
-              <Route path="/notifications" element={<NotificationList />} />
+              <Route path="/notifications" element={<NotificationsPage />} />
               <Route
                 path="/extraction"
                 element={
@@ -275,5 +471,5 @@ export function renderBoard(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, rows, get, post, patch };
+  return { ...view, rows, get, post, patch, del };
 }

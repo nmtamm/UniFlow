@@ -6,7 +6,7 @@ export interface LoginInput {
 }
 
 export interface RegisterInput {
-  name: string;
+  username: string;
   password: string;
   full_name: string;
 }

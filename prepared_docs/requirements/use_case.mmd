@@ -1,0 +1,86 @@
+---
+config:
+  theme: redux-color
+---
+usecase-beta
+
+%% Actors
+actor Member
+actor Manager
+Manager --|> Member
+
+%% Use cases
+%% Account Management
+CreateAccount("Register")
+Login("Log in")
+ForgetPassword("Forget password")
+UpdateFullname("Update full name")
+UpdatePassword("Update password")
+DeleteAccount("Delete account")
+
+%% Add Project
+AddProject("Add project")
+
+%% AI Summary
+SummarizeChat("Summarize chat")
+
+%% Extract Task
+ExtractTask("Extract task")
+
+%% Manual Task Creation (Official & Personal)
+PersonalTask("Create personal task")
+AssignTask("Assign task")
+EditPersonalTask("Edit personal task details")
+EditTask("Edit task details")
+DeleteTask("Delete pending-accept task")
+
+%% Interactive Task Board
+AddSprint("Add project's sprints")
+AddPurpose("Add project's purpose")
+AutoDivide("Divide tasks into sprint")
+UpdateStatus("Update task's status")
+ReviewTask("Review task's submission")
+ReviewPersonalTask("Review personal task's submission")
+TrackProgress("Track progress")
+
+%% Performance Review
+GenerateReport("Review performance")
+
+%% In-chat Command
+InChatCommand ("In-chat command")
+
+
+
+%% Member's use cases
+Member --> UpdateStatus
+Member --> GenerateReport
+Member --> CreateAccount
+Member --> ForgetPassword
+Member --> PersonalTask
+Member --> TrackProgress
+Member --> Login
+Member --> SummarizeChat
+Member --> InChatCommand
+Member --> UpdatePassword
+Member --> UpdateFullname
+Member --> DeleteAccount
+Member --> EditPersonalTask
+Member --> ReviewPersonalTask
+
+%% Manager's use cases
+Manager --> ExtractTask
+Manager --> AssignTask
+Manager --> AutoDivide
+Manager --> AddProject
+Manager --> AddSprint
+Manager --> AddPurpose
+Manager --> ReviewTask
+Manager --> EditTask
+Manager --> DeleteTask
+
+%% Relationships
+ForgetPassword ..> : extend Login
+CreateAccount ..> : extend Login
+UpdateStatus ..> : extend TrackProgress
+AddSprint ..> : extend AssignTask
+AddPurpose ..> : extend AssignTask

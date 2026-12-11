@@ -20,9 +20,6 @@ def save_message(
 
             # Check if the message_id already exists
             if message_id in existing_message_ids:
-                logger.info(
-                    f"Message with message_id {message_id} already exists in the database. Skipping insertion."
-                )
                 return {
                     "success": False,
                     "message": f"Message with message_id {message_id} already exists in the database. Skipping insertion.",
@@ -39,24 +36,35 @@ def save_message(
     conn = get_db_connection()
 
 
-def save_project_member(
-    chat_id: int, chat_name, user_id: int, user_name: str, role: str
+def replace_cached_telegram_admins(
+    chat_id: int, chat_name: str, members: list[dict[str, int | str]]
 ):
     conn = get_db_connection()
+    if conn is None:
+        raise RuntimeError("Database is unavailable.")
 
-    if conn:
-        try:
-            cursor = conn.cursor()
+    try:
+        conn.autocommit = False
+        cursor = conn.cursor()
+        cursor.execute("DELETE FROM Temp_Telegram_Group WHERE chat_id = ?", (chat_id,))
+        for member in members:
             cursor.execute(
-                "insert into Temp_Telegram_Group (chat_id, chat_name, user_id, user_name, role) values (?, ?, ?, ?, ?)",
-                (chat_id, chat_name, user_id, user_name, role),
+                "INSERT INTO Temp_Telegram_Group (chat_id, chat_name, user_id, user_name, role) VALUES (?, ?, ?, ?, ?)",
+                (
+                    chat_id,
+                    chat_name,
+                    member["user_id"],
+                    member["user_name"],
+                    member["role"],
+                ),
             )
-            return {"success": True, "message": "Project member saved successfully."}
-        except Exception as e:
-            print(f"Error executing query: {e}")
-        finally:
-            conn.close()
-    conn = get_db_connection()
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        logger.exception("Error refreshing Telegram administrators for chat_id %s", chat_id)
+        raise
+    finally:
+        conn.close()
 
 
 def save_attachment(message_id: int, attachment_url: str):

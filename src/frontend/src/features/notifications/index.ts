@@ -5,6 +5,16 @@ export { CheckInModal } from './CheckInModal';
 export { GestureMonitorCard } from './GestureMonitorCard';
 export { NotificationsDrawer } from './NotificationsDrawer';
 export { MarkInboxReadButton } from './InboxActions';
-export { ManageTask, TaskFeedbackSection } from './ManageTask';
+export { FEEDBACK_STATUS, isManagerRole, REASON_LABEL } from './logic';
 export { NotificationList } from './NotificationList';
-export { useInboxUnreadCount, useTaskDetail } from './useInbox';
+// export { ReminderSettingsButton } from './ReminderSettings';
+export { useInboxActions, useInboxUnreadCount, useProjectRoles, useTaskDetail } from './useInbox';
+export {
+  useCheckInPrompt,
+  useMyPendingCheckIns,
+  usePendingCheckIn,
+  usePendingCheckIns,
+  // useReminderSettings,
+  useReviewCheckIns,
+  // useUpdateReminderSettings,
+} from './useNotifications';

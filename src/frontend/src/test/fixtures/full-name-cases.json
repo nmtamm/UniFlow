@@ -1,0 +1,49 @@
+[
+  { "case": "ASCII name", "name": "Alice Bob", "valid": true },
+  { "case": "Vietnamese NFC", "name": "Nguyễn Chánh Chương", "valid": true },
+  { "case": "decomposed Latin accents", "name": "Cafe\u0301 Moon", "valid": true },
+  { "case": "apostrophe", "name": "O'Connor", "valid": true },
+  { "case": "curly apostrophe", "name": "O’Connor", "valid": true },
+  { "case": "hyphen", "name": "Anne-Marie", "valid": true },
+  { "case": "trim ASCII spaces", "name": "  Alice Bob  ", "valid": true },
+  {
+    "case": "Latin modifier letter H without LATIN in Unicode name",
+    "name": "ʰʰʰʰʰʰʰʰ",
+    "valid": true
+  },
+  {
+    "case": "Latin modifier letter A without LATIN in Unicode name",
+    "name": "ᵃᵃᵃᵃᵃᵃᵃᵃ",
+    "valid": true
+  },
+  { "case": "IPA Latin letters", "name": "ɐɐɐɐɐɐɐɐ", "valid": true },
+  {
+    "case": "non-composable combining accent after Latin letter",
+    "name": "q\u0301 Alice Bob",
+    "valid": true
+  },
+  {
+    "case": "supplementary Latin letters count as code points",
+    "name": "\ud837\udf00\ud837\udf00\ud837\udf00\ud837\udf00\ud837\udf00\ud837\udf00\ud837\udf00\ud837\udf00",
+    "valid": true
+  },
+  { "case": "Greek lookalike", "name": "Αlice Bob", "valid": false },
+  { "case": "Cyrillic lookalike", "name": "Аlice Bob", "valid": false },
+  { "case": "CJK letters", "name": "王小明王小明王小明", "valid": false },
+  { "case": "mathematical letter is not Script Latin", "name": "ℌ Alice Bob", "valid": false },
+  { "case": "Roman numeral is not a Letter", "name": "Ⅳ Alice Bob", "valid": false },
+  { "case": "circled letter is not a Letter", "name": "ⓐ Alice Bob", "valid": false },
+  { "case": "digits", "name": "Alice Bob123", "valid": false },
+  { "case": "emoji", "name": "Alice Bob😀", "valid": false },
+  { "case": "other punctuation", "name": "Alice.Bob", "valid": false },
+  { "case": "tab", "name": "Alice\tBob", "valid": false },
+  { "case": "newline at end", "name": "Alice Bob\n", "valid": false },
+  { "case": "control", "name": "Alice\u0000Bob", "valid": false },
+  { "case": "non-breaking space", "name": "Alice\u00a0Bob", "valid": false },
+  { "case": "zero-width space", "name": "Alice\u200bBob", "valid": false },
+  { "case": "leading combining mark", "name": "\u0301Alice Bob", "valid": false },
+  { "case": "combining mark after space", "name": "Alice \u0301Bob", "valid": false },
+  { "case": "spaces only", "name": "        ", "valid": false },
+  { "case": "separators without letters", "name": "---''---", "valid": false },
+  { "case": "too short", "name": "Alice", "valid": false }
+]

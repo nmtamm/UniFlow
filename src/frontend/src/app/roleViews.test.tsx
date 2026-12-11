@@ -1,7 +1,71 @@
+import { onlineManager } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { api } from '@/services/api';
 import { renderApp } from '@/test/renderApp';
+import type { Role } from '@/types';
+
+afterEach(() => {
+  onlineManager.setOnline(true);
+  vi.restoreAllMocks();
+});
+
+function renderSummaryWorkspace(path: string, role: Role) {
+  vi.spyOn(api.projects, 'listProjects').mockResolvedValue([
+    {
+      id: 1,
+      name: 'CS300 Project',
+      shortName: 'CS300',
+      platform: 'Discord',
+      channel: '#general',
+      description: '',
+      purposes: [],
+      tone: 'klein',
+    },
+    {
+      id: 2,
+      name: 'Research Lab',
+      shortName: 'LAB',
+      platform: 'Telegram',
+      channel: '',
+      description: '',
+      purposes: [],
+      tone: 'purple',
+    },
+  ]);
+  vi.spyOn(api.projects, 'getProjectRole').mockResolvedValue(role);
+  const readSettings = vi
+    .spyOn(api.summary, 'getSummarySettings')
+    .mockImplementation(async (projectId) => ({
+      projectId,
+      autoSummaryEnabled: false,
+      minTimeMinutes: 30,
+      minMessages: projectId === 1 ? 7 : 12,
+    }));
+  vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
+  const readSummary = vi.spyOn(api.summary, 'getProjectSummary').mockResolvedValue({
+    projectId: 1,
+    markdown: '# What the team agreed\n\nStart with the task board.',
+    isNew: false,
+    latestSummarizationTime: '2026-10-21T07:30:00Z',
+    newMessagesCount: 0,
+    model: null,
+    tokensUsed: 0,
+    reason: 'up_to_date',
+  });
+  renderApp(path, {
+    role,
+    member: {
+      id: 7,
+      name: 'Minh Tam',
+      fullName: 'Minh Tam',
+      initials: 'MT',
+      avatarColor: '#4361ee',
+    },
+  });
+  return { readSettings, readSummary };
+}
 
 describe('role-based views', () => {
   it('redirects signed-out visitors to the login screen', async () => {
@@ -28,9 +92,7 @@ describe('role-based views', () => {
     expect(
       screen.queryByText('LLM evaluation: Qwen2.5-7B on local inference'),
     ).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Auto-order into sprint/ }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Organize tasks/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
     expect(screen.getByText('Tuan Anh (you)')).toBeInTheDocument();
   });
@@ -45,7 +107,19 @@ describe('role-based views', () => {
   });
 
   it('provides the AI summary screen to members', async () => {
-    renderApp('/dashboard', 'member');
+    renderSummaryWorkspace('/dashboard', 'member');
+    const trigger = vi.spyOn(api.summary, 'triggerSummarize').mockResolvedValue({
+      projectId: 1,
+      status: 'processing',
+    });
+    vi.spyOn(api.summary, 'getSummaryStatus').mockResolvedValue({
+      projectId: 1,
+      status: 'completed',
+      reason: 'up_to_date',
+      latestCheckpointId: null,
+      message: 'Conversation is up to date.',
+      updatedAt: null,
+    });
 
     // Left panel does NOT have "Fetch messages"
     expect(screen.queryByRole('button', { name: /Fetch messages/i })).not.toBeInTheDocument();
@@ -64,6 +138,7 @@ describe('role-based views', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Check for new messages' }));
     expect(await screen.findByText(/Conversation is up to date/i)).toBeInTheDocument();
+    expect(trigger).toHaveBeenCalledWith(1);
   });
 
   it('renders Tam as a manager in CS300_Project and as a member in AI_Research_Lab', async () => {
@@ -72,7 +147,7 @@ describe('role-based views', () => {
     expect(screen.queryByText(/Manager view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'AI auto-assign' })).not.toBeInTheDocument();
     expect(await screen.findByText('Manager · CS300_Project')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Auto-order into sprint/ })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Organize tasks/ })).toBeInTheDocument();
     expect(screen.getByText('Data Retrieval')).toBeInTheDocument();
 
     // Switch project scope to AI_Research_Lab
@@ -83,9 +158,7 @@ describe('role-based views', () => {
 
     // Tam's view in AI_Research_Lab must be non-manager (member)
     expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
-    expect(
-      screen.queryByRole('button', { name: /Auto-order into sprint/ }),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Organize tasks/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
     expect(screen.getByText('Member · AI_Research_Lab')).toBeInTheDocument();
 
@@ -119,7 +192,11 @@ describe('role-based views', () => {
     expect(
       await screen.findByText('Write User Interview section in PA0 report'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('heading', { name: 'Needs your review' })).toBeInTheDocument();
+    // One heading, with the count beside it; the queue no longer repeats it in a
+    // second, tracked-out subheading.
+    expect(
+      screen.getByRole('heading', { name: 'Review the tasks the AI found' }),
+    ).toBeInTheDocument();
 
     // Confirming a task moves it to "Waiting for the assignee"
     await userEvent.click(
@@ -152,29 +229,5 @@ describe('role-based views', () => {
     // Tam is only a member there, so Task extraction disappears
     expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Task extraction/i })).not.toBeInTheDocument();
-  });
-
-  it('lets a manager set the summary cooldown', async () => {
-    renderApp('/summary', 'manager');
-    await userEvent.click(await screen.findByRole('button', { name: 'Summary settings' }));
-
-    const minMessages = await screen.findByLabelText('Minimum new messages');
-    await userEvent.clear(minMessages);
-    await userEvent.type(minMessages, '20');
-    await userEvent.click(screen.getByRole('button', { name: 'Save settings' }));
-    expect(await screen.findByText('Summary settings saved.')).toBeInTheDocument();
-
-    // 14 new messages is below the new minimum of 20, so nothing is summarized
-    await userEvent.click(screen.getByRole('button', { name: '14 new messages' }));
-    await userEvent.click(screen.getByRole('button', { name: 'Summarize 14 new messages' }));
-    expect(
-      await screen.findByText('Only 14 new messages so far. A summary needs at least 20.'),
-    ).toBeInTheDocument();
-  });
-
-  it('does not show summary settings to members', async () => {
-    renderApp('/summary', 'member');
-    await screen.findByRole('heading', { name: 'What the team agreed' });
-    expect(screen.queryByRole('button', { name: 'Summary settings' })).not.toBeInTheDocument();
   });
 });

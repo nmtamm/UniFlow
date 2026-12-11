@@ -1,6 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { api, queryKeys } from '@/services/api';
-import type { Member, Role, ProjectMember } from '@/types';
+import { api } from '@/services/api';
 import { useProjectScope } from './useProjectScope';
 import { useSession } from './useSession';
 
@@ -23,7 +22,7 @@ export function useRole() {
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { scope, isAll } = useProjectScope(user_id);
+  const { scope, isAll, isLoading: projectsLoading } = useProjectScope(user_id);
   const numericProjectId = Number(scope);
 
   const { data: roleData, isLoading } = useQuery({
@@ -38,7 +37,7 @@ export function useRole() {
 
   return {
     isManager,
-    isLoading,
+    isLoading: projectsLoading || isLoading,
     project_id: scope,
     member: session.member,
     role: roleString,

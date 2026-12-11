@@ -2,7 +2,6 @@ import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/rea
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { api, queryKeys, type SendFeedbackInput } from '@/services/api';
-import { taskBoardContractEnabled } from '@/services/api/tasks';
 import { isManagerRole, visibleInbox, type InboxFilter } from './logic';
 
 function useSignedInId(): number {
@@ -11,11 +10,11 @@ function useSignedInId(): number {
   return session.member.id;
 }
 
-export function useProjectRoles(user_id: number, project_id: number) {
+export function useProjectRoles(user_id: number, project_id: number, enabled = true) {
   return useQuery({
     queryKey: [...queryKeys.projectRoles, user_id, project_id],
     queryFn: () => api.projects.getProjectRole(user_id, project_id),
-    enabled: project_id > 0,
+    enabled: enabled && project_id > 0,
   });
 }
 
@@ -29,6 +28,12 @@ export function useInbox(filter: InboxFilter = 'all') {
       queryFn: () => api.projects.getProjectRole(memberId, projectId),
     })),
   });
+  const taskQueries = useQueries({
+    queries: projectIds.map((projectId) => ({
+      queryKey: [...queryKeys.tasks, 'board', memberId, projectId],
+      queryFn: () => api.tasks.listTasks(memberId, projectId),
+    })),
+  });
   const query = useQuery({
     queryKey: [...queryKeys.inbox, memberId],
     queryFn: () => api.inbox.listInbox(memberId),
@@ -36,7 +41,16 @@ export function useInbox(filter: InboxFilter = 'all') {
   const managedProjects = new Set(
     projectIds.filter((_, index) => isManagerRole(roles[index]?.data)),
   );
-  const items = visibleInbox(query.data ?? [], { memberId, projectIds, managedProjects }, filter);
+  const completedTaskIds = new Set(
+    taskQueries.flatMap((taskQuery) =>
+      (taskQuery.data ?? []).filter((task) => task.status === 'done').map((task) => task.id),
+    ),
+  );
+  const items = visibleInbox(
+    query.data ?? [],
+    { memberId, projectIds, managedProjects, completedTaskIds },
+    filter,
+  );
   const managesAny = managedProjects.size > 0;
   return { ...query, items, managesAny };
 }
@@ -48,17 +62,12 @@ export function useInboxUnreadCount(): number {
 export function useTaskDetail(taskId: number, projectId?: number) {
   const memberId = useSignedInId();
   const { activeProject, projects, isLoading } = useProjectScope(memberId);
-  const resolvedProjectId =
-    projectId ?? (taskBoardContractEnabled() ? undefined : activeProject?.id);
+  const resolvedProjectId = projectId ?? activeProject?.id;
 
   return useQuery({
     queryKey: [...queryKeys.taskDetail(taskId), memberId, resolvedProjectId],
     queryFn: async () => {
-      if (
-        !taskBoardContractEnabled() &&
-        resolvedProjectId !== undefined &&
-        !projects.some(({ id }) => id === resolvedProjectId)
-      ) {
+      if (resolvedProjectId !== undefined && !projects.some(({ id }) => id === resolvedProjectId)) {
         throw new Error('This project is unavailable in your workspace.');
       }
       const scope =
@@ -71,8 +80,7 @@ export function useTaskDetail(taskId: number, projectId?: number) {
       }
       return detail;
     },
-    enabled:
-      Number.isSafeInteger(taskId) && taskId > 0 && (taskBoardContractEnabled() || !isLoading),
+    enabled: Number.isSafeInteger(taskId) && taskId > 0 && !isLoading,
     retry: false,
   });
 }
@@ -96,15 +104,17 @@ export function useInboxActions(projectId: number) {
   type FeedbackAction = Parameters<typeof api.inbox.answerFeedback>[0];
   type FeedbackTarget = Pick<FeedbackAction, 'taskId' | 'feedbackId' | 'note'>;
 
-  const markRead = useInboxMutation(() => api.inbox.markInboxRead(memberId, projectId));
+  const markRead = useInboxMutation((notificationId: number) =>
+    api.notifications.markRead(memberId, projectId, notificationId),
+  );
   const accept = useInboxMutation((taskId: number) =>
     api.tasks.acceptBoardTask(taskId, { userId: memberId, projectId }),
   );
   const sendFeedback = useInboxMutation((input: SendFeedbackInput) =>
-    api.inbox.sendTaskFeedback(input),
+    api.inbox.sendTaskFeedback({ projectId, ...input }),
   );
   const reply = useInboxMutation((input: FeedbackTarget) =>
-    api.inbox.answerFeedback({ ...input, action: 'reply' }),
+    api.inbox.answerFeedback({ ...input, action: 'closed' }),
   );
   const reject = useInboxMutation((input: FeedbackTarget) =>
     api.inbox.answerFeedback({ ...input, action: 'reject' }),
@@ -126,7 +136,7 @@ export function useMarkInboxAllRead() {
   const mark = useInboxMutation(async () => {
     const projects = new Set(unread.map((item) => item.projectId));
     await Promise.all(
-      [...projects].map((projectId) => api.inbox.markInboxRead(memberId, projectId)),
+      [...projects].map((projectId) => api.notifications.markAllRead(memberId, projectId)),
     );
   });
   return { run: () => mark.mutateAsync(), unread: unread.length };

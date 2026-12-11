@@ -31,11 +31,203 @@
   margin: 0 auto;
 }
 .summary-card {
-  max-width: 680px;
+  max-width: 820px;
   margin: 0 auto;
 }
 .summary-card.panel {
   padding: 24px 28px 28px;
+}
+.summary-doc-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.summary-doc-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.summary-skeleton {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 0 4px;
+}
+.summary-skeleton-line {
+  border-radius: 6px;
+  background: var(--surface2);
+  animation: pulse 1.6s ease-in-out infinite;
+}
+.summary-raw {
+  margin: 12px 0 0;
+  padding: 18px 20px;
+  border-radius: var(--radius-lg);
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  line-height: 1.65;
+  color: var(--ink);
+  overflow-x: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+.summary-markdown {
+  margin-top: 12px;
+  padding: 22px 26px;
+  border-radius: var(--radius-lg);
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
+  color: var(--ink-secondary);
+  font-size: 14.5px;
+  line-height: 1.7;
+  overflow-wrap: anywhere;
+}
+.summary-markdown > :first-child {
+  margin-top: 0;
+}
+.summary-markdown > :last-child {
+  margin-bottom: 0;
+}
+.summary-markdown h1,
+.summary-markdown h2,
+.summary-markdown h3,
+.summary-markdown h4 {
+  color: var(--ink);
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  line-height: 1.3;
+}
+.summary-markdown h1 {
+  font-size: 22px;
+  margin: 0 0 14px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--border);
+}
+.summary-markdown h2 {
+  font-size: 17px;
+  margin: 22px 0 10px;
+  padding-bottom: 6px;
+  border-bottom: 1px solid var(--border2);
+}
+.summary-markdown h3 {
+  font-size: 15px;
+  margin: 18px 0 8px;
+}
+.summary-markdown h4 {
+  font-size: 14px;
+  margin: 14px 0 6px;
+}
+.summary-markdown p {
+  margin: 0 0 12px;
+}
+.summary-markdown strong {
+  color: var(--ink);
+  font-weight: 600;
+}
+.summary-markdown ul,
+.summary-markdown ol {
+  margin: 0 0 14px;
+  padding-left: 22px;
+}
+.summary-markdown ul {
+  list-style: disc;
+}
+.summary-markdown ol {
+  list-style: decimal;
+}
+.summary-markdown li {
+  margin-bottom: 6px;
+}
+.summary-markdown li > ul,
+.summary-markdown li > ol {
+  margin-top: 6px;
+  margin-bottom: 4px;
+}
+.summary-markdown li::marker {
+  color: var(--primary);
+}
+.summary-markdown blockquote {
+  margin: 14px 0;
+  padding: 10px 14px;
+  border-left: 3px solid var(--primary);
+  border-radius: 0 10px 10px 0;
+  background: var(--primary-light);
+  color: var(--ink);
+}
+.summary-markdown blockquote p:last-child {
+  margin-bottom: 0;
+}
+.summary-markdown code {
+  font-family: var(--mono);
+  font-size: 0.88em;
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: var(--surface2);
+  border: 1px solid var(--border2);
+  color: var(--ink);
+}
+.summary-markdown pre {
+  margin: 14px 0;
+  padding: 14px 16px;
+  border-radius: var(--radius-md);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  overflow-x: auto;
+}
+.summary-markdown pre code {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  font-size: 12.5px;
+  line-height: 1.6;
+}
+.summary-markdown hr {
+  border: 0;
+  border-top: 1px solid var(--border);
+  margin: 18px 0;
+}
+.summary-markdown a {
+  color: var(--primary);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.summary-markdown a:hover {
+  color: var(--primary-hover);
+}
+.summary-md-table-wrap {
+  margin: 14px 0;
+  overflow-x: auto;
+  border-radius: var(--radius-md);
+  border: 1px solid var(--border);
+  background: var(--clay-card);
+}
+.summary-markdown table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+.summary-markdown th,
+.summary-markdown td {
+  padding: 8px 12px;
+  text-align: left;
+  border-bottom: 1px solid var(--border2);
+}
+.summary-markdown th {
+  background: var(--surface2);
+  color: var(--ink);
+  font-weight: 600;
+}
+.summary-markdown tr:last-child td {
+  border-bottom: 0;
+}
+@media (max-width: 640px) {
+  .summary-markdown {
+    padding: 16px;
+  }
 }
 .summary-heading {
   margin: 0;
@@ -275,6 +467,37 @@
   align-items: flex-start;
   gap: 8px;
 }
+/* Explains a form that can only be read, e.g. server-enforced summary thresholds. */
+.settings-note {
+  margin: 0 0 4px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--ink-secondary);
+}
+.settings-note code {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  padding: 1px 4px;
+  border-radius: 4px;
+  background: var(--clay-surface);
+  border: 1px solid var(--border2);
+}
+
+/* Prose the model wrote under its own heading, outside the decision cards. */
+.summary-paragraph {
+  margin: 0 0 10px;
+  font-size: 13px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+}
+.summary-paragraph:last-child {
+  margin-bottom: 0;
+}
+.summary-paragraph strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
 .summary-empty {
   margin: 4px 0 0;
   font-size: 13px;
@@ -437,7 +660,20 @@
   padding: 22px 26px 24px;
 }
 .ext-head {
-  margin-bottom: 18px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  margin-bottom: 16px;
+}
+
+/* How many are waiting, beside the heading that says what they are. */
+.ext-count {
+  font-family: var(--mono);
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
 }
 .ext-heading {
   margin: 0;
@@ -446,13 +682,6 @@
   line-height: 1.2;
   letter-spacing: -0.02em;
   color: var(--ink);
-}
-.ext-group {
-  margin-top: 18px;
-  padding: 16px 18px 18px;
-  border-radius: var(--radius-lg);
-  background: var(--clay-surface);
-  border: 1px solid var(--border);
 }
 .ext-list {
   list-style: none;
@@ -464,16 +693,122 @@
 }
 .ext-card {
   border-radius: var(--radius-md);
-  background: var(--clay-card);
-  border: 1px solid var(--border2);
+  position: relative;
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
+  overflow: hidden;
+  transition:
+    border-color 150ms,
+    box-shadow 150ms;
 }
-.ext-card.is-confirmed .ext-card-body {
-  opacity: 0.8;
+
+/*
+ * The readiness rail.
+ *
+ * The board card already encodes a task's kind in a 3px left border — red for a rework,
+ * purple for a personal task. A candidate borrows the device for the one thing that decides
+ * whether it can leave this screen: amber means Confirm will refuse it, because nobody is
+ * assigned. Running down the left edge, it reads as a column while scanning the queue, which
+ * a badge inside each card does not.
+ */
+.ext-card.needs-assignee::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--amber);
+}
+
+.ext-card.is-overdue::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--red);
+}
+
+/* Ready to confirm: an assignee, and a deadline that has not passed. */
+.ext-card.is-confirmable {
+  border-color: var(--green);
+}
+
+.ext-card.is-confirmable::before {
+  content: '';
+  position: absolute;
+  inset: 0 auto 0 0;
+  width: 3px;
+  background: var(--green);
+}
+
+.ext-chip.is-overdue {
+  color: var(--red);
+  border-color: var(--red);
+}
+
+.ext-card:hover,
+.ext-card:focus-within {
+  border-color: var(--primary-border-strong, var(--primary-border));
+  box-shadow: var(--shadow-card);
+}
+
+/* The whole card is the target; it carries no other control. */
+.ext-open {
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  color: inherit;
+  cursor: pointer;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ext-card {
+    transition: none;
+  }
+}
+
+.ext-open:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+  border-radius: var(--radius-md);
 }
 .ext-card-body {
   display: flex;
+  align-items: flex-start;
   gap: 14px;
   padding: 14px 16px 12px;
+}
+
+/*
+ * The assignee slot.
+ *
+ * Avatar-width either way: a wide "Needs an assignee" label here would eat into the title
+ * on exactly the cards whose titles matter most, and leave the list's right edge ragged.
+ * The empty slot is a dashed circle, and the rail down the left edge is what says why.
+ *
+ * Neutral, not amber. The rail owns amber for readiness and the date badge owns it for
+ * urgency; a card that is both unassigned and due tomorrow would otherwise carry three
+ * amber marks and rank neither.
+ */
+.ext-card-body > .avatar,
+.ext-card-body > .ext-assignee-empty {
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.ext-assignee-empty {
+  display: flex;
+  width: 28px;
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  border: 1px dashed var(--border);
+  background: var(--clay-card);
+  color: var(--muted);
 }
 .date-badge {
   flex-shrink: 0;
@@ -490,6 +825,10 @@
   color: var(--ink);
 }
 .ext-desc {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
   margin: 4px 0 0;
   max-width: 72ch;
   font-size: 13px;
@@ -498,132 +837,84 @@
   white-space: pre-line;
   word-break: break-word;
 }
-.ext-why {
-  display: flex;
-  align-items: flex-start;
-  gap: 6px;
-  margin: 8px 0 0;
-  font-size: 12px;
-  line-height: 1.45;
-  color: var(--muted);
-}
-.ext-why > svg {
-  margin-top: 2px;
-  flex-shrink: 0;
-  color: var(--primary);
-}
-.ext-card-foot {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px 16px;
-  padding: 10px 16px 12px;
-  border-top: 1px solid var(--border2);
-}
-.ext-fields {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 10px 14px;
-}
-.ext-field {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--muted);
-}
-.ext-field em {
-  font-style: normal;
-  font-weight: 600;
-  color: var(--amber-ink);
-}
-.ext-input {
-  min-width: 160px;
-  padding: 6px 10px;
-  font-family: var(--sans);
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--ink);
-  background: var(--clay-card);
-  border: 1px solid var(--border);
-  border-radius: 8px;
-}
-.ext-field.is-missing .ext-input {
-  background: var(--amber-light);
-  border-color: var(--amber);
-}
-.ext-input:disabled {
-  opacity: 0.65;
-  cursor: not-allowed;
-  background: var(--clay-surface);
-}
-.ext-edit-form {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  width: 100%;
-}
-.ext-edit-input {
-  width: 100%;
-  font-size: 14px;
-  font-weight: 700;
-  padding: 6px 10px;
-}
-.ext-edit-textarea {
-  width: 100%;
-  font-size: 13px;
-  font-weight: 500;
-  line-height: 1.5;
-  padding: 6px 10px;
-  resize: vertical;
-}
-.ext-actions {
+.ext-meta {
   display: flex;
   align-items: center;
-  gap: 8px;
-  margin-left: auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 9px 16px 11px;
+  border-top: 1px solid var(--border);
 }
-.ext-status {
+
+.ext-chip {
   display: inline-flex;
   align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12.5px;
+  gap: 5px;
+  min-width: 0;
+  max-width: 240px;
+  padding: 3px 8px;
+  border-radius: var(--radius-sm);
+  font-family: var(--mono);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.5;
+  background: var(--surface2);
+  border: 1px solid var(--border);
   color: var(--ink-secondary);
 }
-.ext-status.is-waiting {
-  padding: 3px 10px 3px 3px;
-  border-radius: 999px;
-  background: var(--amber-light);
-  border: 1px solid var(--amber-border);
-  color: var(--amber-ink);
-  font-weight: 600;
+
+.ext-chip > svg {
+  flex-shrink: 0;
+  opacity: 0.7;
+}
+
+.ext-chip > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Nothing came out of the chat for this field. Shown, not flagged. */
+.ext-chip.is-empty {
+  background: transparent;
+  border-style: dashed;
+  color: var(--muted);
+}
+
+/* Attachments are the one chip that leads somewhere, so they carry the link colour. */
+.ext-chip.is-link {
+  background: var(--primary-light);
+  border-color: var(--primary-border);
+  color: var(--primary);
+}
+
+/* The deadline slot keeps its width with no date, so the titles stay in one column. */
+.ext-date-empty {
+  display: flex;
+  width: 48px;
+  height: 48px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border-radius: 12px;
+  border: 1px dashed var(--border);
+  color: var(--muted);
+  font-family: var(--mono);
+  font-size: 17px;
+  line-height: 1;
 }
 
 @media (max-width: 560px) {
   .extracted-task-card.panel {
     padding: 18px 16px 20px;
   }
-  .ext-group {
-    padding: 14px 12px;
-  }
   .ext-card-body {
     gap: 12px;
     padding: 12px;
   }
-  .ext-card-foot {
-    padding: 10px 12px 12px;
-  }
-  .ext-fields,
-  .ext-field,
-  .ext-input,
-  .ext-actions {
-    width: 100%;
-  }
-  .ext-actions > * {
-    flex: 1;
+  .ext-meta {
+    padding: 9px 12px 11px;
   }
 }
 
@@ -679,4 +970,349 @@
   font-size: 12.5px;
   font-weight: 600;
   color: var(--red);
+}
+
+/* ── Checkpoint Carousel & History ────────────────────────────────── */
+.checkpoint-carousel-wrapper {
+  margin-bottom: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.checkpoint-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.checkpoint-search-box {
+  position: relative;
+  display: flex;
+  align-items: center;
+  flex: 1;
+  min-width: 240px;
+  max-width: 420px;
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 0 10px;
+  box-shadow: var(--shadow-subtle);
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease;
+}
+
+.checkpoint-search-box:focus-within {
+  border-color: var(--primary);
+  box-shadow: var(--shadow-focus);
+}
+
+.checkpoint-search-icon {
+  color: var(--muted);
+  flex-shrink: 0;
+  margin-right: 6px;
+}
+
+.checkpoint-search-input {
+  width: 100%;
+  border: none;
+  background: transparent;
+  outline: none;
+  font-family: var(--sans);
+  font-size: 13px;
+  color: var(--ink);
+  padding: 7px 0;
+}
+
+.checkpoint-search-input::placeholder {
+  color: var(--muted2);
+}
+
+.checkpoint-search-clear {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  cursor: pointer;
+  padding: 4px;
+  border-radius: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.checkpoint-search-clear:hover {
+  color: var(--ink);
+  background: var(--surface2);
+}
+
+.checkpoint-quick-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.checkpoint-count-badge {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+  background: var(--surface2);
+  padding: 3px 8px;
+  border-radius: 6px;
+  white-space: nowrap;
+}
+
+.checkpoint-track-container {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+}
+
+.checkpoint-nav-arrow {
+  flex-shrink: 0;
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--border);
+  background: var(--clay-card);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  box-shadow: var(--shadow-btn-ghost);
+  transition: all 0.16s ease;
+  user-select: none;
+  z-index: 2;
+}
+
+.checkpoint-nav-arrow:hover:not(:disabled) {
+  border-color: var(--primary-border-strong);
+  color: var(--primary);
+  transform: translateY(-1px);
+}
+
+.checkpoint-nav-arrow:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.checkpoint-nav-arrow:disabled,
+.checkpoint-nav-arrow.is-disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+  pointer-events: none;
+  box-shadow: none;
+}
+
+.checkpoint-cards-track {
+  display: flex;
+  align-items: stretch;
+  gap: 12px;
+  overflow-x: auto;
+  scroll-behavior: smooth;
+  scroll-snap-type: x mandatory;
+  padding: 6px 4px 10px;
+  width: 100%;
+  cursor: grab;
+  scrollbar-width: thin;
+  scrollbar-color: var(--border) transparent;
+}
+
+.checkpoint-cards-track.is-dragging {
+  cursor: grabbing;
+  user-select: none;
+  scroll-behavior: auto;
+}
+
+.checkpoint-cards-track::-webkit-scrollbar {
+  height: 5px;
+}
+
+.checkpoint-cards-track::-webkit-scrollbar-thumb {
+  background: var(--border);
+  border-radius: 4px;
+}
+
+.checkpoint-card-item {
+  flex: 0 0 240px;
+  scroll-snap-align: start;
+  background: var(--clay-card);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-md);
+  padding: 12px 14px;
+  box-shadow: var(--shadow-subtle);
+  cursor: pointer;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: all 0.15s ease;
+  user-select: none;
+}
+
+.checkpoint-card-item:hover {
+  border-color: var(--primary-border-strong);
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.checkpoint-card-item.is-active {
+  border-color: var(--primary);
+  background: var(--primary-tint);
+  box-shadow:
+    0 0 0 2px rgba(67, 97, 238, 0.25),
+    var(--shadow-card-sm);
+}
+
+.checkpoint-card-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.checkpoint-meta {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+.checkpoint-date {
+  color: var(--ink);
+}
+
+.checkpoint-time {
+  color: var(--muted);
+}
+
+.checkpoint-latest-tag {
+  font-size: 10px;
+  padding: 1px 6px;
+}
+
+.checkpoint-preview {
+  font-size: 12px;
+  color: var(--ink-secondary);
+  line-height: 1.4;
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  min-height: 34px;
+}
+
+.checkpoint-card-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-top: auto;
+  padding-top: 4px;
+}
+
+.checkpoint-order-badge {
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.checkpoint-viewing-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--primary);
+}
+
+.checkpoint-empty-note {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 24px;
+  width: 100%;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+/* Auto-summary switch in Settings Modal */
+.settings-switch-wrapper {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 12px 14px;
+  background: var(--surface2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  margin-bottom: 16px;
+}
+
+.settings-switch-info h4 {
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.settings-switch-info p {
+  margin: 3px 0 0;
+  font-size: 12px;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.settings-switch {
+  position: relative;
+  display: inline-block;
+  width: 44px;
+  height: 24px;
+  flex-shrink: 0;
+}
+
+.settings-switch input {
+  opacity: 0;
+  width: 0;
+  height: 0;
+}
+
+.settings-switch-slider {
+  position: absolute;
+  cursor: pointer;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  background-color: var(--border);
+  transition: 0.25s ease;
+  border-radius: 24px;
+}
+
+.settings-switch-slider:before {
+  position: absolute;
+  content: '';
+  height: 18px;
+  width: 18px;
+  left: 3px;
+  bottom: 3px;
+  background-color: white;
+  transition: 0.25s ease;
+  border-radius: 50%;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.2);
+}
+
+.settings-switch input:checked + .settings-switch-slider {
+  background-color: var(--primary);
+}
+
+.settings-switch input:checked + .settings-switch-slider:before {
+  transform: translateX(20px);
 }

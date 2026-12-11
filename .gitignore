@@ -4,10 +4,20 @@
 !.env.sample
 __pycache__/
 *.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
 draft/
-draft/
-__pycache__/
-*.pyc
+__init__.py
+
+# Node & Frontend
+node_modules/
+dist/
+coverage/
+*.tsbuildinfo
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
 
 # Local agent skills and instructions
 .agents/
@@ -17,3 +27,8 @@ CLAUDE.md
 
 # Phat's local scripts
 pathwa_scripts/
+
+# Local contributor instructions and UI mockups
+/AGENTS.md
+/member-card.html
+/task-card.html

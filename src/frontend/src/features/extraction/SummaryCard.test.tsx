@@ -1,13 +1,15 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/types';
 import { SummarizeButton, SummaryCard } from './SummaryCard';
-import { SCENARIOS } from './summaryScenarios';
+import { SCENARIOS, formatSyncTime } from './summaryScenarios';
 import type { SummaryScreen } from './useSummaryScreen';
 
+afterEach(() => vi.restoreAllMocks());
+
 const mockProject: Project = {
-  id: 'CS300_Project',
+  id: 1,
   name: 'CS300_Project',
   shortName: 'CS300',
   platform: 'Discord',
@@ -17,198 +19,252 @@ const mockProject: Project = {
   tone: 'klein',
 };
 
+const SAMPLE_MARKDOWN = [
+  '# Sprint 1 Summary',
+  '',
+  'Sprint scope agreed with the team.',
+  '',
+  '## Key Decisions',
+  '- **Architecture:** adopt view 1',
+  '- **Database:** keep SQL Server triggers',
+  '',
+  '## Open Questions',
+  '> Who owns deploys?',
+  '',
+  '| Owner | Item | Status |',
+  '| --- | --- | --- |',
+  '| Alex | Task board | Done |',
+].join('\n');
+
 function createMockScreen(overrides: Partial<SummaryScreen> = {}): SummaryScreen {
+  const state = SCENARIOS.up_to_date;
   return {
     project: mockProject,
     isAll: false,
-    activeScript: 'up_to_date',
-    summary: { ...SCENARIOS.up_to_date },
-    hasNew: false,
+    isLive: false,
+    markdown: SAMPLE_MARKDOWN,
+    latestTime: formatSyncTime(state.latestTime),
+    model: state.model,
+    newMessagesCount: state.newMessagesCount,
+    hasNew: state.newMessagesCount > 0,
+    hasSummary: true,
+    isLoading: false,
     isSummarizing: false,
-    quotaExceeded: false,
-    settings: {
-      cooldownMinutes: 30,
-      minNewMessages: 10,
-    },
+    reason: null,
+    failure: null,
+    retrySeconds: 0,
+    activeScript: 'up_to_date',
     summarize: vi.fn(),
     selectScript: vi.fn(),
+    checkpoints: [],
+    selectedCheckpointId: null,
+    selectCheckpoint: vi.fn(),
+    searchQuery: '',
+    setSearchQuery: vi.fn(),
+    isCheckpointsLoading: false,
     ...overrides,
   };
 }
 
 describe('SummaryCard', () => {
   it('renders the empty state when no project is selected', () => {
-    const screenState = createMockScreen({ project: null });
-    render(<SummaryCard screen={screenState} />);
+    render(<SummaryCard screen={createMockScreen({ project: null })} />);
 
     expect(screen.getByRole('heading', { name: 'Nothing to summarize yet' })).toBeInTheDocument();
     expect(screen.getByText(/the AI summary will appear here/i)).toBeInTheDocument();
-    expect(screen.queryByText(/and its deadlines/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Deadlines from the chat/i)).not.toBeInTheDocument();
   });
 
-  it('renders the single-column insight stack layout when up to date', () => {
-    const screenState = createMockScreen();
-    render(<SummaryCard screen={screenState} />);
+  it('renders the markdown document with GFM headings, lists, blockquotes, and tables', () => {
+    render(<SummaryCard screen={createMockScreen()} />);
 
-    // Meta chip strip
-    expect(screen.getByText('AI Summary')).toBeInTheDocument();
+    expect(screen.getByText('summary.md')).toBeInTheDocument();
     expect(screen.getByText('CS300_Project')).toBeInTheDocument();
     expect(screen.getByText('Oct 21 at 14:30')).toBeInTheDocument();
-
-    // Clean sync status
     expect(screen.getByText('Up to date', { selector: '.summary-sync-state' })).toBeInTheDocument();
 
-    // Synthesis headline
-    expect(
-      screen.getByRole('heading', {
-        name: 'Sprint 1 architecture realigned and the team is ready to build',
-      }),
-    ).toBeInTheDocument();
+    const doc = screen.getByRole('article', { name: 'AI summary document' });
+    expect(within(doc).getByRole('heading', { level: 1, name: 'Sprint 1 Summary' })).toBeVisible();
+    expect(within(doc).getByRole('heading', { level: 2, name: 'Key Decisions' })).toBeVisible();
+    expect(within(doc).getByText('Architecture:')).toBeVisible();
+    expect(within(doc).getByText(/adopt view 1/)).toBeVisible();
+    expect(within(doc).getByText('Who owns deploys?')).toBeVisible();
+    expect(within(doc).getByRole('table')).toBeVisible();
+    expect(within(doc).getByRole('cell', { name: 'Task board' })).toBeVisible();
+  });
 
-    // "What the team agreed" section
-    expect(screen.getByRole('heading', { name: 'What the team agreed' })).toBeInTheDocument();
-    expect(screen.getByText('3 points')).toBeInTheDocument();
-    expect(screen.getByText('Architecture agreed')).toBeInTheDocument();
-    expect(screen.getByText('Database and infrastructure')).toBeInTheDocument();
-    expect(screen.getByText('Frontend and team rules')).toBeInTheDocument();
+  it('switches between Rendered and Raw markdown modes', async () => {
+    const user = userEvent.setup();
+    render(<SummaryCard screen={createMockScreen()} />);
 
-    // "Still open" section
-    expect(screen.getByRole('heading', { name: 'Still open' })).toBeInTheDocument();
-    expect(screen.getByText(/Monitor Discord Gateway crawl rate limits/)).toBeInTheDocument();
-    expect(screen.getByText(/Resolve duplicate BibTeX citation warnings/)).toBeInTheDocument();
+    expect(screen.getByRole('article', { name: 'AI summary document' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Raw' }));
+    expect(screen.queryByRole('article', { name: 'AI summary document' })).not.toBeInTheDocument();
+    expect(screen.getByLabelText('Raw markdown')).toHaveTextContent('# Sprint 1 Summary');
 
-    // Deadlines rail must NOT be rendered
-    expect(screen.queryByText(/Deadlines from the chat/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Your deadlines from the chat/i)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Rendered' }));
+    expect(screen.getByRole('article', { name: 'AI summary document' })).toBeVisible();
+  });
+
+  it('copies raw markdown to clipboard and triggers .md download', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockResolvedValue(undefined);
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+    const createObjectURL = vi.fn().mockReturnValue('blob:summary');
+    const revokeObjectURL = vi.fn();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: createObjectURL,
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: revokeObjectURL,
+      configurable: true,
+      writable: true,
+    });
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
+
+    render(<SummaryCard screen={createMockScreen()} />);
+
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+    expect(writeText).toHaveBeenCalledWith(SAMPLE_MARKDOWN);
+    expect(screen.getByRole('button', { name: 'Copied' })).toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Download .md' }));
+    expect(createObjectURL).toHaveBeenCalledTimes(1);
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+    expect(revokeObjectURL).toHaveBeenCalledWith('blob:summary');
   });
 
   it('displays (All) suffix when isAll scope is active', () => {
-    const screenState = createMockScreen({ isAll: true });
-    render(<SummaryCard screen={screenState} />);
-
+    render(<SummaryCard screen={createMockScreen({ isAll: true })} />);
     expect(screen.getByText('CS300_Project (All)')).toBeInTheDocument();
   });
 
   it('renders active summarization indicator and aria-busy when summarizing', () => {
-    const screenState = createMockScreen({ isSummarizing: true });
-    const { container } = render(<SummaryCard screen={screenState} />);
-
+    const { container } = render(<SummaryCard screen={createMockScreen({ isSummarizing: true })} />);
     expect(screen.getByText('Summarizing new messages…')).toBeInTheDocument();
-    const panel = container.querySelector('.summary-card');
-    expect(panel).toHaveAttribute('aria-busy', 'true');
+    expect(container.querySelector('.summary-card')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('renders new message count in sync indicator when new messages are available', () => {
-    const screenState = createMockScreen({
-      hasNew: true,
-      summary: {
-        ...SCENARIOS.new_gemini,
-      },
-    });
-    render(<SummaryCard screen={screenState} />);
-
+    render(<SummaryCard screen={createMockScreen({ hasNew: true, newMessagesCount: 14 })} />);
     expect(screen.getByText('14 new messages since the last summary')).toBeInTheDocument();
   });
 
-  it('renders the Gemini quota warning when quota is exceeded', () => {
-    const screenState = createMockScreen({
-      quotaExceeded: true,
-      summary: {
-        ...SCENARIOS.over_quota,
-      },
-    });
-    render(<SummaryCard screen={screenState} />);
+  it('keeps the saved markdown visible when a failure or throttle occurs', () => {
+    render(
+      <SummaryCard
+        screen={createMockScreen({
+          isLive: true,
+          failure: {
+            kind: 'throttled',
+            message: 'Summaries are rate limited right now.',
+            retryAfterSeconds: 90,
+          },
+          retrySeconds: 90,
+        })}
+      />,
+    );
 
-    expect(screen.getByText('Gemini is over its quota.')).toBeInTheDocument();
-    expect(screen.getByRole('status')).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('You can try again in 1m 30s.');
+    expect(screen.getByRole('heading', { level: 1, name: 'Sprint 1 Summary' })).toBeVisible();
+    expect(screen.queryByRole('group', { name: 'Demo scenario' })).not.toBeInTheDocument();
   });
 
-  it('handles progressive disclosure expand/collapse when keyPoints exceeds 3', async () => {
-    const extendedPoints = [
-      { title: 'Point 1', detail: 'Detail 1' },
-      { title: 'Point 2', detail: 'Detail 2' },
-      { title: 'Point 3', detail: 'Detail 3' },
-      { title: 'Point 4', detail: 'Detail 4' },
-      { title: 'Point 5', detail: 'Detail 5' },
-    ];
-    const screenState = createMockScreen({
-      summary: {
-        ...SCENARIOS.up_to_date,
-        keyPoints: extendedPoints,
-      },
-    });
-    render(<SummaryCard screen={screenState} />);
+  it('explains an insufficient_messages outcome', () => {
+    render(
+      <SummaryCard
+        screen={createMockScreen({
+          isLive: true,
+          reason: 'insufficient_messages',
+          newMessagesCount: 3,
+        })}
+      />,
+    );
 
-    // Points 1-3 visible, 4-5 hidden
-    expect(screen.getByText('Point 1')).toBeInTheDocument();
-    expect(screen.getByText('Point 2')).toBeInTheDocument();
-    expect(screen.getByText('Point 3')).toBeInTheDocument();
-    expect(screen.queryByText('Point 4')).not.toBeInTheDocument();
-    expect(screen.queryByText('Point 5')).not.toBeInTheDocument();
-
-    // Expander button
-    const expandBtn = screen.getByRole('button', { name: 'Show 2 more' });
-    expect(expandBtn).toBeInTheDocument();
-
-    // Click to expand
-    await userEvent.click(expandBtn);
-    expect(screen.getByText('Point 4')).toBeInTheDocument();
-    expect(screen.getByText('Point 5')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show less' })).toBeInTheDocument();
-
-    // Click to collapse
-    await userEvent.click(screen.getByRole('button', { name: 'Show less' }));
-    expect(screen.queryByText('Point 4')).not.toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Show 2 more' })).toBeInTheDocument();
+    expect(screen.getByRole('status')).toHaveTextContent('Not enough new messages yet.');
+    expect(screen.getByRole('status')).toHaveTextContent('counted 3');
   });
 
-  it('does not render expander button when keyPoints length is 3 or less', () => {
-    const screenState = createMockScreen();
-    render(<SummaryCard screen={screenState} />);
+  it('invites a first run when the project has no summary yet and hides document actions', () => {
+    render(
+      <SummaryCard screen={createMockScreen({ isLive: true, markdown: null, hasSummary: false })} />,
+    );
 
-    expect(screen.queryByRole('button', { name: /Show/i })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/No summary has been generated for this project yet/i),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('toolbar', { name: 'Markdown document actions' })).not.toBeInTheDocument();
   });
 
-  it('renders a fallback message when keyPoints is empty', () => {
-    const screenState = createMockScreen({
-      summary: {
-        ...SCENARIOS.up_to_date,
-        keyPoints: [],
-      },
-    });
-    render(<SummaryCard screen={screenState} />);
-
-    expect(screen.getByText('No decisions recorded yet.')).toBeInTheDocument();
-    expect(screen.getByText('0 points')).toBeInTheDocument();
+  it('shows a loading state while the stored summary is read', () => {
+    render(<SummaryCard screen={createMockScreen({ isLive: true, isLoading: true })} />);
+    expect(screen.getByRole('status')).toHaveTextContent('Loading the saved summary…');
   });
 
-  it('omits the Still open section when unresolvedIssues is empty', () => {
-    const screenState = createMockScreen({
-      summary: {
-        ...SCENARIOS.up_to_date,
-        unresolvedIssues: [],
-      },
-    });
-    render(<SummaryCard screen={screenState} />);
-
-    expect(screen.queryByRole('heading', { name: 'Still open' })).not.toBeInTheDocument();
+  it('omits the timestamp before the first summary exists', () => {
+    const { container } = render(
+      <SummaryCard screen={createMockScreen({ isLive: true, latestTime: '' })} />,
+    );
+    expect(container.querySelector('.summary-meta-time')).toBeNull();
   });
 
   it('triggers selectScript when clicking scenario demo buttons in DEV mode', async () => {
     const screenState = createMockScreen();
     render(<SummaryCard screen={screenState} />);
 
-    const newMessagesBtn = screen.getByRole('button', { name: '14 new messages' });
-    await userEvent.click(newMessagesBtn);
+    await userEvent.click(screen.getByRole('button', { name: '14 new messages' }));
     expect(screenState.selectScript).toHaveBeenCalledWith('new_gemini');
+  });
+  it('renders checkpoints carousel and allows selecting past checkpoints', async () => {
+    const user = userEvent.setup();
+    const selectCheckpoint = vi.fn();
+    const checkpoints = [
+      {
+        id: 1,
+        projectId: 1,
+        checkpoint: '2026-10-07T14:30:00Z',
+        summary: '# Oct 7 Summary\nInitial kick-off notes.',
+        isLatest: false,
+      },
+      {
+        id: 2,
+        projectId: 1,
+        checkpoint: '2026-10-14T14:30:00Z',
+        summary: '# Oct 14 Summary\nSecond week progress.',
+        isLatest: true,
+      },
+    ];
+
+    render(
+      <SummaryCard
+        screen={createMockScreen({
+          checkpoints,
+          selectedCheckpointId: 2,
+          selectCheckpoint,
+        })}
+      />,
+    );
+
+    expect(screen.getByRole('region', { name: 'Historical checkpoints' })).toBeInTheDocument();
+    expect(screen.getByText('#1')).toBeInTheDocument();
+    expect(screen.getByText('#2')).toBeInTheDocument();
+    expect(screen.getAllByText('Latest').length).toBeGreaterThanOrEqual(1);
+
+    const firstCard = screen.getByRole('button', { name: /Checkpoint #1/i });
+    await user.click(firstCard);
+    expect(selectCheckpoint).toHaveBeenCalledWith(checkpoints[0]);
   });
 });
 
 describe('SummarizeButton', () => {
   it('returns null when project is null', () => {
-    const screenState = createMockScreen({ project: null });
-    const { container } = render(<SummarizeButton screen={screenState} />);
+    const { container } = render(<SummarizeButton screen={createMockScreen({ project: null })} />);
     expect(container.firstChild).toBeNull();
   });
 
@@ -217,28 +273,26 @@ describe('SummarizeButton', () => {
     render(<SummarizeButton screen={screenState} />);
 
     const btn = screen.getByRole('button', { name: 'Check for new messages' });
-    expect(btn).toBeInTheDocument();
     await userEvent.click(btn);
     expect(screenState.summarize).toHaveBeenCalledTimes(1);
   });
 
   it('renders Summarize N new messages when hasNew is true', () => {
-    const screenState = createMockScreen({
-      hasNew: true,
-      summary: {
-        ...SCENARIOS.new_gemini,
-      },
-    });
-    render(<SummarizeButton screen={screenState} />);
-
+    render(<SummarizeButton screen={createMockScreen({ hasNew: true, newMessagesCount: 14 })} />);
     expect(screen.getByRole('button', { name: 'Summarize 14 new messages' })).toBeInTheDocument();
   });
 
-  it('is disabled when isSummarizing is true', () => {
-    const screenState = createMockScreen({ isSummarizing: true });
-    render(<SummarizeButton screen={screenState} />);
+  it('blocks and counts down while throttled', async () => {
+    const summarize = vi.fn();
+    render(
+      <SummarizeButton
+        screen={createMockScreen({ isLive: true, retrySeconds: 90, summarize })}
+      />,
+    );
 
-    const btn = screen.getByRole('button');
-    expect(btn).toBeDisabled();
+    const button = screen.getByRole('button', { name: 'Retry in 1m 30s' });
+    expect(button).toBeDisabled();
+    await userEvent.click(button).catch(() => undefined);
+    expect(summarize).not.toHaveBeenCalled();
   });
 });

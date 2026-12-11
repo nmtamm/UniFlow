@@ -3,7 +3,7 @@ import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useExtractionBadge } from '@/features/extraction';
-import { GestureMonitorCard, useInboxUnreadCount } from '@/features/notifications';
+import { useCheckInPrompt, useInboxUnreadCount } from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
@@ -11,6 +11,7 @@ import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
 import { ModalsProvider } from '../providers/ModalsProvider';
 import { ProjectScopeProvider } from '../providers/ProjectScopeProvider';
+import { useNotificationEvents } from '@/features/notifications/useNotifications';
 
 /** Signed-in layout: sidebar, page outlet, and the app-wide dialogs. */
 export function AppShell() {
@@ -30,11 +31,17 @@ function ShellLayout() {
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { label } = useProjectScope(user_id);
+  const { activeProject, label } = useProjectScope(user_id);
   const showToast = useToast();
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();
   const inboxBadge = useInboxUnreadCount();
+  // Raises the activity check-in by itself when the scheduler sends a reminder (UC 2.13).
+  useCheckInPrompt();
+
+  // Subscribe to notification events to update the inbox badge in real-time.
+  useNotificationEvents();
+
   const [menuOpen, setMenuOpen] = useState(false);
   const closeMenu = () => setMenuOpen(false);
 
@@ -51,35 +58,32 @@ function ShellLayout() {
         onClose={closeMenu}
         header={<ProjectSwitcher onSwitched={closeMenu} />}
         footer={
-          <>
-            <GestureMonitorCard />
-            <div className="sidebar-footer">
-              <Link
-                to="/account"
-                className="user-row user-row-link"
-                onClick={closeMenu}
-                title="Account settings"
-              >
-                <Avatar member={member} size="md" />
-                <div style={{ flex: 1, minWidth: 0 }}>
-                  <div className="user-name">{member.name}</div>
-                  <div className="user-meta">
-                    {isManager ? 'Manager' : 'Member'} · {label}
-                  </div>
+          <div className="sidebar-footer">
+            <Link
+              to="/account"
+              className="user-row user-row-link"
+              onClick={closeMenu}
+              title="Account settings"
+            >
+              <Avatar member={member} size="md" />
+              <div style={{ flex: 1, minWidth: 0 }}>
+                <div className="user-name">{member.name}</div>
+                <div className="user-meta">
+                  {isManager ? 'Manager' : 'Member'} · {label}
                 </div>
-                <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
-              </Link>
-              <Button
-                variant="red"
-                icon="logout"
-                block
-                onClick={logOut}
-                title="Log out of current session"
-              >
-                Log out
-              </Button>
-            </div>
-          </>
+              </div>
+              <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
+            </Link>
+            <Button
+              variant="red"
+              icon="logout"
+              block
+              onClick={logOut}
+              title="Log out of current session"
+            >
+              Log out
+            </Button>
+          </div>
         }
       >
         <NavGroupLabel>Workspace</NavGroupLabel>
@@ -94,7 +98,12 @@ function ShellLayout() {
         <NavLinkItem to="/account" icon="user" label="Account" onNavigate={closeMenu} />
         <NavGroupLabel>Project execution</NavGroupLabel>
         <NavLinkItem to="/tasks" icon="grid" label="Task board" onNavigate={closeMenu} />
-        <NavLinkItem to="/reports" icon="chart" label="Reports" onNavigate={closeMenu} />
+        <NavLinkItem
+          to="/performance-review"
+          icon="star"
+          label="Performance review"
+          onNavigate={closeMenu}
+        />
         <NavGroupLabel>Data Retrieval</NavGroupLabel>
         <NavLinkItem
           to="/summary"
@@ -110,6 +119,17 @@ function ShellLayout() {
             badge={extractionBadge}
             onNavigate={closeMenu}
           />
+        )}
+        {isManager && activeProject && (
+          <>
+            <NavGroupLabel>Configuration</NavGroupLabel>
+            <NavLinkItem
+              to="/project-settings"
+              icon="sliders"
+              label="Project settings"
+              onNavigate={closeMenu}
+            />
+          </>
         )}
       </Sidebar>
 

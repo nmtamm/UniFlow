@@ -1,9 +1,9 @@
-from ..services.telegram_services import add_bot, get_messages
-
-from ..services.database_services import get_telegram_chat, delete_temp_telegram_groups
-
-from fastapi import APIRouter, Request, HTTPException
 import logging
+
+from fastapi import APIRouter, Depends, HTTPException
+
+# Import all necessary services
+from ..services.messaging.service import MessagingService
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/telegram", tags=["Telegram"])
@@ -11,15 +11,14 @@ router = APIRouter(prefix="/telegram", tags=["Telegram"])
 
 @router.post("/addbot", summary="Add bot to a Telegram group")
 def add_bot_router():
-    return add_bot()
+    return MessagingService().add_bot()
 
 
 @router.get("/members", summary="Check if bot is added to a Telegram group")
-def get_member_router(payload: str):
+async def get_member_router(payload: str):
     try:
-        group = get_telegram_chat(payload)
+        group = await MessagingService().get_telegram_chat(payload)
         if group is None:
-            logger.info(f"No group found for payload: {payload}")
             return {"message": "Bot is not added to the group."}
         return {
             "success": True,
@@ -32,12 +31,11 @@ def get_member_router(payload: str):
 
 
 @router.get("/messages", summary="Get messages from a Telegram group")
-def get_message_router(chat_id: str):
+async def get_message_router(chat_id: str):
     try:
         chat_id = int(chat_id)
-        messages = get_messages(chat_id)
+        messages = await MessagingService().get_telegram_messages(chat_id)
         if messages is None:
-            logger.info(f"No message found for chat_id: {chat_id}")
             raise HTTPException(status_code=404, detail="Message not found")
         return messages
     except Exception as e:
@@ -46,9 +44,9 @@ def get_message_router(chat_id: str):
 
 
 @router.delete("/messages", summary="Delete temporary Telegram groups for a user")
-def delete_message_router(chat_id: str):
+async def delete_message_router(chat_id: str):
     try:
-        success = delete_temp_telegram_groups(chat_id)
+        success = await MessagingService().delete_temp_telegram_groups(chat_id)
         if not success:
             raise HTTPException(
                 status_code=404,

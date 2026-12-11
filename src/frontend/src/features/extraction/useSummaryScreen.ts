@@ -1,125 +1,339 @@
-import { useQuery } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import type {
+  JobStatus, Project,
+  ProjectId,
+  SummaryCheckpointItem,
+  SummaryFailure,
+  SummaryStatus,
+} from '@/types';
 import { useProjectScope } from '@/hooks/useProjectScope';
+import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
+
 import { api, queryKeys } from '@/services/api';
-import type { Project, SummarySettings } from '@/types';
-import {
-  AFTER_NEW_MESSAGES,
-  SCENARIOS,
-  type ScenarioScript,
-  type ScenarioState,
-} from './summaryScenarios';
-import { cooldownMinutesLeft } from './logic';
-import { useSummaries } from './useExtraction';
-import { useSession } from "@/hooks/useSession";
+
+import { formatCheckpoint } from './logic';
+
 
 export interface SummaryScreen {
-  /** The project whose chat is summarized, or null when nothing has been synced yet. */
   project: Project | null;
   isAll: boolean;
-  activeScript: ScenarioScript;
-  summary: ScenarioState;
-  hasNew: boolean;
-  isSummarizing: boolean;
-  quotaExceeded: boolean;
-  /** Undefined until loaded. */
-  settings: SummarySettings | undefined;
+
+  markdown: string | null;
+  latestTime: string;
+  model: string | null;
+  hasSummary: boolean;
+
+  isLoading: boolean;
+
+  summaryStatus: SummaryStatus['status'] | null;
+  failure: SummaryFailure | null;
+
   summarize: () => void;
-  selectScript: (script: ScenarioScript) => void;
+
+  checkpoints: SummaryCheckpointItem[];
+  selectedCheckpointId: number | null;
+  selectCheckpoint: (checkpoint: SummaryCheckpointItem) => void;
+
+  searchQuery: string;
+  setSearchQuery: (query: string) => void;
 }
 
-/** State shared by the AI summary card and the Summarize button in the page's top bar. */
+
 export function useSummaryScreen(): SummaryScreen {
+
   const session = useSession();
   const user_id = session?.session?.member.id;
+
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { projectIds, projects, isAll } = useProjectScope(user_id);
-  const { data: summaries = {} } = useSummaries();
+
+  const { projectIds, projects, activeProject, isAll } =
+    useProjectScope(user_id);
+
   const showToast = useToast();
+  const queryClient = useQueryClient();
 
-  const [activeScript, setActiveScript] = useState<ScenarioScript>('up_to_date');
-  const [isSummarizing, setIsSummarizing] = useState(false);
-  const [quotaExceeded, setQuotaExceeded] = useState(false);
-  const [summary, setSummary] = useState<ScenarioState>(SCENARIOS.up_to_date);
+  const [failure, setFailure] = useState<SummaryFailure | null>(null);
 
-  const [lastSummarizedAt, setLastSummarizedAt] = useState<number | null>(null);
+  const [selectedCheckpointId, setSelectedCheckpointId] =
+    useState<number | null>(null);
 
-  const project = projects.find((p) => projectIds.includes(p.id) && summaries[p.id]) ?? null;
-  const { data: settings } = useQuery({
-    queryKey: queryKeys.summarySettings(Number(project?.id)),
-    queryFn: () => api.extraction.getSummarySettings(project!.id),
-    enabled: project !== null,
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Resolve current project.
+  const project =
+    activeProject ??
+    projects.find((p) => projectIds.includes(p.id)) ??
+    null;
+
+  const projectId = Number(project?.id);
+
+  const enabled =
+    Number.isFinite(projectId) && projectId > 0;
+
+
+  // --------------------------------------------------
+  // 1. Summary status (SSE cache only)
+  // --------------------------------------------------
+
+  const statusKey = useMemo(
+    () => queryKeys.summaryStatus(projectId),
+    [projectId],
+  );
+
+  const { data: jobStatus } = useQuery<SummaryStatus | null>({
+    queryKey: statusKey,
+
+    queryFn: () =>
+      queryClient.getQueryData<SummaryStatus>(statusKey) ?? null,
+
+    initialData: () =>
+      queryClient.getQueryData<SummaryStatus>(statusKey) ?? null,
+
+    enabled: false,
+    staleTime: Infinity,
   });
-  const hasNew = summary.newMessagesCount > 0;
 
-  const selectScript = (script: ScenarioScript) => {
-    setActiveScript(script);
-    setSummary(SCENARIOS[script]);
-    setQuotaExceeded(false);
-  };
 
-  const summarize = () => {
-    if (!hasNew) {
-      showToast(
-        'Conversation is up to date (no new messages found since latest checkpoint).',
-        'info',
-      );
+  // --------------------------------------------------
+  // 2. Checkpoints + summary
+  // --------------------------------------------------
+
+  const checkpointsKey = useMemo(
+    () => queryKeys.projectCheckpoints(projectId),
+    [projectId],
+  );
+
+  const {
+    data: checkpoints = [],
+    isPending: isCheckpointsPending,
+  } = useQuery({
+    queryKey: checkpointsKey,
+    queryFn: () => api.summary.getProjectCheckpoints(user_id, projectId),
+    enabled: enabled,
+  });
+
+  // --------------------------------------------------
+  // 3. Handle SSE status transitions
+  // --------------------------------------------------
+
+  const previousStatus = useRef<{
+    projectId: number | null;
+    status: JobStatus | null;
+  }>({
+    projectId: null,
+    status: null,
+  });
+
+  useEffect(() => {
+    const previous = previousStatus.current;
+    const currentStatus = jobStatus?.status ?? null;
+
+    console.log(`Summary status changed for project ${projectId}: ${previous.status} -> ${currentStatus}`,
+    );
+    if (previous.projectId !== projectId) {
+      previousStatus.current = {
+        projectId,
+        status: currentStatus,
+      };
       return;
     }
 
-    if (settings && summary.newMessagesCount < settings.minNewMessages) {
-      showToast(
-        `Only ${summary.newMessagesCount} new messages so far. A summary needs at least ${settings.minNewMessages}.`,
-        'info',
-      );
-      return;
-    }
+    if (
+      previous.status === 'processing' &&
+      currentStatus === 'completed'
+    ) {
+      void queryClient.invalidateQueries({
+        queryKey: checkpointsKey,
+        exact: true,
+      }).then(() => {
+        const refreshedCheckpoints =
+          queryClient.getQueryData<SummaryCheckpointItem[]>(
+            checkpointsKey,
+          ) ?? [];
 
-    const waitMinutes = settings
-      ? cooldownMinutesLeft(lastSummarizedAt, settings.cooldownMinutes, Date.now())
-      : 0;
-    if (waitMinutes > 0) {
-      showToast(
-        `The last summary was less than ${settings!.cooldownMinutes} minutes ago. Try again in ${waitMinutes} ${waitMinutes === 1 ? 'minute' : 'minutes'}.`,
-        'info',
-      );
-      return;
-    }
+        const latest =
+          refreshedCheckpoints.find((item) => item.isLatest) ??
+          refreshedCheckpoints[refreshedCheckpoints.length - 1] ??
+          null;
 
-    if (activeScript === 'over_quota') {
-      setQuotaExceeded(true);
-      showToast(
-        `Gemini is over its quota, so the ${summary.newMessagesCount} new messages were not summarized. Try again after the quota resets.`,
-        'warn',
-      );
-      return;
-    }
+        setSelectedCheckpointId(latest?.id ?? null);
+      });
 
-    setIsSummarizing(true);
-    setTimeout(() => {
-      setIsSummarizing(false);
-      setSummary(AFTER_NEW_MESSAGES);
-      setLastSummarizedAt(Date.now());
       showToast(
-        'Incremental summary generated with Gemini 1.5 Flash (14 new messages merged).',
+        jobStatus?.message || 'Summary updated successfully.',
         'success',
       );
-    }, 600);
+    }
+
+    if (
+      previous.status === 'processing' &&
+      currentStatus === 'failed'
+    ) {
+      showToast(
+        jobStatus?.message || 'AI Summarization failed.',
+        'warn',
+      );
+    }
+
+    previousStatus.current = {
+      projectId,
+      status: currentStatus,
+    };
+  }, [
+    jobStatus?.status,
+    jobStatus?.message,
+    projectId,
+    checkpointsKey,
+    queryClient,
+    showToast,
+  ]);
+
+  // --------------------------------------------------
+  // 4. Automatically select latest checkpoint
+  // --------------------------------------------------
+
+  useEffect(() => {
+    if (checkpoints.length === 0) {
+      setSelectedCheckpointId(null);
+      return;
+    }
+
+    const exists = checkpoints.some(
+      (checkpoint) => checkpoint.id === selectedCheckpointId,
+    );
+
+    if (!exists) {
+      const latest =
+        checkpoints.find((checkpoint) => checkpoint.isLatest) ??
+        checkpoints[checkpoints.length - 1];
+
+      if (latest) {
+        setSelectedCheckpointId(latest.id);
+      }
+    }
+
+  }, [checkpoints, selectedCheckpointId]);
+
+
+  // --------------------------------------------------
+  // 5. Summarize mutation
+  // --------------------------------------------------
+
+  const summarizeMutation = useMutation({
+    mutationFn: (id: ProjectId) =>
+      api.summary.triggerSummarize(user_id, id),
+
+    onSuccess: (response, id) => {
+      if (id !== projectId) return;
+
+      setFailure(null);
+
+      showToast(
+        response.message || 'Summarization request accepted. The summary will be updated shortly.',
+        'info',
+      );
+    },
+
+    onError: (error) => {
+      showToast(
+        error instanceof Error
+          ? error.message
+          : 'Failed to trigger summarization.',
+        'warn',
+      );
+    },
+  });
+
+
+  // --------------------------------------------------
+  // 6. Reset local state when project changes
+  // --------------------------------------------------
+
+  const lastProjectId = useRef(projectId);
+
+  useEffect(() => {
+    if (lastProjectId.current !== projectId) {
+      lastProjectId.current = projectId;
+
+      setFailure(null);
+      setSelectedCheckpointId(null);
+      setSearchQuery('');
+    }
+  }, [projectId]);
+
+
+  // --------------------------------------------------
+  // 7. Actions
+  // --------------------------------------------------
+
+  const summarize = () => {
+    if (
+      !enabled ||
+      jobStatus?.status === 'processing' ||
+      summarizeMutation.isPending
+    ) {
+      return;
+    }
+
+    summarizeMutation.mutate(projectId as ProjectId);
   };
+
+  const selectCheckpoint = (
+    checkpoint: SummaryCheckpointItem,
+  ) => {
+    setSelectedCheckpointId(checkpoint.id);
+  };
+
+
+  // --------------------------------------------------
+  // 8. Display data
+  // --------------------------------------------------
+
+  const latestCheckpoint =
+    checkpoints.find((checkpoint) => checkpoint.isLatest) ??
+    checkpoints[checkpoints.length - 1] ??
+    null;
+
+  const selectedCheckpoint =
+    checkpoints.find(
+      (checkpoint) => checkpoint.id === selectedCheckpointId,
+    ) ?? latestCheckpoint;
+
+  const markdown = selectedCheckpoint?.summary ?? null;
+  const model = null;
+  const hasSummary = Boolean(markdown);
+
+
+  const latestTime = selectedCheckpoint
+    ? formatCheckpoint(selectedCheckpoint.checkpoint)
+    : '';
+
 
   return {
     project,
     isAll,
-    activeScript,
-    summary,
-    hasNew,
-    isSummarizing,
-    quotaExceeded,
-    settings,
+
+    markdown,
+    latestTime,
+    model: model,
+    hasSummary: hasSummary,
+
+    isLoading: enabled && isCheckpointsPending,
+
+    summaryStatus: jobStatus?.status ?? null,
+    failure,
+
     summarize,
-    selectScript,
+
+    checkpoints,
+    selectedCheckpointId,
+    selectCheckpoint,
+
+    searchQuery,
+    setSearchQuery,
   };
 }

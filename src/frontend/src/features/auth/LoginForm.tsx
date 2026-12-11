@@ -1,7 +1,8 @@
 import { useState, type SubmitEvent } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Button, PasswordInput } from '@/components/ui';
+import { Button, Icon, PasswordInput } from '@/components/ui';
 import { api, type LoginInput } from '@/services/api';
+import { DEMO_ACCOUNT_DELETION_USERNAME, DEMO_BACKEND_PASSWORD } from '@/services/demo/backend';
 import { useSignIn } from './useSignIn';
 import { CheckUsernameModal } from './CheckUsernameModal';
 
@@ -18,11 +19,18 @@ export function LoginForm() {
   };
 
   return (
-    <form className="stack" onSubmit={onSubmit}>
+    <form className="stack" onSubmit={onSubmit} noValidate>
       {signIn.error && (
-        <div className="form-error" role="alert">
-          {signIn.error.message}
-        </div>
+        <p className="password-warning" role="alert">
+          <Icon name="alert" size={14} />
+          <span>{signIn.error.message}</span>
+        </p>
+      )}
+      {import.meta.env.MODE === 'prototype' && (
+        <p className="field-hint">
+          Sign in as <strong>{DEMO_ACCOUNT_DELETION_USERNAME}</strong> with{' '}
+          <strong>{DEMO_BACKEND_PASSWORD}</strong> to try account deletion.
+        </p>
       )}
       <div>
         <label className="field-label" htmlFor="login-username">

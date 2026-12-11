@@ -26,7 +26,8 @@ class AssignmentFeedback(BaseModel):
         None, description="Requested due date for the task (if applicable)."
     )
     status: str = Field(
-        ..., description="Status of the feedback (e.g., 'open', 'resent','rejected')."
+        ...,
+        description="Status of the feedback ('open', 'resent', or 'feedback_rejected').",
     )
 
 
@@ -57,12 +58,14 @@ class AssignmentFeedbackResponse(BaseModel):
         None, description="Requested due date for the task (if applicable)."
     )
     status: str = Field(
-        ..., description="Status of the feedback (e.g., 'open', 'resent','rejected')."
+        ...,
+        description="Status of the feedback ('open', 'resent', or 'feedback_rejected').",
     )
 
 
 class ReplyAssignmentFeedbackRequest(BaseModel):
     manager_feedback: str = Field(..., description="Response provided by the manager.")
     status: str = Field(
-        ..., description="Status of the feedback (e.g., 'open', 'resent','rejected')."
+        ...,
+        description="Status of the feedback ('open', 'resent', or 'feedback_rejected').",
     )

@@ -327,15 +327,71 @@
   gap: 16px;
 }
 .auth-form h2 {
-  font-size: 19px;
+  font-size: 1.375rem;
   font-weight: 700;
+  line-height: 1.25;
   color: var(--ink);
   letter-spacing: -0.2px;
+}
+.auth-form .register-warning {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+  margin: 0.4rem 0 0;
+  color: var(--cd-danger-ink, #c73b4e);
+  font-size: 0.78rem;
+  font-weight: 600;
+}
+.auth-form .register-warning svg {
+  flex-shrink: 0;
 }
 .auth-form input:not([type='checkbox']),
 .auth-form select {
   width: 100%;
   padding: 9px 12px;
+  font-size: 1rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.auth-form .field-label {
+  margin-bottom: 8px;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+.auth-form .field-hint {
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.auth-form .registration-feedback {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-height: 1.5em;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 400;
+  line-height: 1.5;
+}
+.registration-feedback svg {
+  flex-shrink: 0;
+  margin-top: 3px;
+}
+.registration-feedback strong {
+  font-weight: 600;
+}
+.auth-form .registration-feedback--error {
+  color: var(--cd-danger-ink, #c73b4e);
+}
+.auth-form .registration-feedback--warning {
+  color: var(--amber-ink);
+}
+.registration-feedback--suggestion svg,
+.registration-feedback--success svg {
+  color: var(--green);
 }
 .auth-link {
   color: var(--primary);

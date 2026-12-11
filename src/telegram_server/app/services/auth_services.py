@@ -9,7 +9,7 @@ from telegram.ext import (
 import os
 from dotenv import load_dotenv
 import json
-from .database_services import save_project_member
+from .database_services import replace_cached_telegram_admins
 import logging
 
 load_dotenv()
@@ -17,10 +17,8 @@ logger = logging.getLogger(__name__)
 
 BOT_TOKEN = os.getenv("TELEGRAM_BOT_TOKEN")
 
-async def track_bot_added(
-    update: Update,
-    context: ContextTypes.DEFAULT_TYPE
-):
+
+async def track_bot_added(update: Update, context: ContextTypes.DEFAULT_TYPE):
     result = update.my_chat_member
 
     if not result:
@@ -38,15 +36,20 @@ async def track_bot_added(
         group_id = chat.id
         group_name = chat.title
 
-        logger.info(f"Bot added to group: {group_name} (ID: {group_id}) by user: {added_by_user.full_name} (ID: {added_by_user.id}, username: {added_by_user.username})")
-
         try:
             admins = await context.bot.get_chat_administrators(group_id)
-
-            logger.info(f"Administrators in group {group_name} (ID: {group_id}):")
-            for admin in admins:
-                logger.info(f"- {admin.user.full_name} (ID: {admin.user.id}, username: {admin.user.username}, status: {admin.status})")     
-                save_project_member(group_id, group_name, admin.user.id, admin.user.full_name, admin.status)
+            members = [
+                {
+                    "user_id": admin.user.id,
+                    "user_name": admin.user.full_name,
+                    "role": admin.status,
+                }
+                for admin in admins
+                if not admin.user.is_bot
+            ]
+            replace_cached_telegram_admins(group_id, group_name, members)
 
         except Exception as e:
-            logger.error(f"Error fetching administrators for group {group_name} (ID: {group_id}): {e}")
+            logger.error(
+                f"Error fetching administrators for group {group_name} (ID: {group_id}): {e}"
+            )

@@ -14,7 +14,9 @@ export interface TaskResponse {
   sprint_id: number | null;
   purpose_id: number | null;
   parent_task_id?: number | null;
-  attachments: string[];
+  attachments?: string[];
+  resources?: TaskResource[];
+  review?: string | null;
 }
 
 export type CreatedTaskReceipt = Pick<
@@ -30,6 +32,7 @@ export interface CreateTaskInput {
   assigneeId: number;
   dueDate: string;
   personal?: boolean;
+  isRework?: boolean;
   parentId?: number | null;
   sprintId?: number | null;
   purposeId?: number | null;
@@ -42,6 +45,7 @@ export interface SprintProposalDraft {
     sprint_key: string;
     sprint_id: number | null;
     name: string;
+    description?: string;
     start_date: string;
     end_date: string;
   }>;
@@ -52,9 +56,34 @@ export interface SprintProposal extends SprintProposalDraft {
   proposal_id: string;
 }
 
+export interface PurposeProposalDraft {
+  purposes: Array<{ purpose_key: string; purpose_id: number | null; description: string }>;
+  assignments: Array<{ task_id: number; purpose_key: string | null }>;
+}
+
+export interface PurposeProposal extends PurposeProposalDraft {
+  proposal_id: string;
+}
+
+export type ProposalVersion = { proposal_id: string; revision: number };
+
+export interface PendingProposal<T> {
+  proposal: (T & ProposalVersion) | null;
+  remaining_task_count: number;
+}
+
 export interface ProjectTaskScope {
   userId: number;
   projectId: number;
+}
+
+/**
+ * The fields PATCH /api/tasks/{id} accepts for an existing task. The backend schema sets
+ * extra="forbid", so resources and status must go through their own routes.
+ */
+export interface UpdateTaskMetadataInput {
+  sprint_id?: number | null;
+  purpose_id?: number | null;
 }
 
 export interface TaskResource {

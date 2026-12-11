@@ -93,6 +93,11 @@
   color: var(--purple);
 }
 
+.task-creation-badge.rework {
+  background: var(--red-light);
+  color: var(--red);
+}
+
 .task-creation-fields {
   display: grid;
   gap: 14px;
@@ -128,6 +133,12 @@
   background: var(--clay-surface);
 }
 
+.task-edit-form .task-creation-section :is(input, textarea, select):disabled {
+  color: var(--muted);
+  background: var(--clay-bg);
+  cursor: not-allowed;
+}
+
 .task-creation-section textarea {
   resize: vertical;
   min-height: 70px;
@@ -145,6 +156,51 @@
 }
 
 /* Relevant Resources & Attachments */
+.task-creation-resources {
+  row-gap: 6px;
+  padding-block: 10px;
+}
+
+.task-creation-resources > *,
+.task-creation-resources .task-resource-header > .field-label {
+  margin-block: 0;
+}
+
+.task-creation-resources .task-resource-header {
+  gap: 8px;
+}
+
+.task-resource-lists {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.task-resource-lists:empty {
+  display: none;
+}
+
+.task-resource-lists > * {
+  margin-block: 0;
+}
+
+.task-resource-lists > ul {
+  gap: 2px;
+}
+
+.task-resource-lists li > button:not(.btn) {
+  width: 24px;
+  height: 24px;
+}
+
+.task-resource-lists .task-resource-item {
+  padding-block: 2px;
+}
+
+.task-creation-resources .task-file-dropzone-placeholder {
+  padding: 8px 12px;
+}
+
 .task-resource-header {
   display: flex;
   align-items: center;
@@ -488,4 +544,87 @@
   .task-creation .close-btn {
     width: 44px;
   }
+}
+
+/* Why a field is locked, or what limits its choices. Sits under the control. */
+.task-field-hint {
+  margin: 5px 0 0;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+/* Answering a change request: the Create task form, with the request it answers above it
+   and the note that goes back to the member below. */
+.resend-request {
+  display: grid;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border: 1px solid var(--border);
+  border-left: 3px solid var(--primary-border-strong);
+  border-radius: 12px;
+  background: var(--clay-surface);
+}
+
+.resend-request-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.resend-request-head strong {
+  font-size: 13px;
+  color: var(--ink);
+}
+
+.resend-request-reason {
+  padding: 1px 7px;
+  border-radius: 5px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.resend-request-message {
+  margin: 0;
+  color: var(--ink-secondary);
+  font-size: 12.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.resend-date-reset {
+  color: var(--primary);
+  font-size: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+/* The one field that is not part of the task: a message a person reads. */
+.resend-task .resend-note {
+  border-color: var(--amber-border);
+  background: var(--amber-light);
+}
+
+.resend-task .resend-note textarea {
+  background: var(--clay-card);
+}
+
+.resend-note-hint {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  color: var(--amber-ink);
+  font-size: 11.5px;
+}
+
+.resend-note-hint svg {
+  flex-shrink: 0;
 }

@@ -1,42 +1,159 @@
-import { useState } from 'react';
-import { Button, Icon, Panel, Tag } from '@/components/ui';
-import { cn } from '@/utils/cn';
-import { DEMO_SCRIPTS, formatSyncTime } from './summaryScenarios';
+import { useEffect, useState } from 'react';
+import type { ReactNode } from 'react';
+
+import { Button, Icon, Panel, Segmented } from '@/components/ui';
+import type { IconName } from '@/components/ui';
+import type { SummaryFailure } from '@/types';
+
+import { CheckpointCarousel } from './CheckpointCarousel';
+import { MarkdownDocument } from './MarkdownDocument';
 import type { SummaryScreen } from './useSummaryScreen';
 
-/** Lives in the page's top bar; summarizes the messages that arrived since the last summary. */
-export function SummarizeButton({ screen }: { screen: SummaryScreen }) {
-  const { project, hasNew, isSummarizing, summary, summarize } = screen;
+type SummaryViewMode = 'rendered' | 'raw';
+
+const VIEW_MODE_OPTIONS: Array<{
+  value: SummaryViewMode;
+  label: string;
+}> = [
+    { value: 'rendered', label: 'Rendered' },
+    { value: 'raw', label: 'Raw' },
+  ];
+
+/** Lives in the page's top bar. */
+export function SummarizeButton({
+  screen,
+}: {
+  screen: SummaryScreen;
+}) {
+  const { project, summaryStatus, summarize } = screen;
+
   if (!project) return null;
+
+  const isSummarizing = summaryStatus === 'processing';
+
   return (
     <Button
-      variant={hasNew ? 'primary' : 'ghost'}
+      variant="primary"
       size="sm"
-      icon={hasNew ? 'sparkles' : 'refresh'}
+      icon="refresh"
       spinning={isSummarizing}
       disabled={isSummarizing}
       onClick={summarize}
     >
-      {hasNew ? `Summarize ${summary.newMessagesCount} new messages` : 'Check for new messages'}
+      {isSummarizing ? 'Summarizing…' : 'Summarize'}
     </Button>
   );
 }
 
-/** The AI summary screen: what the chat decided and what is still open. */
-export function SummaryCard({ screen }: { screen: SummaryScreen }) {
-  const { project, isAll, activeScript, summary, hasNew, isSummarizing, quotaExceeded } = screen;
-  const [isExpanded, setIsExpanded] = useState(false);
+const FAILURE_ICON: Record<SummaryFailure['kind'], IconName> = {
+  'missing-project': 'alertTriangle',
+  locked: 'clock',
+  'window-too-large': 'alertTriangle',
+  'invalid-request': 'alertTriangle',
+  throttled: 'clock',
+  'generator-failed': 'shieldAlert',
+  'not-connected': 'server',
+  timeout: 'clock',
+  unknown: 'alertTriangle',
+};
+
+function Callout({
+  icon,
+  children,
+}: {
+  icon: IconName;
+  children: ReactNode;
+}) {
+  return (
+    <div className="summary-quota" role="status">
+      <Icon name={icon} size={16} />
+      <p>{children}</p>
+    </div>
+  );
+}
+
+function FailureCallout({
+  failure,
+}: {
+  failure: SummaryFailure;
+}) {
+  return (
+    <Callout icon={FAILURE_ICON[failure.kind]}>
+      <strong>{failure.message}</strong>
+
+      {(failure.kind === 'generator-failed' ||
+        failure.kind === 'timeout') && (
+          <> The summary below is the last one that saved successfully.</>
+        )}
+
+      {failure.kind === 'not-connected' && (
+        <> Reading the stored summary still works; generating a new one needs the AI integration.</>
+      )}
+    </Callout>
+  );
+}
+
+function slugifyFilename(name: string): string {
+  const slug = name
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  return `${slug || 'project'}-summary.md`;
+}
+
+/** The AI summary screen: renders the backend's Markdown summary as a clean document. */
+export function SummaryCard({
+  screen,
+}: {
+  screen: SummaryScreen;
+}) {
+  const {
+    project,
+    isAll,
+    markdown,
+    latestTime,
+    hasSummary,
+    isLoading,
+    summaryStatus,
+    failure,
+    checkpoints,
+    selectedCheckpointId,
+    selectCheckpoint,
+    searchQuery,
+    setSearchQuery,
+  } = screen;
+
+  const [viewMode, setViewMode] =
+    useState<SummaryViewMode>('rendered');
+
+  const [copied, setCopied] = useState(false);
+
+  const isSummarizing = summaryStatus === 'processing';
+
+  useEffect(() => {
+    if (!copied) return;
+
+    const timer = setTimeout(() => setCopied(false), 2000);
+
+    return () => clearTimeout(timer);
+  }, [copied]);
 
   if (!project) {
     return (
       <Panel className="summary-card">
         <div className="summary-empty-state">
           <Icon name="clayDocSummary" size={28} />
+
           <div>
-            <h2 className="summary-heading">Nothing to summarize yet</h2>
+            <h2 className="summary-heading">
+              Nothing to summarize yet
+            </h2>
+
             <p className="summary-empty">
-              No messages have been synced for this project yet. Once the Discord or Telegram bot
-              fetches the chat, the AI summary will appear here.
+              No messages have been synced for this project yet.
+              Once the Discord or Telegram bot fetches the chat,
+              the AI summary will appear here.
             </p>
           </div>
         </div>
@@ -44,145 +161,196 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
     );
   }
 
-  const visiblePoints = isExpanded ? summary.keyPoints : summary.keyPoints.slice(0, 3);
-  const hiddenCount = Math.max(0, summary.keyPoints.length - 3);
+  const handleCopy = async () => {
+    if (!markdown) return;
+
+    try {
+      await navigator.clipboard.writeText(markdown);
+      setCopied(true);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const handleDownload = () => {
+    if (!markdown) return;
+
+    const blob = new Blob([markdown], {
+      type: 'text/markdown;charset=utf-8',
+    });
+
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+
+    link.href = url;
+    link.download = slugifyFilename(project.name);
+
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+
+    URL.revokeObjectURL(url);
+  };
+
+  const showDocument =
+    !isLoading && hasSummary && Boolean(markdown);
+
+  const statusLabel = isSummarizing
+    ? 'Summarizing new messages…'
+    : summaryStatus === 'failed'
+      ? 'Generation failed'
+      : 'Up to date';
 
   return (
-    <>
-      <Panel className="summary-card" aria-busy={isSummarizing}>
-        <div className="summary-meta-strip">
-          <div className="summary-meta-chips">
-            <span className="summary-meta-chip">
-              <Icon name="sparkles" size={12} className="text-primary" />
-              <span>AI Summary</span>
-            </span>
-            <span className="summary-meta-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="summary-meta-project">
-              {isAll ? `${project.name} (All)` : project.name}
-            </span>
-            <span className="summary-meta-sep" aria-hidden="true">
-              ·
-            </span>
-            <span className="summary-meta-time">{formatSyncTime(summary.latestTime)}</span>
-          </div>
+    <Panel className="summary-card" aria-busy={isSummarizing}>
+      <div className="summary-meta-strip">
+        <div className="summary-meta-chips">
+          <span className="summary-meta-chip">
+            <Icon
+              name="fileText"
+              size={12}
+              className="text-primary"
+            />
+            <span>summary.md</span>
+          </span>
 
-          <div className="summary-sync" aria-live="polite">
-            {isSummarizing ? (
-              <>
-                <Icon name="loader" size={12} className="animate-spin text-primary" />
-                <span className="summary-sync-state">Summarizing new messages…</span>
-              </>
-            ) : hasNew ? (
-              <>
-                <span className="summary-sync-dot is-new" />
-                <span className="summary-sync-state">
-                  {summary.newMessagesCount} new messages since the last summary
-                </span>
-              </>
-            ) : (
-              <>
-                <Icon name="checkCircle2" size={12} className="text-green" />
-                <span className="summary-sync-state">Up to date</span>
-              </>
-            )}
-          </div>
-        </div>
+          <span
+            className="summary-meta-sep"
+            aria-hidden="true"
+          >
+            ·
+          </span>
 
-        <h2 className="summary-headline">{summary.synthesisTitle}</h2>
+          <span className="summary-meta-project">
+            {isAll ? `${project.name} (All)` : project.name}
+          </span>
 
-        {quotaExceeded && (
-          <div className="summary-quota" role="status">
-            <Icon name="alertTriangle" size={16} />
-            <p>
-              <strong>Gemini is over its quota.</strong> The {summary.newMessagesCount} new messages
-              were not summarized, so this is still the summary from{' '}
-              {formatSyncTime(summary.latestTime)}. Try again after the quota resets.
-            </p>
-          </div>
-        )}
-
-        <div className="summary-board">
-          <section aria-labelledby="summary-points-title">
-            <div className="summary-section-head">
-              <h3 id="summary-points-title">
-                <Icon name="sparkles" size={13} className="text-primary" />
-                What the team agreed
-              </h3>
-              <Tag tone="ghost">
-                {summary.keyPoints.length} {summary.keyPoints.length === 1 ? 'point' : 'points'}
-              </Tag>
-            </div>
-            {summary.keyPoints.length === 0 ? (
-              <p className="summary-empty">No decisions recorded yet.</p>
-            ) : (
-              <ul className="summary-points">
-                {visiblePoints.map((pt, idx) => (
-                  <li key={`${pt.title}-${idx}`} className="summary-point-card">
-                    <div className="summary-point-icon">
-                      <Icon name="check" size={12} className="text-primary" />
-                    </div>
-                    <div className="summary-point-content">
-                      <strong className="summary-point-title">{pt.title}</strong>
-                      <span className="summary-point-detail">{pt.detail}</span>
-                    </div>
-                  </li>
-                ))}
-              </ul>
-            )}
-            {hiddenCount > 0 && (
-              <Button
-                variant="ghost"
-                size="sm"
-                className="summary-expand-btn"
-                icon={isExpanded ? 'chevronUp' : 'chevronDown'}
-                onClick={() => setIsExpanded((prev) => !prev)}
+          {latestTime && (
+            <>
+              <span
+                className="summary-meta-sep"
+                aria-hidden="true"
               >
-                {isExpanded ? 'Show less' : `Show ${hiddenCount} more`}
-              </Button>
-            )}
-          </section>
+                ·
+              </span>
+
+              <span className="summary-meta-time">
+                {latestTime}
+              </span>
+            </>
+          )}
         </div>
 
-        {summary.unresolvedIssues.length > 0 && (
-          <section className="summary-open" aria-labelledby="summary-open-title">
-            <div className="summary-section-head">
-              <h3 id="summary-open-title">
-                <Icon name="alertTriangle" size={13} className="text-amber-ink" />
-                Still open
-              </h3>
-            </div>
-            <ul>
-              {summary.unresolvedIssues.map((issue, idx) => (
-                <li key={`${issue}-${idx}`}>
-                  <Icon name="alertTriangle" size={12} className="shrink-0 text-amber-ink mt-0.5" />
-                  <span>{issue}</span>
-                </li>
-              ))}
-            </ul>
-          </section>
-        )}
-      </Panel>
+        <div className="summary-sync" aria-live="polite">
+          {isSummarizing ? (
+            <>
+              <Icon
+                name="loader"
+                size={12}
+                className="animate-spin text-primary"
+              />
+              <span className="summary-sync-state">
+                {statusLabel}
+              </span>
+            </>
+          ) : summaryStatus === 'failed' ? (
+            <>
+              <Icon
+                name="alertTriangle"
+                size={12}
+                className="text-warning"
+              />
+              <span className="summary-sync-state">
+                {statusLabel}
+              </span>
+            </>
+          ) : (
+            <>
+              <Icon
+                name="checkCircle2"
+                size={12}
+                className="text-green"
+              />
+              <span className="summary-sync-state">
+                {statusLabel}
+              </span>
+            </>
+          )}
+        </div>
+      </div>
 
-      {/* Scenario 5 demo controls, kept out of the way of the summary itself */}
-      {import.meta.env.DEV && (
-        <div className="summary-demo" role="group" aria-label="Demo scenario">
-          <span className="summary-demo-label">Demo scenario</span>
-          {DEMO_SCRIPTS.map((script) => (
-            <button
-              key={script.value}
-              type="button"
-              className={cn('summary-demo-btn', activeScript === script.value && 'active')}
-              aria-pressed={activeScript === script.value}
-              title={script.hint}
-              onClick={() => screen.selectScript(script.value)}
+      {checkpoints.length > 0 && (
+        <CheckpointCarousel
+          checkpoints={checkpoints}
+          selectedId={selectedCheckpointId}
+          onSelectCheckpoint={selectCheckpoint}
+          searchQuery={searchQuery}
+          onSearchChange={setSearchQuery}
+          isLoading={isLoading}
+        />
+      )}
+
+      {showDocument && (
+        <div
+          className="summary-doc-toolbar"
+          role="toolbar"
+          aria-label="Markdown document actions"
+        >
+          <Segmented
+            options={VIEW_MODE_OPTIONS}
+            value={viewMode}
+            onChange={setViewMode}
+            label="Summary view mode"
+          />
+
+          <div className="summary-doc-actions">
+            <Button
+              variant="ghost"
+              size="xs"
+              icon={copied ? 'check' : 'copy'}
+              onClick={() => void handleCopy()}
             >
-              {script.label}
-            </button>
-          ))}
+              {copied ? 'Copied' : 'Copy'}
+            </Button>
+
+            <Button
+              variant="ghost"
+              size="xs"
+              icon="download"
+              onClick={handleDownload}
+            >
+              Download .md
+            </Button>
+          </div>
         </div>
       )}
-    </>
+
+      {failure && <FailureCallout failure={failure} />}
+
+      {isLoading ? (
+        <div className="summary-skeleton" role="status">
+          <span className="summary-empty">
+            Loading the saved summary…
+          </span>
+
+          <div className="summary-skeleton-line w-2/5 h-5" aria-hidden="true" />
+          <div className="summary-skeleton-line w-full h-3.5" aria-hidden="true" />
+          <div className="summary-skeleton-line w-11/12 h-3.5" aria-hidden="true" />
+          <div className="summary-skeleton-line w-3/4 h-3.5" aria-hidden="true" />
+        </div>
+      ) : !showDocument ? (
+        <p className="summary-empty">
+          No summary has been generated for this project yet.
+          Run <strong>Summarize</strong> once the chat has new
+          messages.
+        </p>
+      ) : viewMode === 'raw' ? (
+        <pre className="summary-raw" aria-label="Raw markdown">
+          <code>{markdown}</code>
+        </pre>
+      ) : (
+        <MarkdownDocument markdown={markdown!} />
+      )}
+    </Panel>
   );
 }

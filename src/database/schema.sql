@@ -1,19 +1,27 @@
 -- ==========================================================
 -- UniFlow Database Schema (MS SQL Server)
--- Generated based on the Latest ERD & Relational Schema
+-- Updated with Summary table, Project reminder/auto-summary/cooldown fields,
+-- Task rework-requested status, and removal of Reminder table & legacy summary/extraction fields
 -- ==========================================================
-create database UniFlowDB
+IF DB_ID(N'UniFlowDB') IS NULL
+    CREATE DATABASE UniFlowDB;
 GO
 
-USE UniFlowDB
+USE UniFlowDB;
 GO
+
 -- 1. User Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'User')
 BEGIN
     CREATE TABLE [User] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [user_name] NVARCHAR(100) NOT NULL UNIQUE,
+        -- Username identity is case-sensitive: Alice and alice may coexist.
+        -- UNIQUE must use the same collation as auth lookups, including concurrent inserts.
+        -- Keep NVARCHAR(100) for existing data; the API enforces 5-24 ASCII characters.
+        [user_name] NVARCHAR(100) COLLATE SQL_Latin1_General_CP1_CS_AS NOT NULL UNIQUE,
+        -- Stores a password hash, not the raw password or its 72-byte bcrypt input limit.
         [password] NVARCHAR(255) NOT NULL,
+        -- Keep Unicode capacity; NFC and the 8-50 code-point policy are enforced by the API.
         [fullname] NVARCHAR(100) NOT NULL
     );
 END;
@@ -38,14 +46,55 @@ BEGIN
         [server_id] NVARCHAR(100) NOT NULL UNIQUE,
         [platform] NVARCHAR(50) NOT NULL,
         [latest_summarization_time] DATETIME NULL,
-        [latest_summary] NVARCHAR(MAX) NULL,
         [latest_extraction_time] DATETIME NULL,
-        CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram'))
+        [auto_summary_interval_minutes] INT NOT NULL DEFAULT 1440,
+        [auto_extract_interval_minutes] INT NOT NULL DEFAULT 1440,
+        [llm_cooldown_minutes] INT NOT NULL DEFAULT 30,
+        [max_messages_per_llm_run] INT NOT NULL DEFAULT 200,
+        [latest_reminder_time] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        [reminder_interval_minutes] INT NOT NULL DEFAULT 1440,
+        [auto_summary_enabled] BIT NOT NULL DEFAULT 0,
+        [auto_extract_enabled] BIT NOT NULL DEFAULT 0,
+        [summarization_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
+        [extraction_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
+        CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram')),
+        CONSTRAINT [CK_Project_ReminderInterval] CHECK ([reminder_interval_minutes] >= 30),
+        CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] > 0),
+        CONSTRAINT [CK_Project_AutoExtractInterval] CHECK ([auto_extract_interval_minutes] > 0),
+        CONSTRAINT [CK_Project_LlmCooldownMinutes] CHECK ([llm_cooldown_minutes] >= 0),
+        CONSTRAINT [CK_Project_LlmMaxMessages] CHECK ([max_messages_per_llm_run] > 0),
+        CONSTRAINT [CK_Project_SummarizationStatus] CHECK ([summarization_status] IN ('idle', 'processing', 'failed', 'completed')),
+        CONSTRAINT [CK_Project_ExtractionStatus] CHECK ([extraction_status] IN ('idle', 'processing', 'failed', 'completed'))
     );
 END;
 GO
 
--- 4. Project_Member Table
+-- 4. Project_Api_Key table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Project_Api_Key')
+BEGIN
+    CREATE TABLE [Project_Api_Key] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [project_id] INT NOT NULL,
+        [api_key] NVARCHAR(500) NOT NULL,
+        CONSTRAINT [FK_Project_Api_Key_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+-- 5. Summary Table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Summary')
+BEGIN
+    CREATE TABLE [Summary] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [checkpoint] DATETIME NOT NULL,
+        [summary] NVARCHAR(MAX) NOT NULL,
+        [project_id] INT NOT NULL,
+        CONSTRAINT [FK_Summary_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+-- 6. Project_Member Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Project_Member')
 BEGIN
     CREATE TABLE [Project_Member] (
@@ -53,15 +102,20 @@ BEGIN
         [user_id] INT NOT NULL,
         [messaging_account_id] NVARCHAR(100) NOT NULL,
         [role_id] INT NOT NULL,
+        [is_read_remind] BIT NOT NULL DEFAULT 1,
+        [private_channel_id] NVARCHAR(100) NULL,
         CONSTRAINT [PK_Project_Member] PRIMARY KEY ([project_id], [user_id]),
-        CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        CONSTRAINT [FK_Project_Member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
-        CONSTRAINT [FK_Project_Member_Role] FOREIGN KEY ([role_id]) REFERENCES [Role]([id])
+        CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Project_Member_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Project_Member_Role] FOREIGN KEY ([role_id]) REFERENCES [Role]([id]) ON DELETE CASCADE
     );
 END;
 GO
 
--- 5. Sprint Table
+CREATE UNIQUE NONCLUSTERED INDEX IX_User_Private_Channel ON Project_Member(private_channel_id)
+WHERE private_channel_id IS NOT NULL;
+
+-- 7. Sprint Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Sprint')
 BEGIN
     CREATE TABLE [Sprint] (
@@ -71,25 +125,27 @@ BEGIN
         [start_date] DATETIME NOT NULL,
         [end_date] DATETIME NOT NULL,
         [project_id] INT NOT NULL,
+        [is_proposed] BIT NOT NULL DEFAULT 0,
         CONSTRAINT [CK_Sprint_Dates] CHECK ([end_date] >= [start_date]),
-        CONSTRAINT [FK_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        CONSTRAINT [FK_Sprint_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
     );
 END;
 GO
 
--- 6. Purpose Table
+-- 8. Purpose Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Purpose')
 BEGIN
     CREATE TABLE [Purpose] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [description] NVARCHAR(MAX) NULL,
         [project_id] INT NOT NULL,
-        CONSTRAINT [FK_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id])
+        [is_proposed] BIT NOT NULL DEFAULT 0,
+        CONSTRAINT [FK_Purpose_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
     );
 END;
 GO
 
--- 7. Task Table
+-- 9. Task Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Task')
 BEGIN
     CREATE TABLE [Task] (
@@ -98,6 +154,7 @@ BEGIN
         [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NOT NULL,
         [due_date] DATETIME NOT NULL,
+        [submission_date] DATETIME NULL,
         [complete_time] DATETIME NULL,
         [status] NVARCHAR(50) NOT NULL DEFAULT 'pending-accept',
         [personal] BIT NOT NULL DEFAULT 0,
@@ -106,31 +163,33 @@ BEGIN
         [project_id] INT NOT NULL,
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,
-        CONSTRAINT [CK_Task_Status] CHECK ([status] IN ('pending-accept', 'to-do', 'on-going', 'in-review', 'done')),
+        [review] NVARCHAR(MAX) NULL,
+        CONSTRAINT [CK_Task_Status] CHECK ([status] IN ('pending-accept', 'to-do', 'on-going', 'in-review', 'rework-requested', 'done')),
         CONSTRAINT [CK_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
+        CONSTRAINT [CK_Task_SubmissionDate] CHECK ([submission_date] IS NULL OR [submission_date] >= [assigned_time]),
         CONSTRAINT [CK_Task_CompleteDate] CHECK ([complete_time] IS NULL OR [complete_time] >= [assigned_time]),
-        CONSTRAINT [FK_Task_Parent] FOREIGN KEY ([parent_task_id]) REFERENCES [Task]([id]),
-        CONSTRAINT [FK_Task_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
-        CONSTRAINT [FK_Task_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        CONSTRAINT [FK_Task_Sprint] FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]),
-        CONSTRAINT [FK_Task_Purpose] FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id])
+        CONSTRAINT [FK_Task_Parent] FOREIGN KEY ([parent_task_id]) REFERENCES [Task]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Task_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Task_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Task_Sprint] FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Task_Purpose] FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id]) ON DELETE NO ACTION
     );
 END;
 GO
 
--- 8. Resource Table
+-- 10. Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Resource')
 BEGIN
     CREATE TABLE [Resource] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [url] NVARCHAR(MAX) NOT NULL,
         [task_id] INT NOT NULL,
-        CONSTRAINT [FK_Resource_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
+        CONSTRAINT [FK_Resource_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
     );
 END;
 GO
 
--- 9. Notification Table
+-- 11. Notification Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Notification')
 BEGIN
     CREATE TABLE [Notification] (
@@ -140,14 +199,26 @@ BEGIN
         [project_id] INT NOT NULL,
         [task_id] INT NULL,
         [event] NVARCHAR(50) NOT NULL DEFAULT 'assigned',
-        CONSTRAINT [CK_Notification_Event] CHECK ([event] IN ('assigned', 'resent','feedback_rejected')),
-        CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
+        CONSTRAINT [CK_Notification_Event] CHECK ([event] IN (
+            'assigned',
+            'submitted_for_review',
+            'task_updated',
+            'rework-requested',
+            'completed',
+            'resent',
+            'feedback_rejected',
+            'feedback',
+            'summary_created',
+            'reply',
+            'performance_review_reminder'
+        )),
+        CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
+        CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
     );
 END;
 GO
 
--- 10. Notification_User Table
+-- 12. Notification_User Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Notification_User')
 BEGIN
     CREATE TABLE [Notification_User] (
@@ -156,129 +227,235 @@ BEGIN
         [status] NVARCHAR(20) NOT NULL DEFAULT 'unread',
         CONSTRAINT [PK_Notification_User] PRIMARY KEY ([notification_id], [user_id]),
         CONSTRAINT [CK_Notification_User_Status] CHECK ([status] IN ('unread', 'read')),
-        CONSTRAINT [FK_Notification_User_Notification] FOREIGN KEY ([notification_id]) REFERENCES [Notification]([id]),
-        CONSTRAINT [FK_Notification_User_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id])
+        CONSTRAINT [FK_Notification_User_Notification] FOREIGN KEY ([notification_id]) REFERENCES [Notification]([id]) ON DELETE CASCADE,
+        CONSTRAINT [FK_Notification_User_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION
     );
 END;
 GO
 
--- 11. Reminder Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Reminder')
+-- 13. Feedback Table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Feedback')
 BEGIN
-    CREATE TABLE [Reminder] (
-        [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [content] NVARCHAR(MAX) NOT NULL,
-        [date] DATETIME NOT NULL,
-        [reason] NVARCHAR(MAX) NULL,
-        [response] NVARCHAR(20) NULL,
-        [user_id] INT NOT NULL,
-        [task_id] INT NOT NULL,
-        CONSTRAINT [CK_Reminder_Response] CHECK ([response] IS NULL OR [response] IN ('Yes', 'No')),
-        CONSTRAINT [FK_Reminder_User] FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
-        CONSTRAINT [FK_Reminder_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
-    );
-END;
-GO
-
--- 12. AssignmentFeedback Table
-IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Assignment_Feedback')
-BEGIN
-    CREATE TABLE [Assignment_Feedback] (
+    CREATE TABLE [Feedback] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [task_id] INT NOT NULL,
         [member_feedback] NVARCHAR(MAX) NULL,
         [manager_response] NVARCHAR(MAX) NULL,
-        [reason] NVARCHAR (50) NOT NULL DEFAULT 'deadline',
+        [reason] NVARCHAR(50) NOT NULL DEFAULT 'deadline',
         [requested_due_date] DATETIME NULL,
         [status] NVARCHAR(20) NOT NULL DEFAULT 'open',
-
-        CHECK ([reason] IN ('deadline', 'scope','assignee', 'other')),
-        CHECK ([status] IN ('open', 'resent','rejected')),
-        CONSTRAINT [FK_AssignmentFeedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id])
+        CHECK ([reason] IN ('deadline', 'scope', 'assignee', 'other')),
+        CONSTRAINT [CK_Feedback_Status] CHECK ([status] IN ('open', 'resent', 'feedback_rejected', 'closed')),
+        CONSTRAINT [FK_Feedback_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
     );
 END;
 GO
 
+-- 14. Telegram_Message Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Telegram_Message')
 BEGIN
-    CREATE TABLE [Telegram_Message](
+    CREATE TABLE [Telegram_Message] (
         [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
         [message_id] BIGINT NOT NULL,
         [chat_id] BIGINT NOT NULL,
         [sender_id] BIGINT NOT NULL,
         [content] NVARCHAR(255) NOT NULL,
-        [timestamp] NVARCHAR(30) NOT NULL,
+        [timestamp] NVARCHAR(30) NOT NULL
     );
 END;
 GO
 
+-- 15. Temporary Telegram Group Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Group')
 BEGIN
-    CREATE TABLE [Temp_Telegram_Group](
+    CREATE TABLE [Temp_Telegram_Group] (
         [id] BIGINT IDENTITY(1,1) PRIMARY KEY,
         [chat_id] BIGINT NOT NULL,
         [chat_name] NVARCHAR(50) NOT NULL,
         [user_id] BIGINT NOT NULL,
         [user_name] NVARCHAR(30) NOT NULL,
-        [role] NVARCHAR(30) NOT NULL, 
+        [role] NVARCHAR(30) NOT NULL
     );
 END;
+GO
 
+-- 16. Temporary Discord Server Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Discord_Server')
 BEGIN
-    CREATE TABLE [Temp_Discord_Server](
+    CREATE TABLE [Temp_Discord_Server] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [user_id] INT,
         [server_id] NVARCHAR(30) NOT NULL,
         [server_name] NVARCHAR(30) NOT NULL,
-
-        FOREIGN KEY ([user_id]) REFERENCES [User]([id])        
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION
     );
 END;
+GO
 
+-- 17. Temporary Telegram Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Telegram_Resource')
 BEGIN
-    CREATE TABLE [Temp_Telegram_Resource](
+    CREATE TABLE [Temp_Telegram_Resource] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [message_id] BIGINT NOT NULL,
         [url] NVARCHAR(255),
-        FOREIGN KEY ([message_id]) REFERENCES [Telegram_Message]([id])
+        FOREIGN KEY ([message_id]) REFERENCES [Telegram_Message]([id]) ON DELETE CASCADE
     );
 END;
+GO
 
+-- 18. Temporary Extracted Task Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task')
 BEGIN
-    CREATE TABLE [Temp_Extracted_Task](
+    CREATE TABLE [Temp_Extracted_Task] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [title] NVARCHAR(100) NOT NULL,
         [project_id] INT NOT NULL,
         [description] NVARCHAR(MAX) NULL,
         [assigned_time] DATETIME NULL,
-        [due_date] DATETIME NOT NULL,
+        [due_date] DATETIME NULL,
         [user_id] INT NULL,
         [sprint_id] INT NULL,
         [purpose_id] INT NULL,
-
-        CONSTRAINT [CK_Temp_Extracted_Task_DueDate] CHECK ([due_date] >= [assigned_time]),
-
-        FOREIGN KEY ([user_id]) REFERENCES [User]([id]),
-        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]),
-        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]),
-        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id])
+        CONSTRAINT [CK_Temp_Extracted_Task_DueDate] CHECK ([assigned_time] IS NULL OR [due_date] >= [assigned_time]),
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id]) ON DELETE NO ACTION
     );
 END;
+GO
 
+-- 19. Temporary Extracted Task Resource Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Extracted_Task_Resource')
 BEGIN
-    CREATE TABLE [Temp_Extracted_Task_Resource](
+    CREATE TABLE [Temp_Extracted_Task_Resource] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [extracted_task_id] INT NOT NULL,
         [url] NVARCHAR(255) NOT NULL,
+        FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id]) ON DELETE CASCADE
+    );
+END;
+GO
 
-        FOREIGN KEY ([extracted_task_id]) REFERENCES [Temp_Extracted_Task]([id])
+-- 20. Temporary Sprint/Purpose Proposal Table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Temp_Proposal')
+BEGIN
+    CREATE TABLE [Temp_Proposal] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [task_id] INT NOT NULL,
+        [sprint_id] INT NULL,
+        [purpose_id] INT NULL,
+
+        FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([sprint_id]) REFERENCES [Sprint]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([purpose_id]) REFERENCES [Purpose]([id]) ON DELETE NO ACTION
     );
 END;
 
-INSERT INTO Role
-VALUES
-('Manager'),('Member');
+IF NOT EXISTS (SELECT 1 FROM [Role] WHERE [name] = 'Manager')
+    INSERT INTO [Role] ([name]) VALUES ('Manager');
+
+IF NOT EXISTS (SELECT 1 FROM [Role] WHERE [name] = 'Member')
+    INSERT INTO [Role] ([name]) VALUES ('Member');
+GO
+
+-- =============================================================================
+-- Performance Review Module Tables
+-- =============================================================================
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Cycle')
+BEGIN
+    CREATE TABLE [Performance_Cycle] (
+        [id] VARCHAR(64) PRIMARY KEY,
+        [project_id] INT NOT NULL,
+        [name] NVARCHAR(255) NOT NULL,
+        [preset] VARCHAR(20) NOT NULL DEFAULT 'custom',
+        [start_date] DATE NOT NULL,
+        [end_date] DATE NOT NULL,
+        [deadline] DATETIME2(0) NOT NULL, -- UTC
+        [status] VARCHAR(30) NOT NULL DEFAULT 'peer_reviewing',
+        [metrics_json] NVARCHAR(MAX) NOT NULL DEFAULT '["completion_rate","on_time_rate","calibrated_points"]',
+        [created_by] INT NULL,
+        [created_at] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([created_by]) REFERENCES [User]([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Reviewee')
+BEGIN
+    CREATE TABLE [Performance_Reviewee] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [user_id] INT NOT NULL,
+        [excluded] BIT NOT NULL DEFAULT 0,
+        [self_submitted] BIT NOT NULL DEFAULT 0,
+        [self_submitted_at] DATETIME NULL,
+        [self_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
+        [self_skipped] BIT NOT NULL DEFAULT 0,
+        [manager_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
+        [final_rating] INT NULL,
+        [is_calibrated] BIT NOT NULL DEFAULT 0,
+        [published_at] DATETIME NULL,
+        CONSTRAINT [CK_Perf_Reviewee_Rating] CHECK ([final_rating] IS NULL OR ([final_rating] >= 1 AND [final_rating] <= 5)),
+        CONSTRAINT [UQ_Perf_Reviewee_Cycle_User] UNIQUE ([cycle_id], [user_id]),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Peer_Assignment')
+BEGIN
+    CREATE TABLE [Performance_Peer_Assignment] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [reviewee_id] INT NOT NULL,
+        [reviewer_id] INT NOT NULL,
+        [submitted] BIT NOT NULL DEFAULT 0,
+        [submitted_at] DATETIME NULL,
+        [markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
+        [skipped] BIT NOT NULL DEFAULT 0,
+        CONSTRAINT [UQ_Perf_Peer_Cycle_Pair] UNIQUE ([cycle_id], [reviewee_id], [reviewer_id]),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([reviewer_id]) REFERENCES [User]([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Task_Weight')
+BEGIN
+    CREATE TABLE [Performance_Task_Weight] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [reviewee_id] INT NOT NULL,
+        [task_id] INT NOT NULL,
+        [self_weight] VARCHAR(16) NOT NULL DEFAULT 'normal',
+        [manager_weight] VARCHAR(16) NOT NULL DEFAULT 'normal',
+        CONSTRAINT [UQ_Perf_Task_Weight] UNIQUE ([cycle_id], [reviewee_id], [task_id]),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
+        FOREIGN KEY ([reviewee_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
+        FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE NO ACTION
+    );
+END;
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Cycle_Reminder')
+BEGIN
+    CREATE TABLE [Performance_Cycle_Reminder] (
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
+        [cycle_id] VARCHAR(64) NOT NULL,
+        [project_id] INT NOT NULL,
+        [reviewee_id] INT NOT NULL,
+        [reviewer_id] INT NOT NULL,
+        [review_type] VARCHAR(16) NOT NULL,
+        [scope] VARCHAR(24) NOT NULL,
+        [sent_by] INT NULL,
+        [sent_at] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE
+    );
+END;
+GO

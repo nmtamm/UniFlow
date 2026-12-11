@@ -21,5 +21,5 @@ export function useBoardRequest(fallback: string) {
     }
   };
 
-  return { run, busy, error };
+  return { run, busy, error, clearError: () => setError('') };
 }

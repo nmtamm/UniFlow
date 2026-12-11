@@ -1,7 +1,7 @@
 import { useState, type SubmitEvent } from 'react';
 import { Button, Icon, Panel, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
-import { validateNewPassword } from '@/utils/account';
+import { normalizePassword, validatePassword, validateNewPassword } from '@/utils/account';
 import { useChangePassword } from './useAccount';
 
 const EMPTY = { current: '', next: '', confirm: '' };
@@ -18,15 +18,19 @@ export function ChangePasswordForm() {
     change.reset();
   };
 
-  const mismatch = fields.confirm.length > 0 && fields.confirm !== fields.next;
+  const mismatch =
+    fields.confirm.length > 0 &&
+    normalizePassword(fields.confirm) !== normalizePassword(fields.next);
   const ready = !!fields.current && !!fields.next && !!fields.confirm;
 
   const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
-    const problem = !fields.current
-      ? 'Enter your current password.'
-      : (validateNewPassword(fields.next) ??
-        (fields.next !== fields.confirm ? 'The new passwords do not match.' : null));
+    const problem =
+      validatePassword(fields.current) ??
+      validateNewPassword(fields.next) ??
+      (normalizePassword(fields.next) !== normalizePassword(fields.confirm)
+        ? 'Passwords do not match.'
+        : null);
     setError(problem);
     if (problem) return;
     change.mutate(
@@ -39,7 +43,7 @@ export function ChangePasswordForm() {
 
   return (
     <Panel
-      className="account-panel"
+      className="account-panel password-panel"
       title={
         <>
           <Icon name="key" size={16} /> Password
@@ -55,9 +59,10 @@ export function ChangePasswordForm() {
     >
       <form className="stack" onSubmit={onSubmit} noValidate>
         {message && (
-          <div className="form-error" role="alert">
-            {message}
-          </div>
+          <p className="password-warning" role="alert">
+            <Icon name="alert" size={14} />
+            <span>{message}</span>
+          </p>
         )}
         <div>
           <label className="field-label" htmlFor="pw-current">
@@ -76,12 +81,13 @@ export function ChangePasswordForm() {
           </label>
           <PasswordInput
             id="pw-new"
+            placeholder="Create a new password"
             autoComplete="new-password"
             value={fields.next}
             onChange={(e) => set('next')(e.target.value)}
             aria-describedby="pw-new-meter"
           />
-          {fields.next && <PasswordStrengthMeter id="pw-new-meter" password={fields.next} />}
+          <PasswordStrengthMeter id="pw-new-meter" password={fields.next} />
         </div>
         <div>
           <label className="field-label" htmlFor="pw-confirm">
@@ -94,7 +100,12 @@ export function ChangePasswordForm() {
             onChange={(e) => set('confirm')(e.target.value)}
             aria-invalid={mismatch || undefined}
           />
-          {mismatch && <p className="field-hint field-hint-error">Passwords do not match yet.</p>}
+          {mismatch && (
+            <p className="password-warning">
+              <Icon name="alert" size={14} />
+              <span>Passwords do not match yet.</span>
+            </p>
+          )}
         </div>
         <div className="account-actions">
           <Button type="submit" variant="dark" disabled={!ready || change.isPending}>

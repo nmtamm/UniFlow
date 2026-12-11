@@ -6,10 +6,14 @@ export function BoardRequestForm({
   title,
   subtitle,
   icon,
+  className,
+  maxWidth,
+  footerNote,
   onClose,
   busy,
   error,
   action,
+  cancelLabel = 'Cancel',
   disabled,
   onSubmit,
   children,
@@ -17,10 +21,14 @@ export function BoardRequestForm({
   title: string;
   subtitle?: string;
   icon: IconName;
+  className?: string;
+  maxWidth?: number;
+  footerNote?: ReactNode;
   onClose: () => void;
   busy: boolean;
   error: string;
-  action: string;
+  action?: string;
+  cancelLabel?: string;
   disabled?: boolean;
   onSubmit: () => void;
   children: ReactNode;
@@ -32,18 +40,27 @@ export function BoardRequestForm({
       title={title}
       subtitle={subtitle}
       icon={icon}
+      className={className}
+      maxWidth={maxWidth}
       onClose={onClose}
       closeDisabled={busy}
-      footerAlign="end"
+      footerAlign={footerNote ? 'between' : 'end'}
       footer={
-        <>
-          <Button variant="ghost" disabled={busy} onClick={onClose}>
-            Cancel
-          </Button>
-          <Button type="submit" form={formId} variant="primary" disabled={busy || disabled}>
-            {action}
-          </Button>
-        </>
+        action ? (
+          <>
+            {footerNote}
+            <div className="flex flex-wrap items-center justify-end gap-2.5">
+              <Button variant="ghost" disabled={busy} onClick={onClose}>
+                {cancelLabel}
+              </Button>
+              <Button type="submit" form={formId} variant="primary" disabled={busy || disabled}>
+                {action}
+              </Button>
+            </div>
+          </>
+        ) : (
+          footerNote
+        )
       }
     >
       <form

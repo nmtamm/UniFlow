@@ -1,0 +1,1319 @@
+/*
+ * The task modal: its two columns, and the feedback thread in the right one.
+ *
+ * These rules used to sit in features/notifications/notifications.css, because the task's
+ * feedback thread was rendered by the notifications feature. The thread belongs to the task
+ * — the board modal, a pending task and the manage page all show the same one — so the
+ * styles moved with the components that use them. The `manage-` prefix is kept so the class
+ * names still match the markup and the history of these rules stays findable.
+ */
+
+.manage-layout {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 18px;
+  align-items: start;
+}
+
+.manage-layout.is-single {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+/*
+ * The task's own facts, as one card.
+ *
+ * Description, deadline and the field grid used to be three loose blocks on the modal's
+ * surface, which read the description as stray text above the task rather than as part of
+ * it. One card with dividers says they are one thing; the dividers keep them readable as
+ * three sections of it.
+ */
+.left {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.overview {
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  box-shadow: var(--shadow-card-sm);
+  overflow: hidden;
+}
+
+.ov-section {
+  padding: 14px 16px;
+}
+
+.ov-section + .ov-section {
+  border-top: 1px solid var(--border2);
+}
+
+.ov-label {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.ov-label svg {
+  color: var(--muted2);
+}
+
+/*
+ * Clamped to four lines, because a long description pushed the deadline and the fields out
+ * of the dialog's first screen. `Show more` is only rendered when the text is actually cut;
+ * the component measures it rather than guessing from its length.
+ */
+.desc {
+  margin: 0;
+  font-size: 14px;
+  line-height: 1.65;
+  color: var(--ink-secondary);
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+}
+
+.desc.open {
+  display: block;
+}
+
+.desc.is-empty {
+  font-size: 13px;
+  font-style: italic;
+  color: var(--muted);
+}
+
+.more {
+  margin-top: 4px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--primary);
+  font-family: var(--sans);
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.more:hover {
+  color: var(--primary-deep);
+}
+
+.more:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: 4px;
+}
+
+/* The deadline reads as a date first; how far away it is hangs off the end as a tag. */
+.due {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.due-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 10px;
+  background: var(--primary-light);
+  color: var(--primary);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.due-date {
+  font-size: 14.5px;
+  font-weight: 700;
+}
+
+.due-rel {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  margin-top: 1px;
+}
+
+.due .tag {
+  margin-left: auto;
+}
+
+.due.urgent .due-icon {
+  background: var(--red-light);
+  color: var(--red);
+}
+
+.due.urgent .due-rel {
+  color: var(--red);
+}
+
+.facts {
+  margin: 0;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 14px 20px;
+}
+
+.facts dt {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--muted);
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.facts dt svg {
+  color: var(--muted2);
+}
+
+.facts dd {
+  margin: 4px 0 0;
+  font-size: 13.5px;
+  font-weight: 600;
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow-wrap: anywhere;
+}
+
+.facts .sub {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+/* The footer's right-hand group: the modal bar spaces its children apart, so the actions
+   that belong together need a box of their own. */
+.modal-footer .footer-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.left-note {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--muted);
+}
+
+.left-note svg {
+  flex-shrink: 0;
+}
+
+.manage-aside {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+}
+
+.manage-feedback {
+  padding: 16px 18px 18px;
+  border-radius: var(--radius-lg);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.manage-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.evaluation-form {
+  gap: 12px;
+}
+
+.evaluation-decision {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.evaluation-decision .segmented {
+  display: inline-grid;
+  grid-template-columns: repeat(2, 1fr);
+}
+
+.evaluation-form textarea {
+  min-height: 72px;
+}
+
+.evaluation-form .evaluation-submit {
+  min-height: 40px;
+  border-color: var(--green-border);
+  background: color-mix(in srgb, var(--green) 36%, var(--green-light));
+  color: var(--ink);
+  box-shadow: none;
+}
+
+.evaluation-form .evaluation-submit[data-decision='rework'] {
+  border-color: var(--red-border);
+  background: color-mix(in srgb, var(--red) 36%, var(--red-light));
+}
+
+.evaluation-result {
+  display: grid;
+  gap: 7px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 11px;
+  background: var(--clay-surface);
+}
+
+.evaluation-result-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 5px 10px;
+}
+
+.evaluation-result-label {
+  color: var(--ink-secondary);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.evaluation-result-header .tag-green {
+  color: color-mix(in srgb, var(--green) 40%, var(--ink));
+}
+
+.evaluation-result-header .tag-red {
+  color: color-mix(in srgb, var(--red) 50%, var(--ink));
+}
+
+.evaluation-note {
+  margin: 0;
+  color: var(--ink);
+  font-size: 13px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.manage-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--ink-secondary);
+}
+
+/*
+ * Every control in a field, not only the textarea.
+ *
+ * This rule used to name `textarea` alone, so the inputs and selects of the resend form —
+ * the one a manager edits a pending task in — fell back to the browser's own widgets inside
+ * a dialog where every other control is themed. The box matches the FIELD class the left
+ * column uses; the label stays above the control rather than beside it, because this column
+ * is the narrow one.
+ */
+.manage-field input,
+.manage-field select,
+.manage-field textarea {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 8px 12px;
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  font-weight: 600;
+  color: var(--ink);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+}
+
+.manage-field textarea {
+  resize: vertical;
+}
+
+.manage-field input:focus,
+.manage-field select:focus,
+.manage-field textarea:focus {
+  outline: none;
+  border-color: var(--primary);
+}
+
+.evaluation-form :is(button, textarea):focus-visible,
+.evaluation-result:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.manage-form-actions,
+.feedback-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+/*
+ * The form sits under the thread, behind a hairline. The line used to belong to the button
+ * (`.feedback-compose-actions`), so it vanished the moment the form opened and the thread ran
+ * straight into the first field. It belongs to the whole composer, open or closed.
+ */
+.feedback-compose:not(:first-child) {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border2);
+}
+
+/* The way in to the form. */
+.feedback-compose-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.feedback-history {
+  margin-top: 4px;
+}
+
+/*
+ * Reads as the button it behaves like: the dashed outline says the older feedback is still
+ * there and folded away, which a bare text link did not.
+ */
+.feedback-history summary {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  width: 100%;
+  padding: 8px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--primary);
+  cursor: pointer;
+  font-size: 12px;
+  font-weight: 600;
+  list-style: none;
+}
+
+.feedback-history summary:hover {
+  background: var(--primary-tint);
+  border-color: var(--primary-border);
+}
+
+.feedback-history summary svg {
+  transition: transform 0.16s ease;
+}
+
+.feedback-history summary::-webkit-details-marker {
+  display: none;
+}
+
+.feedback-history summary:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.feedback-history[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.feedback-history:not([open]) summary span:last-child,
+.feedback-history[open] summary span:first-of-type {
+  display: none;
+}
+
+/*
+ * Replaced by the flat thread below, kept for reference.
+ *
+ * The old thread drew a bordered grey card for every entry inside the panel's own white
+ * card, and coloured four things at once: an amber rail for an open item, an amber or blue
+ * chip for the reason, a toned Tag for the status and a blue tinted box around a scope
+ * request. In a column this narrow that read as boxes inside boxes rather than as a
+ * conversation.
+ *
+ * .manage-feedback ul {
+ *   list-style: none;
+ *   margin: 0;
+ *   padding: 0;
+ *   display: flex;
+ *   flex-direction: column;
+ *   gap: 10px;
+ * }
+ *
+ * .feedback-card {
+ *   display: flex;
+ *   flex-direction: column;
+ *   gap: 8px;
+ *   padding: 12px 14px;
+ *   border-radius: var(--radius-md);
+ *   background: var(--clay-surface);
+ *   border: 1px solid var(--border2);
+ * }
+ *
+ * .feedback-card.is-open {
+ *   border-left: 3px solid var(--amber);
+ * }
+ *
+ * .feedback-card.is-focused {
+ *   border-color: var(--primary);
+ *   box-shadow: var(--shadow-focus);
+ * }
+ *
+ * .feedback-head {
+ *   display: flex;
+ *   align-items: center;
+ *   flex-wrap: wrap;
+ *   gap: 6px;
+ *   font-size: 13px;
+ *   color: var(--ink);
+ * }
+ *
+ * .feedback-reason {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 4px;
+ *   padding: 2px 6px;
+ *   border-radius: var(--radius-sm);
+ *   background: var(--surface2);
+ *   color: var(--ink-secondary);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ * }
+ *
+ * .feedback-reason[data-reason='deadline'] {
+ *   background: var(--amber-light);
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-reason[data-reason='scope'] {
+ *   background: var(--primary-light);
+ *   color: var(--primary-deep);
+ * }
+ *
+ * .feedback-reason-options {
+ *   display: grid;
+ *   grid-template-columns: repeat(2, minmax(0, 1fr));
+ *   gap: 6px;
+ * }
+ *
+ * .feedback-reason-option {
+ *   display: flex;
+ *   align-items: center;
+ *   gap: 7px;
+ *   min-height: 38px;
+ *   padding: 6px 8px;
+ *   border: 1px solid var(--border);
+ *   border-radius: var(--radius-sm);
+ *   background: var(--clay-card);
+ *   color: var(--ink-secondary);
+ *   text-align: left;
+ *   font-weight: 600;
+ *   cursor: pointer;
+ * }
+ *
+ * .feedback-reason-option:hover {
+ *   background: var(--clay-surface);
+ * }
+ *
+ * .feedback-reason-option[aria-pressed='true'] {
+ *   border-color: var(--primary-border-strong);
+ *   background: var(--primary-light);
+ *   color: var(--primary-deep);
+ *   box-shadow: var(--shadow-card-sm);
+ * }
+ *
+ * .feedback-reason-option[data-reason='deadline'][aria-pressed='true'] {
+ *   border-color: var(--amber-border);
+ *   background: var(--amber-light);
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-reason-option:focus-visible {
+ *   outline: 2px solid var(--primary);
+ *   outline-offset: 2px;
+ * }
+ *
+ * .feedback-scope-field,
+ * .feedback-scope-request {
+ *   padding: 9px 10px;
+ *   border: 1px solid var(--primary-border);
+ *   border-radius: var(--radius-sm);
+ *   background: var(--primary-tint);
+ * }
+ *
+ * .feedback-scope-field > label,
+ * .feedback-scope-request > strong {
+ *   color: var(--primary-deep);
+ * }
+ *
+ * .feedback-scope-hint {
+ *   color: var(--ink-secondary);
+ *   font-size: 12px;
+ *   font-weight: 400;
+ * }
+ *
+ * .feedback-scope-request {
+ *   display: grid;
+ *   gap: 3px;
+ *   font-size: 12px;
+ * }
+ *
+ * .feedback-head > .tag {
+ *   margin-left: auto;
+ * }
+ *
+ * .feedback-time {
+ *   margin-left: auto;
+ *   font-size: 12px;
+ *   color: var(--muted);
+ * }
+ *
+ * .feedback-message {
+ *   margin: 0;
+ *   font-size: 13.5px;
+ *   line-height: 1.55;
+ *   color: var(--ink-secondary);
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ *
+ * .feedback-proposal {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 6px;
+ *   margin: 0;
+ *   font-size: 12.5px;
+ *   font-weight: 600;
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-answer {
+ *   display: grid;
+ *   gap: 3px;
+ *   padding: 2px 0 2px 10px;
+ *   border-left: 2px solid var(--border);
+ *   font-size: 12.5px;
+ *   line-height: 1.5;
+ *   color: var(--ink-secondary);
+ * }
+ *
+ * .feedback-answer p {
+ *   margin: 0;
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ */
+
+/*
+ * The flat thread this replaced, kept for reference. Every exchange was one left-aligned
+ * block with a state rail down its left edge, and the manager's answer was a filled box
+ * inside it. It read as a log; the thread is a conversation, so it is drawn as one now.
+ *
+ * /\* ── The thread ───────────────────────────────────────────────────────────────
+ *  *
+ *  * One surface, one accent. Entries sit straight on the panel, separated by a hairline
+ *  * instead of each getting its own card, and every entry carries its state once: the rail
+ *  * on its left edge and the word at the end of its first line, in the same colour. Blue is
+ *  * left to the one entry a notification linked to, so "this is the one you were sent to"
+ *  * stays the only thing competing with the state.
+ *  *\/
+ * .feedback-thread {
+ *   display: flex;
+ *   flex-direction: column;
+ * }
+ *
+ * .feedback-thread ul {
+ *   display: flex;
+ *   flex-direction: column;
+ *   margin: 0;
+ *   padding: 0;
+ *   list-style: none;
+ * }
+ *
+ * .feedback-empty {
+ *   margin: 0;
+ *   color: var(--muted);
+ *   font-size: 13px;
+ * }
+ *
+ * .feedback-entry {
+ *   display: flex;
+ *   gap: 10px;
+ *   padding: 12px 2px 13px 13px;
+ *   border-left: 2px solid var(--border);
+ * }
+ *
+ * .feedback-entry + .feedback-entry {
+ *   border-top: 1px solid var(--border2);
+ * }
+ *
+ * .feedback-entry[data-status='open'] {
+ *   border-left-color: var(--amber);
+ * }
+ *
+ * .feedback-entry[data-status='resent'] {
+ *   border-left-color: var(--green);
+ * }
+ *
+ * .feedback-entry[data-status='feedback_rejected'] {
+ *   border-left-color: var(--red);
+ * }
+ *
+ * /\* The entry a notification pointed at. *\/
+ * .feedback-entry.is-focused {
+ *   background: var(--primary-tint);
+ *   border-radius: 0 var(--radius-md) var(--radius-md) 0;
+ * }
+ *
+ * .feedback-entry-body {
+ *   display: flex;
+ *   flex: 1;
+ *   flex-direction: column;
+ *   gap: 7px;
+ *   min-width: 0;
+ * }
+ *
+ * .feedback-head {
+ *   display: flex;
+ *   align-items: center;
+ *   flex-wrap: wrap;
+ *   gap: 4px 8px;
+ *   font-size: 13px;
+ *   color: var(--ink);
+ * }
+ *
+ * .feedback-head strong {
+ *   font-weight: 600;
+ * }
+ *
+ * /\* Why they wrote, in the quietest voice that still carries its icon. *\/
+ * .feedback-reason {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 4px;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 600;
+ * }
+ *
+ * .feedback-state {
+ *   margin-left: auto;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ *   white-space: nowrap;
+ * }
+ *
+ * .feedback-entry[data-status='open'] .feedback-state {
+ *   color: var(--amber-ink);
+ * }
+ *
+ * .feedback-entry[data-status='resent'] .feedback-state {
+ *   color: var(--green);
+ * }
+ *
+ * .feedback-entry[data-status='feedback_rejected'] .feedback-state {
+ *   color: var(--red);
+ * }
+ *
+ * .feedback-message {
+ *   margin: 0;
+ *   color: var(--ink-secondary);
+ *   font-size: 13.5px;
+ *   line-height: 1.55;
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ *
+ * /\* A scope request says what to change, so the message gets a label and nothing else. *\/
+ * .feedback-scope-request {
+ *   display: grid;
+ *   gap: 2px;
+ * }
+ *
+ * .feedback-scope-request > strong {
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ * }
+ *
+ * .feedback-proposal {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 6px;
+ *   margin: 0;
+ *   color: var(--ink-secondary);
+ *   font-size: 12.5px;
+ * }
+ *
+ * .feedback-proposal svg {
+ *   color: var(--muted);
+ * }
+ *
+ * .feedback-proposal strong {
+ *   color: var(--ink);
+ *   font-weight: 600;
+ * }
+ *
+ * /\* The other voice in the thread: filled, not outlined, so it reads as an answer. *\/
+ * .feedback-answer {
+ *   display: grid;
+ *   gap: 2px;
+ *   padding: 8px 10px;
+ *   border-radius: var(--radius-sm);
+ *   background: var(--clay-surface);
+ *   color: var(--ink-secondary);
+ *   font-size: 12.5px;
+ *   line-height: 1.5;
+ * }
+ *
+ * /\* On the tinted entry the surface fill would disappear, so the reply takes the card's white. *\/
+ * .feedback-entry.is-focused .feedback-answer {
+ *   background: var(--clay-card);
+ * }
+ *
+ * .feedback-answer > strong {
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ * }
+ *
+ * .feedback-answer p {
+ *   margin: 0;
+ *   white-space: pre-wrap;
+ *   overflow-wrap: anywhere;
+ * }
+ */
+
+/* ── The thread, as a conversation ─────────────────────────────────────
+ *
+ * Two voices, two sides, read the way a chat is read: whoever is looking has their own
+ * messages on the right in the app's blue, and the other person's on the left in the panel's
+ * own grey. The request is the member's and the answer is the manager's, so the same thread
+ * mirrors between them.
+ *
+ * Under the last bubble of an exchange sits its state, where a chat puts "Delivered" — which
+ * is what the state is here: how far the request has got.
+ */
+.feedback-thread {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.feedback-thread ul {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.feedback-empty {
+  margin: 0;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.feedback-exchange {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+/*
+ * The exchange a notification pointed at. The wash it used to carry,
+ *
+ *   margin: -8px -10px;
+ *   padding: 8px 10px;
+ *   border-radius: var(--radius-md);
+ *   background: var(--primary-tint);
+ *
+ * was a step paler than the bubbles are now, so it had stopped reading as anything. A rail in
+ * the margin says "this is the one you were sent to" without drawing another box around it.
+ */
+.feedback-exchange.is-focused {
+  margin-left: -11px;
+  padding-left: 9px;
+  border-left: 2px solid var(--primary);
+}
+
+/* The face sits on the bubble's baseline, so it stays level with the message whatever the
+   message's length and whether the state line follows it. */
+.chat-row {
+  display: flex;
+  align-items: flex-end;
+  gap: 7px;
+  max-width: 100%;
+}
+
+.chat-row.from-me {
+  justify-content: flex-end;
+}
+
+/* Bubbles hug what is in them, on both sides. Without this the stack stretched its children,
+   so a message from the other person filled the column and read as a panel rather than as a
+   bubble — which is how a manager saw every message, since every message there is someone
+   else's. */
+.chat-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+  max-width: 85%;
+}
+
+.from-me .chat-stack {
+  align-items: flex-end;
+}
+
+.chat-author {
+  padding-inline: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.chat-bubble {
+  display: grid;
+  gap: 4px;
+  padding: 9px 12px 10px;
+  border-radius: 14px 14px 14px 4px;
+  /* Was var(--clay-surface) #f4f7fc, 3% off the white panel behind it: at this column width
+     that reads as a pale grey area rather than as something someone said. The thread now runs
+     on two steps of one blue — light for the other person, solid for you. */
+  background: var(--primary-light);
+  color: var(--ink);
+}
+
+.from-me .chat-bubble {
+  border-radius: 14px 14px 4px;
+  background: var(--primary);
+  color: var(--on-accent);
+}
+
+/* The same parts, read on blue: white held back instead of grey. */
+.from-me .chat-bubble-label,
+.from-me .chat-proposal {
+  color: var(--on-accent);
+  opacity: 0.78;
+}
+
+.from-me .chat-proposal {
+  border-top-color: var(--on-accent-line);
+}
+
+.from-me .chat-proposal svg,
+.from-me .chat-proposal strong {
+  color: inherit;
+}
+
+/* Stands in for a face on the manager's side, which has a role but no named author. Sized
+   like an avatar so both sides of the thread line up. */
+.chat-face {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  /* Was the grey var(--surface2); it sits against the bubble, so it wears the bubble's blue. */
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+/* What the member is asking about, in the bubble's own quiet voice. */
+.chat-bubble-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  /* var(--muted) on the blue bubble falls to ~4.1:1, under the floor for 11px. */
+  color: var(--primary-deep);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chat-bubble .feedback-message {
+  margin: 0;
+  color: inherit;
+  font-size: 13.5px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The date they are asking for: an attachment to the message, not a sentence in it. */
+.chat-proposal {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0 0;
+  padding-top: 7px;
+  /* The rule and the icon were grey (var(--border), var(--muted)) over a grey bubble. */
+  border-top: 1px solid var(--primary-border);
+  color: var(--ink-secondary);
+  font-size: 12px;
+}
+
+.chat-proposal svg {
+  color: var(--primary);
+}
+
+.chat-proposal strong {
+  color: var(--primary-deep);
+  font-weight: 600;
+}
+
+/* Where a chat shows "Delivered": how far this request has got. It follows the last bubble
+   rather than sitting inside it, which keeps the avatar level with that bubble. */
+.chat-receipt {
+  margin-top: -3px;
+  padding-inline: 2px;
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.chat-receipt.on-left {
+  align-self: flex-start;
+  /* Clear of the avatar, under the bubble it belongs to. */
+  margin-left: 29px;
+}
+
+.chat-receipt.on-right {
+  align-self: flex-end;
+}
+
+.feedback-exchange[data-status='open'] .chat-receipt {
+  color: var(--amber-ink);
+}
+
+.feedback-exchange[data-status='resent'] .chat-receipt {
+  color: var(--green);
+}
+
+.feedback-exchange[data-status='feedback_rejected'] .chat-receipt {
+  color: var(--red);
+}
+
+/* Answering is not part of either voice, so it sits clear of both. */
+.feedback-exchange .feedback-actions {
+  padding-top: 2px;
+}
+
+/* ── The member's side: asking for a change ───────────────────────────────────
+ *
+ * The four reasons stay a 2x2 picker, because that is the whole question the member has to
+ * answer and reading it as a list is slower than seeing it. Only the chosen one is coloured,
+ * and in the colour that reason carries in the thread above.
+ */
+.feedback-reason-options {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.feedback-reason-option {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 38px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--clay-card);
+  color: var(--ink-secondary);
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.feedback-reason-option svg {
+  color: var(--muted);
+}
+
+.feedback-reason-option:hover {
+  border-color: var(--border);
+  background: var(--clay-surface);
+}
+
+.feedback-reason-option[aria-pressed='true'] {
+  border-color: var(--primary-border-strong);
+  background: var(--primary-light);
+  color: var(--primary-deep);
+}
+
+.feedback-reason-option[aria-pressed='true'] svg {
+  color: currentcolor;
+}
+
+.feedback-reason-option[data-reason='deadline'][aria-pressed='true'] {
+  border-color: var(--amber-border);
+  background: var(--amber-light);
+  color: var(--amber-ink);
+}
+
+.feedback-reason-option:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+/* A scope request needs the prompt, not a frame around it. */
+.feedback-scope-hint {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 400;
+}
+
+/*
+ * The message box the composer briefly was, kept for reference: the picker as pills,
+ * one growing line and a send key. The boxed form above is what the member uses.
+ *
+ * /\* ── Writing to your manager ──────────────────────────────────────────
+ *  *
+ *  * A message box at the foot of the thread, not a form: one line that grows as it is written,
+ *  * a send key at its end, and above it the four things a request can be about. Enter sends.
+ *  * The date a deadline request carries hangs off the box like an attachment, which is how the
+ *  * bubble above shows it too.
+ *  *\/
+ * .chat-composer {
+ *   display: flex;
+ *   flex-direction: column;
+ *   gap: 7px;
+ *   margin-top: 12px;
+ *   padding-top: 12px;
+ *   border-top: 1px solid var(--border2);
+ * }
+ *
+ * .composer-reasons {
+ *   display: flex;
+ *   flex-wrap: wrap;
+ *   gap: 5px;
+ * }
+ *
+ * .composer-reason {
+ *   display: inline-flex;
+ *   align-items: center;
+ *   gap: 4px;
+ *   padding: 3px 9px;
+ *   border: 1px solid var(--border);
+ *   border-radius: 999px;
+ *   background: var(--clay-card);
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 600;
+ *   cursor: pointer;
+ * }
+ *
+ * .composer-reason:hover {
+ *   background: var(--clay-surface);
+ *   color: var(--ink-secondary);
+ * }
+ *
+ * .composer-reason[aria-pressed='true'] {
+ *   border-color: var(--primary-border-strong);
+ *   background: var(--primary-light);
+ *   color: var(--primary-deep);
+ * }
+ *
+ * .composer-reason:focus-visible {
+ *   outline: 2px solid var(--primary);
+ *   outline-offset: 2px;
+ * }
+ *
+ * .composer-hint {
+ *   margin: 0;
+ *   padding-inline: 2px;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ * }
+ */
+
+/* The rounded box itself stays: the manager's
+  reply
+  and
+  rejection
+  notes
+  are
+  written
+  in
+  it,
+so an answer reads as a message and not as a form. */
+.composer-box {
+  display: flex;
+  align-items: flex-end;
+  gap: 6px;
+  padding: 5px 5px 5px 13px;
+  border: 1px solid var(--border);
+  border-radius: 19px;
+  background: var(--clay-surface);
+}
+
+.composer-box:focus-within {
+  border-color: var(--primary-border-strong);
+  background: var(--clay-card);
+}
+
+.composer-box textarea {
+  flex: 1;
+  min-width: 0;
+  max-height: 120px;
+  padding: 6px 0;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font-family: var(--sans);
+  font-size: 13.5px;
+  line-height: 1.5;
+  resize: none;
+}
+
+.composer-box textarea:focus {
+  outline: none;
+}
+
+/*
+ * Its send key and its date chip went with it:
+ *
+ * .composer-send {
+ *   display: inline-flex;
+ *   flex-shrink: 0;
+ *   align-items: center;
+ *   justify-content: center;
+ *   width: 30px;
+ *   height: 30px;
+ *   border: 0;
+ *   border-radius: 50%;
+ *   background: var(--primary);
+ *   color: var(--on-accent);
+ *   cursor: pointer;
+ * }
+ *
+ * .composer-send:hover:enabled {
+ *   background: var(--primary-hover);
+ * }
+ *
+ * .composer-send:disabled {
+ *   background: var(--surface2);
+ *   color: var(--muted2);
+ *   cursor: default;
+ * }
+ *
+ * .composer-send:focus-visible {
+ *   outline: 2px solid var(--primary);
+ *   outline-offset: 2px;
+ * }
+ *
+ * /\* The date rides along with the message. *\/
+ * .composer-attachment {
+ *   display: flex;
+ *   align-items: center;
+ *   gap: 8px;
+ *   padding-inline: 2px;
+ * }
+ *
+ * /\* The date field becomes a chip here, the size of the thing it is: an attachment. *\/
+ * .composer-attachment .date-field {
+ *   min-width: 0;
+ * }
+ *
+ * .composer-attachment .date-field-btn {
+ *   min-width: 0;
+ *   padding: 4px 11px;
+ *   border-radius: 999px;
+ *   background: var(--clay-surface);
+ *   font-size: 12px;
+ * }
+ *
+ * .composer-clear {
+ *   border: 0;
+ *   background: none;
+ *   color: var(--muted);
+ *   font-size: 11.5px;
+ *   font-weight: 600;
+ *   text-decoration: underline;
+ *   cursor: pointer;
+ * }
+ *
+ * .composer-clear:hover {
+ *   color: var(--ink-secondary);
+ * }
+ */
+
+/*
+ * Answering a request: the manager writes in the box the member writes in, so the two sides
+ * of the thread are written the same way. What stood here styled a caption and a bordered
+ * field, which is what made the answer look like a form dropped into a conversation:
+ *
+ * .feedback-form .manage-field {
+ *   gap: 5px;
+ *   font-size: 11.5px;
+ *   font-weight: 700;
+ *   color: var(--muted);
+ * }
+ *
+ * .feedback-form .manage-field textarea {
+ *   padding: 9px 13px;
+ *   resize: none;
+ *   border-radius: 14px;
+ *   background: var(--clay-surface);
+ *   font-size: 13.5px;
+ *   font-weight: 400;
+ * }
+ */
+.feedback-form {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 2px;
+  padding-top: 10px;
+  border-top: 1px solid var(--border2);
+}
+
+/* No send key in these: the decision under the box is the thing that sends them. */
+.feedback-form .composer-box {
+  padding: 4px 13px;
+}
+
+.feedback-form .form-error {
+  margin: 0;
+}
+
+.manage-feedback h3 {
+  margin: 0 0 10px;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+@media (max-width: 860px) {
+  .manage-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

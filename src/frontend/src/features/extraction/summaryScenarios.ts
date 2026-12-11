@@ -1,9 +1,14 @@
 // Demo content for the AI summary screen (Scenario 5). Replace with summaries from services/api
 // once the backend serves them.
-import { formatShort } from '@/utils/date';
+import { monthName } from '@/utils/date';
 import type { DeadlineItem } from './logic';
 
-export type ScenarioScript = 'up_to_date' | 'new_gemini' | 'over_quota';
+export type ScenarioScript =
+  | 'up_to_date'
+  | 'new_gemini'
+  | 'few_messages'
+  | 'over_quota'
+  | 'not_connected';
 
 interface KeyPoint {
   title: string;
@@ -93,6 +98,10 @@ const UP_TO_DATE: ScenarioState = {
 
 export const SCENARIOS: Record<ScenarioScript, ScenarioState> = {
   up_to_date: UP_TO_DATE,
+  // These two differ only in how the server answers a summarize request, so the stored summary
+  // they show is the same one.
+  few_messages: UP_TO_DATE,
+  not_connected: UP_TO_DATE,
   new_gemini: {
     model: 'Gemini 1.5 Flash',
     latestTime: '2026-10-21 14:30',
@@ -223,14 +232,27 @@ export const DEMO_SCRIPTS: Array<{ value: ScenarioScript; label: string; hint: s
     hint: 'Scenario 5, flow B: new messages summarized by Gemini Flash',
   },
   {
+    value: 'few_messages',
+    label: 'Below threshold',
+    hint: 'Scenario 5, flow C: fewer new messages than the server requires, so the summary is kept',
+  },
+  {
     value: 'over_quota',
     label: 'Gemini over quota',
     hint: 'Scenario 5, alternative flow: Gemini is over its quota, so nothing changes until it resets',
+  },
+  {
+    value: 'not_connected',
+    label: 'AI not connected',
+    hint: 'Scenario 5, alternative flow: the server has no summary generator wired up yet',
   },
 ];
 
 /** "2026-10-21 14:30" becomes "Oct 21 at 14:30"; anything else ("Just now") is shown as is. */
 export function formatSyncTime(value: string): string {
-  const match = /^(\d{4}-\d{2}-\d{2}) (\d{2}:\d{2})$/.exec(value);
-  return match ? `${formatShort(match[1])} at ${match[2]}` : value;
+  // `formatShort` only slices the ISO date, so build the "Oct 21" form here.
+  const match = /^\d{4}-(\d{2})-(\d{2}) (\d{2}:\d{2})$/.exec(value);
+  if (!match) return value;
+  const [, month, day, time] = match;
+  return `${monthName(Number(month) - 1).slice(0, 3)} ${Number(day)} at ${time}`;
 }
