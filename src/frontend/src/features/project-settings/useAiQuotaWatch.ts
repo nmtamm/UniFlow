@@ -27,18 +27,20 @@ export function aiQuotaWatchSeconds(): number {
  * Managers see the reset dialog from any page while their tab is in the foreground.
  */
 export function useAiQuotaWatch() {
-  const { isManager, project_id } = useRole();
+  const { isManager, project_id, member } = useRole();
   const projectId = Number(project_id);
   const seconds = aiQuotaWatchSeconds();
   const watching = isManager && Number.isInteger(projectId) && projectId > 0 && seconds > 0;
   const { openModal } = useModals();
   const queryClient = useQueryClient();
-
+  if (!member) {
+    throw new Error('Member is not available in role');
+  }
   // The same query key the keys card uses, so the two share one cache entry and this
   // watch costs one request per interval rather than a second stream of them.
   const { data } = useQuery({
     queryKey: queryKeys.projectApiKeys(projectId),
-    queryFn: () => api.projectApiKey.listProjectApiKeys(projectId),
+    queryFn: () => api.projectApiKey.listProjectApiKeys(member.id, projectId),
     enabled: watching,
     refetchInterval: seconds * 1000,
     refetchIntervalInBackground: false,

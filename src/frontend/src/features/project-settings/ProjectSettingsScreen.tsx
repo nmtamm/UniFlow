@@ -101,7 +101,7 @@ function SettingsForm({
   // The project's own AI keys decide how low these limits may go. While that answer is
   // still loading, or could not be read, the limits stay locked: too strict for a
   // moment is fixable, too loose writes a value the server refuses.
-  const keys = useProjectApiKeys(settings.projectId);
+  const keys = useProjectApiKeys(userId, settings.projectId);
   const limitsUnlocked = Boolean(keys.data?.limitsUnlocked);
   const floor = automationFloor(limitsUnlocked);
   const [draft, setDraft] = useState<EditableProjectSettings>(() => toDraft(settings));

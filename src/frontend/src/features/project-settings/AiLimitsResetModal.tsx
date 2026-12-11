@@ -8,7 +8,7 @@ import {
   formatDuration,
 } from './logic';
 import { useProjectSettings } from './useProjectSettings';
-
+import { useSession } from "@/hooks/useSession";
 /** Explains the settings reset reported by the project key watcher. */
 export function AiLimitsResetModal({
   projectId,
@@ -18,9 +18,14 @@ export function AiLimitsResetModal({
   onClose: () => void;
 }) {
   const navigate = useNavigate();
+  const { session } = useSession();
+  const userId = session?.member.id ?? 0;
+  if (!userId) {
+    throw new Error('User ID is not available in session');
+  }
   // The dialog can open on any page, so it names the project it is about. Read from
   // cache in the normal case; the subtitle simply says less if it is not there.
-  const { data } = useProjectSettings(projectId);
+  const { data } = useProjectSettings(userId, projectId);
 
   return (
     <Modal

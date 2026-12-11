@@ -129,7 +129,7 @@ describe('project settings screen', () => {
     await userEvent.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
     await act(async () => {
-      expect(await getProjectSettings(1)).toMatchObject({
+      expect(await getProjectSettings(1, 1)).toMatchObject({
         autoExtractEnabled: false,
         autoSummaryEnabled: false,
         maxMessagesPerRun: 80,
