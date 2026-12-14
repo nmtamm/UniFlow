@@ -22,6 +22,12 @@ Run this script again after trigger changes so existing database triggers and th
 ## Set up Service Broker before starting the backend
 On a newly created database, run [service_broker.sql](service_broker.sql) after the schema and trigger scripts. It creates the queues, services, and triggers used by the notifications, project scheduler, summary status, extraction status, and performance review scheduler workers. The script creates these queues and services unconditionally, so run it once per fresh database.
 
+## Project-owned Gemini keys (BYO-LLM)
+
+Use the [BYO-LLM SQL Server handoff](../../prepared_docs/api-contract/project-byo-llm-database.md)
+for the schema, upgrade, trigger patch and SQL Server acceptance checks. Keep
+`PROJECT_BYO_LLM_ENABLED=false` until the database changes are deployed and verified.
+
 ## Seed user data 
 Run [mock_data.sql](/src/backend/app/database/mock_data.sql). **DO NOT RUN EVERYTHING IN THIS SCRIPT**
 
