@@ -251,6 +251,8 @@ export async function answerFeedback(input: {
   // Only ever forward: the status trigger rolls back anything that moves a task backwards.
   const nextStatus =
     input.action === 'reject' && task.status === 'pending-accept' ? 'to-do' : task.status;
+  // Add UTC timezone info to dueDate
+  console.log('Task due date before processing:', task.dueDate);
   const { data } = await axios.post<{ success?: boolean; message?: string }>(
     `${apiRoot}/${userId}/projects/${projectId}/tasks/${input.taskId}`,
     {
@@ -259,17 +261,16 @@ export async function answerFeedback(input: {
         project_id: projectId,
         title: changes?.title.trim() || task.title,
         description: changes ? changes.description.trim() : task.description,
-        assigned_time: null,
+        assigned_time: task.assignedDate,
         due_date: changes ? (deadlineAtEndOfDay(changes.dueDate) ?? task.dueDate) : task.dueDate,
         personal: task.isPersonal,
         user_id: changes?.assigneeId ?? task.assigneeId,
         sprint_id: changes ? changes.sprint_id : task.sprint_id,
         purpose_id: changes ? changes.purpose_id : task.purpose_id,
         parent_task_id: task.parentId,
-        attachments: task.resources ?? [],
+        resources: [],
         status: nextStatus,
         review: task.review,
-        is_rework: false,
       },
       feedback: {
         id: feedback.id,

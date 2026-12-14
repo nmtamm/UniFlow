@@ -565,6 +565,7 @@ async def create_manual_task(
 ):
     try:
         task_data = TaskCreate.model_validate_json(task)
+        logger.info("Task data received for creation: %s", task_data)
     except ValidationError as exc:
         logger.error(f"Validation error while parsing task JSON: {exc.errors()}")
         logger.exception("Stack trace:", exc_info=exc)

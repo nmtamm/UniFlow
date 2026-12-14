@@ -10,6 +10,7 @@ from pydantic import (
     AwareDatetime,
 )
 from typing import Annotated, Literal, Optional
+from datetime import datetime, timezone
 
 # Import necessary schemas
 from .assignment_feedback import AssignmentFeedbackResponse
@@ -47,45 +48,45 @@ class Message(BaseModel):
     )
 
 
-class TaskResponse(BaseModel):
-    id: int | None = Field(..., description="ID of the task")
-    title: str = Field(..., description="Title of the task")
-    description: str = Field(..., description="Description of the task")
-    assigned_time: str | None = Field(..., description="Time assigned to the task")
-    due_date: str = Field(..., description="Due date of the task")
-    personal: bool | None = Field(
-        ..., description="Indicates if the task is personal or not"
-    )
-    user_id: int = Field(..., description="ID of the user assigned to the task")
-    project_id: int = Field(
-        ..., description="ID of the project associated with the task"
-    )
-    sprint_id: int | None = Field(
-        ..., description="ID of the sprint associated with the task"
-    )
-    purpose_id: int | None = Field(
-        ..., description="ID of the purpose associated with the task"
-    )
-    resources: list[str] = Field(
-        ..., description="List of attachment URLs associated with the task"
-    )
-    status: str | None = Field(..., description="Status of the task")
-    parent_task_id: int | None = Field(
-        None, description="ID of the parent task if this is a subtask"
-    )
-    task_id: int | None = Field(
-        None, description="Alias of id for backward compatibility"
-    )
-    review: str | None = Field(
-        None, description="Review note when the task is completed"
-    )
-    is_rework: bool | None = Field(
-        None, description="Indicates if the task is a rework task or not"
-    )
+# class TaskResponse(BaseModel):
+#     id: int | None = Field(..., description="ID of the task")
+#     title: str = Field(..., description="Title of the task")
+#     description: str = Field(..., description="Description of the task")
+#     assigned_time: str | None = Field(..., description="Time assigned to the task")
+#     due_date: str = Field(..., description="Due date of the task")
+#     personal: bool | None = Field(
+#         ..., description="Indicates if the task is personal or not"
+#     )
+#     user_id: int = Field(..., description="ID of the user assigned to the task")
+#     project_id: int = Field(
+#         ..., description="ID of the project associated with the task"
+#     )
+#     sprint_id: int | None = Field(
+#         ..., description="ID of the sprint associated with the task"
+#     )
+#     purpose_id: int | None = Field(
+#         ..., description="ID of the purpose associated with the task"
+#     )
+#     resources: list[str] = Field(
+#         ..., description="List of attachment URLs associated with the task"
+#     )
+#     status: str | None = Field(..., description="Status of the task")
+#     parent_task_id: int | None = Field(
+#         None, description="ID of the parent task if this is a subtask"
+#     )
+#     task_id: int | None = Field(
+#         None, description="Alias of id for backward compatibility"
+#     )
+#     review: str | None = Field(
+#         None, description="Review note when the task is completed"
+#     )
+#     is_rework: bool | None = Field(
+#         None, description="Indicates if the task is a rework task or not"
+#     )
 
-    def model_post_init(self, __context):
-        if self.task_id is None and self.id is not None:
-            self.task_id = self.id
+#     def model_post_init(self, __context):
+#         if self.task_id is None and self.id is not None:
+#             self.task_id = self.id
 
 
 class ExtractedTaskResponse(BaseModel):
@@ -112,11 +113,74 @@ class ExtractedTaskResponse(BaseModel):
     )
 
 
-class EditTaskRequest(BaseModel):
-    task: TaskResponse = Field(..., description="The task data to be updated")
-    feedback: AssignmentFeedbackResponse | None = Field(
-        None, description="Optional feedback data associated with the task"
+class ResourceCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    link: StrictStr
+
+    @field_validator("link")
+    @classmethod
+    def valid_link(cls, value):
+        return validate_link(value)
+
+
+class TaskResource(ResourceCreate):
+    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
+
+    id: int
+    task_id: int
+
+
+class TaskResponse(BaseModel):
+    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
+
+    id: Optional[int]
+    project_id: int
+    title: Optional[StrictStr] = None
+    description: Optional[StrictStr] = None
+    assigned_time: Optional[AwareDatetime] = None
+    due_date: Optional[AwareDatetime] = None
+    user_id: int
+    status: (
+        Literal[
+            "pending-accept",
+            "to-do",
+            "on-going",
+            "in-review",
+            "rework-requested",
+            "done",
+        ]
+        | None
     )
+    personal: bool
+    parent_task_id: Optional[int]
+    sprint_id: Optional[int]
+    purpose_id: Optional[int]
+    resources: Optional[list[TaskResource]]
+    review: Optional[StrictStr] = None
+
+    @model_validator(mode="after")
+    def valid_task(self):
+        if self.description is not None and not self.description.strip():
+            raise ValueError("description must not be blank")
+        if self.due_date < self.assigned_time:
+            raise ValueError("due_date cannot precede assigned_time")
+        if any(resource.task_id != self.id for resource in self.resources):
+            raise ValueError("Resources must belong to the returned task")
+        if self.parent_task_id == self.id:
+            raise ValueError("A task cannot be its own parent")
+        return self
+
+    @field_validator("due_date", "assigned_time", mode="before")
+    @classmethod
+    def ensure_timezone(cls, v):
+        if isinstance(v, str):
+            dt = datetime.fromisoformat(v)
+            if dt.tzinfo is None:
+                return dt.replace(tzinfo=timezone.utc)
+        elif isinstance(v, datetime) and v.tzinfo is None:
+            return v.replace(tzinfo=timezone.utc)
+        return v
 
 
 class ExtractedTaskItem(BaseModel):
@@ -167,7 +231,6 @@ class ExtractionStatusResponse(BaseModel):
     )
 
 
-DatabaseId = Annotated[int, Field(strict=True, gt=0, le=2147483647)]
 HTTP_LINK = TypeAdapter(AnyHttpUrl)
 
 
@@ -185,12 +248,12 @@ class TaskCreate(BaseModel):
     title: Optional[StrictStr] = None
     description: Optional[StrictStr] = None
     due_date: AwareDatetime
-    user_id: DatabaseId
+    user_id: int
     personal: bool = False
     is_rework: bool = False
-    parent_task_id: Optional[DatabaseId] = None
-    sprint_id: Optional[DatabaseId] = None
-    purpose_id: Optional[DatabaseId] = None
+    parent_task_id: Optional[int] = None
+    sprint_id: Optional[int] = None
+    purpose_id: Optional[int] = None
     resources: list[StrictStr] = Field(default_factory=list)
 
     @model_validator(mode="after")
@@ -234,10 +297,10 @@ class TaskUpdate(BaseModel):
     title: Optional[StrictStr] = None
     description: Optional[StrictStr] = None
     due_date: Optional[AwareDatetime] = None
-    user_id: Optional[DatabaseId] = None
-    parent_task_id: Optional[DatabaseId] = None
-    sprint_id: Optional[DatabaseId] = None
-    purpose_id: Optional[DatabaseId] = None
+    user_id: Optional[int] = None
+    parent_task_id: Optional[int] = None
+    sprint_id: Optional[int] = None
+    purpose_id: Optional[int] = None
 
     @field_validator("title")
     @classmethod
@@ -261,60 +324,8 @@ class TaskUpdate(BaseModel):
         return self
 
 
-class ResourceCreate(BaseModel):
-    model_config = ConfigDict(extra="forbid")
-
-    link: StrictStr
-
-    @field_validator("link")
-    @classmethod
-    def valid_link(cls, value):
-        return validate_link(value)
-
-
-class TaskResource(ResourceCreate):
-    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
-
-    id: DatabaseId
-    task_id: DatabaseId
-
-
-class TaskResponse(BaseModel):
-    model_config = ConfigDict(extra="forbid", revalidate_instances="always")
-
-    id: Optional[DatabaseId]
-    project_id: DatabaseId
-    title: Optional[StrictStr] = None
-    description: Optional[StrictStr] = None
-    assigned_time: Optional[AwareDatetime] = None
-    due_date: Optional[AwareDatetime] = None
-    user_id: DatabaseId
-    status: (
-        Literal[
-            "pending-accept",
-            "to-do",
-            "on-going",
-            "in-review",
-            "rework-requested",
-            "done",
-        ]
-        | None
+class EditTaskRequest(BaseModel):
+    task: TaskResponse = Field(..., description="The task data to be updated")
+    feedback: AssignmentFeedbackResponse | None = Field(
+        None, description="Optional feedback data associated with the task"
     )
-    personal: bool
-    parent_task_id: Optional[DatabaseId]
-    sprint_id: Optional[DatabaseId]
-    purpose_id: Optional[DatabaseId]
-    resources: list[TaskResource]
-    review: Optional[StrictStr] = None
-
-    @model_validator(mode="after")
-    def valid_task(self):
-        if self.description is not None and not self.description.strip():
-            raise ValueError("description must not be blank")
-        if self.due_date < self.assigned_time:
-            raise ValueError("due_date cannot precede assigned_time")
-        if any(resource.task_id != self.id for resource in self.resources):
-            raise ValueError("Resources must belong to the returned task")
-        if self.parent_task_id == self.id:
-            raise ValueError("A task cannot be its own parent")
-        return self

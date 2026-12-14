@@ -14,6 +14,7 @@ export interface Task {
     projectId: number;
     description: string;
     assigneeId: number | null;
+    assignedDate: string | null;
     status: TaskStatus;
     dueDate: string;
     purpose: string | null;
