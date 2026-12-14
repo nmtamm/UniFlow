@@ -214,7 +214,7 @@ export function ServerModal({
                 <Modal
                     open
                     onClose={() => !isClearing && setShowCloseConfirm(false)}
-                    icon="exclamation-triangle"
+                    icon="alertTriangle"
                     iconStyle="solid"
                     title="Discard unsaved progress?"
                     subtitle="Your server selection will not be saved."

@@ -288,7 +288,7 @@ export function TelegramRoleModal({
                 <Modal
                     open
                     onClose={() => !isClearing && setShowCloseConfirm(false)}
-                    icon="exclamation-triangle"
+                    icon="alertTriangle"
                     iconStyle="solid"
                     title="Discard unsaved progress?"
                     subtitle="Your assigned roles and matched usernames will not be saved."
