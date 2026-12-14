@@ -86,10 +86,8 @@ class PerformanceReviewRepository:
     def connection(self):
         factory = self.connection_factory
         if factory is None:
-            # DATABASE HANDOFF: uncomment these two lines after the deadline schema is approved.
-            # from ...database.database_connection import get_db_connection
-            # factory = get_db_connection
-            raise PerformanceReviewError(503, "Performance Review database integration is pending review.")
+            from ...database.database_connection import get_db_connection
+            factory = get_db_connection
         conn = factory()
         if conn is None:
             raise PerformanceReviewError(503, "Database is unavailable.")
