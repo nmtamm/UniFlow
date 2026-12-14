@@ -33,6 +33,7 @@ function task(overrides: Partial<Task>): Task {
     childId: null,
     purpose_id: 1,
     sprint_id: null,
+    assignedDate: null,
     ...overrides,
   };
 }

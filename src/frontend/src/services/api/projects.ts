@@ -30,7 +30,7 @@ export async function listProjects(user_id: number): Promise<Project[]> {
     platform: project.platform,
     channel: "",
     description: "",
-    purposes: project.purposes || [],
+    purposes: [],
     tone: getRandomTone(), // Choose a random tone or set a default value
   }));
   return respond(refined_projects);

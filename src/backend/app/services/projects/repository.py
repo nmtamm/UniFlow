@@ -669,12 +669,10 @@ class ProjectRepository:
             finally:
                 conn.close()
 
-    def get_projects(self, user_id: int):
+    def get_projects(self, user_id: int) -> list[dict]:
         conn = self.connection_factory()
-
-        if conn:
-            try:
-                cursor = conn.cursor()
+        try:
+            with conn.cursor() as cursor:
                 cursor.execute(
                     """
                     SELECT p.id, p.name, p.platform
@@ -685,28 +683,39 @@ class ProjectRepository:
                     (user_id,),
                 )
                 projects = [
-                    {"id": row[0], "name": row[1], "platform": row[2]}
+                    {"id": row[0], "name": row[1], "platform": row[2], "sprints": [], "purposes": []}
                     for row in cursor.fetchall()
                 ]
-                for project in projects:
-                    project_id = project["id"]
-                    cursor.execute(
-                        "SELECT name FROM Sprint WHERE project_id = ?", (project_id,)
-                    )
-                    sprints = [row[0] for row in cursor.fetchall()]
-                    project["sprints"] = sprints
 
-                    cursor.execute(
-                        "SELECT description FROM Purpose WHERE project_id = ?",
-                        (project_id,),
-                    )
-                    purposes = [row[0] for row in cursor.fetchall()]
-                    project["purposes"] = purposes
+                if not projects:
+                    return []
+
+                # project_map = {p["id"]: p for p in projects}
+                # placeholders = ",".join("?" for _ in project_map)
+                # project_ids = list(project_map.keys())
+
+                # # Fetch all sprints in 1 query instead of N queries
+                # cursor.execute(
+                #     f"SELECT project_id, name FROM Sprint WHERE project_id IN ({placeholders})",
+                #     project_ids,
+                # )
+                # for proj_id, name in cursor.fetchall():
+                #     project_map[proj_id]["sprints"].append(name)
+
+                # # Fetch all purposes in 1 query instead of N queries
+                # cursor.execute(
+                #     f"SELECT project_id, description FROM Purpose WHERE project_id IN ({placeholders})",
+                #     project_ids,
+                # )
+                # for proj_id, desc in cursor.fetchall():
+                #     project_map[proj_id]["purposes"].append(desc)
+
                 return projects
-            except Exception as e:
-                logger.error(f"Error retrieving projects for user_id {user_id}: {e}")
-            finally:
-                conn.close()
+        except Exception as e:
+            logger.error(f"Error retrieving projects for user_id {user_id}: {e}")
+            raise  # Re-raise so FastAPI handles the error cleanly instead of returning None
+        finally:
+            conn.close()
 
     def get_managed_projects(self, user_id: int):
         # Step 1: Get all projects for the user

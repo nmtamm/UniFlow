@@ -10,6 +10,7 @@ CONNECTION_STRING = (
     "Database=" + os.getenv("DATABASE") + ";"
     "UID=" + os.getenv("UID") + ";"
     "PWD=" + os.getenv("PWD") + ";"
+    "MARS_Connection=Yes;"
     "TrustServerCertificate=yes;"
 )
 
