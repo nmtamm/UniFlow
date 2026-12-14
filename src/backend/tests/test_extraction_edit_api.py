@@ -13,13 +13,13 @@ bare environment are the environment, not the change.
 
 import json
 import unittest
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.routers.task_router import get_extraction_service, router
-from app.services.extraction.repository import ExtractionError
+from app.error.extraction import ExtractionError
+from app.routers.task_router import router
 
 URL = "/api/7/projects/1/extracted-tasks/31"
 CANDIDATE = {
@@ -37,10 +37,15 @@ CANDIDATE = {
 class ExtractedTaskEditApiTests(unittest.TestCase):
     def setUp(self):
         self.service = Mock()
-        self.service.edit_extracted_task.return_value = True
+        self.service.edit_extracted_task = AsyncMock(return_value=True)
+        # The route constructs the service directly; patch that construction site.
+        patcher = patch(
+            "app.routers.task_router.ExtractionService", return_value=self.service
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
         app = FastAPI()
         app.include_router(router, prefix="/api")
-        app.dependency_overrides[get_extraction_service] = lambda: self.service
         self.client = TestClient(app)
 
     @property

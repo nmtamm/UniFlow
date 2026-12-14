@@ -1,9 +1,7 @@
-
 # AI Summary REST API
 
-Implements the HTTP, synchronous/asynchronous summarization, and persistence
-portion of the AI Summary feature. The service uses message-source and AI
-generator adapters. This API does not create or update tasks on the Kanban board.
+Implements the HTTP summarization and checkpoint history endpoints in
+`src/backend/app/routers/summary_router.py`.
 
 ---
 
@@ -11,29 +9,28 @@ generator adapters. This API does not create or update tasks on the Kanban board
 
 All paths include the `/api` prefix.
 
-| Method | Path                                                   |   Status   | Behavior                                                               |
-| :----- | :----------------------------------------------------- | :--------: | :--------------------------------------------------------------------- |
-| GET    | `/{user_id}/projects/{project_id}/summary`             |    200     | Read the project's latest persisted summary.                           |
-| GET    | `/{user_id}/projects/{project_id}/summary/checkpoints` |    200     | Retrieve historical summary checkpoints in chronological order.        |
-| GET    | `/{user_id}/projects/{project_id}/summary/status`      |    200     | Check the status of asynchronous summarization.                        |
-| POST   | `/{user_id}/projects/{project_id}/summarize`           | 200 or 202 | Generate a summary synchronously or schedule background summarization. |
+| Method | Path                                                   | Status | Behavior                                                                      |
+| :----- | :----------------------------------------------------- | :----: | :---------------------------------------------------------------------------- |
+| GET    | `/{user_id}/projects/{project_id}/summary/checkpoints` |  200   | Retrieve historical summary checkpoints in chronological order.               |
+| POST   | `/{user_id}/projects/{project_id}/summarize`           |  200   | Trigger summarization via BYO-LLM `ProjectRuns` or the legacy Gemini runner.  |
+| GET    | `/summaries`                                           |  200   | Retrieve historical checkpoints for a Telegram project member by server ID.   |
 
-All path IDs represent positive SQL Server `INT` values
-(1–2147483647).
+All path IDs represent positive SQL Server `INT` values (`1–2147483647` validated
+on `POST /{user_id}/projects/{project_id}/summarize`).
 
-`user_id` identifies the requesting user, while `project_id` identifies
-the target project.
+**Authentication and authorization:**
+- When `PROJECT_BYO_LLM_ENABLED=true`, `POST /{user_id}/projects/{project_id}/summarize`
+  requires a signed Bearer token matching `user_id` (`401` if missing/invalid, `403`
+  on user mismatch).
+- `GET /{user_id}/projects/{project_id}/summary/checkpoints` and legacy `POST .../summarize`
+  do not verify `user_id` against a Bearer token.
+- `GET /summaries` checks that `messaging_account_id` belongs to the project
+  identified by `server_id` (`403` if not a member, `404` if project not found).
 
-**Authentication and authorization:** The current summary router does not
-declare a verified current-user dependency or explicitly compare `user_id`
-against the authenticated identity. Project access authorization must
-therefore not be assumed from the path parameters alone.
-
-The following endpoints are currently disabled (commented out) and are
-not part of the active API:
-
-- `GET /{user_id}/projects/{project_id}/summary/settings`
-- `PUT /{user_id}/projects/{project_id}/summary/settings`
+Previously documented routes (`GET .../summary`, `GET .../summary/status`,
+`GET/PUT .../summary/settings`, and `?async_mode=true`) are not present in the
+current router. Project summary cadence/automation settings live in
+[project-settings-api-contract.md](./project-settings-api-contract.md).
 
 ---
 
@@ -43,173 +40,52 @@ not part of the active API:
 
 `POST /api/{user_id}/projects/{project_id}/summarize`
 
-The endpoint supports two execution modes through the `async_mode`
-query parameter.
+No request body is read.
 
-### 2.1 Synchronous mode (default)
+- **BYO-LLM mode (`PROJECT_BYO_LLM_ENABLED=true`):**
+  Delegates to `run_project_ai(runs, response, project_id, "summary", user_id, caller_id)`.
+  Returns `SummaryStatusResponse` (and sets `Retry-After` header in seconds when
+  `retry_at` is returned, e.g. on `cooldown`).
+- **Legacy mode (`PROJECT_BYO_LLM_ENABLED=false`):**
+  Checks `ProjectService().get_project(project_id)` (`404` if missing),
+  `ProjectService().llm_call_enabled(project_id)`, and `project.summarization_status`
+  (`processing` short-circuits), then calls `SummaryService().summarize(client, project_id)`
+  across `GEMINI_API_KEYS` (retrying on `SummaryError(503, ...)`).
 
-Request:
-
-`POST /api/{user_id}/projects/1/summarize`
-
-Query parameters:
-
-| Parameter    | Type    | Default | Description                                              |
-| :----------- | :------ | :------ | :------------------------------------------------------- |
-| `async_mode` | boolean | `false` | Determines whether summarization runs in the background. |
-
-When `async_mode=false` or omitted:
-
-1. The router creates a Gemini client using the configured API key.
-2. Calls `service.summarize(client, project_id)`.
-3. The service processes the summarization workflow.
-4. The endpoint returns a `SummaryResponse` with HTTP `200 OK`.
-
-Example response:
-
-```json
-{
-  "project_id": 1,
-  "summary": "## Overview\nCurrent project summary...",
-  "is_new": true,
-  "latest_summarization_time": "2026-11-29T16:30:00Z",
-  "new_messages_count": 12,
-  "model": "gemini-3.5-flash-lite",
-  "tokens_used": 900,
-  "reason": "generated"
-}
-```
-
-The response fields must match the current `SummaryResponse` schema.
-
-### 2.2 Asynchronous mode
-
-Request:
-
-`POST /api/{user_id}/projects/1/summarize?async_mode=true`
-
-When `async_mode=true`:
-
-1. The router creates a Gemini client.
-2. Sets the response status to `202 Accepted`.
-3. Schedules `service.run_background_summarize()` using FastAPI `BackgroundTasks`.
-4. Immediately returns a `SummaryAsyncTriggerResponse`.
-
-Example response (`202`):
-
-```json
-{
-  "status": "processing",
-  "message": "Summarization task scheduled in background.",
-  "project_id": 1
-}
-```
-
-The background task receives the Gemini client and project ID.
-
-The HTTP request does not wait for summary generation to finish.
-
----
-
-## 3. Asynchronous Status Polling
-
-### Endpoint
-
-`GET /api/{user_id}/projects/{project_id}/summary/status`
-
-The frontend uses this endpoint to monitor background summarization.
-
-Example request:
-
-`GET /api/2/projects/1/summary/status`
-
-Example response:
+Example response (`200`, `SummaryStatusResponse`):
 
 ```json
 {
   "project_id": 1,
   "status": "completed",
-  "reason": "generated",
-  "latest_checkpoint_id": 15,
-  "message": "Summary updated with 12 new messages.",
-  "updated_at": "2026-11-29T16:30:00Z"
+  "reason": null,
+  "latest_checkpoint_id": null,
+  "message": "Summarization completed successfully.",
+  "updated_at": null
 }
 ```
 
-Possible status values:
-
-| Status       | Description                                      |
-| :----------- | :----------------------------------------------- |
-| `idle`       | No active background summarization job.          |
-| `processing` | Summary generation is currently running.         |
-| `completed`  | Background summarization completed successfully. |
-| `failed`     | Background summarization encountered an error.   |
-
-The frontend should:
-
-1. Start summarization using `async_mode=true`.
-2. Receive the `202 Accepted` response.
-3. Poll the status endpoint while the job is processing.
-4. When the status becomes `completed`, retrieve the latest summary or refresh historical checkpoints.
-5. When the status becomes `failed`, display the returned error information.
-
-Background job status is maintained by the summary service and is
-process-local in-memory state.
-
 ---
 
-## 4. Retrieve the Current Summary
+## 3. Historical Summary Checkpoints
 
-### Endpoint
-
-`GET /api/{user_id}/projects/{project_id}/summary`
-
-Retrieves the latest persisted summary without fetching new messages
-or calling an AI model.
-
-Example request:
-
-`GET /api/2/projects/1/summary`
-
-The endpoint calls:
-
-`service.get(project_id)`
-
-It returns a `SummaryResponse`.
-
-Example response:
-
-```json
-{
-  "project_id": 1,
-  "summary": "## Overview\nCurrent project summary...",
-  "reason": "generated",
-  "model": null
-}
-```
-
-If no summary exists, the response is intended to return a null summary
-and an appropriate reason indicating that no summary is available.
-
-The exact fields and nullability follow `SummaryResponse`.
-
----
-
-## 5. Historical Summary Checkpoints
-
-### Endpoint
+### Project-scoped endpoint
 
 `GET /api/{user_id}/projects/{project_id}/summary/checkpoints`
 
-Retrieves historical summary checkpoints for the specified project.
+Calls `SummaryService().get_checkpoints(project_id)` and returns `200 OK` with a
+list of `SummaryCheckpointResponse` objects (`is_latest` is `true` for entries matching
+the last checkpoint timestamp).
 
-The endpoint calls:
+### Telegram bot endpoint
 
-`service.get_checkpoints(project_id)`
+`GET /api/summaries?messaging_account_id={messaging_account_id}&server_id={server_id}`
 
-Returns HTTP `200 OK` with a list of `SummaryCheckpointResponse` objects.
+Resolves `project_id` from `server_id` (`404` if project not found), verifies
+`messaging_account_id` is a project member (`403` otherwise), and returns
+`SummaryService().get_checkpoints(project.id)`.
 
-Example response:
+Example response (`200`):
 
 ```json
 [
@@ -230,60 +106,14 @@ Example response:
 ]
 ```
 
-The frontend can use these checkpoints to navigate between previous
-summary versions through its summary history carousel.
-
 ---
 
-## 6. Persistence
+## 4. Persistence
 
-Summary text and historical checkpoints are stored in `[Summary]`.
-
-The latest checkpoint timestamp is also written to:
-
-`[Project].[latest_summarization_time]`
-
-The minimum summarization interval is persisted in:
-
-`[Project].[auto_summary_interval_minutes]`
-
-The following settings and state are currently process-local:
-
-- `auto_summary_enabled`
-- `min_messages`
-- Background summarization job status.
-
-They are not persisted in a `[SummarySettings]` table by the current
-implementation.
-
----
-
-## 7. Error Handling
-
-The summary router uses `SummaryError` to represent known service and
-repository failures.
-
-The `execute()` helper converts these errors into HTTP responses and
-includes a `Retry-After` header when `retry_after` is provided.
-
-| Status | Meaning                                                                     |
-| :----- | :-------------------------------------------------------------------------- |
-| 400    | Invalid summarization request or unsupported source configuration.          |
-| 401    | Authentication required, if enforced by the application.                    |
-| 403    | Insufficient project access, if enforced by the application.                |
-| 404    | Project or requested summary resource not found.                            |
-| 409    | A summary is already being generated for the project.                       |
-| 422    | Invalid path parameter or query parameter.                                  |
-| 429    | Summary cooldown or rate limit restriction. `Retry-After` may be returned.  |
-| 502    | Message source or AI generator failure, or invalid/empty generated summary. |
-| 503    | Database, message source, or AI generator unavailable.                      |
-| 500    | Unexpected internal server error.                                           |
-
-Unexpected exceptions handled by `execute()` are logged internally and
-return:
-
-```json
-{
-  "detail": "Unable to process the project summary."
-}
-```
+- Historical checkpoints and summary texts are stored in `[Summary]` via
+  `SummaryRepository` (`get_project_summaries`, `save`).
+- `[Project].[latest_summarization_time]` and `[Project].[summarization_status]`
+  are updated via `ProjectRepository`.
+- `[Project].[auto_summary_enabled]`, `[Project].[auto_summary_interval_minutes]`,
+  `[Project].[llm_cooldown_minutes]`, and `[Project].[max_messages_per_llm_run]`
+  are persisted in `[Project]` and managed through Project Settings.

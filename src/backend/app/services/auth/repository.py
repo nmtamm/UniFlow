@@ -7,18 +7,12 @@ import pyodbc
 
 from ...database.database_connection import get_db_connection
 
+from ...error.auth import AuthRepositoryUnavailable, DuplicateUsernameError
+
 _USER_UPDATE_COLUMNS = {
     "password": "[password]",
     "fullname": "[fullname]",
 }
-
-
-class AuthRepositoryUnavailable(Exception):
-    """The auth repository could not obtain a database connection."""
-
-
-class DuplicateUsernameError(Exception):
-    """A username insert violated the database's unique constraint."""
 
 
 class AuthRepository:

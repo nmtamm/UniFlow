@@ -1,7 +1,15 @@
+import unittest
+
+from app.services.database_services import DatabaseServices
 from app.services.reminders.service import ReminderService
 
 
-def test_reminder_service_defaults_to_reminder_repository():
-    service = ReminderService()
+class ReminderServiceTests(unittest.TestCase):
+    def test_reminder_service_owns_database_services_by_default(self):
+        service = ReminderService()
 
-    assert isinstance(service.backend)
+        self.assertIsInstance(service.database_services, DatabaseServices)
+
+
+if __name__ == "__main__":
+    unittest.main()

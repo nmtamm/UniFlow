@@ -32,7 +32,7 @@ from ..database_services import DatabaseServices
 from ...utils.auth_token import create_access_token
 
 # Import all necessary error classes
-from ...error.auth import AuthError
+from ...error.auth import AuthError, AuthRepositoryUnavailable, DuplicateUsernameError
 
 logger = logging.getLogger(__name__)
 
@@ -86,14 +86,16 @@ class AuthService:
     def _translate_backend_errors(self, operation: Callable, *args, **kwargs):
         try:
             return operation(*args, **kwargs)
-        except self.database_services.auth_unavailable.__class__ as exc:
+        except AuthRepositoryUnavailable as exc:
             raise AuthError(503, "Unable to connect to the database.") from exc
 
     @staticmethod
     def hash_password(password: str) -> str:
         """Hash with bcrypt only; never silently downgrade password storage."""
         if bcrypt is None:
-            raise AuthError(503, "Password service is unavailable. Please try again later.")
+            raise AuthError(
+                503, "Password service is unavailable. Please try again later."
+            )
         password = normalize_password(password)
         if error := password_error(password, new=False):
             raise AuthError(400, error)
@@ -104,7 +106,9 @@ class AuthService:
     def verify_password(plain_password: str, hashed_or_plain: str) -> bool:
         """Verify bcrypt hashes and legacy plaintext passwords."""
         if bcrypt is None:
-            raise AuthError(503, "Password service is unavailable. Please try again later.")
+            raise AuthError(
+                503, "Password service is unavailable. Please try again later."
+            )
         plain_password = normalize_password(plain_password)
         if error := password_error(plain_password, new=False):
             raise AuthError(400, error)
@@ -206,7 +210,7 @@ class AuthService:
                 self.hash_password(password),
                 full_name,
             )
-        except self.database_services.duplicate_username_error.__class__ as exc:
+        except DuplicateUsernameError as exc:
             raise AuthError(400, "This username is already taken.") from exc
 
         member = self.create_member_response(user_id, username, full_name)

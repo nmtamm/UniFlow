@@ -26,7 +26,7 @@ Example:
   "purpose_id": 1,
   "sprint_id": 1,
   "parent_task_id": null,
-  "attachments": [],
+  "resources": [],
   "review": "The work meets the acceptance criteria."
 }
 ```
@@ -39,7 +39,7 @@ Example:
 | `GET /api/{user_id}/projects/{project_id}/tasks/{task_id}`          | Get a project task, including `review` and `parent_task_id`.              | `200`, `TaskResponse`   |
 | `POST /api/{user_id}/projects/{project_id}/tasks/{task_id}/accept`  | Accept an assigned `pending-accept` task.                                 | `200`, `TaskResponse`   |
 | `PATCH /api/{user_id}/projects/{project_id}/tasks/{task_id}/status` | Progress a task with optimistic status checking and optional review text. | `200`, `TaskResponse`   |
-| `POST /api/projects/{project_id}/tasks`                             | Create an official, personal, or rework task.                             | `201`, `TaskResponse`   |
+| `POST /api/{user_id}/projects/{project_id}/tasks`                    | Create an official, personal, or rework task (`multipart/form-data`).     | `200`, `TaskResponse`   |
 
 The status request body is:
 
@@ -89,9 +89,11 @@ intermediate parent-task state, not a separate Task Board column.
 There is no `POST /api/tasks/{task_id}/rework` route in the current backend.
 Create rework through the unified manual-task endpoint:
 
-`POST /api/projects/{project_id}/tasks`
+`POST /api/{user_id}/projects/{project_id}/tasks`
 
-Set `is_rework: true` and provide `parent_task_id`. Example JSON body:
+Send `multipart/form-data` with a `task` JSON string field (`TaskCreate`) and
+optional `files` parts. Set `is_rework: true` and provide `parent_task_id`.
+Example `task` JSON:
 
 ```json
 {
@@ -111,10 +113,11 @@ Set `is_rework: true` and provide `parent_task_id`. Example JSON body:
 The `is_rework` field defaults to `false`. A rework request must include a
 non-empty description and a parent task; it cannot be personal. Only a Manager
 of the project may create it. The parent must be a non-personal task in the same
-project, in `in-review`, with no open child. Violations return `403`, `400`, or
-`409` as applicable.
+project, in `in-review`, with no open child. Violations in `TaskService` raise
+`TaskError` (`403`, `400`, or `409`; note `create_manual_task` currently catches
+unexpected exceptions and returns `500`).
 
-Successful creation returns `201` with a `TaskResponse`. The child starts
+Successful creation returns `200` with a `TaskResponse`. The child starts
 at `to-do`; in the same database transaction, the parent moves from `in-review`
 to `rework-requested`. Resource links and optional uploaded files are accepted
 by the same endpoint; see the [Manual Task API Contract](manual-task-api-contract.md).
@@ -122,10 +125,10 @@ by the same endpoint; see the [Manual Task API Contract](manual-task-api-contrac
 ## Authentication notes
 
 The status and task read routes verify the path `user_id` against the current
-Bearer identity. Manual task creation also uses the verified identity for role
-and ownership checks. The accept route currently has no verified-user
-dependency: it trusts the path `user_id` when checking that the task is assigned
-to that user. Clients must not treat that path value as proof of identity.
+Bearer identity. Manual task creation (`POST /api/{user_id}/projects/{project_id}/tasks`)
+and `POST .../accept` currently do not declare a verified-user dependency: they use
+the path `user_id` for role/assignee checks. Clients must not treat that path value
+as proof of identity.
 
 ## Error responses
 

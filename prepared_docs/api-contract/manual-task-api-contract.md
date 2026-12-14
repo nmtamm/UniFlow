@@ -17,25 +17,25 @@ All paths below include the `/api` prefix.
 
 | Method | Path                                                                       | Success                                                                                         |
 | ------ | -------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------- |
-| POST   | `/projects/{project_id}/tasks`                                             | 201 with the created task.                                                                      |
+| POST   | `/{user_id}/projects/{project_id}/tasks`                                   | 200 with the created task (`TaskResponse`).                                                     |
 | PATCH  | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 200 with the updated task.                                                                      |
 | DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}`                         | 204, empty body.                                                                                |
 | GET    | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 200 with a list of resource associations.                                                       |
 | POST   | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources`               | 201 with the created resource association(s); JSON for a link, `multipart/form-data` for files. |
 | DELETE | `/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}` | 204, empty body.                                                                                |
-| POST   | `/projects/{project_id}/purposes`                                          | 201 with the created project purpose (Manager only).                                            |
-| POST   | `/projects/{project_id}/sprints`                                           | 201 with the created project sprint (Manager only).                                             |
+| POST   | `/{user_id}/projects/{project_id}/purposes`                                | 201 with the created project purpose (Manager only).                                            |
+| POST   | `/{user_id}/projects/{project_id}/sprints`                                 | 201 with the created project sprint (Manager only).                                             |
 
-Task-related endpoints use numeric path IDs representing positive SQL Server `INT` values (1–2147483647).
+Task-related endpoints use integer path IDs.
 
-The authenticated user comes from the Bearer token. For endpoints containing `{user_id}`, the supplied ID must match the authenticated identity. A mismatch returns `403 Forbidden`.
+`PATCH`, `DELETE`, and the resource routes verify `{user_id}` against the Bearer
+token identity (`403` on mismatch). `POST /{user_id}/projects/{project_id}/tasks`
+and the organize routes (`purposes`, `sprints`) currently read `user_id` from the
+path without a Bearer-token dependency.
 
-Project and task authorization is enforced by the service layer.
-
-
-The authenticated user comes from the Bearer token. Any `user_id` path or query parameter
-must match that identity; a mismatch is rejected. Personal tasks can be created only for
-the authenticated owner, and project-task creation requires a project Manager.
+Project and task authorization is enforced by the service layer. Personal tasks can
+be created only for `actor_user_id == request.user_id`, and project-task creation
+requires a project Manager.
 
 Path IDs and body IDs are positive SQL Server `INT` primary keys, maximum
 2147483647. JSON body IDs must be integers, not strings, floats, or booleans.
@@ -53,7 +53,7 @@ The endpoint accepts `multipart/form-data`. Task metadata is provided as a JSON-
 
 **1. `task` (text, required)**
 
-A JSON-serialized task object validated against `TaskResponse`.
+A JSON-serialized task object validated against `TaskCreate`.
 
 Example task JSON:
 
@@ -63,20 +63,16 @@ Example task JSON:
   "description": "Determine architecture patterns and draw C1/C2 diagrams.",
   "due_date": "2026-11-25T23:59:00+07:00",
   "user_id": 2,
-  "status": "pending-accept",
   "personal": false,
+  "is_rework": false,
   "parent_task_id": null,
   "sprint_id": 8,
   "purpose_id": 5,
-  "resources": [
-    {
-      "link": "https://files.example.com/spec.pdf"
-    }
-  ]
+  "resources": ["https://files.example.com/spec.pdf"]
 }
 ```
 
-The example illustrates the task metadata structure; the accepted fields and validation rules must follow the actual `TaskResponse` schema.
+The example illustrates the task metadata structure; the accepted fields and validation rules must follow `TaskCreate` (`extra="forbid"`).
 
 **2. `files` (file, optional, repeated)**
 
@@ -86,16 +82,16 @@ Binary files attached to the task. Multiple files can be submitted using repeate
 
 | Field   | Type | Value                       |
 | ------- | ---- | --------------------------- |
-| `task`  | Text | JSON-serialized task object |
+| `task`  | Text | JSON-serialized `TaskCreate` |
 | `files` | File | `architecture.pdf`          |
 | `files` | File | `diagram.png`               |
 
 The router performs the following operations:
 
-1. Parses the `task` string using `TaskResponse.model_validate_json()`.
+1. Parses the `task` string using `TaskCreate.model_validate_json()`.
 2. Returns `422 Unprocessable Entity` if the JSON does not satisfy the schema.
-3. Calls `service.create()` with the project ID, validated task object, uploaded files, and `user_id` as `actor_user_id`.
-4. Returns the created task using `TaskResponse` with HTTP `201 Created`.
+3. Calls `TaskService().create()` with `project_id`, `actor_user_id=user_id`, `request=task_data`, and `files=files or []`.
+4. Returns the created task using `TaskResponse` with HTTP `200 OK`.
 
 ### Persistence and response
 
@@ -108,7 +104,7 @@ The service is responsible for:
 
 The endpoint returns a `TaskResponse` object rather than the previous `TaskResponse` contract.
 
-Example response (`201`):
+Example response (`200`):
 
 ```json
 {
@@ -123,7 +119,9 @@ Example response (`201`):
   "personal": false,
   "parent_task_id": null,
   "sprint_id": 8,
-  "purpose_id": 5
+  "purpose_id": 5,
+  "resources": [],
+  "review": null
 }
 ```
 
@@ -304,27 +302,28 @@ Project Managers may create a new purpose or sprint inline from the task creatio
 
 ### Create purpose
 
-`POST /api/projects/{project_id}/purposes`
+`POST /api/{user_id}/projects/{project_id}/purposes`
 
 ```json
 {"description": "Architecture & System Design"}
 ```
 
-- Requires an authenticated project Manager for `project_id`; non-managers receive `403`.
+- Requires `user_id` to be a project Manager for `project_id` (`OrganizationService.require_manager`).
 - `description` is required and must be a non-empty string after trimming (`422` if missing or blank).
-- Inserts into `[Purpose] ([description], [project_id])` and returns `201`:
+- Inserts into `[Purpose] ([description], [project_id], [is_proposed])` and returns `201`:
 
 ```json
 {
   "id": 5,
   "project_id": 1,
-  "description": "Architecture & System Design"
+  "description": "Architecture & System Design",
+  "is_proposed": false
 }
 ```
 
 ### Create sprint
 
-`POST /api/projects/{project_id}/sprints`
+`POST /api/{user_id}/projects/{project_id}/sprints`
 
 ```json
 {
@@ -335,10 +334,10 @@ Project Managers may create a new purpose or sprint inline from the task creatio
 }
 ```
 
-- Requires an authenticated project Manager for `project_id`; non-managers receive `403`.
-- `name` is required (`1..100` chars, `NVARCHAR(100) NOT NULL`). `description` is optional (`null` or string).
-- `start_date` and `end_date` are required (`YYYY-MM-DD` or ISO datetime). Must satisfy `end_date >= start_date` (`CK_Sprint_Dates`); otherwise return `400` or `422`.
-- Inserts into `[Sprint] ([name], [description], [start_date], [end_date], [project_id])` and returns `201`:
+- Requires `user_id` to be a project Manager for `project_id` (`OrganizationService.require_manager`).
+- `name` is required (`1..100` chars, non-empty after trimming). `description` is optional (`null` or string).
+- `start_date` and `end_date` are required (`YYYY-MM-DD`). Must satisfy `end_date >= start_date`; otherwise returns `400` (`422` for invalid date format).
+- Inserts into `[Sprint] ([name], [description], [start_date], [end_date], [project_id], [is_proposed])` and returns `201`:
 
 ```json
 {
@@ -346,8 +345,9 @@ Project Managers may create a new purpose or sprint inline from the task creatio
   "project_id": 1,
   "name": "Sprint 4",
   "description": "API integration and QA",
-  "start_date": "2026-11-28T00:00:00Z",
-  "end_date": "2026-12-05T00:00:00Z"
+  "start_date": "2026-11-28",
+  "end_date": "2026-12-05",
+  "is_proposed": false
 }
 ```
 
@@ -429,14 +429,9 @@ does not undo an integration's writes, so the backend owns transaction correctne
 | 502    | Invalid assignment integration result.                   |
 | 503    | Assignment integration unavailable or not connected.     |
 
-Known service failures are raised as `TaskError(status_code, detail)` and converted into HTTP errors.
-
-Unexpected exceptions are logged internally and return:
-
-```json
-{
-  "detail": "Unable to process manual task assignment."
-}
-```
+Known service failures are raised as `TaskError(status_code, detail)` in `TaskService`
+(note: `create_manual_task` in `task_router.py` catches `Exception` and returns `500`, and
+`task_router.py` / `main.py` do not register a global `TaskError` exception handler on
+the other manual-task routes).
 
 DELETE endpoints return an empty body only on successful `204 No Content` responses. Errors return their corresponding JSON response.

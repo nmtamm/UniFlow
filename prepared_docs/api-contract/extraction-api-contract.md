@@ -12,30 +12,30 @@ authorize the operation.
 
 ### `POST /api/{user_id}/projects/{project_id}/extracted-tasks`
 
-No request body is read. The endpoint calls the legacy extraction workflow for
-`project_id`, which loads messages for the project's configured Discord or
-Telegram platform, calls Gemini, stores extracted candidates in the temporary
-extraction tables, and updates the project's extraction timestamp.
+No request body is read. The route supports two execution modes depending on
+`PROJECT_BYO_LLM_ENABLED`:
 
-Success (`200`) returns one of:
+- When `PROJECT_BYO_LLM_ENABLED=true`, it verifies a signed Bearer token and
+  checks that `user_id` matches the caller (`403` on mismatch, `401` if missing
+  or invalid), then delegates to `ProjectRuns.run(..., "extract", ...)` (returning
+  `ExtractionStatusResponse` and `Retry-After` when in cooldown).
+- When `PROJECT_BYO_LLM_ENABLED=false` (legacy mode), it loads the project
+  (`404` if missing), checks `llm_call_enabled` and `extraction_status`, and
+  calls `ExtractionService().auto_extract_task(...)` with `GEMINI_API_KEYS`.
 
-```json
-{"success": true, "message": "Tasks extracted successfully."}
-```
-
-```json
-{"success": false, "message": "No tasks extracted."}
-```
-
-If extraction throws for every configured API key, the endpoint still returns
-`200`:
+Returns `200` with `ExtractionStatusResponse`:
 
 ```json
 {
-  "success": false,
-  "message": "Failed to extract tasks with all available GEMINI_API_KEYS."
+  "project_id": 7,
+  "status": "completed",
+  "reason": null,
+  "message": "Extraction completed successfully."
 }
 ```
+
+If all configured Gemini API keys fail in legacy mode, the endpoint returns
+`200` with `"status": "failed"` and `"message": "Extraction failed after trying all API keys."`.
 
 The current response does not return the candidate array. Fetch candidates using
 the GET endpoint below.
@@ -59,12 +59,11 @@ Returns an array of staged task objects:
   {
     "id": 31,
     "title": "Review the prototype",
-    "project_id": 7,
     "description": "Check the interactive draft.",
-    "due_date": "2026-12-10T23:59:00",
     "user_id": 12,
-    "sprint_id": null,
+    "due_date": "2026-12-10T23:59:00",
     "purpose_id": 5,
+    "sprint_id": null,
     "attachments": ["https://files.example.com/prototype.pdf"]
   }
 ]
@@ -175,13 +174,14 @@ is left in the bucket, as it is when a manual task's resource is removed.
 
 ## Promote a candidate
 
-### `POST /api/{user_id}/projects/{project_id}/extracted-tasks/{task_id}/promote`
+`POST /api/{user_id}/projects/{project_id}/extracted-tasks/{task_id}/promote`
 
-No request body is read. The route loads the staged task by `{task_id}`, creates
-a regular task from it, removes its staged resources, and deletes the staged
-record. The candidate's attachments move across **as stored** — an object key
-stays an object key — so an uploaded file keeps working as a resource of the new
-task, which signs it on read the same way. (A presigned URL would have expired.)
+No request body is read. The route loads the staged task by `{task_id}`, constructs
+a `TaskCreate` payload (so `user_id` and timezone-aware `due_date` must be valid),
+calls `TaskService().create(...)`, and deletes the staged candidate. The
+candidate's attachments move across **as stored** — an object key stays an object
+key — so an uploaded file keeps working as a resource of the new task, which signs
+it on read the same way. (A presigned URL would have expired.)
 
 Success (`200`):
 

@@ -1,11 +1,11 @@
 import sqlite3
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.routers.database_router import get_notification_service, router
+from app.routers.notification_router import router
 from app.services.notifications.repository import NotificationRepository
 from app.services.notifications.service import NotificationService
 from app.utils.auth_token import create_access_token
@@ -81,24 +81,28 @@ class NotificationRouteTests(unittest.TestCase):
         app.include_router(router, prefix="/api")
         backend = Mock(spec=NotificationRepository)
         service = NotificationService(backend=backend)
-        app.dependency_overrides[get_notification_service] = lambda: service
         path = "/api/7/projects/1/notifications/10/mark-read"
         recipient = {"Authorization": f"Bearer {create_access_token(7)}"}
         other_user = {"Authorization": f"Bearer {create_access_token(8)}"}
 
-        with TestClient(app) as client:
-            self.assertEqual(client.post(path).status_code, 401)
-            self.assertEqual(client.post(path, headers=other_user).status_code, 403)
-            backend.mark_notification_read.assert_not_called()
+        # The router constructs NotificationService inline; patch that construction site.
+        with patch(
+            "app.routers.notification_router.NotificationService",
+            return_value=service,
+        ):
+            with TestClient(app) as client:
+                self.assertEqual(client.post(path).status_code, 401)
+                self.assertEqual(client.post(path, headers=other_user).status_code, 403)
+                backend.mark_notification_read.assert_not_called()
 
-            backend.mark_notification_read.return_value = False
-            self.assertEqual(client.post(path, headers=recipient).status_code, 404)
+                backend.mark_notification_read.return_value = False
+                self.assertEqual(client.post(path, headers=recipient).status_code, 404)
 
-            backend.mark_notification_read.return_value = True
-            response = client.post(path, headers=recipient)
-            self.assertEqual(response.status_code, 200)
-            self.assertEqual(response.json(), {"success": True})
-            backend.mark_notification_read.assert_called_with(7, 1, 10)
+                backend.mark_notification_read.return_value = True
+                response = client.post(path, headers=recipient)
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json(), {"success": True})
+                backend.mark_notification_read.assert_called_with(7, 1, 10)
 
 
 if __name__ == "__main__":

@@ -27,11 +27,18 @@ class ProjectKeyRoute(APIRoute):
                 body = {"detail": exc.detail}
                 if exc.code is not None:
                     body["code"] = exc.code
-                return JSONResponse(status_code=exc.status_code, content=body, headers={"Cache-Control": "no-store"})
+                return JSONResponse(
+                    status_code=exc.status_code,
+                    content=body,
+                    headers={"Cache-Control": "no-store"},
+                )
             except RequestValidationError:
                 return JSONResponse(
                     status_code=422,
-                    content={"code": "api_key_malformed", "detail": "Invalid key request."},
+                    content={
+                        "code": "api_key_malformed",
+                        "detail": "Invalid key request.",
+                    },
                     headers={"Cache-Control": "no-store"},
                 )
             except HTTPException:
@@ -66,7 +73,20 @@ class KeyVerdict(BaseModel):
     detail: str
 
 
-router = APIRouter(tags=["Project AI Keys"], route_class=ProjectKeyRoute)
+def require_matching_user(
+    user_id: int,
+    token_user_id: Annotated[int, Depends(get_project_ai_user_id)],
+) -> int:
+    if token_user_id != user_id:
+        raise HTTPException(status_code=403, detail="User mismatch.")
+    return user_id
+
+
+router = APIRouter(
+    tags=["Project AI Keys"],
+    route_class=ProjectKeyRoute,
+    dependencies=[Depends(require_matching_user)],
+)
 
 
 def get_project_key_service():

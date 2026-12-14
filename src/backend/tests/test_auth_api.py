@@ -91,7 +91,7 @@ class AuthApiTests(unittest.TestCase):
         self.mock_service.update_profile.return_value = user_info
 
         response = self.client.put(
-            "/api/auth/profile/u_1",
+            "/api/users/1",
             headers={"Authorization": f"Bearer {create_access_token(1)}"},
             json={"full_name": "Updated Name"},
         )
@@ -243,27 +243,28 @@ class AuthServiceRulesTests(unittest.TestCase):
         stored_hash = AuthService.hash_password("Pass1234!")
         conn = MagicMock()
         cursor = conn.cursor.return_value
-        # First call: user exists; second call: task count = 1
-        cursor.fetchone.side_effect = [(1, stored_hash), (1,)]
-        svc = AuthService(backend=AuthRepository(connection_factory=lambda: conn))
+        cursor.fetchone.return_value = (1, stored_hash)
+        cursor.rowcount = 1
 
+        auth_repo = AuthRepository(connection_factory=lambda: conn)
+        svc = AuthService(backend=auth_repo)
+        svc.database_services.auth = auth_repo
+        svc.database_services.projects = MagicMock()
+
+        # User still has associated projects -> 409 Conflict
+        svc.database_services.projects.get_projects.return_value = [{"id": 10}]
         with self.assertRaises(AuthError) as ctx:
             svc.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
         self.assertEqual(ctx.exception.status_code, 409)
 
-        # Now task count = 0 -> deep delete succeeds
-        conn2 = MagicMock()
-        cursor2 = conn2.cursor.return_value
-        cursor2.fetchone.side_effect = [(1, stored_hash), (0,)]
-        svc2 = AuthService(backend=AuthRepository(connection_factory=lambda: conn2))
-        res = svc2.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
+        # No associated projects -> delete succeeds
+        svc.database_services.projects.get_projects.return_value = []
+        res = svc.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
         self.assertTrue(res.success)
-        executed_sql = " ".join(call_args[0][0] for call_args in cursor2.execute.call_args_list)
-        self.assertIn("[Notification_User]", executed_sql)
-        self.assertIn("[Project_Member]", executed_sql)
-        self.assertIn("[Temp_Discord_Server]", executed_sql)
-        self.assertIn("[Temp_Extracted_Task]", executed_sql)
-        self.assertNotIn("[Reminder]", executed_sql)
+        executed_sql = " ".join(
+            call_args[0][0] for call_args in cursor.execute.call_args_list
+        )
+        self.assertIn("DELETE FROM [User] WHERE [id] = ?", executed_sql)
 
 
 if __name__ == "__main__":

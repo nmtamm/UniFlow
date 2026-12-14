@@ -1,15 +1,27 @@
+"""Contract tests for project organization router, service, and repository."""
+
 import unittest
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.error.organization import OrganizationError
 from app.routers import organize_router
-from app.schemas.purpose import Purpose, PurposeProposal
-from app.schemas.sprint import Sprint, SprintProposal
-from app.services.organization.pending import PendingProposals
-from app.services.organization.pending_repository import InMemoryPendingProposalRepository
-from app.utils.auth_token import create_access_token
+from app.schemas.purpose import (
+    GeneratedPurpose,
+    GeneratedPurposeProposal,
+    GeneratedPurposeProposals,
+    Purpose,
+)
+from app.schemas.sprint import (
+    GeneratedSprint,
+    GeneratedSprintProposal,
+    GeneratedSprintProposals,
+    Sprint,
+)
+from app.services.organization.service import OrganizationService
 
 
 def make_client() -> TestClient:
@@ -20,294 +32,377 @@ def make_client() -> TestClient:
 
 class OrganizeApiTests(unittest.TestCase):
     def setUp(self):
-        self.client = make_client()
-        self.headers = {"Authorization": f"Bearer {create_access_token(1)}"}
-        # Patch role check to Manager by default
-        self.role_patcher = patch(
-            "app.services.projects.repository.ProjectRepository.get_role",
-            return_value="Manager",
+        self.org_service = Mock()
+        self.org_service.require_manager = AsyncMock(return_value=None)
+        self.org_service.validate_sprint_dates.side_effect = (
+            OrganizationService.validate_sprint_dates
         )
-        self.role_patcher.start()
+        self.org_service.create_sprint = AsyncMock()
+        self.org_service.create_purpose = AsyncMock()
+        self.org_service.get_project_sprints = AsyncMock(return_value=[])
+        self.org_service.get_project_purposes = AsyncMock(return_value=[])
+        self.org_service.get_unsprinted_tasks = AsyncMock(return_value=[])
+        self.org_service.get_unpurposed_tasks = AsyncMock(return_value=[])
+        self.org_service.get_proposal_assignments = AsyncMock(return_value=[])
+        self.org_service.add_or_update_proposal = AsyncMock(return_value=None)
+        self.org_service.create_sprint_proposal = AsyncMock()
+        self.org_service.create_purpose_proposal = AsyncMock()
+        self.org_service.update_sprint_proposed_status = AsyncMock(return_value=None)
+        self.org_service.update_purpose_proposed_status = AsyncMock(return_value=None)
+        self.org_service.delete_proposal = AsyncMock(return_value=None)
 
-    def tearDown(self):
-        self.role_patcher.stop()
+        self.task_service = Mock()
+        self.task_service.update_task_sprint_id = AsyncMock(return_value=None)
+        self.task_service.update_task_purpose_id = AsyncMock(return_value=None)
 
-    def test_unauthenticated_request_returns_401(self):
-        res = self.client.post(
-            "/api/projects/1/sprints",
+        self.org_patcher = patch(
+            "app.routers.organize_router.OrganizationService",
+            return_value=self.org_service,
+        )
+        self.task_patcher = patch(
+            "app.routers.organize_router.TaskService",
+            return_value=self.task_service,
+        )
+        self.org_patcher.start()
+        self.task_patcher.start()
+        self.addCleanup(self.org_patcher.stop)
+        self.addCleanup(self.task_patcher.stop)
+
+        self.client = make_client()
+        self.addCleanup(self.client.close)
+
+    def test_create_sprint_returns_201_and_validates_name_and_dates(self):
+        blank_name = self.client.post(
+            "/api/1/projects/1/sprints",
             json={
-                "name": "Sprint 4",
+                "name": "   ",
                 "start_date": "2026-12-01",
                 "end_date": "2026-12-10",
             },
         )
-        self.assertEqual(res.status_code, 401)
+        self.assertEqual(blank_name.status_code, 422)
 
-    def test_non_manager_request_returns_403(self):
-        with patch(
-            "app.services.projects.repository.ProjectRepository.get_role",
-            return_value="Member",
-        ):
-            res = self.client.post(
-                "/api/projects/1/sprints",
-                json={
-                    "name": "Sprint 4",
-                    "start_date": "2026-12-01",
-                    "end_date": "2026-12-10",
-                },
-                headers=self.headers,
-            )
-            self.assertEqual(res.status_code, 403)
-
-    def test_create_sprint_returns_201_and_validates_dates(self):
-        bad = self.client.post(
-            "/api/projects/1/sprints",
+        bad_dates = self.client.post(
+            "/api/1/projects/1/sprints",
             json={
                 "name": "Sprint X",
                 "description": "Invalid dates",
                 "start_date": "2026-12-10",
                 "end_date": "2026-12-01",
             },
-            headers=self.headers,
         )
-        self.assertEqual(bad.status_code, 400)
+        self.assertEqual(bad_dates.status_code, 400)
 
-        created = Sprint(
+        self.org_service.create_sprint.return_value = Sprint(
             id=15,
             name="Sprint 4",
             description="API wiring",
             start_date="2026-12-01",
             end_date="2026-12-10",
             project_id=1,
+            is_proposed=False,
         )
-        with patch(
-            "app.services.organization.repository.OrganizationRepository.create_sprint",
-            return_value=created,
-        ):
-            res = self.client.post(
-                "/api/projects/1/sprints",
-                json={
-                    "name": "Sprint 4",
-                    "description": "API wiring",
-                    "start_date": "2026-12-01",
-                    "end_date": "2026-12-10",
-                },
-                headers=self.headers,
-            )
+        res = self.client.post(
+            "/api/1/projects/1/sprints",
+            json={
+                "name": "  Sprint 4  ",
+                "description": "  API wiring  ",
+                "start_date": "2026-12-01",
+                "end_date": "2026-12-10",
+            },
+        )
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.json()["id"], 15)
         self.assertEqual(res.json()["project_id"], 1)
+        self.org_service.create_sprint.assert_awaited_once_with(
+            project_id=1,
+            name="Sprint 4",
+            description="API wiring",
+            start_date="2026-12-01",
+            end_date="2026-12-10",
+        )
 
-    def test_create_sprint_returns_503_when_db_stub_not_implemented(self):
-        with patch(
-            "app.services.organization.repository.OrganizationRepository.create_sprint",
-            side_effect=NotImplementedError("not wired"),
-        ):
-            res = self.client.post(
-                "/api/projects/1/sprints",
-                json={
-                    "name": "Sprint 4",
-                    "start_date": "2026-12-01",
-                    "end_date": "2026-12-10",
-                },
-                headers=self.headers,
-            )
-        self.assertEqual(res.status_code, 503)
+    def test_create_purpose_returns_201_and_rejects_blank_description(self):
+        blank = self.client.post(
+            "/api/1/projects/1/purposes",
+            json={"description": "   "},
+        )
+        self.assertEqual(blank.status_code, 422)
 
-    def test_create_purpose_returns_201(self):
-        created = Purpose(id=25, description="Backend", project_id=1)
-        with patch(
-            "app.services.organization.repository.OrganizationRepository.create_purpose",
-            return_value=created,
-        ):
-            res = self.client.post(
-                "/api/projects/1/purposes",
-                json={"description": "Backend"},
-                headers=self.headers,
-            )
+        self.org_service.create_purpose.return_value = Purpose(
+            id=25, description="Backend", project_id=1, is_proposed=False
+        )
+        res = self.client.post(
+            "/api/1/projects/1/purposes",
+            json={"description": "  Backend  "},
+        )
         self.assertEqual(res.status_code, 201)
         self.assertEqual(res.json()["id"], 25)
+        self.org_service.create_purpose.assert_awaited_once_with(
+            project_id=1, description="Backend"
+        )
 
     def test_manual_sprint_and_purpose_assignments_return_204(self):
-        sprint_store = PendingProposals("sprint")
-        pending_sprint = sprint_store.replace(
-            1, None,
-            {
-                "sprints": [{"sprint_id": 11, "sprint_key": "sprint-11"}],
-                "assignments": [
-                    {"task_id": task_id, "sprint_key": "sprint-11"} for task_id in (1, 3)
+        res_sprint = self.client.post(
+            "/api/1/projects/1/sprint-assignments",
+            json={"sprint_id": 11, "task_ids": [1, 2]},
+        )
+        self.assertEqual(res_sprint.status_code, 204)
+        self.assertEqual(
+            [c.kwargs for c in self.task_service.update_task_sprint_id.call_args_list],
+            [{"task_id": 1, "sprint_id": 11}, {"task_id": 2, "sprint_id": 11}],
+        )
+
+        res_purpose = self.client.post(
+            "/api/1/projects/1/purpose-assignments",
+            json={"purpose_id": 21, "task_ids": [3]},
+        )
+        self.assertEqual(res_purpose.status_code, 204)
+        self.task_service.update_task_purpose_id.assert_awaited_once_with(
+            task_id=3, purpose_id=21
+        )
+
+    def test_ai_sprint_proposal_generate_save_and_apply(self):
+        proposed_sprint = Sprint(
+            id=11,
+            name="Sprint AI",
+            description="Auto",
+            start_date="2026-12-01",
+            end_date="2026-12-08",
+            project_id=1,
+            is_proposed=True,
+        )
+        self.org_service.get_project_sprints.return_value = [proposed_sprint]
+        self.org_service.get_proposal_assignments.return_value = [
+            {"task_id": 10, "sprint_id": 11, "purpose_id": None}
+        ]
+        self.org_service.create_sprint_proposal.return_value = object()
+
+        with (
+            patch.object(organize_router, "GEMINI_API_KEYS", ["test-key"]),
+            patch("app.routers.organize_router.genai.Client"),
+        ):
+            generated = self.client.post(
+                "/api/1/projects/1/sprint-proposals",
+                json={"expected_proposal": None},
+            )
+        self.assertEqual(generated.status_code, 200)
+        self.assertEqual(generated.json()["remaining_task_count"], 1)
+        self.assertEqual(
+            generated.json()["proposal"]["assignments"],
+            [{"task_id": 10, "sprint_key": "11"}],
+        )
+
+        saved = self.client.put(
+            "/api/1/projects/1/sprint-proposals",
+            json={
+                "sprints": [
+                    {
+                        "sprint_key": "sprint-11",
+                        "sprint_id": 11,
+                        "name": "Sprint AI",
+                        "description": "Auto",
+                        "start_date": "2026-12-01",
+                        "end_date": "2026-12-08",
+                    }
                 ],
+                "assignments": [{"task_id": 10, "sprint_key": "sprint-11"}],
             },
-            {1, 3}, {11},
-        )["proposal"]
-        with (
-            patch.object(organize_router, "_SPRINT_PROPOSALS", sprint_store),
-            patch(
-                "app.services.organization.repository.OrganizationRepository.assign_tasks_to_sprint"
-            ) as mock_sprint,
-        ):
-            mock_sprint.side_effect = NotImplementedError("SQL write failed")
-            failed = self.client.post(
-                "/api/projects/1/sprint-assignments",
-                json={"sprint_id": 11, "task_ids": [1, 2]},
-                headers=self.headers,
-            )
-            self.assertEqual(failed.status_code, 503)
-            self.assertEqual(sprint_store.read(1, {1, 3})["proposal"], pending_sprint)
-            mock_sprint.reset_mock(side_effect=True)
-            res = self.client.post(
-                "/api/projects/1/sprint-assignments",
-                json={"sprint_id": 11, "task_ids": [1, 2]},
-                headers=self.headers,
-            )
-        self.assertEqual(res.status_code, 204)
-        mock_sprint.assert_called_once_with(project_id=1, sprint_id=11, task_ids=[1, 2])
-        updated = sprint_store.read(1, {3})["proposal"]
-        self.assertEqual(updated["proposal_id"], pending_sprint["proposal_id"])
-        self.assertEqual(updated["revision"], pending_sprint["revision"] + 1)
-        self.assertEqual([item["task_id"] for item in updated["assignments"]], [3])
-
-        with patch(
-            "app.services.organization.repository.OrganizationRepository.assign_tasks_to_purpose"
-        ) as mock_purpose:
-            res = self.client.post(
-                "/api/projects/1/purpose-assignments",
-                json={"purpose_id": 21, "task_ids": [3]},
-                headers=self.headers,
-            )
-        self.assertEqual(res.status_code, 204)
-        mock_purpose.assert_called_once_with(project_id=1, purpose_id=21, task_ids=[3])
-
-    def test_ai_sprint_and_purpose_proposals_and_apply(self):
-        sprint_repository = InMemoryPendingProposalRepository("sprint")
-        purpose_repository = InMemoryPendingProposalRepository("purpose")
-        sprint_store = PendingProposals("sprint", sprint_repository)
-        purpose_store = PendingProposals("purpose", purpose_repository)
-        for name, store in (
-            ("_SPRINT_PROPOSALS", sprint_store),
-            ("_PURPOSE_PROPOSALS", purpose_store),
-        ):
-            patcher = patch.object(organize_router, name, store)
-            patcher.start()
-            self.addCleanup(patcher.stop)
-
-        sprint_proposal = SprintProposal(
-            proposal_id="sp-1",
-            sprints=[
-                {
-                    "sprint_key": "new-1",
-                    "sprint_id": None,
-                    "name": "Sprint AI",
-                    "description": "Auto",
-                    "start_date": "2026-12-01",
-                    "end_date": "2026-12-08",
-                }
-            ],
-            assignments=[
-                {"task_id": task_id, "sprint_key": "new-1", "reason": "Fits window"}
-                for task_id in (10, 11)
-            ],
         )
+        self.assertEqual(saved.status_code, 200)
+        self.org_service.add_or_update_proposal.assert_awaited_with(
+            sprint_id=11, purpose_id=None, task_ids=[10]
+        )
+
+        applied = self.client.post(
+            "/api/1/projects/1/sprint-proposals/p1/apply",
+            json={"expected_revision": 1},
+        )
+        self.assertEqual(applied.status_code, 200)
+        self.assertEqual(applied.json(), {"status": "persisted"})
+        self.task_service.update_task_sprint_id.assert_awaited_with(
+            task_id=10, sprint_id=11
+        )
+        self.org_service.update_sprint_proposed_status.assert_awaited_once_with(
+            sprint_id=11, is_proposed=False
+        )
+        self.org_service.delete_proposal.assert_awaited_once_with(
+            task_id=None, sprint=True, purpose=False
+        )
+
+    def test_ai_purpose_proposal_generate_save_and_apply(self):
+        proposed_purpose = Purpose(
+            id=21, description="Testing", project_id=1, is_proposed=True
+        )
+        self.org_service.get_project_purposes.return_value = [proposed_purpose]
+        self.org_service.get_proposal_assignments.return_value = [
+            {"task_id": 10, "sprint_id": None, "purpose_id": 21}
+        ]
+        self.org_service.create_purpose_proposal.return_value = object()
+
         with (
             patch.object(organize_router, "GEMINI_API_KEYS", ["test-key"]),
-            patch(
-                "app.services.organization.repository.OrganizationRepository.get_project_sprints",
-                return_value=[],
-            ),
-            patch(
-                "app.services.organization.repository.OrganizationRepository.get_unsprinted_tasks",
-                return_value=[{"id": 10, "title": "Build API"}, {"id": 11, "title": "Review API"}],
-            ),
-            patch(
-                "app.routers.organize_router.GeminiService.propose_sprints_with_ai",
-                return_value=sprint_proposal,
-            ),
+            patch("app.routers.organize_router.genai.Client"),
         ):
-            res = self.client.post(
-                "/api/projects/1/sprint-proposals",
+            generated = self.client.post(
+                "/api/1/projects/1/purpose-proposals",
                 json={"expected_proposal": None},
-                headers=self.headers,
             )
-        self.assertEqual(res.status_code, 200)
-        sprint = res.json()["proposal"]
-        self.assertEqual(res.json()["remaining_task_count"], 0)
-        self.assertEqual(sprint["assignments"][0]["task_id"], 10)
-
-        with (
-            patch(
-                "app.services.organization.repository.OrganizationRepository.apply_sprint_proposal_to_db"
-            ) as sql_apply,
-            patch(
-                "app.services.organization.repository.OrganizationRepository.get_unsprinted_tasks",
-                return_value=[{"id": 10}],
-            ),
-        ):
-            url = f"/api/projects/1/sprint-proposals/{sprint['proposal_id']}/apply"
-            conflict = self.client.post(
-                url,
-                json={"expected_revision": sprint["revision"]},
-                headers=self.headers,
-            )
-            self.assertEqual(conflict.status_code, 409)
-            reviewed = sprint_store.read(1, {10})["proposal"]
-            self.assertEqual(reviewed["proposal_id"], sprint["proposal_id"])
-            self.assertEqual(reviewed["revision"], sprint["revision"] + 1)
-            self.assertEqual([item["task_id"] for item in reviewed["assignments"]], [10])
-            apply_res = self.client.post(
-                url,
-                json={"expected_revision": reviewed["revision"]},
-                headers=self.headers,
-            )
-        self.assertEqual(apply_res.status_code, 200)
-        self.assertEqual(apply_res.json(), {"status": "not_persisted"})
-        sql_apply.assert_not_called()
-        self.assertEqual(sprint_store.read(1, {10})["proposal"], reviewed)
-
-        purpose_proposal = PurposeProposal(
-            proposal_id="pp-1",
-            purposes=[{"purpose_key": "new-1", "purpose_id": None, "description": "Testing"}],
-            assignments=[{"task_id": 10, "purpose_key": "new-1", "reason": "QA work"}],
+        self.assertEqual(generated.status_code, 200)
+        self.assertEqual(
+            generated.json()["proposal"]["assignments"],
+            [{"task_id": 10, "purpose_key": "21"}],
         )
-        with (
-            patch.object(organize_router, "GEMINI_API_KEYS", ["test-key"]),
-            patch(
-                "app.services.organization.repository.OrganizationRepository.get_project_purposes",
-                return_value=[],
-            ),
-            patch(
-                "app.services.organization.repository.OrganizationRepository.get_unpurposed_tasks",
-                return_value=[{"id": 10, "title": "Write tests"}],
-            ),
-            patch(
-                "app.routers.organize_router.GeminiService.propose_purposes_with_ai",
-                return_value=purpose_proposal,
-            ),
-        ):
-            res = self.client.post(
-                "/api/projects/1/purpose-proposals",
-                json={"expected_proposal": None},
-                headers=self.headers,
-            )
-        self.assertEqual(res.status_code, 200)
-        purpose = res.json()["proposal"]
-        self.assertEqual(res.json()["remaining_task_count"], 0)
-        self.assertEqual(purpose["assignments"][0]["task_id"], 10)
 
-        with (
-            patch(
-                "app.services.organization.repository.OrganizationRepository.apply_purpose_proposal_to_db"
-            ) as sql_apply,
-            patch(
-                "app.services.organization.repository.OrganizationRepository.get_unpurposed_tasks",
-                return_value=[{"id": 10}],
-            ),
-        ):
-            apply_res = self.client.post(
-                f"/api/projects/1/purpose-proposals/{purpose['proposal_id']}/apply",
-                json={"expected_revision": purpose["revision"]},
-                headers=self.headers,
+        saved = self.client.put(
+            "/api/1/projects/1/purpose-proposals",
+            json={
+                "purposes": [
+                    {
+                        "purpose_key": "21",
+                        "purpose_id": 21,
+                        "description": "Testing",
+                    }
+                ],
+                "assignments": [{"task_id": 10, "purpose_key": "21"}],
+            },
+        )
+        self.assertEqual(saved.status_code, 200)
+        self.org_service.add_or_update_proposal.assert_awaited_with(
+            sprint_id=None, purpose_id=21, task_ids=[10]
+        )
+
+        applied = self.client.post(
+            "/api/1/projects/1/purpose-proposals/p1/apply",
+            json={"expected_revision": 1},
+        )
+        self.assertEqual(applied.status_code, 200)
+        self.assertEqual(applied.json(), {"status": "persisted"})
+        self.task_service.update_task_purpose_id.assert_awaited_with(
+            task_id=10, purpose_id=21
+        )
+        self.org_service.update_purpose_proposed_status.assert_awaited_once_with(
+            purpose_id=21, is_proposed=False
+        )
+        self.org_service.delete_proposal.assert_awaited_once_with(
+            task_id=None, sprint=False, purpose=True
+        )
+
+    def test_sprint_and_purpose_read_routes(self):
+        self.org_service.get_project_sprints.return_value = [
+            Sprint(
+                id=11,
+                name="Sprint 1",
+                description=None,
+                start_date="2026-12-01",
+                end_date="2026-12-10",
+                project_id=1,
+                is_proposed=False,
             )
-        self.assertEqual(apply_res.status_code, 200)
-        self.assertEqual(apply_res.json(), {"status": "not_persisted"})
-        sql_apply.assert_not_called()
-        self.assertEqual(purpose_store.read(1, {10})["proposal"], purpose)
+        ]
+        self.org_service.get_project_purposes.return_value = [
+            Purpose(id=21, description="Backend", project_id=1, is_proposed=False)
+        ]
+
+        sprints = self.client.get("/api/1/projects/1/sprints")
+        sprint_ids = self.client.get("/api/1/projects/1/sprint-ids")
+        purposes = self.client.get("/api/1/projects/1/purposes")
+        purpose_ids = self.client.get("/api/1/projects/1/purpose-ids")
+
+        self.assertEqual(sprints.status_code, 200)
+        self.assertEqual(sprints.json()[0]["name"], "Sprint 1")
+        self.assertEqual(sprint_ids.json(), [11])
+        self.assertEqual(purposes.status_code, 200)
+        self.assertEqual(purposes.json()[0]["description"], "Backend")
+        self.assertEqual(purpose_ids.json(), [21])
+
+
+class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
+    def setUp(self):
+        self.backend = Mock()
+        self.service = OrganizationService(backend=self.backend)
+        self.service.database_services = Mock()
+        self.service.external_services = Mock()
+
+    async def test_require_manager_rejects_non_managers(self):
+        self.service.database_services.projects.get_role.return_value = "Member"
+        with self.assertRaises(OrganizationError) as exc:
+            await self.service.require_manager(2, 1)
+        self.assertEqual(exc.exception.status_code, 403)
+
+        self.service.database_services.projects.get_role.return_value = "Manager"
+        await self.service.require_manager(1, 1)
+
+    async def test_unsprinted_and_unpurposed_tasks_filter_assigned_items(self):
+        self.service.database_services.tasks.get_project_tasks.return_value = [
+            SimpleNamespace(id=1, sprint_id=None, purpose_id=5),
+            SimpleNamespace(id=2, sprint_id=4, purpose_id=None),
+        ]
+        unsprinted = await self.service.get_unsprinted_tasks(1)
+        unpurposed = await self.service.get_unpurposed_tasks(1)
+        self.assertEqual([t.id for t in unsprinted], [1])
+        self.assertEqual([t.id for t in unpurposed], [2])
+
+    async def test_create_sprint_and_purpose_proposals_persist_new_definitions(self):
+        self.service.external_services.gemini.sprint_propose.return_value = (
+            GeneratedSprintProposals(
+                proposals=[
+                    GeneratedSprintProposal(
+                        sprint=GeneratedSprint(
+                            id=None,
+                            name="Sprint AI",
+                            description="Auto",
+                            start_date="2026-12-01",
+                            end_date="2026-12-08",
+                        ),
+                        task_ids=[10, 11],
+                    )
+                ]
+            )
+        )
+        self.backend.create_sprint.return_value = Sprint(
+            id=11,
+            name="Sprint AI",
+            description="Auto",
+            start_date="2026-12-01",
+            end_date="2026-12-08",
+            project_id=1,
+            is_proposed=True,
+        )
+
+        await self.service.create_sprint_proposal(
+            client=Mock(), project_id=1, unsprinted_tasks=[], existing_sprints=[]
+        )
+        self.backend.create_sprint.assert_called_once()
+        self.backend.add_or_update_proposal.assert_called_once_with(
+            sprint_id=11, purpose_id=None, task_ids=[10, 11]
+        )
+
+        self.backend.add_or_update_proposal.reset_mock()
+        self.service.external_services.gemini.purpose_propose.return_value = (
+            GeneratedPurposeProposals(
+                proposals=[
+                    GeneratedPurposeProposal(
+                        purpose=GeneratedPurpose(
+                            id=None, description="Testing", project_id=1
+                        ),
+                        task_ids=[10],
+                    )
+                ]
+            )
+        )
+        self.backend.create_purpose.return_value = Purpose(
+            id=21, description="Testing", project_id=1, is_proposed=True
+        )
+
+        await self.service.create_purpose_proposal(
+            client=Mock(), project_id=1, unpurposed_tasks=[], existing_purposes=[]
+        )
+        self.backend.create_purpose.assert_called_once()
+        self.backend.add_or_update_proposal.assert_called_once_with(
+            sprint_id=None, purpose_id=21, task_ids=[10]
+        )
+
+
+if __name__ == "__main__":
+    unittest.main()

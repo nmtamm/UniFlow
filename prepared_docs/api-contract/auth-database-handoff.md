@@ -9,7 +9,7 @@
 | [schema.sql:21](../../src/database/schema.sql#L21) | `User.user_name` dùng `SQL_Latin1_General_CP1_CS_AS`, giữ `NOT NULL UNIQUE`: cho phép `Alice` và `alice` là hai tài khoản riêng. |
 | [username_case_sensitive.sql:25](../../src/database/username_case_sensitive.sql#L25), [dòng 42](../../src/database/username_case_sensitive.sql#L42) | Tìm và gỡ unique constraint một cột trên `user_name` để có thể đổi collation. |
 | [username_case_sensitive.sql:49](../../src/database/username_case_sensitive.sql#L49), [dòng 52](../../src/database/username_case_sensitive.sql#L52) | Đổi collation và tạo lại unique constraint trong transaction, chặn trùng username kể cả request đồng thời. |
-| [auth/repository.py:116](../../src/backend/app/services/auth/repository.py#L116), [dòng 166](../../src/backend/app/services/auth/repository.py#L166) | Kiểm tra trùng và tìm tài khoản dùng collation CS tường minh, khớp quy tắc database. |
+| [auth/repository.py:110](../../src/backend/app/services/auth/repository.py#L110), [dòng 160](../../src/backend/app/services/auth/repository.py#L160) | Kiểm tra trùng và tìm tài khoản dùng collation CS tường minh, khớp quy tắc database. |
 
 Kích thước cột giữ nguyên: `user_name NVARCHAR(100)`, `fullname NVARCHAR(100)`,
 `password NVARCHAR(255)`. Không đổi tên cột hoặc cập nhật dữ liệu cũ.
@@ -37,5 +37,5 @@ Giới hạn độ dài, ký tự và NFC được kiểm tra ở ứng dụng; 
   Khi có `Alice` và `alice`, thêm thành viên project có thể lấy nhầm user ID.
   Backend team cần sửa bước chọn tài khoản thành exact CS hoặc user ID; database team kiểm tra tích hợp.
   **Hai chỗ này chưa được sửa trong đợt thay đổi này.**
-- [auth/repository.py:156](../../src/backend/app/services/auth/repository.py#L156): autocomplete dùng
+- [auth/repository.py:150](../../src/backend/app/services/auth/repository.py#L150): autocomplete dùng
   `LIKE` kế thừa collation cột, nên sau migration sẽ phân biệt hoa/thường. Xác nhận hành vi mong muốn với backend.

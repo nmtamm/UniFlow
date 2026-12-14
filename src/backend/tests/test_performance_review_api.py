@@ -414,7 +414,6 @@ class PerformanceReviewApiTest(unittest.TestCase):
             saved=True, updatedAt="2026-11-28T10:05:00Z"
         )
         self.repo.complete_cycle.return_value = _sample_cycle("completed")
-        self.repo._require_project_role.return_value = "manager"
 
         self.service = PerformanceReviewService(backend=self.repo)
         self.service.database_services.projects.get_role = MagicMock(
@@ -658,7 +657,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertTrue(pdf.content.startswith(b"%PDF-1.4"))
 
     def test_forbidden_member_export_other(self):
-        self.repo._require_project_role.return_value = "member"
+        # Authorization resolves through projects.get_role, configured in setUp.
         member_headers = {"Authorization": f"Bearer {create_access_token(2)}"}
         resp = self.client.get(
             "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=markdown",
