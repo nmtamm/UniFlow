@@ -674,7 +674,7 @@ class PerformanceReviewRepository:
 
             cursor.execute(
                 """
-                SELECT pr.[user_id], COALESCE(u.[fullname], u.[user_name]),
+                SELECT pr.[user_id], COALESCE(u.[fullname], u.[user_name] COLLATE DATABASE_DEFAULT),
                        pr.[excluded], pr.[self_submitted], pr.[self_markdown],
                        pr.[self_skipped], pr.[manager_markdown], pr.[final_rating],
                        pr.[is_calibrated]
@@ -690,7 +690,7 @@ class PerformanceReviewRepository:
             cursor.execute(
                 """
                 SELECT pa.[reviewee_id], pa.[reviewer_id],
-                       COALESCE(u.[fullname], u.[user_name]),
+                       COALESCE(u.[fullname], u.[user_name] COLLATE DATABASE_DEFAULT),
                        pa.[submitted], pa.[submitted_at], pa.[markdown], pa.[skipped]
                 FROM [Performance_Peer_Assignment] pa
                 JOIN [User] u ON u.[id] = pa.[reviewer_id]
