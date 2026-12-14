@@ -18,6 +18,7 @@ function task(overrides: Partial<Task> & Pick<Task, 'id'>): Task {
     childId: null,
     sprint_id: null,
     purpose_id: null,
+    assignedDate: null,
     ...overrides,
   };
 }
