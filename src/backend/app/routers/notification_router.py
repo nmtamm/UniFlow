@@ -22,6 +22,7 @@ from ..services.projects.see_manager import (
     extraction_status_sse_manager,
     reminder_sse_manager,
 )
+from ..services.tasks.sse_manager import task_sse_manager
 
 router = APIRouter(tags=["Notifications"])
 logger = logging.getLogger(__name__)
@@ -40,13 +41,14 @@ async def event_stream(user_id: int, project_id: int):
         user_id=user_id, project_id=project_id
     )
     reminder_queue = await reminder_sse_manager.connect(user_id=user_id)
+    task_queue = await task_sse_manager.connect(user_id=user_id)
 
     async def event_generator():
         notification_task = None
         summary_task = None
         extraction_task = None
         reminder_task = None
-
+        task_task = None
         try:
             project = await ProjectService().get_project(project_id)
             summary_initial_status = (
@@ -83,8 +85,16 @@ async def event_stream(user_id: int, project_id: int):
 
                 reminder_task = asyncio.create_task(reminder_queue.get())
 
+                task_task = asyncio.create_task(task_queue.get())
+
                 done, pending = await asyncio.wait(
-                    [notification_task, summary_task, extraction_task, reminder_task],
+                    [
+                        notification_task,
+                        summary_task,
+                        extraction_task,
+                        reminder_task,
+                        task_task,
+                    ],
                     timeout=5,
                     return_when=asyncio.FIRST_COMPLETED,
                 )
@@ -102,7 +112,7 @@ async def event_stream(user_id: int, project_id: int):
                 for task in done:
 
                     if task is notification_task:
-                        yield "event: notification"
+                        yield "event: notification\ndata: notification\n\n"
 
                     elif task is summary_task:
                         data = task.result()
@@ -117,8 +127,12 @@ async def event_stream(user_id: int, project_id: int):
                     elif task is reminder_task:
                         data = task.result()
 
-                        yield (f"event: reminder")
+                        yield "event: reminder\ndata: reminder\n\n"
 
+                    elif task is task_task:
+                        data = task.result()
+
+                        yield (f"event: task\n" f"data: {data}\n\n")
         except asyncio.CancelledError:
             raise
 
@@ -128,6 +142,7 @@ async def event_stream(user_id: int, project_id: int):
                 summary_task,
                 extraction_task,
                 reminder_task,
+                task_task,
             ]:
                 if task and not task.done():
                     task.cancel()
@@ -143,6 +158,8 @@ async def event_stream(user_id: int, project_id: int):
             )
 
             await reminder_sse_manager.disconnect(user_id, reminder_queue)
+
+            await task_sse_manager.disconnect(user_id, task_queue)
 
     return StreamingResponse(
         event_generator(),

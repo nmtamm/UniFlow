@@ -442,3 +442,79 @@ BEGIN
 END;
 GO
 
+-------------------------------------------
+--Service Broker for Tasks
+-------------------------------------------
+
+-- 1. Define the message type
+CREATE MESSAGE TYPE [//UniFlow/Task]
+VALIDATION = NONE;
+GO
+
+-- 2. Define the contract
+CREATE CONTRACT [//UniFlow/TaskContract]
+(
+    [//UniFlow/Task]
+    SENT BY INITIATOR
+);
+GO
+
+-- 3. Create the queue that receives notifications
+CREATE QUEUE dbo.UniFlowTaskQueue;
+GO
+
+-- 4. Create the receiving service
+CREATE SERVICE [//UniFlow/TaskService]
+ON QUEUE dbo.UniFlowTaskQueue
+(
+    [//UniFlow/TaskContract]
+);
+GO
+
+-- 5. Create the sender queue
+CREATE QUEUE dbo.UniFlowTaskSenderQueue;
+GO
+
+-- 6. Create the sender service
+CREATE SERVICE [//UniFlow/TaskSenderService]
+ON QUEUE dbo.UniFlowTaskSenderQueue;
+GO
+
+CREATE OR ALTER TRIGGER trg_Task_ServiceBroker
+ON [Task]
+AFTER INSERT, UPDATE, DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- No inserted records
+    IF NOT EXISTS (SELECT 1 FROM inserted)
+        RETURN;
+
+    DECLARE @dialog_handle UNIQUEIDENTIFIER;
+    DECLARE @payload NVARCHAR(MAX);
+
+    -- Generate JSON containing all inserted notifications
+    SELECT @payload = (
+        SELECT
+            i.id AS task_id,
+            i.project_id
+        FROM inserted i
+        FOR JSON PATH
+    );
+
+    -- Create conversation
+    BEGIN DIALOG @dialog_handle
+        FROM SERVICE [//UniFlow/TaskSenderService]
+        TO SERVICE N'//UniFlow/TaskService'
+        ON CONTRACT [//UniFlow/TaskContract];
+
+    -- Send notification event
+    SEND ON CONVERSATION (@dialog_handle)
+        MESSAGE TYPE [//UniFlow/Task]
+        (CONVERT(VARBINARY(MAX), @payload));
+
+    -- Close conversation
+    END CONVERSATION @dialog_handle;
+END;
+GO

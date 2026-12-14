@@ -21,6 +21,7 @@ function toTask(task: TaskResponse): Task {
     description: task.description ?? '',
     projectId: task.project_id,
     assigneeId: task.user_id,
+    assignedDate: task.assigned_time ?? null,
     status: task.status,
     dueDate: task.due_date ?? '',
     purpose: null,
@@ -164,6 +165,7 @@ export async function createTask(input: CreateTaskInput, userId: number): Promis
     purpose_id: input.purposeId || null,
     resources: input.resources ?? [],
     parent_task_id: input.parentId || null,
+    is_rework: Boolean(input.isRework),
   };
 
   // Append task data as JSON

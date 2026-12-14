@@ -41,7 +41,7 @@ class NotificationService:
         # Step 1: Get projects
         projects = await asyncio.to_thread(
             self.database_services.projects.get_projects, user_id
-        )
+        ) or []
 
         # Step 2: Get all managers concurrently
         manager_ids = await asyncio.gather(

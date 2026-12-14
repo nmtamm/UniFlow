@@ -134,6 +134,14 @@ export function useNotificationEvents() {
                   }),
                 ]);
               }
+              else if (event.includes('event: task')) {
+                console.log('Received task event');
+                void Promise.all([
+                  queryClient.invalidateQueries({
+                    queryKey: queryKeys.tasks,
+                  }),
+                ]);
+              }
             }
           }
 
