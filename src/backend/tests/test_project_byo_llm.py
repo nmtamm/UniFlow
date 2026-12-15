@@ -21,6 +21,7 @@ from app.services.ai.key_service import ProjectKeyService
 from app.services.ai.project_runs import ProjectRuns, RunResult
 from app.services.ai.provider import Attempt, Failure, GeminiProvider, classify
 from app.services.ai.run_repository import CandidateKey, Claim, KeySnapshot, RunRepository
+from app.services.organization.service import OrganizationService
 from app.services.projects.ai_policy import shared_settings
 from app.services.projects.repository import ProjectSettingsError
 from app.utils.auth_token import create_access_token
@@ -53,7 +54,7 @@ class ProjectKeyTests(unittest.TestCase):
     def test_all_routes_preserve_wire_shape_and_encrypt_the_key(self):
         self.repository.add_key.return_value = self.collection
         self.repository.list_keys.return_value = self.collection
-        path = "/api/projects/1/ai-keys"
+        path = "/api/5/projects/1/ai-keys"
 
         verdict = self.client.post("/api/ai-keys/validate", headers=self.headers, json={"api_key": KEY})
         self.assertEqual(verdict.json(), {"valid": True, "detail": "Google accepted this key."})
@@ -87,21 +88,26 @@ class ProjectKeyTests(unittest.TestCase):
 
     def test_manager_denial_precedes_provider_calls(self):
         self.repository.require_manager.side_effect = ProjectSettingsError(403, "Manager access required.")
-        response = self.client.post("/api/projects/1/ai-keys", headers=self.headers, json={"api_key": KEY})
+        response = self.client.post("/api/5/projects/1/ai-keys", headers=self.headers, json={"api_key": KEY})
         self.assertEqual(response.status_code, 403)
         self.provider.validate.assert_not_called()
+
+    def test_path_user_must_match_the_token_user(self):
+        response = self.client.get("/api/6/projects/1/ai-keys", headers=self.headers)
+        self.assertEqual(response.status_code, 403)
+        self.repository.list_keys.assert_not_called()
 
     def test_duplicate_and_key_limit_preserve_machine_codes(self):
         for code in ("api_key_duplicate", "api_key_limit"):
             with self.subTest(code=code):
                 self.repository.add_key.side_effect = ProjectSettingsError(409, "Cannot add key.", code=code)
-                response = self.client.post("/api/projects/1/ai-keys", headers=self.headers, json={"api_key": KEY})
+                response = self.client.post("/api/5/projects/1/ai-keys", headers=self.headers, json={"api_key": KEY})
                 self.assertEqual(response.status_code, 409)
                 self.assertEqual(response.json()["code"], code)
 
     def test_feature_off_keeps_storage_unavailable(self):
         with patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"}):
-            self.assertEqual(self.client.get("/api/projects/1/ai-keys", headers=self.headers).status_code, 503)
+            self.assertEqual(self.client.get("/api/5/projects/1/ai-keys", headers=self.headers).status_code, 503)
         self.repository.list_keys.assert_not_called()
 
 
@@ -248,18 +254,36 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
         self.repository.commit_batch.side_effect = (
             lambda project_id, kind, token, key_id, position, save, now: save(cursor)
         )
+        backend = Mock()
+        backend.get_project_purposes.return_value = [SimpleNamespace(description="Purpose")]
+        backend.get_project_sprints.return_value = [SimpleNamespace(name="Sprint")]
         with (
-            patch("app.services.ai.project_runs.ProjectRepository") as projects,
+            patch("app.services.ai.project_runs.OrganizationService", return_value=OrganizationService(backend=backend)),
             patch("app.services.ai.project_runs.ExtractionRepository") as extraction,
         ):
-            projects.return_value.get_project_purpose_descriptions.return_value = ["Purpose"]
-            projects.return_value.get_project_sprint_names.return_value = ["Sprint"]
             result = await self.runs.run(1, "extract", user_id=5)
 
         self.assertEqual(result.status, "completed")
         extraction.return_value.insert_candidate.assert_called_once_with(cursor, task, 1)
         self.assertEqual([call.args[4][1] for call in self.repository.commit_batch.call_args_list], [50, 60])
         self.assertTrue(self.source.get_telegram_ai_messages.call_args.kwargs["with_attachments"])
+
+    async def test_extraction_uses_organization_service_for_context(self):
+        self.source.get_telegram_ai_messages.return_value = self.source.get_telegram_ai_messages.return_value[:1]
+        self.provider.generate.return_value = Attempt(
+            value=SimpleNamespace(tasks=[], no_task_reason="No actionable changes")
+        )
+        backend = Mock()
+        backend.get_project_purposes.return_value = [SimpleNamespace(description="Purpose")]
+        backend.get_project_sprints.return_value = [SimpleNamespace(name="Sprint")]
+        organization = OrganizationService(backend=backend)
+        with patch("app.services.ai.project_runs.OrganizationService", return_value=organization):
+            result = await self.runs.run(1, "extract", user_id=5)
+
+        self.assertEqual(result.status, "completed")
+        backend.get_project_purposes.assert_called_once_with(1)
+        backend.get_project_sprints.assert_called_once_with(1)
+        self.assertEqual(self.provider.generate.call_args.args[4:], (["Purpose"], ["Sprint"]))
 
     async def test_recovery_uses_the_saved_key_on_a_real_batch(self):
         self.repository.keys.return_value = KeySnapshot(False, 1, [CandidateKey(10, b"own")], {})

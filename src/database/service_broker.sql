@@ -159,7 +159,8 @@ BEGIN
             -- Deleted project
             OR i.id IS NULL
 
-            -- Relevant configuration changes
+            -- Relevant scheduling changes only. Lease heartbeats, message
+            -- cursors and unrelated writes must not enqueue reschedule events.
             OR EXISTS (
                 SELECT
                     i.auto_summary_interval_minutes,
@@ -172,8 +173,24 @@ BEGIN
                     i.latest_reminder_time,
                     i.latest_summarization_time,
                     i.latest_extraction_time,
-                    i.auto_summary_enabled,
-                    i.auto_extract_enabled
+                    i.last_llm_run_at,
+                    i.summary_retry_at,
+                    i.extract_retry_at
+                EXCEPT
+                SELECT
+                    d.auto_summary_interval_minutes,
+                    d.auto_extract_interval_minutes,
+                    d.reminder_interval_minutes,
+                    d.auto_summary_enabled,
+                    d.auto_extract_enabled,
+                    d.llm_cooldown_minutes,
+                    d.max_messages_per_llm_run,
+                    d.latest_reminder_time,
+                    d.latest_summarization_time,
+                    d.latest_extraction_time,
+                    d.last_llm_run_at,
+                    d.summary_retry_at,
+                    d.extract_retry_at
             )
 
         FOR JSON PATH

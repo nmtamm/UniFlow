@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from ...utils.config import GEMINI_API_KEYS, GEMINI_MODELS
 from ..extraction.repository import ExtractionRepository
 from ..messaging.service import MessagingService
-from ..projects.repository import ProjectRepository
+from ..organization.service import OrganizationService
 from ..summaries.repository import SummaryRepository
 from .key_crypto import KeyProtection, KeyProtectionError
 from .provider import Failure, GeminiProvider
@@ -201,9 +201,9 @@ class ProjectRuns:
 
         purposes, sprints = [], []
         if kind == "extract":
-            project = ProjectRepository()
-            purposes = await asyncio.to_thread(project.get_project_purpose_descriptions, project_id)
-            sprints = await asyncio.to_thread(project.get_project_sprint_names, project_id)
+            organization = OrganizationService()
+            purposes = await organization.get_project_purpose_descriptions(project_id)
+            sprints = await organization.get_project_sprint_names(project_id)
             if purposes is None or sprints is None:
                 raise ValueError("Project organization data is unavailable.")
 

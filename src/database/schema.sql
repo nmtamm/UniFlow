@@ -10,6 +10,9 @@ GO
 USE UniFlowDB;
 GO
 
+SET QUOTED_IDENTIFIER ON;
+GO
+
 -- 1. User Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'User')
 BEGIN
@@ -57,6 +60,19 @@ BEGIN
         [auto_extract_enabled] BIT NOT NULL DEFAULT 0,
         [summarization_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
         [extraction_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
+        -- BYO-LLM: policy, run lease, cursors and retry times (project-byo-llm-database.md)
+        [ai_limits_unlocked] BIT NOT NULL CONSTRAINT [DF_Project_AiLimitsUnlocked] DEFAULT 0,
+        [ai_key_revision] BIGINT NOT NULL CONSTRAINT [DF_Project_AiKeyRevision] DEFAULT 0,
+        [ai_run_token] VARCHAR(36) NULL,
+        [ai_run_expires_at] DATETIME2(6) NULL,
+        [ai_run_called_at] DATETIME2(6) NULL,
+        [last_llm_run_at] DATETIME2(6) NULL,
+        [summary_cursor_time] DATETIME2(6) NULL,
+        [summary_cursor_id] BIGINT NULL,
+        [extract_cursor_time] DATETIME2(6) NULL,
+        [extract_cursor_id] BIGINT NULL,
+        [summary_retry_at] DATETIME2(6) NULL,
+        [extract_retry_at] DATETIME2(6) NULL,
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram')),
         CONSTRAINT [CK_Project_ReminderInterval] CHECK ([reminder_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] > 0),
@@ -75,10 +91,33 @@ BEGIN
     CREATE TABLE [Project_Api_Key] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [project_id] INT NOT NULL,
-        [api_key] NVARCHAR(500) NOT NULL,
+        [key_ciphertext] VARBINARY(1024) NOT NULL,
+        [key_fingerprint] BINARY(32) NOT NULL,
+        [key_hint] NVARCHAR(9) NOT NULL,
         CONSTRAINT [FK_Project_Api_Key_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
     );
 END;
+GO
+
+-- 4b. Project_Ai_Model_Retry table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Project_Ai_Model_Retry')
+BEGIN
+    CREATE TABLE [Project_Ai_Model_Retry] (
+        [key_id] INT NOT NULL,
+        [model] NVARCHAR(128) NOT NULL,
+        [retry_at] DATETIME2(6) NOT NULL,
+        CONSTRAINT [PK_Project_Ai_Model_Retry] PRIMARY KEY ([key_id], [model]),
+        CONSTRAINT [FK_Project_Ai_Model_Retry_Key] FOREIGN KEY ([key_id])
+            REFERENCES [Project_Api_Key]([id]) ON DELETE CASCADE
+    );
+END;
+GO
+
+-- Duplicate fingerprints are rejected per project (filtered while legacy rows have NULLs).
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_Project_Api_Key_Project_Fingerprint')
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_Project_Api_Key_Project_Fingerprint]
+    ON [Project_Api_Key]([project_id], [key_fingerprint])
+    WHERE [key_fingerprint] IS NOT NULL;
 GO
 
 -- 5. Summary Table
