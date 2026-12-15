@@ -96,13 +96,13 @@ class SummaryRepository:
                 raise SummaryError(500, "Unable to fetch project summaries.") from exc
 
     @staticmethod
-    def insert_summary(cursor, project_id, summary, checkpoint):
+    def insert_summary(cursor, project_id, summary):
         cursor.execute(
-            """INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
-            VALUES (?, ?, ?)""",
-            utc(checkpoint).replace(tzinfo=None), summary, project_id,
+            """INSERT INTO [Summary] ([summary], [project_id])
+            VALUES (?, ?)""",
+            summary, project_id,
         )
 
-    def save(self, project_id, summary, checkpoint):
+    def save(self, project_id, summary):
         with self.connection() as conn:
-            self.insert_summary(conn.cursor(), project_id, summary, checkpoint)
+            self.insert_summary(conn.cursor(), project_id, summary)

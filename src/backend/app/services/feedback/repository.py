@@ -4,6 +4,7 @@ import logging
 
 from ...database.database_connection import get_db_connection
 from ...schemas.assignment_feedback import AssignmentFeedback, AssignmentFeedbackResponse
+from ...utils.datetime import to_naive_utc_datetime, to_utc_isoformat
 
 logger = logging.getLogger(__name__)
 
@@ -69,7 +70,7 @@ class FeedbackRepository:
                         reason=row[4],
                         member_feedback=row[2],
                         manager_response=row[3],
-                        requested_due_date=row[5].isoformat() if row[5] else None,
+                        requested_due_date=to_utc_isoformat(row[5]),
                         status=row[6],
                     )
                     feedbacks.append(feedback)
@@ -97,7 +98,7 @@ class FeedbackRepository:
                         feedback.member_feedback,
                         feedback.manager_response,
                         feedback.reason,
-                        feedback.requested_due_date,
+                        to_naive_utc_datetime(feedback.requested_due_date),
                         feedback.status,
                     ),
                 )
@@ -128,7 +129,9 @@ class FeedbackRepository:
                         "member_feedback": feedback.member_feedback,
                         "manager_response": feedback.manager_response,
                         "reason": feedback.reason,
-                        "requested_due_date": feedback.requested_due_date,
+                        "requested_due_date": to_naive_utc_datetime(
+                            feedback.requested_due_date
+                        ),
                         "status": feedback.status,
                     },
                 )

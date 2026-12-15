@@ -1,6 +1,8 @@
 import unittest
+from datetime import datetime
 from unittest.mock import Mock
 
+from app.schemas.assignment_feedback import AssignmentFeedbackResponse
 from app.services.feedback.repository import FeedbackRepository
 from app.services.feedback.service import FeedbackService
 
@@ -43,6 +45,51 @@ class FeedbackRepositoryTests(unittest.TestCase):
         service = FeedbackService()
 
         self.assertIsInstance(service.backend, FeedbackRepository)
+
+    def test_create_and_update_feedback_convert_requested_due_date_to_naive_utc(self):
+        connection = Mock()
+        connection.cursor.return_value.rowcount = 1
+        backend = FeedbackRepository(connection_factory=lambda: connection)
+        feedback = AssignmentFeedbackResponse(
+            id=14,
+            task_id=5,
+            project_id=1,
+            requester_id=2,
+            reason="deadline",
+            member_feedback="Need more time",
+            manager_response=None,
+            requested_due_date="2026-12-20T23:59:00+07:00",
+            status="open",
+        )
+
+        self.assertTrue(backend.create_assignment_feedback(feedback))
+        insert_params = connection.cursor.return_value.execute.call_args.args[1]
+        self.assertEqual(insert_params[4], datetime(2026, 12, 20, 16, 59))
+
+        self.assertTrue(backend.update_assignment_feedback(feedback))
+        update_args = connection.cursor.return_value.execute.call_args.args
+        self.assertEqual(update_args[5], datetime(2026, 12, 20, 16, 59))
+
+    def test_get_assignment_feedback_serializes_requested_due_date_as_utc(self):
+        connection = Mock()
+        cursor = connection.cursor.return_value
+        cursor.fetchall.return_value = [
+            (
+                14,
+                5,
+                "Need more time",
+                None,
+                "deadline",
+                datetime(2026, 12, 20, 16, 59),
+                "open",
+            )
+        ]
+        cursor.fetchone.return_value = (1, 2)
+        backend = FeedbackRepository(connection_factory=lambda: connection)
+
+        result = backend.get_assignment_feedback()
+
+        self.assertEqual(result[0].requested_due_date, "2026-12-20T16:59:00+00:00")
 
 
 if __name__ == "__main__":

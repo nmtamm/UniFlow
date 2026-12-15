@@ -125,7 +125,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Summary')
 BEGIN
     CREATE TABLE [Summary] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [checkpoint] DATETIME NOT NULL,
+        [checkpoint] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         [summary] NVARCHAR(MAX) NOT NULL,
         [project_id] INT NOT NULL,
         CONSTRAINT [FK_Summary_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
@@ -191,7 +191,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [title] NVARCHAR(100) NOT NULL,
         [description] NVARCHAR(MAX) NULL,
-        [assigned_time] DATETIME NOT NULL,
+        [assigned_time] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         [due_date] DATETIME NOT NULL,
         [submission_date] DATETIME NULL,
         [complete_time] DATETIME NULL,
@@ -234,7 +234,7 @@ BEGIN
     CREATE TABLE [Notification] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [content] NVARCHAR(MAX) NOT NULL,
-        [date] DATETIME NOT NULL,
+        [date] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         [project_id] INT NOT NULL,
         [task_id] INT NULL,
         [event] NVARCHAR(50) NOT NULL DEFAULT 'assigned',
@@ -445,7 +445,7 @@ BEGIN
         [user_id] INT NOT NULL,
         [excluded] BIT NOT NULL DEFAULT 0,
         [self_submitted] BIT NOT NULL DEFAULT 0,
-        [self_submitted_at] DATETIME NULL,
+        [self_submitted_at] DATETIME NULL DEFAULT GETUTCDATE(),
         [self_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
         [self_skipped] BIT NOT NULL DEFAULT 0,
         [manager_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
@@ -455,7 +455,7 @@ BEGIN
         CONSTRAINT [CK_Perf_Reviewee_Rating] CHECK ([final_rating] IS NULL OR ([final_rating] >= 1 AND [final_rating] <= 5)),
         CONSTRAINT [UQ_Perf_Reviewee_Cycle_User] UNIQUE ([cycle_id], [user_id]),
         FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
-        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
     );
 END;
 GO
@@ -468,7 +468,7 @@ BEGIN
         [reviewee_id] INT NOT NULL,
         [reviewer_id] INT NOT NULL,
         [submitted] BIT NOT NULL DEFAULT 0,
-        [submitted_at] DATETIME NULL,
+        [submitted_at] DATETIME NULL DEFAULT GETUTCDATE(),
         [markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
         [skipped] BIT NOT NULL DEFAULT 0,
         CONSTRAINT [UQ_Perf_Peer_Cycle_Pair] UNIQUE ([cycle_id], [reviewee_id], [reviewer_id]),

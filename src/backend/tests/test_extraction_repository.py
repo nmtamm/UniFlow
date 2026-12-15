@@ -1,7 +1,8 @@
 import unittest
+from datetime import datetime
 from unittest.mock import Mock, call
 
-from app.schemas.task import ExtractedTaskResponse
+from app.schemas.task import ExtractedTask, ExtractedTaskResponse
 from app.services.extraction.repository import ExtractionRepository
 
 
@@ -126,6 +127,52 @@ class ExtractionRepositoryTests(unittest.TestCase):
 
         calls = self.connection.mock_calls
         self.assertLess(calls.index(call.rollback()), calls.index(call.close()))
+
+    def test_insert_candidate_converts_aware_due_date_to_naive_utc(self):
+        cursor = Mock()
+        cursor.fetchone.return_value = (12,)
+        candidate = ExtractedTask(
+            title="UTC task",
+            description="Check timezone conversion",
+            assigned_time="",
+            due_date="2026-04-20T23:59:00+07:00",
+            user_id="",
+            sprint="",
+            purpose="",
+            attachments=[],
+        )
+
+        self.repository.insert_candidate(cursor, candidate, project_id=1)
+
+        insert_args = cursor.execute.call_args.args
+        self.assertIn("INSERT INTO Temp_Extracted_Task", insert_args[0])
+        self.assertEqual(insert_args[1][4], datetime(2026, 4, 20, 16, 59))
+
+    def test_edit_extracted_task_converts_aware_due_date_to_naive_utc(self):
+        task = self._candidate(due_date="2026-04-20T23:59:00+07:00")
+
+        self.assertTrue(self.repository.edit_extracted_task(task))
+
+        cursor = self.connection.cursor.return_value
+        update_call = next(
+            c
+            for c in cursor.execute.call_args_list
+            if "UPDATE [Temp_Extracted_Task]" in c.args[0]
+        )
+        self.assertEqual(update_call.args[3], datetime(2026, 4, 20, 16, 59))
+
+    def test_edit_extracted_task_treats_blank_due_date_as_none(self):
+        task = self._candidate(due_date="   ")
+
+        self.assertTrue(self.repository.edit_extracted_task(task))
+
+        cursor = self.connection.cursor.return_value
+        update_call = next(
+            c
+            for c in cursor.execute.call_args_list
+            if "UPDATE [Temp_Extracted_Task]" in c.args[0]
+        )
+        self.assertIsNone(update_call.args[3])
 
 
 if __name__ == "__main__":

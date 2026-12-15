@@ -146,10 +146,9 @@ class ProjectRuns:
         return BatchResult(retry_seconds=min(outcomes, default=None))
 
     @staticmethod
-    def _save_batch(cursor, project_id, kind, result, batch):
+    def _save_batch(cursor, project_id, kind, result):
         if kind == "summary":
-            stamp = max(utc_naive(message["timestamp"]) for message in batch)
-            SummaryRepository.insert_summary(cursor, project_id, result.text, stamp)
+            SummaryRepository.insert_summary(cursor, project_id, result.text)
         elif result.no_task_reason is None:
             repository = ExtractionRepository()
             for task in result.tasks or []:
@@ -267,7 +266,7 @@ class ProjectRuns:
             position = (utc_naive(end["timestamp"]), int(end.get("message_id", end.get("id"))))
 
             def save(cursor):
-                self._save_batch(cursor, project_id, kind, output.value, batch)
+                self._save_batch(cursor, project_id, kind, output.value)
 
             await asyncio.to_thread(
                 self.repository.commit_batch, project_id, kind, claim.token, output.key_id,

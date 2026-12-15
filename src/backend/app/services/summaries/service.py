@@ -52,9 +52,7 @@ class SummaryBackend(Protocol):
 
     def locked(self, conn: Any, project_id: int) -> ContextManager[None]: ...
 
-    def save(
-        self, conn: Any, project_id: int, summary: str, checkpoint: datetime
-    ) -> None: ...
+    def save(self, project_id: int, summary: str) -> None: ...
 
     def get_project_summaries(self, project_id: int) -> list[ProjectSummary]: ...
 
@@ -151,13 +149,8 @@ class SummaryService:
                     if summary is None:
                         continue
 
-                    # Save the summary to the database, checkpoint will be the latest message timestamp in the batch
-                    latest_timestamp = max(msg["timestamp"] for msg in batch_messages)
-                    checkpoint = datetime.fromisoformat(latest_timestamp).replace(
-                        tzinfo=timezone.utc
-                    )
                     await asyncio.to_thread(
-                        self.backend.save, project_id, summary.text, checkpoint
+                        self.backend.save, project_id, summary.text
                     )
 
                     # Extend the total summaries list

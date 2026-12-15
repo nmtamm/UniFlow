@@ -16,7 +16,7 @@ class BackblazeStorageBackend:
 
     _default_client = boto3.client(
         service_name="s3",
-        endpoint_url=os.getenv("BACKBLAZE_R2_ENDPOINT"),
+        endpoint_url=os.getenv("BACKBLAZE_B2_ENDPOINT"),
         aws_access_key_id=os.getenv("BACKBLAZE_B2_ACCOUNT_ID"),
         aws_secret_access_key=os.getenv("BACKBLAZE_B2_APPLICATION_KEY"),
         config=Config(signature_version="s3v4"),

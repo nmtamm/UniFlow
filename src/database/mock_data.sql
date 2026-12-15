@@ -4,11 +4,11 @@ go
 -- Insert User
 insert into [User]
 values
-('dtanh','Minhtam01@','Doan Tuan Anh'),
-('ncchuong','Minhtam01@','Nguyen Chanh Chuong'),
-('hdhphat','Minhtam01@','Hoang Duc Hung Phat'),
-('nmtam','Minhtam01@','Nguyen Minh Tam'),
-('tthau','Minhtam01@','Tran Trung Hau');
+('dtanh','479d159679f2eccb','Doan Tuan Anh'),
+('ncchuong','479d159679f2eccb','Nguyen Chanh Chuong'),
+('hdhphat','479d159679f2eccb','Hoang Duc Hung Phat'),
+('nmtam','479d159679f2eccb','Nguyen Minh Tam'),
+('tthau','479d159679f2eccb','Tran Trung Hau');
 
 -- Wait after the first project inserted
 -- Insert sprint

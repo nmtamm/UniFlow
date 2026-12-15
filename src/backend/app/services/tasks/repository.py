@@ -19,7 +19,7 @@ from ...schemas.task import (
 from ...error.task import TaskError
 
 # Import all necessary utilities
-from ...utils.datetime import to_utc_isoformat
+from ...utils.datetime import to_naive_utc_datetime, to_utc_isoformat
 
 logger = logging.getLogger(__name__)
 
@@ -27,7 +27,6 @@ logger = logging.getLogger(__name__)
 _TASK_UPDATE_COLUMNS = {
     "title": "[title]",
     "description": "[description]",
-    "assigned_time": "[assigned_time]",
     "due_date": "[due_date]",
     "personal": "[personal]",
     "user_id": "[user_id]",
@@ -106,15 +105,15 @@ class TaskRepository:
         if conn:
             cursor = conn.cursor()
 
-            # Convert string due date to UTC datetime for database storage
-            if isinstance(request.due_date, str):
-                try:
-                    request.due_date = datetime.fromisoformat(request.due_date)
-                except ValueError as exc:
-                    raise TaskError(
-                        422, "Invalid due_date format. Must be ISO 8601."
-                    ) from exc
-            due_utc = request.due_date.astimezone(timezone.utc).replace(tzinfo=None)
+            # Convert due date to naive UTC datetime for database storage
+            try:
+                due_utc = to_naive_utc_datetime(request.due_date)
+            except ValueError as exc:
+                raise TaskError(
+                    422, "Invalid due_date format. Must be ISO 8601."
+                ) from exc
+            if due_utc is None:
+                raise TaskError(422, "Invalid due_date format. Must be ISO 8601.")
             task_title = (request.title or request.description.strip().splitlines()[0])[
                 :100
             ]
@@ -142,19 +141,18 @@ class TaskRepository:
             cursor.execute(
                 """
                 SET NOCOUNT ON;
-                DECLARE @out TABLE (id INT, assigned_time DATETIME);
+                DECLARE @out TABLE (id INT);
                 INSERT INTO [Task] ([title],
-                    [description], [assigned_time], [due_date],
+                    [description], [due_date],
                     [status], [personal], [user_id], [project_id],
                     [parent_task_id], [sprint_id], [purpose_id]
                 )
-                OUTPUT INSERTED.id, INSERTED.assigned_time INTO @out
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-                SELECT id, assigned_time FROM @out;
+                OUTPUT INSERTED.id INTO @out
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                SELECT id FROM @out;
                 """,
                 task_title,
                 request.description,
-                assigned_time,
                 due_utc,
                 task_status,
                 personal_bit,
@@ -169,7 +167,6 @@ class TaskRepository:
                 raise TaskError(500, "Failed to insert task.")
 
             task_id = int(inserted[0])
-            assigned_time = self.to_utc_datetime(inserted[1])
 
             if request.is_rework:
                 parent_updated = self.update_task_record(
@@ -214,25 +211,26 @@ class TaskRepository:
             updates = request.model_dump(exclude_unset=True)
             if not updates:
                 raise TaskError(400, "At least one field must be provided to update.")
+            if "assigned_time" in updates:
+                raise TaskError(
+                    400,
+                    "assigned_time is managed by the database and cannot be updated.",
+                )
 
             for field, value in updates.items():
                 if field == "due_date":
-                    # Convert string due date to UTC datetime for database storage
-                    if isinstance(value, str):
-                        try:
-                            value = datetime.fromisoformat(value)
-                        except ValueError as exc:
-                            raise TaskError(
-                                422, "Invalid due_date format. Must be ISO 8601."
-                            ) from exc
-                    updates[field] = value.astimezone(timezone.utc).replace(tzinfo=None)
+                    # Convert due date to naive UTC datetime for database storage
+                    try:
+                        updates[field] = to_naive_utc_datetime(value)
+                    except ValueError as exc:
+                        raise TaskError(
+                            422, "Invalid due_date format. Must be ISO 8601."
+                        ) from exc
 
             # Remove not supported fields from updates
             for field in list(updates.keys()):
                 if field not in _TASK_UPDATE_COLUMNS:
                     del updates[field]
-                if field == "assigned_time" and updates[field] is None:
-                    del updates[field]  # assigned_time cannot be updated to None
 
             # Real update
             self.update_task_record(cursor, task_id, updates)
@@ -399,7 +397,7 @@ class TaskRepository:
 
         assignments = [f"{_TASK_UPDATE_COLUMNS[field]} = ?" for field in updates]
         if set_completion_time:
-            assignments.append("[complete_time] = GETDATE()")
+            assignments.append("[complete_time] = GETUTCDATE()")
 
         conditions = []
         where_values = []

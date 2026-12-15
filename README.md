@@ -36,9 +36,15 @@ First download act (if you did not install)
 curl -s https://raw.githubusercontent.com/nektos/act/master/install.sh | sudo bash
 ```
 
+If your folder path has space, run this:
+```bash
+ln -s "your-repository-path" ~/your-repository
+cd ~/your-repository
+```
+
 Remember to reload terminal before running
 ```bash
-act push
+sudo ./bin/act push
 ```
 
 ### For macOS:

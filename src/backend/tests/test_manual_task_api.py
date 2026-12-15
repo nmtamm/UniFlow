@@ -45,7 +45,7 @@ class ReworkCreationCursor:
         if "SELECT GETUTCDATE(), CAST(? AS DATETIME)" in statement:
             self.result = (self.database_utc_now, self.parameters[-1][0])
         elif "INSERT INTO [Task]" in statement:
-            self.result = (10, self.database_utc_now)
+            self.result = (10,)
         elif "UPDATE [Task] SET [status] = ?" in statement:
             self.result = (3,)
         else:
@@ -488,9 +488,9 @@ class TaskRepositoryReworkTests(unittest.TestCase):
         self.assertEqual(
             cursor.parameters[deadline_check], (datetime(2030, 3, 10, 16, 59),)
         )
-        self.assertEqual(cursor.parameters[insert][2], assigned_time)
-        self.assertEqual(cursor.parameters[insert][3], datetime(2030, 3, 10, 16, 59))
-        self.assertEqual(cursor.parameters[insert][4], "to-do")
+        self.assertNotIn("[assigned_time]", cursor.statements[insert])
+        self.assertEqual(cursor.parameters[insert][2], datetime(2030, 3, 10, 16, 59))
+        self.assertEqual(cursor.parameters[insert][3], "to-do")
         self.assertEqual(task_id, 10)
 
     def test_creating_rework_marks_parent_rework_requested_in_same_transaction(self):
@@ -522,6 +522,26 @@ class TaskRepositoryReworkTests(unittest.TestCase):
         )
         self.assertEqual(task_id, 10)
         self.assertTrue(connection.committed)
+
+    def test_complete_task_uses_getutcdate_for_complete_time(self):
+        connection = Mock()
+        cursor = connection.cursor.return_value
+        cursor.fetchone.side_effect = [(1,), None]
+        cursor.rowcount = 1
+        backend = TaskRepository(connection_factory=lambda: connection)
+
+        updated = backend.update_task_status_atomic(
+            10,
+            expected_status="in-review",
+            new_status="done",
+            review="Approved",
+        )
+
+        self.assertTrue(updated)
+        update_sql = cursor.execute.call_args.args[0]
+        self.assertIn("[complete_time] = GETUTCDATE()", update_sql)
+        self.assertNotIn("GETDATE()", update_sql)
+        connection.commit.assert_called_once_with()
 
 
 if __name__ == "__main__":

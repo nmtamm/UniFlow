@@ -10,6 +10,9 @@ __pycache__/
 draft/
 __init__.py
 
+# Act as a cache for the Act CLI tool
+bin/
+
 # Node & Frontend
 node_modules/
 dist/

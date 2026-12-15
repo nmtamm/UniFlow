@@ -1,13 +1,14 @@
 """Feature-owned SQL repository operations migrated from the legacy database module."""
 
 import logging
-import pandas as pd
-import pyodbc
 from contextlib import contextmanager
+from datetime import datetime, timezone
+import pyodbc
 from ...database.database_connection import get_db_connection
 from ...schemas.project import ProjectMember, Project, AutoServiceStatus
 from ...schemas.purpose import Purpose
 from ...schemas.sprint import Sprint
+from ...utils.datetime import to_utc_isoformat
 from typing import Optional
 
 from ..ai.feature import project_byo_enabled
@@ -792,7 +793,7 @@ class ProjectRepository:
 
     def update_latest_extraction_time(self, server_id: str):
         conn = self.connection_factory()
-        latest_extraction_time = pd.Timestamp.now(tz="UTC")
+        latest_extraction_time = datetime.now(timezone.utc).replace(tzinfo=None)
         if conn:
             try:
                 cursor = conn.cursor()
@@ -811,7 +812,7 @@ class ProjectRepository:
 
     def update_latest_summarization_time(self, server_id: str):
         conn = self.connection_factory()
-        latest_summarization_time = pd.Timestamp.now(tz="UTC")
+        latest_summarization_time = datetime.now(timezone.utc).replace(tzinfo=None)
         if conn:
             try:
                 cursor = conn.cursor()
@@ -831,7 +832,7 @@ class ProjectRepository:
     def update_latest_reminder_time(self, server_id: str):
         logger.info("Updating latest reminder time for server_id: %s", server_id)
         conn = self.connection_factory()
-        latest_reminder_time = pd.Timestamp.now(tz="UTC")
+        latest_reminder_time = datetime.now(timezone.utc).replace(tzinfo=None)
         if conn:
             try:
                 cursor = conn.cursor()
@@ -915,14 +916,12 @@ class ProjectRepository:
                         name=row[1],
                         server_id=row[2],
                         platform=row[3],
-                        latest_summarization_time=(
-                            row[4].isoformat() if row[4] else None
-                        ),
-                        latest_extraction_time=row[5].isoformat() if row[5] else None,
+                        latest_summarization_time=to_utc_isoformat(row[4]),
+                        latest_extraction_time=to_utc_isoformat(row[5]),
                         auto_summary_interval_minutes=row[6],
                         auto_extract_interval_minutes=row[7],
                         llm_cooldown_minutes=row[8],
-                        latest_reminder_time=row[9].isoformat() if row[9] else None,
+                        latest_reminder_time=to_utc_isoformat(row[9]),
                         reminder_interval_minutes=row[10],
                         summarization_status=(
                             AutoServiceStatus(row[11]) if row[11] else None

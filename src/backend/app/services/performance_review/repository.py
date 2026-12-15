@@ -50,7 +50,6 @@ _REVIEWEE_COLUMNS = {
     "self_skipped": "[self_skipped]",
     "self_submitted": "[self_submitted]",
     "self_markdown": "[self_markdown]",
-    "self_submitted_at": "[self_submitted_at]",
     "final_rating": "[final_rating]",
     "manager_markdown": "[manager_markdown]",
     "is_calibrated": "[is_calibrated]",
@@ -62,7 +61,6 @@ _PEER_ASSIGNMENT_COLUMNS = {
     "reviewer_id": "[reviewer_id]",
     "submitted": "[submitted]",
     "markdown": "[markdown]",
-    "submitted_at": "[submitted_at]",
     "skipped": "[skipped]",
 }
 _CYCLE_COLUMNS = {
@@ -1074,23 +1072,21 @@ class PerformanceReviewRepository:
             self._require_cycle_open_for_member(cycle_row)
             self._require_editable_assignment(cursor, cycle_id, kind, target_uid, caller_id)
 
-            now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
             if kind == "self":
                 updates = {"self_markdown": body.markdown}
                 if body.submit:
-                    updates.update({"self_submitted": 1, "self_submitted_at": now_utc})
+                    updates["self_submitted"] = 1
                 updated = self.update_performance_reviewee_record(
                     cursor,
                     updates,
                     {"cycle_id": cycle_id, "user_id": target_uid},
-                    coalesce_fields={"self_submitted_at"} if body.submit else None,
                 )
                 if not updated:
                     raise PerformanceReviewError(404, "Reviewee not found in cycle.")
             else:
                 updates = {"markdown": body.markdown}
                 if body.submit:
-                    updates.update({"submitted": 1, "submitted_at": now_utc})
+                    updates["submitted"] = 1
                 updated = self.update_performance_peer_assignment_record(
                     cursor,
                     updates,
@@ -1099,7 +1095,6 @@ class PerformanceReviewRepository:
                         "reviewee_id": target_uid,
                         "reviewer_id": caller_id,
                     },
-                    coalesce_fields={"submitted_at"} if body.submit else None,
                 )
                 if not updated:
                     raise PerformanceReviewError(

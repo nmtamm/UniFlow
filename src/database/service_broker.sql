@@ -1,10 +1,10 @@
-USE UniFlowDB;
+USE UniFlowDB
 GO
 
 -- Create a master key for the database if it doesn't already exist
 IF NOT EXISTS (SELECT * FROM sys.symmetric_keys WHERE name = '##MS_DatabaseMasterKey##')
 BEGIN
-CREATE MASTER KEY ENCRYPTION BY PASSWORD = N'your-master-key-password';
+CREATE MASTER KEY ENCRYPTION BY PASSWORD = N'your-master-key-password'
 END
 GO
 
@@ -14,7 +14,7 @@ GO
 
 -- 1. Define the message type
 CREATE MESSAGE TYPE [//UniFlow/Notification]
-VALIDATION = NONE;
+VALIDATION = NONE
 GO
 
 -- 2. Define the contract
@@ -22,11 +22,11 @@ CREATE CONTRACT [//UniFlow/NotificationContract]
 (
     [//UniFlow/Notification]
     SENT BY INITIATOR
-);
+)
 GO
 
 -- 3. Create the queue that receives notifications
-CREATE QUEUE dbo.UniFlowNotificationQueue;
+CREATE QUEUE dbo.UniFlowNotificationQueue
 GO
 
 -- 4. Create the receiving service
@@ -34,16 +34,16 @@ CREATE SERVICE [//UniFlow/NotificationService]
 ON QUEUE dbo.UniFlowNotificationQueue
 (
     [//UniFlow/NotificationContract]
-);
+)
 GO
 
 -- 5. Create the sender queue
-CREATE QUEUE dbo.UniFlowNotificationSenderQueue;
+CREATE QUEUE dbo.UniFlowNotificationSenderQueue
 GO
 
 -- 6. Create the sender service
 CREATE SERVICE [//UniFlow/NotificationSenderService]
-ON QUEUE dbo.UniFlowNotificationSenderQueue;
+ON QUEUE dbo.UniFlowNotificationSenderQueue
 GO
 
 CREATE OR ALTER TRIGGER trg_Notification_ServiceBroker
@@ -51,14 +51,14 @@ ON [Notification]
 AFTER INSERT
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     -- No inserted records
     IF NOT EXISTS (SELECT 1 FROM inserted)
-        RETURN;
+        RETURN
 
-    DECLARE @dialog_handle UNIQUEIDENTIFIER;
-    DECLARE @payload NVARCHAR(MAX);
+    DECLARE @dialog_handle UNIQUEIDENTIFIER
+    DECLARE @payload NVARCHAR(MAX)
 
     -- Generate JSON containing all inserted notifications
     SELECT @payload = (
@@ -70,7 +70,7 @@ BEGIN
             i.content
         FROM inserted i
         FOR JSON PATH
-    );
+    )
 
     -- Create conversation
     BEGIN DIALOG @dialog_handle
@@ -81,11 +81,11 @@ BEGIN
     -- Send notification event
     SEND ON CONVERSATION (@dialog_handle)
         MESSAGE TYPE [//UniFlow/Notification]
-        (CONVERT(VARBINARY(MAX), @payload));
+        (CONVERT(VARBINARY(MAX), @payload))
 
     -- Close conversation
-    END CONVERSATION @dialog_handle;
-END;
+    END CONVERSATION @dialog_handle
+END
 GO
 
 ------------------------------------------
@@ -94,7 +94,7 @@ GO
 
 -- 1. Define scheduler message type
 CREATE MESSAGE TYPE [//UniFlow/ProjectScheduler]
-VALIDATION = NONE;
+VALIDATION = NONE
 GO
 
 -- 2. Define scheduler contract
@@ -102,11 +102,11 @@ CREATE CONTRACT [//UniFlow/ProjectSchedulerContract]
 (
     [//UniFlow/ProjectScheduler]
     SENT BY INITIATOR
-);
+)
 GO
 
 -- 3. Create scheduler queue
-CREATE QUEUE dbo.UniFlowProjectSchedulerQueue;
+CREATE QUEUE dbo.UniFlowProjectSchedulerQueue
 GO
 
 -- 4. Create receiving service
@@ -114,16 +114,16 @@ CREATE SERVICE [//UniFlow/ProjectSchedulerService]
 ON QUEUE dbo.UniFlowProjectSchedulerQueue
 (
     [//UniFlow/ProjectSchedulerContract]
-);
+)
 GO
 
 -- 5. Create sender queue
-CREATE QUEUE dbo.UniFlowProjectSchedulerSenderQueue;
+CREATE QUEUE dbo.UniFlowProjectSchedulerSenderQueue
 GO
 
 -- 6. Create sender service
 CREATE SERVICE [//UniFlow/ProjectSchedulerSenderService]
-ON QUEUE dbo.UniFlowProjectSchedulerSenderQueue;
+ON QUEUE dbo.UniFlowProjectSchedulerSenderQueue
 GO
 
 CREATE OR ALTER TRIGGER trg_Project_Scheduler_ServiceBroker
@@ -131,10 +131,10 @@ ON [Project]
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    DECLARE @payload NVARCHAR(MAX);
-    DECLARE @dialog_handle UNIQUEIDENTIFIER;
+    DECLARE @payload NVARCHAR(MAX)
+    DECLARE @dialog_handle UNIQUEIDENTIFIER
 
     -- Identify affected projects
     SELECT @payload = (
@@ -194,10 +194,10 @@ BEGIN
             )
 
         FOR JSON PATH
-    );
+    )
 
     IF @payload IS NULL OR @payload = '[]'
-        RETURN;
+        RETURN
 
     BEGIN DIALOG @dialog_handle
         FROM SERVICE [//UniFlow/ProjectSchedulerSenderService]
@@ -206,10 +206,10 @@ BEGIN
 
     SEND ON CONVERSATION (@dialog_handle)
         MESSAGE TYPE [//UniFlow/ProjectScheduler]
-        (CONVERT(VARBINARY(MAX), @payload));
+        (CONVERT(VARBINARY(MAX), @payload))
 
-    END CONVERSATION @dialog_handle;
-END;
+    END CONVERSATION @dialog_handle
+END
 GO
 
 -------------------------------------------
@@ -218,7 +218,7 @@ GO
 
 -- 1. Define the message type
 CREATE MESSAGE TYPE [//UniFlow/SummaryStatus]
-VALIDATION = NONE;
+VALIDATION = NONE
 GO
 
 -- 2. Define the contract
@@ -226,11 +226,11 @@ CREATE CONTRACT [//UniFlow/SummaryStatusContract]
 (
     [//UniFlow/SummaryStatus]
     SENT BY INITIATOR
-);
+)
 GO
 
 -- 3. Create the queue that receives notifications
-CREATE QUEUE dbo.UniFlowSummaryStatusQueue;
+CREATE QUEUE dbo.UniFlowSummaryStatusQueue
 GO
 
 -- 4. Create the receiving service
@@ -238,16 +238,16 @@ CREATE SERVICE [//UniFlow/SummaryStatusService]
 ON QUEUE dbo.UniFlowSummaryStatusQueue
 (
     [//UniFlow/SummaryStatusContract]
-);
+)
 GO
 
 -- 5. Create the sender queue
-CREATE QUEUE dbo.UniFlowSummaryStatusSenderQueue;
+CREATE QUEUE dbo.UniFlowSummaryStatusSenderQueue
 GO
 
 -- 6. Create the sender service
 CREATE SERVICE [//UniFlow/SummaryStatusSenderService]
-ON QUEUE dbo.UniFlowSummaryStatusSenderQueue;
+ON QUEUE dbo.UniFlowSummaryStatusSenderQueue
 GO
 
 CREATE OR ALTER TRIGGER trg_SummaryStatus_ServiceBroker
@@ -255,16 +255,16 @@ ON [PROJECT]
 AFTER UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
     -- Check if update affects summarization_status column
     IF NOT EXISTS (SELECT 1 FROM inserted i
                    JOIN deleted d ON i.id = d.id
                    WHERE i.summarization_status <> d.summarization_status)
-        RETURN;
+        RETURN
 
 
-    DECLARE @dialog_handle UNIQUEIDENTIFIER;
-    DECLARE @payload NVARCHAR(MAX);
+    DECLARE @dialog_handle UNIQUEIDENTIFIER
+    DECLARE @payload NVARCHAR(MAX)
 
     -- Generate JSON containing all inserted notifications
     SELECT @payload = (
@@ -275,7 +275,7 @@ BEGIN
         JOIN deleted d ON i.id = d.id
         WHERE i.summarization_status <> d.summarization_status
         FOR JSON PATH
-    );
+    )
     
     -- Create conversation
     BEGIN DIALOG @dialog_handle
@@ -286,11 +286,11 @@ BEGIN
     -- Send notification event
     SEND ON CONVERSATION (@dialog_handle)
         MESSAGE TYPE [//UniFlow/SummaryStatus]
-        (CONVERT(VARBINARY(MAX), @payload));
+        (CONVERT(VARBINARY(MAX), @payload))
 
     -- Close conversation
-    END CONVERSATION @dialog_handle;
-END;
+    END CONVERSATION @dialog_handle
+END
 GO
 
 -------------------------------------------
@@ -299,7 +299,7 @@ GO
 
 -- 1. Define the message type
 CREATE MESSAGE TYPE [//UniFlow/ExtractionStatus]
-VALIDATION = NONE;
+VALIDATION = NONE
 GO
 
 -- 2. Define the contract
@@ -307,11 +307,11 @@ CREATE CONTRACT [//UniFlow/ExtractionStatusContract]
 (
     [//UniFlow/ExtractionStatus]
     SENT BY INITIATOR
-);
+)
 GO
 
 -- 3. Create the queue that receives notifications
-CREATE QUEUE dbo.UniFlowExtractionStatusQueue;
+CREATE QUEUE dbo.UniFlowExtractionStatusQueue
 GO
 
 -- 4. Create the receiving service
@@ -319,16 +319,16 @@ CREATE SERVICE [//UniFlow/ExtractionStatusService]
 ON QUEUE dbo.UniFlowExtractionStatusQueue
 (
     [//UniFlow/ExtractionStatusContract]
-);
+)
 GO
 
 -- 5. Create the sender queue
-CREATE QUEUE dbo.UniFlowExtractionStatusSenderQueue;
+CREATE QUEUE dbo.UniFlowExtractionStatusSenderQueue
 GO
 
 -- 6. Create the sender service
 CREATE SERVICE [//UniFlow/ExtractionStatusSenderService]
-ON QUEUE dbo.UniFlowExtractionStatusSenderQueue;
+ON QUEUE dbo.UniFlowExtractionStatusSenderQueue
 GO
 
 CREATE OR ALTER TRIGGER trg_ExtractionStatus_ServiceBroker
@@ -336,16 +336,16 @@ ON [PROJECT]
 AFTER UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
     -- Check if update affects extraction_status column
     IF NOT EXISTS (SELECT 1 FROM inserted i
                    JOIN deleted d ON i.id = d.id
                    WHERE i.extraction_status <> d.extraction_status)
-        RETURN;
+        RETURN
 
 
-    DECLARE @dialog_handle UNIQUEIDENTIFIER;
-    DECLARE @payload NVARCHAR(MAX);
+    DECLARE @dialog_handle UNIQUEIDENTIFIER
+    DECLARE @payload NVARCHAR(MAX)
 
     -- Generate JSON containing all inserted notifications
     SELECT @payload = (
@@ -356,7 +356,7 @@ BEGIN
         JOIN deleted d ON i.id = d.id
         WHERE i.extraction_status <> d.extraction_status
         FOR JSON PATH
-    );
+    )
     
     -- Create conversation
     BEGIN DIALOG @dialog_handle
@@ -367,11 +367,11 @@ BEGIN
     -- Send notification event
     SEND ON CONVERSATION (@dialog_handle)
         MESSAGE TYPE [//UniFlow/ExtractionStatus]
-        (CONVERT(VARBINARY(MAX), @payload));
+        (CONVERT(VARBINARY(MAX), @payload))
 
     -- Close conversation
-    END CONVERSATION @dialog_handle;
-END;
+    END CONVERSATION @dialog_handle
+END
 GO
 
 ------------------------------------------
@@ -380,7 +380,7 @@ GO
 
 -- 1. Define scheduler message type
 CREATE MESSAGE TYPE [//UniFlow/PerformanceReviewScheduler]
-VALIDATION = NONE;
+VALIDATION = NONE
 GO
 
 -- 2. Define scheduler contract
@@ -388,11 +388,11 @@ CREATE CONTRACT [//UniFlow/PerformanceReviewSchedulerContract]
 (
     [//UniFlow/PerformanceReviewScheduler]
     SENT BY INITIATOR
-);
+)
 GO
 
 -- 3. Create scheduler queue
-CREATE QUEUE dbo.UniFlowPerformanceReviewSchedulerQueue;
+CREATE QUEUE dbo.UniFlowPerformanceReviewSchedulerQueue
 GO
 
 -- 4. Create receiving service
@@ -400,16 +400,16 @@ CREATE SERVICE [//UniFlow/PerformanceReviewSchedulerService]
 ON QUEUE dbo.UniFlowPerformanceReviewSchedulerQueue
 (
     [//UniFlow/PerformanceReviewSchedulerContract]
-);
+)
 GO
 
 -- 5. Create sender queue
-CREATE QUEUE dbo.UniFlowPerformanceReviewSchedulerSenderQueue;
+CREATE QUEUE dbo.UniFlowPerformanceReviewSchedulerSenderQueue
 GO
 
 -- 6. Create sender service
 CREATE SERVICE [//UniFlow/PerformanceReviewSchedulerSenderService]
-ON QUEUE dbo.UniFlowPerformanceReviewSchedulerSenderQueue;
+ON QUEUE dbo.UniFlowPerformanceReviewSchedulerSenderQueue
 GO
 
 CREATE OR ALTER TRIGGER trg_Performance_Cycle_Scheduler_ServiceBroker
@@ -417,10 +417,10 @@ ON [Performance_Cycle]
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    DECLARE @payload NVARCHAR(MAX);
-    DECLARE @dialog_handle UNIQUEIDENTIFIER;
+    DECLARE @payload NVARCHAR(MAX)
+    DECLARE @dialog_handle UNIQUEIDENTIFIER
 
     SELECT @payload = (
         SELECT
@@ -441,10 +441,10 @@ BEGIN
             OR i.deadline <> d.deadline
             OR i.status <> d.status
         FOR JSON PATH
-    );
+    )
 
     IF @payload IS NULL OR @payload = '[]'
-        RETURN;
+        RETURN
 
     BEGIN DIALOG @dialog_handle
         FROM SERVICE [//UniFlow/PerformanceReviewSchedulerSenderService]
@@ -453,10 +453,10 @@ BEGIN
 
     SEND ON CONVERSATION (@dialog_handle)
         MESSAGE TYPE [//UniFlow/PerformanceReviewScheduler]
-        (CONVERT(VARBINARY(MAX), @payload));
+        (CONVERT(VARBINARY(MAX), @payload))
 
-    END CONVERSATION @dialog_handle;
-END;
+    END CONVERSATION @dialog_handle
+END
 GO
 
 -------------------------------------------
@@ -465,7 +465,7 @@ GO
 
 -- 1. Define the message type
 CREATE MESSAGE TYPE [//UniFlow/Task]
-VALIDATION = NONE;
+VALIDATION = NONE
 GO
 
 -- 2. Define the contract
@@ -473,11 +473,11 @@ CREATE CONTRACT [//UniFlow/TaskContract]
 (
     [//UniFlow/Task]
     SENT BY INITIATOR
-);
+)
 GO
 
 -- 3. Create the queue that receives notifications
-CREATE QUEUE dbo.UniFlowTaskQueue;
+CREATE QUEUE dbo.UniFlowTaskQueue
 GO
 
 -- 4. Create the receiving service
@@ -485,16 +485,16 @@ CREATE SERVICE [//UniFlow/TaskService]
 ON QUEUE dbo.UniFlowTaskQueue
 (
     [//UniFlow/TaskContract]
-);
+)
 GO
 
 -- 5. Create the sender queue
-CREATE QUEUE dbo.UniFlowTaskSenderQueue;
+CREATE QUEUE dbo.UniFlowTaskSenderQueue
 GO
 
 -- 6. Create the sender service
 CREATE SERVICE [//UniFlow/TaskSenderService]
-ON QUEUE dbo.UniFlowTaskSenderQueue;
+ON QUEUE dbo.UniFlowTaskSenderQueue
 GO
 
 CREATE OR ALTER TRIGGER trg_Task_ServiceBroker
@@ -502,14 +502,14 @@ ON [Task]
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     -- No inserted records
     IF NOT EXISTS (SELECT 1 FROM inserted)
-        RETURN;
+        RETURN
 
-    DECLARE @dialog_handle UNIQUEIDENTIFIER;
-    DECLARE @payload NVARCHAR(MAX);
+    DECLARE @dialog_handle UNIQUEIDENTIFIER
+    DECLARE @payload NVARCHAR(MAX)
 
     -- Generate JSON containing all inserted notifications
     SELECT @payload = (
@@ -518,7 +518,7 @@ BEGIN
             i.project_id
         FROM inserted i
         FOR JSON PATH
-    );
+    )
 
     -- Create conversation
     BEGIN DIALOG @dialog_handle
@@ -529,9 +529,9 @@ BEGIN
     -- Send notification event
     SEND ON CONVERSATION (@dialog_handle)
         MESSAGE TYPE [//UniFlow/Task]
-        (CONVERT(VARBINARY(MAX), @payload));
+        (CONVERT(VARBINARY(MAX), @payload))
 
     -- Close conversation
-    END CONVERSATION @dialog_handle;
-END;
+    END CONVERSATION @dialog_handle
+END
 GO

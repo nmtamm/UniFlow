@@ -2,6 +2,7 @@ import boto3
 from botocore.exceptions import ClientError
 import os
 from dotenv import load_dotenv
+
 load_dotenv()
 import logging
 
@@ -11,7 +12,7 @@ logger = logging.getLogger(__name__)
 s3_client = boto3.client(
     service_name="s3",
     # Replace with your specific B2 region endpoint (found on your B2 bucket page)
-    endpoint_url=os.getenv("BACKBLAZE_R2_ENDPOINT"), 
+    endpoint_url=os.getenv("BACKBLAZE_B2_ENDPOINT"),
     aws_access_key_id=os.getenv("BACKBLAZE_B2_ACCOUNT_ID"),
     aws_secret_access_key=os.getenv("BACKBLAZE_B2_APPLICATION_KEY"),
 )
@@ -20,13 +21,12 @@ s3_client = boto3.client(
 
 bucket_name = os.getenv("BACKBLAZE_B2_BUCKET_NAME")
 
+
 def backblaze_upload(local_file_path: str):
     try:
         r2_object_key = os.path.basename(local_file_path)
         s3_client.upload_file(
-            Filename=local_file_path,
-            Bucket=bucket_name,
-            Key=r2_object_key
+            Filename=local_file_path, Bucket=bucket_name, Key=r2_object_key
         )
 
         # Delete the local file after successful upload
