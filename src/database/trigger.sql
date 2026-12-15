@@ -601,6 +601,73 @@ END;
 GO
 
 
+-- BR: Set sprint_id = null trong bảng Temp_Proposal trước khi xoá proposed sprint trong bảng Sprint
+CREATE OR ALTER TRIGGER [dbo].[trg_Sprint_InsteadOfDelete_Proposed]
+ON [dbo].[Sprint]
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE tp
+    SET tp.[sprint_id] = NULL
+    FROM [dbo].[Temp_Proposal] tp
+    INNER JOIN deleted d ON tp.[sprint_id] = d.[id]
+    WHERE d.[is_proposed] = 1;
+
+    DELETE s
+    FROM [dbo].[Sprint] s
+    INNER JOIN deleted d ON s.[id] = d.[id];
+END;
+GO
+
+
+-- BR: Set purpose_id = null trong bảng Temp_Proposal trước khi xoá proposed purpose trong bảng Purpose
+CREATE OR ALTER TRIGGER [dbo].[trg_Purpose_InsteadOfDelete_Proposed]
+ON [dbo].[Purpose]
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    UPDATE tp
+    SET tp.[purpose_id] = NULL
+    FROM [dbo].[Temp_Proposal] tp
+    INNER JOIN deleted d ON tp.[purpose_id] = d.[id]
+    WHERE d.[is_proposed] = 1;
+
+    DELETE p
+    FROM [dbo].[Purpose] p
+    INNER JOIN deleted d ON p.[id] = d.[id];
+END;
+GO
+
+
+-- BR: Xoá tất cả record trong bảng Temp_Proposal khi cả sprint_id and purpose_id bằng NULL.
+CREATE OR ALTER TRIGGER [dbo].[trg_Temp_Proposal_CleanupNulls]
+ON [dbo].[Temp_Proposal]
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    -- Only run if sprint_id or purpose_id was affected and candidate rows exist
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inserted
+        WHERE [sprint_id] IS NULL AND [purpose_id] IS NULL
+    )
+        RETURN;
+
+    DELETE tp
+    FROM [dbo].[Temp_Proposal] tp
+    INNER JOIN inserted i ON tp.[id] = i.[id]
+    WHERE tp.[sprint_id] IS NULL
+      AND tp.[purpose_id] IS NULL;
+END;
+GO
+
+
 -- BR: Xoá các task thuộc project và user khi Project_Member bị xoá.
 -- Giữ task của thành viên khác và bỏ liên kết cha của chúng trước khi xoá.
 CREATE OR ALTER TRIGGER trg_Project_Member_DeleteTasks
