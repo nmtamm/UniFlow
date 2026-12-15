@@ -88,7 +88,7 @@ BEGIN
             SELECT
                 i.id,
                 i.parent_task_id,
-                i.complete_time AS propagated_complete_time
+                COALESCE(i.complete_time, GETUTCDATE()) AS propagated_complete_time
             FROM inserted i
             WHERE i.status = 'done'
 
@@ -109,6 +109,41 @@ BEGIN
         FROM [Task] t
         INNER JOIN AncestorChain ac ON t.id = ac.id;
     END;
+END;
+GO
+
+
+-- BR: Tự động cập nhật submission_date (UTC) khi Task chuyển sang 'in-review'
+-- và complete_time (UTC) khi Task chuyển sang 'done'
+CREATE OR ALTER TRIGGER trg_Task_UpdateStatusTimestamps
+ON [Task]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE([status])
+        RETURN;
+
+    DECLARE @UtcNow DATETIME = GETUTCDATE();
+
+    UPDATE t
+    SET
+        t.[submission_date] = CASE
+            WHEN d.[status] <> N'in-review' AND i.[status] = N'in-review'
+                THEN CASE WHEN @UtcNow < t.[assigned_time] THEN t.[assigned_time] ELSE @UtcNow END
+            ELSE t.[submission_date]
+        END,
+        t.[complete_time] = CASE
+            WHEN d.[status] <> N'done' AND i.[status] = N'done'
+                THEN CASE WHEN @UtcNow < t.[assigned_time] THEN t.[assigned_time] ELSE @UtcNow END
+            ELSE t.[complete_time]
+        END
+    FROM [Task] AS t
+    INNER JOIN inserted AS i ON i.[id] = t.[id]
+    INNER JOIN deleted AS d ON d.[id] = t.[id]
+    WHERE (d.[status] <> N'in-review' AND i.[status] = N'in-review')
+       OR (d.[status] <> N'done' AND i.[status] = N'done');
 END;
 GO
 
