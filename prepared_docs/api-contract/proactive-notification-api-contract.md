@@ -19,12 +19,12 @@ issued; cadence is per project and uses `reminder_interval_minutes`.
 
 | Method | Path | Behavior |
 | --- | --- | --- |
-| GET | `/api/{user_id}/reminders` | Sweep due projects and return unread reminders for this user. |
-| POST | `/api/{user_id}/reminders/read` | Mark this user's reminders as read, optionally for one project. |
+| GET | `/api/{user_id}/reminders?project_id={project_id}&scope={self\|team}` | Return unread reminders for this user in the requested project and scope. |
+| POST | `/api/{user_id}/projects/{project_id}/reminders/read` | Mark this user's reminders as read for `project_id`. |
 
-`user_id` and `project_id` are positive integer IDs. The reminder list accepts an
-optional positive integer `project_id` query parameter and `scope=self|team` (default
-`self`).
+`user_id` and `project_id` are positive integer IDs. On `GET`, `project_id` is a
+**required** query parameter (`422` if omitted), and `scope` is `self` or `team`
+(default `self`).
 
 ## GET `/api/{user_id}/reminders`
 
@@ -34,43 +34,29 @@ Example:
 GET /api/7/reminders?project_id=12&scope=self
 ```
 
-If `project_id` is omitted, the request covers all of the user's projects. A
-`scope=team` request is limited to projects managed by the user; if none match, the
-API returns `403`.
+`project_id` is required (`422` if omitted). `ReminderService.list_pending` reads
+`ProjectRepository.get_unread_project_ids(user_id)`: if `project_id` is not in the
+user's unread projects (`is_read_remind = 0`), it returns `[]`. Otherwise it loads
+tasks via `TaskRepository.get_project_tasks_for_reminders(project_id)` and filters by
+audience:
 
-Each GET performs the due-project sweep before reading reminders:
+- `scope=self` (`audience="member"`): excludes `done`, `in-review`, and `rework-requested`.
+- `scope=team` (`audience="manager"`): excludes `done` and `rework-requested`.
 
-1. Select the user's projects in the requested project scope.
-2. A project is due if `latest_reminder_time` is null or
-   `latest_reminder_time <= current_utc_time - reminder_interval_minutes`.
-3. For each due project, set **all** its `Project_Member.is_read_remind` values to
-   `false`, then update that project's `latest_reminder_time` to the current UTC time.
-4. Read the requesting user's projects where `is_read_remind=false` and return
-   matching tasks in the requested audience window.
+The response is a JSON array of `ReminderRead` objects. An empty array means the
+project has no unread reminders or no matching tasks.
 
-The sweep is request-driven; there is no separate reminder scheduler. Consequently,
-the next reminder becomes due at the configured interval but is not processed until a
-GET request runs the sweep.
+## POST `/api/{user_id}/projects/{project_id}/reminders/read`
 
-The response is a JSON array, newest reminder date first. An empty array means there
-are no matching tasks in unread projects. A manager can query only projects they
-manage for `scope=team`.
-
-## POST `/api/{user_id}/reminders/read`
-
-There is no request body. `project_id` is an optional positive integer query parameter.
+There is no request body; `project_id` is a required path parameter.
 
 ```http
-POST /api/7/reminders/read?project_id=12
+POST /api/7/projects/12/reminders/read
 ```
 
-Sets `is_read_remind=true` on the requesting user's `Project_Member` row for the
-specified project. If `project_id` is omitted, it marks all of that user's project
-reminders as read. Success returns `204 No Content`.
-
-The web client's **View task** action calls this endpoint without `project_id`, so it
-marks reminders read across all of the user's projects before navigating to the task
-board. Merely fetching or displaying the reminder modal does not mark reminders read.
+Sets `is_read_remind=1` (`true`) on the requesting user's `Project_Member` row for
+`project_id` via `ProjectRepository.mark_project_reminders_read`. Success returns
+`204 No Content`.
 
 ## Reminder response
 
@@ -81,11 +67,6 @@ board. Merely fetching or displaying the reminder modal does not mark reminders 
   "task_id": 104,
   "audience": "member",
   "content": "\"Review prototype\" is assigned to you and waiting for your acceptance.",
-  // "reason": "Activity check-in",
-  "date": "2026-11-28T09:00:00Z",
-  // "attempt": 1,
-  // "next_reminder_at": "2026-11-29T09:00:00Z",
-  // "delivered_to": ["app"],
   "task": {
     "id": 104,
     "title": "Review prototype",
@@ -101,8 +82,7 @@ board. Merely fetching or displaying the reminder modal does not mark reminders 
 | --- | --- |
 | `user_id`, `project_id`, `task_id` | The recipient, project and task IDs. |
 | `audience` | `member` or `manager`, determined by `scope`. |
-| `content`, `reason` | Server-composed reminder message and reason. |
-| `date` | The project's latest reminder time, falling back to task/project baseline data when unavailable. |
+| `content` | Server-composed reminder message. (`reason`, `date`, `attempt`, `next_reminder_at`, and `delivered_to` are commented out on `ReminderRead`.) |
 | `task` | Task fields needed by the web UI. `due_date` does not affect reminder eligibility. |
 
 The current member message for `pending-accept` says that the task is assigned and
@@ -142,8 +122,11 @@ in-memory reminder mock.
 `[Project]` stores `reminder_interval_minutes` (default `1440`) and
 `latest_reminder_time` (initialized to the current UTC time for new projects).
 `[Project_Member]` stores `is_read_remind BIT NOT NULL DEFAULT 1`. A due sweep resets
-the flag for every member of each due project. The live SQL implementation is in
-[`src/backend/app/services/reminders/repository.py`](../../src/backend/app/services/reminders/repository.py).
+the flag for every member of each due project. The live SQL queries are implemented in
+[`src/backend/app/services/projects/repository.py`](../../src/backend/app/services/projects/repository.py)
+(`get_unread_project_ids`, `mark_project_reminders_read`) and
+[`src/backend/app/services/tasks/repository.py`](../../src/backend/app/services/tasks/repository.py)
+(`get_project_tasks_for_reminders`).
 
 The current reminder routes do not declare a verified current-user dependency.
 They use the supplied `user_id` path value, so that value alone does not prove

@@ -49,6 +49,8 @@ from .services.performance_review.listener import (
     performance_review_scheduler_worker,
 )
 from .services.performance_review.scheduler import PerformanceReviewScheduler
+from .services.tasks.sse_manager import task_sse_manager
+from .services.tasks.listener import task_worker
 
 
 @asynccontextmanager
@@ -148,6 +150,20 @@ async def lifespan(app: FastAPI):
 
     logger.info("Performance review scheduler listener started.")
 
+    # Start the task SSE manager
+    task_stop_event = threading.Event()
+
+    task_thread = threading.Thread(
+        target=task_worker,
+        args=(loop, task_stop_event),
+        name="TaskSSEManager",
+        daemon=True,
+    )
+
+    task_thread.start()
+
+    logger.info("Task SSE manager started.")
+
     # Application running
     yield
 
@@ -159,12 +175,14 @@ async def lifespan(app: FastAPI):
     pr_scheduler_stop_event.set()
     summarization_status_stop_event.set()
     extraction_status_stop_event.set()
+    task_stop_event.set()
 
     await asyncio.to_thread(notification_thread.join, 10)
     await asyncio.to_thread(project_thread.join, 10)
     await asyncio.to_thread(pr_scheduler_thread.join, 10)
     await asyncio.to_thread(summarization_status_thread.join, 10)
     await asyncio.to_thread(extraction_status_thread.join, 10)
+    await asyncio.to_thread(task_thread.join, 10)
 
     if notification_thread.is_alive():
         logger.warning(
@@ -184,6 +202,9 @@ async def lifespan(app: FastAPI):
 
     if extraction_status_thread.is_alive():
         logger.warning("Extraction status listener did not stop within 10 seconds.")
+
+    if task_thread.is_alive():
+        logger.warning("Task SSE manager did not stop within 10 seconds.")
 
     # Stop the project scheduler
     logger.info("Stopping project scheduler...")

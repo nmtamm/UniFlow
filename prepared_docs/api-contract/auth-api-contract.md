@@ -1,6 +1,6 @@
 # Authentication API Contract
 
-All endpoints are mounted under `/api/auth`.
+All endpoints are mounted under `/api`.
 
 ## MemberResponse
 
@@ -133,7 +133,7 @@ is used. Historical fallback hashes cannot authenticate as bcrypt hashes and
 need verified recovery. Existing non-NFC bcrypt credentials may also need
 recovery; this change does not rewrite stored credentials.
 
-### Update profile — `PUT /api/auth/profile/{user_id}`
+### Update profile — `PUT /api/users/{user_id}`
 
 Request:
 
@@ -145,7 +145,8 @@ Request:
 Success (`200`) returns `MemberResponse` directly, not wrapped in `user`. An
 empty name or invalid ID returns `400`; a missing user returns `404`.
 This route requires a signed Bearer session (`401` if missing, invalid, expired,
-or a demo token). The authenticated user must match the target ID (`403` otherwise).
+or a demo token). The authenticated user must match the target ID (`403` otherwise;
+invalid `user_id` formats are parsed before the ownership check and return `400`).
 
 ### Reset password — `POST /api/auth/reset-password`
 
@@ -189,7 +190,7 @@ current password returns `401`; an invalid or unchanged new password returns
 This route requires a signed Bearer session matching `user_id` (`401` for
 missing/invalid sessions; `403` when targeting another user's account).
 
-### Delete account — `DELETE /api/auth/users/{user_id}`
+### Delete account — `DELETE /api/users/{user_id}`
 
 Request:
 
@@ -197,9 +198,13 @@ Request:
 {"password": "example-password"}
 ```
 
-Success (`200`): `{"success": true}`. A missing user returns `404`, an incorrect
-password returns `401`, and an account with assigned tasks cannot be deleted
-(`409`).
+Success (`200`): `{"success": true}`. A missing user or an incorrect password returns
+`401`, and an account still associated with any project cannot be deleted (`409`).
+
+### Autocomplete usernames — `POST /api/users/autocomplete?query=minh`
+
+Query parameter: `query` (string, required).
+Success (`200`) returns a JSON array of matching `user_name` strings.
 
 ## Current authentication limitations
 

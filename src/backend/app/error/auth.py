@@ -5,3 +5,11 @@ class AuthError(Exception):
         super().__init__(detail)
         self.status_code = status_code
         self.detail = detail
+
+
+class AuthRepositoryUnavailable(Exception):
+    """The auth repository could not obtain a database connection."""
+
+
+class DuplicateUsernameError(Exception):
+    """A username insert violated the database's unique constraint."""

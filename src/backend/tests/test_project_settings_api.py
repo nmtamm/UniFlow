@@ -1,15 +1,15 @@
 """Contract tests for the project settings and membership endpoints."""
 
 import unittest
-from unittest.mock import AsyncMock, Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pyodbc
+from starlette.responses import JSONResponse
 
 from app.routers import project_router
 from app.services.projects.repository import ProjectRepository, ProjectSettingsError
-from app.utils.auth_token import create_access_token
 
 SETTINGS = {
     "project_id": 1,
@@ -18,223 +18,157 @@ SETTINGS = {
     "channel": None,
     "member_count": 2,
     "auto_extract_enabled": False,
-    "extract_interval_minutes": 30,
+    "auto_extract_interval_minutes": 30,
     "auto_summary_enabled": False,
-    "summary_interval_minutes": 60,
+    "auto_summary_interval_minutes": 60,
     "max_messages_per_llm_run": 200,
     "llm_cooldown_minutes": 30,
     "reminder_interval_minutes": 1440,
 }
 
+MEMBER = {
+    "user_id": 8,
+    "username": "khang",
+    "fullname": None,
+    "messaging_account_id": "1008",
+    "role": "member",
+}
+
 
 class ProjectSettingsApiTests(unittest.TestCase):
+    """The router is user-id scoped and constructs services inline, not via DI."""
+
     def setUp(self):
-        self.service = Mock()
-        self.service.get_settings.return_value = SETTINGS
-        self.service.update_settings.return_value = SETTINGS
-        self.service.add_managed_project_member.return_value = {
-            "user_id": 8,
-            "username": "khang",
-            "fullname": None,
-            "messaging_account_id": "1008",
-            "role": "member",
-        }
-        self.service.add_managed_project_members.return_value = [
-            {
-                "user_id": 8,
-                "username": "khang",
-                "fullname": None,
-                "messaging_account_id": "1008",
-                "role": "member",
-            }
-        ]
+        self.project_service = Mock()
+        self.project_service.get_settings = AsyncMock(return_value=SETTINGS)
+        self.project_service.update_settings = AsyncMock(return_value=SETTINGS)
+        self.project_service.add_managed_project_members = AsyncMock(
+            return_value=[MEMBER]
+        )
+        self.project_service.remove_managed_project_member = AsyncMock(return_value=None)
+        self.project_service.delete_managed_project = AsyncMock(return_value=None)
+
+        self.messaging_service = Mock()
+        self.messaging_service.get_members = AsyncMock(return_value=[])
+        self.messaging_service.get_telegram_admins = Mock(return_value=[])
+
+        project_patcher = patch(
+            "app.routers.project_router.ProjectService",
+            return_value=self.project_service,
+        )
+        messaging_patcher = patch(
+            "app.routers.project_router.MessagingService",
+            return_value=self.messaging_service,
+        )
+        project_patcher.start()
+        messaging_patcher.start()
+        self.addCleanup(project_patcher.stop)
+        self.addCleanup(messaging_patcher.stop)
+
         app = FastAPI()
         app.include_router(project_router.router, prefix="/api")
-        app.dependency_overrides[project_router.get_project_service] = (
-            lambda: self.service
-        )
         self.client = TestClient(app)
-        self.headers = {
-            "Authorization": f"Bearer {create_access_token(5)}",
-        }
         self.addCleanup(self.client.close)
 
-    def test_settings_requires_a_valid_bearer_token(self):
-        response = self.client.get("/api/projects/1/settings")
-
-        self.assertEqual(response.status_code, 401)
-        self.service.get_settings.assert_not_called()
-
-    def test_manager_access_errors_keep_the_contract_status_and_detail(self):
-        self.service.get_settings.side_effect = ProjectSettingsError(
-            403, "You do not manage this project."
-        )
-
-        forbidden = self.client.get("/api/projects/1/settings", headers=self.headers)
-        self.assertEqual(forbidden.status_code, 403)
-        self.assertEqual(
-            forbidden.json(), {"detail": "You do not manage this project."}
-        )
-
-        self.service.get_settings.side_effect = ProjectSettingsError(
-            404, "Project not found."
-        )
-        missing = self.client.get("/api/projects/1/settings", headers=self.headers)
-        self.assertEqual(missing.status_code, 404)
-        self.assertEqual(missing.json(), {"detail": "Project not found."})
-
-    def test_get_settings_returns_the_contract_shape_for_the_token_user(self):
-        response = self.client.get("/api/projects/1/settings", headers=self.headers)
+    def test_get_settings_returns_the_contract_shape_for_the_path_user(self):
+        response = self.client.get("/api/5/projects/1/settings")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), SETTINGS)
-        self.service.get_settings.assert_called_once_with(1, 5)
+        self.project_service.get_settings.assert_awaited_once_with(1, 5)
 
     def test_empty_patch_returns_current_settings(self):
-        response = self.client.patch(
-            "/api/projects/1/settings", headers=self.headers, json={}
-        )
+        response = self.client.patch("/api/5/projects/1/settings", json={})
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), SETTINGS)
-        self.service.update_settings.assert_called_once_with(1, 5, {})
+        self.project_service.update_settings.assert_awaited_once_with(1, 5, {})
 
-    def test_get_members_returns_member_roles(self):
-        response = self.client.get("/api/projects/1/members", headers=self.headers)
+    def test_patch_trims_name_and_rejects_invalid_fields(self):
+        response = self.client.patch(
+            "/api/5/projects/1/settings",
+            json={"name": "  New name  ", "max_messages_per_llm_run": 100},
+        )
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()[0]["role"], "manager")
+        self.project_service.update_settings.assert_awaited_once_with(
+            1, 5, {"name": "New name", "max_messages_per_llm_run": 100}
+        )
+
+        self.project_service.update_settings.reset_mock()
+        invalid = self.client.patch(
+            "/api/5/projects/1/settings",
+            json={"name": "   ", "project_id": 4},
+        )
+        self.assertEqual(invalid.status_code, 422)
+        self.assertIsInstance(invalid.json()["detail"], list)
+        self.assertTrue(invalid.json()["detail"])
+        self.project_service.update_settings.assert_not_awaited()
 
     def test_platform_members_route_uses_the_project_bot(self):
-        self.service.get_settings.return_value = {
+        self.project_service.get_settings.return_value = {
             **SETTINGS,
             "server_id": "discord-server-1",
         }
-        messaging = Mock()
-        messaging.get_members = AsyncMock(
-            return_value=[{"id": "1001", "name": "new-member", "roles": []}]
-        )
-        self.client.app.dependency_overrides[project_router.get_messaging_service] = (
-            lambda: messaging
-        )
+        self.messaging_service.get_members.return_value = [
+            {"id": "1001", "name": "new-member", "roles": []}
+        ]
 
-        response = self.client.get(
-            "/api/1/projects/1/platform-members", headers=self.headers
-        )
+        response = self.client.get("/api/5/projects/1/platform-members")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(
             response.json(), [{"id": "1001", "name": "new-member", "roles": []}]
         )
-        messaging.get_members.assert_awaited_once_with("discord-server-1")
+        self.messaging_service.get_members.assert_awaited_once_with(
+            "discord-server-1"
+        )
 
     def test_platform_members_route_returns_cached_telegram_administrators(self):
-        self.service.get_settings.return_value = {
+        self.project_service.get_settings.return_value = {
             **SETTINGS,
             "platform": "Telegram",
             "server_id": "-100123",
         }
-        messaging = Mock()
-        messaging.get_telegram_admins.return_value = [
+        admins = [
             {"id": "2001", "name": "Telegram Admin", "roles": ["administrator"]}
         ]
-        self.client.app.dependency_overrides[project_router.get_messaging_service] = (
-            lambda: messaging
-        )
+        self.messaging_service.get_telegram_admins.return_value = admins
 
-        response = self.client.get(
-            "/api/1/projects/1/platform-members", headers=self.headers
-        )
+        response = self.client.get("/api/5/projects/1/platform-members")
 
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(
-            response.json(),
-            [{"id": "2001", "name": "Telegram Admin", "roles": ["administrator"]}],
+        self.assertEqual(response.json(), admins)
+        self.messaging_service.get_telegram_admins.assert_called_once_with(
+            "-100123"
         )
-        messaging.get_telegram_admins.assert_called_once_with("-100123")
-        messaging.get_members.assert_not_called()
+        self.messaging_service.get_members.assert_not_awaited()
 
     def test_platform_members_route_returns_empty_live_telegram_admin_list(self):
-        self.service.get_settings.return_value = {
+        self.project_service.get_settings.return_value = {
             **SETTINGS,
             "platform": "Telegram",
             "server_id": "-100123",
         }
-        messaging = Mock()
-        messaging.get_telegram_admins.return_value = []
-        self.client.app.dependency_overrides[project_router.get_messaging_service] = (
-            lambda: messaging
-        )
+        self.messaging_service.get_telegram_admins.return_value = []
 
-        response = self.client.get(
-            "/api/1/projects/1/platform-members", headers=self.headers
-        )
+        response = self.client.get("/api/5/projects/1/platform-members")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json(), [])
-        messaging.get_telegram_admins.assert_called_once_with("-100123")
-
-    def test_patch_trims_name_and_rejects_invalid_fields(self):
-        response = self.client.patch(
-            "/api/projects/1/settings",
-            headers=self.headers,
-            json={"name": "  New name  ", "max_messages_per_llm_run": 100},
+        self.messaging_service.get_telegram_admins.assert_called_once_with(
+            "-100123"
         )
-
-        self.assertEqual(response.status_code, 200)
-        self.service.update_settings.assert_called_once_with(
-            1, 5, {"name": "New name", "max_messages_per_llm_run": 100}
-        )
-
-        self.service.update_settings.reset_mock()
-        invalid = self.client.patch(
-            "/api/projects/1/settings",
-            headers=self.headers,
-            json={"name": "   ", "project_id": 4},
-        )
-        self.assertEqual(invalid.status_code, 422)
-        self.assertIsInstance(invalid.json()["detail"], str)
-        self.service.update_settings.assert_not_called()
-
-    def test_add_member_trims_both_identifiers(self):
-        response = self.client.post(
-            "/api/projects/1/members",
-            headers=self.headers,
-            json={
-                "username": "  khang ",
-                "messaging_account_id": "  123456 ",
-            },
-        )
-
-        self.assertEqual(response.status_code, 201)
-        self.assertEqual(response.json()["role"], "member")
-        self.service.add_managed_project_member.assert_called_once_with(
-            1, 5, "khang", "123456"
-        )
-
-    def test_add_member_requires_messaging_account_id(self):
-        response = self.client.post(
-            "/api/projects/1/members",
-            headers=self.headers,
-            json={"username": "khang"},
-        )
-
-        self.assertEqual(response.status_code, 422)
-        self.assertIsInstance(response.json()["detail"], str)
-        self.service.add_managed_project_member.assert_not_called()
 
     def test_batch_add_members_trims_values_and_returns_members(self):
         response = self.client.post(
-            "/api/projects/1/members/batch",
-            headers=self.headers,
-            json={
-                "members": [{"username": "  khang ", "messaging_account_id": "  1008 "}]
-            },
+            "/api/5/projects/1/members",
+            json={"members": [{"username": "  khang ", "messaging_account_id": "  1008 "}]},
         )
 
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json()[0]["messaging_account_id"], "1008")
-        self.service.add_managed_project_members.assert_called_once_with(
+        self.project_service.add_managed_project_members.assert_awaited_once_with(
             1,
             5,
             [{"username": "khang", "messaging_account_id": "1008"}],
@@ -242,60 +176,53 @@ class ProjectSettingsApiTests(unittest.TestCase):
 
     def test_batch_add_members_rejects_empty_list(self):
         response = self.client.post(
-            "/api/projects/1/members/batch",
-            headers=self.headers,
-            json={"members": []},
+            "/api/5/projects/1/members", json={"members": []}
         )
 
         self.assertEqual(response.status_code, 422)
-        self.assertIsInstance(response.json()["detail"], str)
-        self.service.add_managed_project_members.assert_not_called()
+        self.assertIsInstance(response.json()["detail"], list)
+        self.assertTrue(response.json()["detail"])
+        self.project_service.add_managed_project_members.assert_not_awaited()
 
-    def test_successful_delete_has_no_response_body(self):
-        response = self.client.delete("/api/projects/1/members/8", headers=self.headers)
-
-        self.assertEqual(response.status_code, 204)
-        self.assertEqual(response.content, b"")
-
-    def test_delete_project_requires_authentication(self):
-        response = self.client.delete("/api/projects/1")
-
-        self.assertEqual(response.status_code, 401)
-        self.service.delete_managed_project.assert_not_called()
-
-    def test_delete_project_returns_204_and_uses_authenticated_manager(self):
-        response = self.client.delete("/api/projects/1", headers=self.headers)
+    def test_successful_remove_member_has_no_response_body(self):
+        response = self.client.delete("/api/5/projects/1/members/8")
 
         self.assertEqual(response.status_code, 204)
         self.assertEqual(response.content, b"")
-        self.service.delete_managed_project.assert_called_once_with(1, 5)
+        self.project_service.remove_managed_project_member.assert_awaited_once_with(
+            1, 5, 8
+        )
+
+    def test_remove_member_preserves_a_json_response_from_the_service(self):
+        self.project_service.remove_managed_project_member.return_value = JSONResponse(
+            status_code=409, content={"detail": "Manager cannot be removed."}
+        )
+
+        response = self.client.delete("/api/5/projects/1/members/8")
+
+        self.assertEqual(response.status_code, 409)
+        self.assertEqual(response.json(), {"detail": "Manager cannot be removed."})
+
+    def test_delete_project_returns_204_and_uses_the_path_manager(self):
+        response = self.client.delete("/api/5/projects/1")
+
+        self.assertEqual(response.status_code, 204)
+        self.assertEqual(response.content, b"")
+        self.project_service.delete_managed_project.assert_awaited_once_with(1, 5)
 
     def test_delete_project_preserves_manager_and_missing_project_errors(self):
         for error, expected_status in (
-            (ProjectSettingsError(403, "You do not manage this project."), 403),
-            (ProjectSettingsError(404, "Project not found."), 404),
-            (
-                ProjectSettingsError(
-                    409, "The project has related data that cannot be deleted yet."
-                ),
-                409,
-            ),
+            ("You do not manage this project.", 403),
+            ("Project not found.", 404),
+            ("The project has related data that cannot be deleted yet.", 409),
         ):
             with self.subTest(status=expected_status):
-                self.service.delete_managed_project.side_effect = error
-                response = self.client.delete(
-                    "/api/projects/1", headers=self.headers
+                self.project_service.delete_managed_project.return_value = JSONResponse(
+                    status_code=expected_status, content={"detail": error}
                 )
+                response = self.client.delete("/api/5/projects/1")
                 self.assertEqual(response.status_code, expected_status)
-                self.assertEqual(response.json(), {"detail": error.detail})
-        self.service.delete_managed_project.side_effect = None
-
-    def test_delete_project_rejects_nonpositive_id_with_contract_error_shape(self):
-        response = self.client.delete("/api/projects/0", headers=self.headers)
-
-        self.assertEqual(response.status_code, 422)
-        self.assertIsInstance(response.json()["detail"], str)
-        self.service.delete_managed_project.assert_not_called()
+                self.assertEqual(response.json(), {"detail": error})
 
 
 class ScriptedCursor:

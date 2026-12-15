@@ -17,6 +17,41 @@ Read and follow guidelines in [Backend Guidelines](src/backend/README.md)
 ### Step 3: Run frontend
 Read and follow guidelines in [Frontend Guidelines](src/frontend/README.md)
 
+## How to run build.yml before pushing to Github
+### For Windows:
+
+First download act using winget (if you did not install)
+```bash
+winget install nektos.act
+```
+
+Remember to reload terminal before running
+```bash
+act push
+```
+
+### For Linux/Ubuntu:
+First download act (if you did not install)
+```bash
+curl -s https://raw.githubusercontent.com/nektos/act/master/install.sh | sudo bash
+```
+
+Remember to reload terminal before running
+```bash
+act push
+```
+
+### For macOS:
+First download act using Homebrew (if you did not install)
+```bash
+brew install act
+```
+
+Remember to reload terminal before running
+```bash
+act push
+```
+
 ## Build with GitHub Actions
 
 **Build UniFlow** runs on pushes to `main` and on pull requests targeting `main`.

@@ -88,7 +88,7 @@ BEGIN
             SELECT
                 i.id,
                 i.parent_task_id,
-                i.complete_time AS propagated_complete_time
+                COALESCE(i.complete_time, GETUTCDATE()) AS propagated_complete_time
             FROM inserted i
             WHERE i.status = 'done'
 
@@ -109,6 +109,41 @@ BEGIN
         FROM [Task] t
         INNER JOIN AncestorChain ac ON t.id = ac.id;
     END;
+END;
+GO
+
+
+-- BR: Tự động cập nhật submission_date (UTC) khi Task chuyển sang 'in-review'
+-- và complete_time (UTC) khi Task chuyển sang 'done'
+CREATE OR ALTER TRIGGER trg_Task_UpdateStatusTimestamps
+ON [Task]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE([status])
+        RETURN;
+
+    DECLARE @UtcNow DATETIME = GETUTCDATE();
+
+    UPDATE t
+    SET
+        t.[submission_date] = CASE
+            WHEN d.[status] <> N'in-review' AND i.[status] = N'in-review'
+                THEN CASE WHEN @UtcNow < t.[assigned_time] THEN t.[assigned_time] ELSE @UtcNow END
+            ELSE t.[submission_date]
+        END,
+        t.[complete_time] = CASE
+            WHEN d.[status] <> N'done' AND i.[status] = N'done'
+                THEN CASE WHEN @UtcNow < t.[assigned_time] THEN t.[assigned_time] ELSE @UtcNow END
+            ELSE t.[complete_time]
+        END
+    FROM [Task] AS t
+    INNER JOIN inserted AS i ON i.[id] = t.[id]
+    INNER JOIN deleted AS d ON d.[id] = t.[id]
+    WHERE (d.[status] <> N'in-review' AND i.[status] = N'in-review')
+       OR (d.[status] <> N'done' AND i.[status] = N'done');
 END;
 GO
 
@@ -506,6 +541,62 @@ BEGIN
     CROSS JOIN inserted AS i
     WHERE i.[cycle_id] = @CycleId
       AND i.[reviewer_id] IS NOT NULL;
+END;
+GO
+
+
+-- BR: Khi Performance Cycle chuyển trạng thái sang 'manager_reviewing' -> Tạo notification cho Manager của project
+CREATE OR ALTER TRIGGER trg_Performance_Cycle_ManagerReview_Notification
+ON [Performance_Cycle]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE([status])
+        RETURN;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inserted AS i
+        INNER JOIN deleted AS d ON d.[id] = i.[id]
+        WHERE d.[status] <> 'manager_reviewing'
+          AND i.[status] = 'manager_reviewing'
+    )
+        RETURN;
+
+    DECLARE @UtcNow DATETIME = GETUTCDATE();
+
+    DECLARE @CreatedNotifications TABLE (
+        [notification_id] INT NOT NULL,
+        [project_id] INT NOT NULL
+    );
+
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT
+        inserted.[id],
+        inserted.[project_id]
+    INTO @CreatedNotifications ([notification_id], [project_id])
+    SELECT
+        N'Performance cycle "' + COALESCE(i.[name], i.[id]) + N'" is ready for manager review.',
+        @UtcNow,
+        i.[project_id],
+        NULL,
+        N'performance_review_reminder'
+    FROM inserted AS i
+    INNER JOIN deleted AS d ON d.[id] = i.[id]
+    WHERE d.[status] <> 'manager_reviewing'
+      AND i.[status] = 'manager_reviewing';
+
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT DISTINCT
+        cn.[notification_id],
+        pm.[user_id],
+        N'unread'
+    FROM @CreatedNotifications AS cn
+    INNER JOIN [Project_Member] AS pm ON pm.[project_id] = cn.[project_id]
+    INNER JOIN [Role] AS r ON r.[id] = pm.[role_id]
+    WHERE r.[name] = N'Manager';
 END;
 GO
 

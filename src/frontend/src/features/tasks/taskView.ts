@@ -157,5 +157,6 @@ export function taskFromView(view: TaskView, fallback?: Task): Task {
     review: view.review,
     sprint_id: view.sprintId,
     purpose_id: view.purposeId,
+    assignedDate: fallback?.assignedDate ?? null,
   };
 }

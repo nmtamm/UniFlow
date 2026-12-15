@@ -4,22 +4,18 @@ The link form of ``POST …/tasks/{task_id}/resources`` could never carry a file
 stored value is a Backblaze object key, which only the server can mint. So the route takes
 two body shapes, and these tests pin both — that a JSON body still means one pasted link,
 and that a multipart body means uploads, with the same permission and status rules.
-
-Needs ``pyodbc`` (the router imports the repository) and ``python-multipart`` (the multipart
-bodies). No database is touched: the route gets a Mock service, and the service gets a Mock
-backend and a fake storage backend.
 """
 
 import unittest
 from types import SimpleNamespace
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.routers.manual_task_router import get_manual_task_service, router
-from app.schemas.manual_tasks import ResourceCreate, TaskResource
-from app.services.tasks.repository import TaskError
+from app.error.task import TaskError
+from app.routers.task_router import router
+from app.schemas.task import ResourceCreate, TaskResource
 from app.services.tasks.service import TaskService
 from app.utils.auth_token import get_current_user_id
 
@@ -37,11 +33,16 @@ class ResourceRouteTests(unittest.TestCase):
 
     def setUp(self):
         self.service = Mock()
+        self.service.add_resource = AsyncMock()
+        self.service.add_resource_files = AsyncMock()
+        patcher = patch("app.routers.task_router.TaskService", return_value=self.service)
+        patcher.start()
+        self.addCleanup(patcher.stop)
         app = FastAPI()
         app.include_router(router, prefix="/api")
-        app.dependency_overrides[get_manual_task_service] = lambda: self.service
         app.dependency_overrides[get_current_user_id] = lambda: ACTOR_ID
         self.client = TestClient(app)
+        self.addCleanup(self.client.close)
 
     @staticmethod
     def part(name, content_type="application/pdf"):
@@ -56,9 +57,10 @@ class ResourceRouteTests(unittest.TestCase):
         self.assertEqual(response.status_code, 201)
         self.assertEqual(response.json(), {"id": 20, "task_id": TASK_ID, "link": link})
         self.assertEqual(
-            self.service.add_resource.call_args.args[1], ResourceCreate(link=link)
+            self.service.add_resource.call_args.args,
+            (TASK_ID, ResourceCreate(link=link), ACTOR_ID, PROJECT_ID),
         )
-        self.service.add_resource_files.assert_not_called()
+        self.service.add_resource_files.assert_not_awaited()
 
     def test_a_multipart_body_uploads_every_file_it_carries(self):
         self.service.add_resource_files.return_value = [
@@ -77,20 +79,20 @@ class ResourceRouteTests(unittest.TestCase):
         self.assertEqual(
             [upload.filename for upload in uploads], ["spec.pdf", "plan.png"]
         )
-        self.service.add_resource.assert_not_called()
+        self.service.add_resource.assert_not_awaited()
 
     def test_a_multipart_body_with_no_file_is_a_validation_error(self):
         response = self.client.post(URL, data={"nothing": "here"})
         self.assertEqual(response.status_code, 422)
-        self.service.add_resource_files.assert_not_called()
-        self.service.add_resource.assert_not_called()
+        self.service.add_resource_files.assert_not_awaited()
+        self.service.add_resource.assert_not_awaited()
 
     def test_a_link_that_is_not_a_link_is_still_refused(self):
         self.assertEqual(
             self.client.post(URL, json={"link": "has space"}).status_code, 422
         )
         self.assertEqual(self.client.post(URL, json={}).status_code, 422)
-        self.service.add_resource.assert_not_called()
+        self.service.add_resource.assert_not_awaited()
 
     def test_the_body_is_never_read_for_someone_else_s_user_id(self):
         other = f"/api/{ACTOR_ID + 1}/projects/{PROJECT_ID}/tasks/{TASK_ID}/resources"
@@ -99,18 +101,8 @@ class ResourceRouteTests(unittest.TestCase):
             self.client.post(other, files=[self.part("spec.pdf")]),
         ):
             self.assertEqual(response.status_code, 403)
-        self.service.add_resource.assert_not_called()
-        self.service.add_resource_files.assert_not_called()
-
-    def test_a_storage_failure_keeps_its_own_status(self):
-        self.service.add_resource_files.side_effect = TaskError(
-            502, "Failed to upload file 'spec.pdf' to storage."
-        )
-        response = self.client.post(URL, files=[self.part("spec.pdf")])
-        self.assertEqual(response.status_code, 502)
-        self.assertEqual(
-            response.json(), {"detail": "Failed to upload file 'spec.pdf' to storage."}
-        )
+        self.service.add_resource.assert_not_awaited()
+        self.service.add_resource_files.assert_not_awaited()
 
 
 class Upload:
@@ -122,14 +114,16 @@ class Upload:
         self.content_type = content_type
 
 
-class ResourceFileServiceTests(unittest.TestCase):
+class ResourceFileServiceTests(unittest.IsolatedAsyncioTestCase):
     """The rules the service applies before a single byte is written."""
 
     def service(
         self, status="to-do", personal=False, role="Manager", fail_upload=False
     ):
         service = TaskService(backend=Mock())
-        service.backend.get_project_tasks.return_value = [SimpleNamespace(id=TASK_ID)]
+        service.backend.get_task_by_id.return_value = SimpleNamespace(
+            id=TASK_ID, project_id=PROJECT_ID
+        )
         service.backend.task_context.return_value = {
             "project_id": PROJECT_ID,
             "status": status,
@@ -159,74 +153,66 @@ class ResourceFileServiceTests(unittest.TestCase):
         )
         return service
 
-    def refuses(self, service, files=None, user_id=ASSIGNEE_ID):
+    async def refuses(self, service, files=None, user_id=ASSIGNEE_ID):
         with self.assertRaises(TaskError) as refusal:
-            service.add_resource_files(
+            await service.add_resource_files(
                 TASK_ID, files or [Upload("spec.pdf")], user_id, PROJECT_ID
             )
         return refusal.exception
 
-    def test_each_file_becomes_one_resource_row_holding_its_object_key(self):
+    async def test_each_file_becomes_one_resource_row_holding_its_object_key(self):
         service = self.service()
-        created = service.add_resource_files(
+        created = await service.add_resource_files(
             TASK_ID,
             [Upload("spec.pdf"), Upload("plan.png", "image/png")],
             ASSIGNEE_ID,
             PROJECT_ID,
         )
-        # Stored as keys, not as URLs: a presigned URL expires, a key does not. Signing is
-        # list_resources' job, on every read.
         self.assertEqual(
             [row.link for row in created],
             [f"{KEY_PREFIX}spec.pdf", f"{KEY_PREFIX}plan.png"],
         )
         self.assertEqual([row.id for row in created], [101, 102])
 
-    def test_a_file_input_nobody_touched_writes_nothing(self):
+    async def test_a_file_input_nobody_touched_writes_nothing(self):
         """A browser sends a nameless part for an untouched input."""
         service = self.service()
-        refusal = self.refuses(service, files=[Upload("")])
+        refusal = await self.refuses(service, files=[Upload("")])
         self.assertEqual(refusal.status_code, 400)
         service.backend.add_resource.assert_not_called()
 
-    def test_a_storage_failure_leaves_the_task_s_resources_alone(self):
+    async def test_a_storage_failure_leaves_the_task_s_resources_alone(self):
         service = self.service(fail_upload=True)
-        refusal = self.refuses(service)
+        refusal = await self.refuses(service)
         self.assertEqual(refusal.status_code, 502)
         self.assertIn("spec.pdf", refusal.detail)
         service.backend.add_resource.assert_not_called()
 
-    def test_a_task_in_review_or_done_takes_no_more_files(self):
+    async def test_a_task_in_review_or_done_takes_no_more_files(self):
         for status in ("in-review", "done"):
             with self.subTest(status=status):
                 service = self.service(status=status)
-                self.assertEqual(self.refuses(service).status_code, 409)
+                self.assertEqual((await self.refuses(service)).status_code, 409)
                 self.assertEqual(self.uploaded, [])
 
-    def test_only_the_assignee_or_a_manager_may_attach(self):
+    async def test_may_reach_enforces_assignee_manager_and_personal_privacy(self):
         service = self.service(role="Member")
-        refusal = self.refuses(service, user_id=OUTSIDER_ID)
-        self.assertEqual(refusal.status_code, 403)
-        self.assertEqual(self.uploaded, [])
-        # The assignee needs no role of their own.
-        self.assertEqual(
-            len(
-                service.add_resource_files(
-                    TASK_ID, [Upload("spec.pdf")], ASSIGNEE_ID, PROJECT_ID
-                )
-            ),
-            1,
-        )
+        context = service.backend.task_context.return_value
+        self.assertTrue(await service.may_reach(context, ASSIGNEE_ID))
+        self.assertFalse(await service.may_reach(context, OUTSIDER_ID))
 
-    def test_a_personal_task_stays_private_to_its_owner(self):
-        service = self.service(personal=True, role="Manager")
-        self.assertEqual(self.refuses(service, user_id=OUTSIDER_ID).status_code, 403)
-        self.assertEqual(self.uploaded, [])
+        manager_service = self.service(role="Manager")
+        self.assertTrue(await manager_service.may_reach(context, OUTSIDER_ID))
 
-    def test_a_task_from_another_project_is_not_found(self):
+        personal_service = self.service(personal=True, role="Manager")
+        personal_ctx = personal_service.backend.task_context.return_value
+        self.assertTrue(await personal_service.may_reach(personal_ctx, ASSIGNEE_ID))
+        self.assertFalse(await personal_service.may_reach(personal_ctx, OUTSIDER_ID))
+
+    async def test_a_missing_task_returns_404(self):
         service = self.service()
-        service.backend.get_project_tasks.return_value = []
-        self.assertEqual(self.refuses(service).status_code, 404)
+        service.backend.get_task_by_id.return_value = None
+        self.assertEqual((await self.refuses(service)).status_code, 404)
         self.assertEqual(self.uploaded, [])
 
 

@@ -32,11 +32,14 @@ KEY = "test-protected-project-key-123456"
 
 class ProjectKeyTests(unittest.TestCase):
     def setUp(self):
-        self.env = patch.dict(os.environ, {
-            "PROJECT_BYO_LLM_ENABLED": "true",
-            "PROJECT_AI_KEY_ENCRYPTION_KEY": Fernet.generate_key().decode(),
-            "PROJECT_AI_KEY_HMAC_KEY": "21" * 32,
-        })
+        self.env = patch.dict(
+            os.environ,
+            {
+                "PROJECT_BYO_LLM_ENABLED": "true",
+                "PROJECT_AI_KEY_ENCRYPTION_KEY": Fernet.generate_key().decode(),
+                "PROJECT_AI_KEY_HMAC_KEY": "21" * 32,
+            },
+        )
         self.env.start()
         self.addCleanup(self.env.stop)
         self.repository = Mock()
@@ -45,29 +48,45 @@ class ProjectKeyTests(unittest.TestCase):
         self.service = ProjectKeyService(self.repository, self.provider)
         app = FastAPI()
         app.include_router(project_ai_key_router.router, prefix="/api")
-        app.dependency_overrides[project_ai_key_router.get_project_key_service] = lambda: self.service
+        app.dependency_overrides[project_ai_key_router.get_project_key_service] = (
+            lambda: self.service
+        )
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
         self.headers = {"Authorization": f"Bearer {create_access_token(5)}"}
-        self.collection = {"limits_unlocked": True, "keys": [{"id": 9, "key_hint": "test…3456"}]}
+        self.collection = {
+            "limits_unlocked": True,
+            "keys": [{"id": 9, "key_hint": "test…3456"}],
+        }
 
     def test_all_routes_preserve_wire_shape_and_encrypt_the_key(self):
         self.repository.add_key.return_value = self.collection
         self.repository.list_keys.return_value = self.collection
         path = "/api/5/projects/1/ai-keys"
 
-        verdict = self.client.post("/api/ai-keys/validate", headers=self.headers, json={"api_key": KEY})
-        self.assertEqual(verdict.json(), {"valid": True, "detail": "Google accepted this key."})
+        verdict = self.client.post(
+            "/api/ai-keys/validate",
+            params={"user_id": 5},
+            headers=self.headers,
+            json={"api_key": KEY},
+        )
+        self.assertEqual(
+            verdict.json(), {"valid": True, "detail": "Google accepted this key."}
+        )
         self.repository.add_key.assert_not_called()
 
-        added = self.client.post(path, headers=self.headers, json={"api_key": f" {KEY} "})
+        added = self.client.post(
+            path, headers=self.headers, json={"api_key": f" {KEY} "}
+        )
         self.assertEqual(added.status_code, 201)
         self.assertEqual(added.json(), self.collection)
         project, user, protected = self.repository.add_key.call_args.args
         self.assertEqual((project, user, protected.hint), (1, 5, "test…3456"))
         self.assertNotIn(KEY.encode(), protected.ciphertext)
         self.assertEqual(KeyProtection().reveal(protected.ciphertext), KEY)
-        self.assertNotEqual(protected.fingerprint, KeyProtection().protect(2, KEY).fingerprint)
+        self.assertNotEqual(
+            protected.fingerprint, KeyProtection().protect(2, KEY).fingerprint
+        )
         listed = self.client.get(path, headers=self.headers)
         self.assertEqual(listed.headers["Cache-Control"], "no-store")
         self.assertEqual(listed.json(), self.collection)
@@ -78,11 +97,21 @@ class ProjectKeyTests(unittest.TestCase):
 
     def test_malformed_never_echoes_the_body_and_demo_bearer_is_rejected(self):
         path = "/api/ai-keys/validate"
-        malformed = self.client.post(path, headers=self.headers, json={"unexpected": KEY})
+        malformed = self.client.post(
+            path,
+            params={"user_id": 5},
+            headers=self.headers,
+            json={"unexpected": KEY},
+        )
         self.assertEqual(malformed.status_code, 422)
         self.assertEqual(malformed.json()["code"], "api_key_malformed")
         self.assertNotIn(KEY, malformed.text)
-        auth = self.client.post(path, headers={"Authorization": "Bearer sprint-demo-user-5"}, json={"api_key": KEY})
+        auth = self.client.post(
+            path,
+            params={"user_id": 5},
+            headers={"Authorization": "Bearer sprint-demo-user-5"},
+            json={"api_key": KEY},
+        )
         self.assertEqual(auth.status_code, 401)
         self.provider.validate.assert_not_called()
 

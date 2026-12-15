@@ -189,9 +189,14 @@ class MessagingService:
 
             members = []
             async for member in guild.fetch_members(limit=None):
-                is_uniflow = any(role.name == "UniFlow" for role in member.roles)
-                if is_uniflow:
+                # is_uniflow = any(role.name == "UniFlow" for role in member.roles)
+                # if is_uniflow:
+                #     continue
+
+                # Remove other bots from the list
+                if member.bot:
                     continue
+
                 members.append(
                     {
                         "id": str(member.id),
@@ -416,19 +421,31 @@ class MessagingService:
             raise RuntimeError("Discord bot membership is unavailable.")
         after = (
             cursor_time.replace(tzinfo=timezone.utc) - timedelta(milliseconds=1)
-            if cursor_time is not None else None
+            if cursor_time is not None
+            else None
         )
         candidates = []
         for channel in guild.text_channels:
             permissions = channel.permissions_for(bot_member)
-            if str(channel.id) in private_ids or not permissions.view_channel or not permissions.read_message_history:
+            if (
+                str(channel.id) in private_ids
+                or not permissions.view_channel
+                or not permissions.read_message_history
+            ):
                 continue
             count = 0
-            async for message in channel.history(limit=None, after=after, oldest_first=True):
-                timestamp = message.created_at.astimezone(timezone.utc).replace(tzinfo=None)
+            async for message in channel.history(
+                limit=None, after=after, oldest_first=True
+            ):
+                timestamp = message.created_at.astimezone(timezone.utc).replace(
+                    tzinfo=None
+                )
                 if cursor_time is not None and (
                     timestamp < cursor_time
-                    or (timestamp == cursor_time and (cursor_id is None or message.id <= cursor_id))
+                    or (
+                        timestamp == cursor_time
+                        and (cursor_id is None or message.id <= cursor_id)
+                    )
                 ):
                     continue
                 candidates.append((timestamp, message.id, message))
@@ -444,18 +461,28 @@ class MessagingService:
                     data = await attachment.read()
                     key = await asyncio.to_thread(
                         self.external_services.backblaze.upload_stream_to_backblaze,
-                        BytesIO(data), attachment.filename, attachment.content_type,
+                        BytesIO(data),
+                        attachment.filename,
+                        attachment.content_type,
                     )
                     attachments.append(key)
-            result.append({
-                "message_id": str(message_id), "sender_id": str(message.author.id),
-                "timestamp": timestamp.isoformat(), "content": message.content,
-                "attachments": attachments,
-            })
+            result.append(
+                {
+                    "message_id": str(message_id),
+                    "sender_id": str(message.author.id),
+                    "timestamp": timestamp.isoformat(),
+                    "content": message.content,
+                    "attachments": attachments,
+                }
+            )
         return result
 
-    def get_telegram_ai_messages(self, server_id, cursor_time, cursor_id, limit, *, with_attachments):
-        messages = self.backend.get_telegram_ai_messages(int(server_id), cursor_time, cursor_id, limit)
+    def get_telegram_ai_messages(
+        self, server_id, cursor_time, cursor_id, limit, *, with_attachments
+    ):
+        messages = self.backend.get_telegram_ai_messages(
+            int(server_id), cursor_time, cursor_id, limit
+        )
         for message in messages:
             attachments = []
             if with_attachments:

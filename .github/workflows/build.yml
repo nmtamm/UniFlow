@@ -30,6 +30,7 @@ jobs:
       - name: Build frontend
         run: npm run build
       - name: Upload frontend build
+        if: ${{ !env.ACT }}
         uses: actions/upload-artifact@v7
         with:
           name: uniflow-frontend
@@ -56,6 +57,7 @@ jobs:
         shell: bash
         run: docker image save "$IMAGE" | gzip > "uniflow-$SERVICE.tar.gz"
       - name: Upload Docker image
+        if: ${{ !env.ACT }}
         uses: actions/upload-artifact@v7
         with:
           name: uniflow-${{ matrix.service }}
@@ -63,3 +65,30 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 7
+
+  backend-test:
+    name: Test backend
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: src/backend
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: src/backend/requirements.txt
+      - name: Install system ODBC headers for pyodbc
+        run: sudo apt-get update && sudo apt-get install -y --no-install-recommends unixodbc-dev
+      - name: Install Python dependencies
+        run: pip install -r requirements.txt
+      - name: Run backend unit tests
+        env:
+          SERVER: "localhost"
+          DATABASE: "uniflow_test"
+          UID: "sa"
+          PWD: "test-password"
+        run: python -m unittest discover -s tests -v

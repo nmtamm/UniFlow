@@ -47,7 +47,7 @@ class FullNameTests(unittest.TestCase):
             return self.client.post('/api/auth/register', json={
                 "username": "alice", "password": "long-password123", "full_name": value,
             })
-        return self.client.put('/api/auth/profile/1', json={"full_name": value}, headers=self.headers)
+        return self.client.put('/api/users/1', json={"full_name": value}, headers=self.headers)
 
     def test_both_operations_reject_invalid_names_before_database_access(self):
         cases = [
@@ -87,7 +87,7 @@ class FullNameTests(unittest.TestCase):
 
     def test_missing_and_null_fields_are_rejected(self):
         for payload in [{}, {'full_name': None}]:
-            profile = self.client.put('/api/auth/profile/1', json=payload, headers=self.headers)
+            profile = self.client.put('/api/users/1', json=payload, headers=self.headers)
             register = self.client.post('/api/auth/register', json={
                 'username': 'alice', 'password': 'long-password123', **payload,
             })
@@ -98,9 +98,9 @@ class FullNameTests(unittest.TestCase):
     def test_profile_requires_signed_session_and_ownership(self):
         for token in [None, 'invalid', 'sprint-demo-user-1', create_access_token(1, ttl_seconds=-10)]:
             headers = {'Authorization': f'Bearer {token}'} if token else {}
-            response = self.client.put('/api/auth/profile/1', json={'full_name': 'Alice Bob'}, headers=headers)
+            response = self.client.put('/api/users/1', json={'full_name': 'Alice Bob'}, headers=headers)
             self.assertEqual(response.status_code, 401)
         for target in ['2', 'u_2']:
-            response = self.client.put(f'/api/auth/profile/{target}', json={'full_name': 'Alice Bob'}, headers=self.headers)
+            response = self.client.put(f'/api/users/{target}', json={'full_name': 'Alice Bob'}, headers=self.headers)
             self.assertEqual(response.status_code, 403)
         self.assertEqual(self.backend.mock_calls, [])

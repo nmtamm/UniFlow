@@ -166,6 +166,7 @@ export const tasks: Task[] = [
     status: 'on-going',
     dueDate: '2026-10-17',
     purpose: 'AI & LLM Pipeline',
+    assignedDate: '2026-10-10',
   }),
   task({
     id: 102,
@@ -178,6 +179,7 @@ export const tasks: Task[] = [
     dueDate: '2026-10-17',
     purpose: 'Documentation & Report',
     childId: 1030,
+    assignedDate: '2026-10-10',
   }),
   task({
     id: 1030,
@@ -190,6 +192,7 @@ export const tasks: Task[] = [
     dueDate: '2026-10-17',
     purpose: 'Documentation & Report',
     parentId: 102,
+    assignedDate: '2026-10-17',
   }),
   task({
     id: 103,
@@ -201,6 +204,7 @@ export const tasks: Task[] = [
     status: 'on-going',
     dueDate: '2026-10-18',
     purpose: 'AI & LLM Pipeline',
+    assignedDate: '2026-10-11',
   }),
   task({
     id: 104,
@@ -212,6 +216,7 @@ export const tasks: Task[] = [
     status: 'to-do',
     dueDate: '2026-10-18',
     purpose: 'UI/UX & Frontend',
+    assignedDate: '2026-10-11',
   }),
   task({
     id: 105,
@@ -223,6 +228,7 @@ export const tasks: Task[] = [
     status: 'in-review',
     dueDate: '2026-10-17',
     purpose: 'Documentation & Report',
+    assignedDate: '2026-10-10',
   }),
   task({
     id: 106,
@@ -233,6 +239,7 @@ export const tasks: Task[] = [
     status: 'on-going',
     dueDate: '2026-10-20',
     purpose: 'AI & LLM Pipeline',
+    assignedDate: '2026-10-11',
   }),
   task({
     id: 107,
@@ -244,6 +251,7 @@ export const tasks: Task[] = [
     status: 'to-do',
     dueDate: '2026-10-19',
     purpose: 'DevOps & Infrastructure',
+    assignedDate: '2026-10-12',
   }),
   task({
     id: 108,
@@ -254,6 +262,7 @@ export const tasks: Task[] = [
     status: 'to-do',
     dueDate: '2026-10-23',
     purpose: 'UI/UX & Frontend',
+    assignedDate: '2026-10-12',
   }),
   task({
     id: 109,
@@ -264,6 +273,7 @@ export const tasks: Task[] = [
     status: 'done',
     dueDate: '2026-10-14',
     purpose: 'DevOps & Infrastructure',
+    assignedDate: '2026-10-10',
   }),
   task({
     id: 110,
@@ -274,6 +284,7 @@ export const tasks: Task[] = [
     status: 'done',
     dueDate: '2026-10-12',
     purpose: 'Documentation & Report',
+    assignedDate: '2026-10-10',
   }),
   task({
     id: 201,
@@ -284,6 +295,7 @@ export const tasks: Task[] = [
     status: 'on-going',
     dueDate: '2026-10-18',
     purpose: 'AI & LLM Pipeline',
+    assignedDate: '2026-10-11',
   }),
   task({
     id: 202,
@@ -294,6 +306,7 @@ export const tasks: Task[] = [
     status: 'to-do',
     dueDate: '2026-10-21',
     purpose: 'AI & LLM Pipeline',
+    assignedDate: '2026-10-12',
   }),
 ];
 

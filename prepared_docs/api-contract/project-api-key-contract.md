@@ -10,16 +10,18 @@ can enable the validation endpoint on its own during integration.
 
 | Method | Path | Success |
 | --- | --- | --- |
-| GET | `/api/projects/{project_id}/ai-keys` | `200` with the project's keys |
-| POST | `/api/projects/{project_id}/ai-keys` | `201` with the updated collection |
-| DELETE | `/api/projects/{project_id}/ai-keys/{key_id}` | `204` with an empty body |
-| POST | `/api/ai-keys/validate` | `200` with Google's verdict |
+| GET | `/api/{user_id}/projects/{project_id}/ai-keys` | `200` with the project's keys |
+| POST | `/api/{user_id}/projects/{project_id}/ai-keys` | `201` with the updated collection |
+| DELETE | `/api/{user_id}/projects/{project_id}/ai-keys/{key_id}` | `204` with an empty body |
+| POST | `/api/ai-keys/validate?user_id={user_id}` | `200` with Google's verdict |
 
 URLs below use the backend origin and the `/api` prefix. All endpoints require
-`Authorization: Bearer <token>`. The project-scoped endpoints also require the
-caller to manage that project. Path IDs are positive integers. A missing or invalid token
-returns `401`, a non-manager returns `403`, and an unknown project or key returns
-`404`. Errors include a human-readable `detail` and may include a machine-readable `code`.
+`Authorization: Bearer <token>` and a matching `user_id` (path parameter on the
+project-scoped routes, query parameter on `/api/ai-keys/validate`); a mismatch
+returns `403`. The project-scoped endpoints also require the caller to manage that
+project. Path IDs are positive integers. A missing or invalid token returns `401`,
+a non-manager returns `403`, and an unknown project or key returns `404`. Errors
+include a human-readable `detail` and may include a machine-readable `code`.
 
 JSON requests use `Content-Type: application/json`. JSON responses use
 `Content-Type: application/json`. Successful DELETE has an empty body.
@@ -27,8 +29,8 @@ The server responds with `Cache-Control: no-store` on collection and validation 
 
 ## Key collection
 
-`GET /api/projects/{project_id}/ai-keys` and successful
-`POST /api/projects/{project_id}/ai-keys` return the same shape. A project with no
+`GET /api/{user_id}/projects/{project_id}/ai-keys` and successful
+`POST /api/{user_id}/projects/{project_id}/ai-keys` return the same shape. A project with no
 keys returns `200` and `{"limits_unlocked":false,"keys":[]}` on GET.
 
 ```json
@@ -63,7 +65,7 @@ The server receives the key itself. Both sides require 20–500 characters after
 trimming and allow letters, digits, dots, hyphens and underscores. Google determines
 whether the key is valid. The client accepts sendable keys with unfamiliar prefixes.
 
-`POST /api/ai-keys/validate` requires authentication and stores nothing. It returns
+`POST /api/ai-keys/validate?user_id={user_id}` requires authentication (matching `user_id`) and stores nothing. It returns
 `200` when Google provides a usable verdict. Read `valid` for the verdict and `detail` for the message
 to display. A key can be valid while quota for a request is unavailable.
 
@@ -91,7 +93,7 @@ The server must keep the key out of logs, exception traces, and returned provide
 
 ## Remove a key
 
-`DELETE /api/projects/{project_id}/ai-keys/{key_id}` removes the key identified by
+`DELETE /api/{user_id}/projects/{project_id}/ai-keys/{key_id}` removes the key identified by
 its collection ID. Return `204` after the removal and any required limits update
 have taken effect. A missing key or one belonging to another project returns
 `404`. The frontend re-reads the collection and settings after success.
@@ -118,9 +120,29 @@ keys again, it may return `limits_unlocked: true`. A model-specific quota failur
 alone does not change project policy if an eligible key/model can serve the request.
 Settings adjustments follow the
 [Project Settings contract](./project-settings-api-contract.md).
-Backend deployment requires the [SQL Server handoff](./project-byo-llm-database.md).
-Until the database work is complete, leave `PROJECT_BYO_LLM_ENABLED=false`. The
-validation endpoint can verify credentials independently of project key storage.
+## Backend environment
+
+Set these variables in `src/backend/.env` or in the backend deployment environment.
+
+| Variable | Value | Purpose |
+| --- | --- | --- |
+| `PROJECT_BYO_LLM_ENABLED` | `false` by default | Enables storage of project keys and the BYO-LLM runtime when set to `true`. |
+| `PROJECT_AI_KEY_ENCRYPTION_KEY` | A Fernet key generated with `Fernet.generate_key()` | Encrypts project Gemini keys before storage and decrypts them when making provider requests. |
+| `PROJECT_AI_KEY_HMAC_KEY` | 32 random bytes encoded as 64 hexadecimal characters | Produces the project-scoped HMAC-SHA256 fingerprint used to detect duplicate keys. |
+| `AUTH_SECRET` | The deployment's session-signing secret | Signs and verifies the bearer tokens used to authenticate API requests. Startup requires it when BYO-LLM is enabled. |
+
+Use distinct secrets for encryption, fingerprinting and session signing. All
+backend instances serving the same deployment must use the same values so they
+can read the same stored keys, detect duplicates consistently and verify the
+same sessions. The existing `GEMINI_API_KEY_1` through `GEMINI_API_KEY_10`
+remain the Gemini credentials for shared-quota requests. Keep these values in
+backend configuration.
+
+After the database migration is deployed and verified, set
+`PROJECT_BYO_LLM_ENABLED=true` and restart the backend. The standalone
+validation endpoint can verify Gemini credentials while project key storage is
+disabled. [Backend environment sample](../../src/backend/.env.sample) ·
+[SQL Server handoff](./project-byo-llm-database.md)
 
 ## Client updates
 

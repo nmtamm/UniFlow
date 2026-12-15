@@ -6,22 +6,24 @@ The live endpoints require a server that implements this contract.
 
 ## Endpoints
 
-| Method | Path                                           | Success                                 |
-| ------ | ---------------------------------------------- | --------------------------------------- |
-| GET    | `/api/projects/{project_id}/settings`          | `200` with the current configuration    |
-| PATCH  | `/api/projects/{project_id}/settings`          | `200` with the full saved configuration |
-| GET    | `/api/projects/{project_id}/members`           | `200` with a list of members            |
-| GET    | `/api/projects/{project_id}/platform-members`  | `200` with connected platform members   |
-| POST   | `/api/projects/{project_id}/members`           | `201` with the member just added        |
-| POST   | `/api/projects/{project_id}/members/batch`     | `201` with the members just added       |
-| DELETE | `/api/projects/{project_id}/members/{user_id}` | `204` with an empty body                |
-| DELETE | `/api/projects/{project_id}`                   | `204` with an empty body                |
+| Method | Path                                                           | Success                                 |
+| ------ | -------------------------------------------------------------- | --------------------------------------- |
+| GET    | `/api/{user_id}/projects/{project_id}/settings`                | `200` with the current configuration    |
+| PATCH  | `/api/{user_id}/projects/{project_id}/settings`                | `200` with the full saved configuration |
+| GET    | `/api/{user_id}/projects/{project_id}/members`                 | `200` with a list of members            |
+| GET    | `/api/{user_id}/projects/{project_id}/platform-members`        | `200` with connected platform members   |
+| POST   | `/api/{user_id}/projects/{project_id}/members`                 | `201` with the members just added       |
+| DELETE | `/api/{user_id}/projects/{project_id}/members/{target_user_id}`| `204` with an empty body                |
+| DELETE | `/api/{user_id}/projects/{project_id}`                         | `204` with an empty body                |
 
-Path IDs must be positive integers. All endpoints require an
-`Authorization: Bearer <token>` header. The server derives the caller from the token.
-A missing or invalid token returns `401`. A caller who does not manage the project
-receives `403`. An unknown project returns `404`. Errors return a JSON object with a
-human-readable `detail` string and may include a machine-readable `code`.
+Path IDs must be integers. The current endpoints read `user_id` from the URL path
+rather than declaring a verified Bearer-token dependency (`ProjectService` checks
+whether `user_id` manages `project_id`). A caller who does not manage the project
+receives `403`. An unknown project returns `404`. Application errors return a JSON
+object with a human-readable `detail` string and may include a machine-readable `code`
+(note: FastAPI schema validation `422` errors currently return FastAPI's standard
+`detail` array because `ProjectSettingsValidationRoute` still checks `parts[0] == "projects"`
+without the leading `{user_id}` segment).
 
 ## Project settings
 
@@ -137,7 +139,7 @@ The SQL Server team owns the [database handoff](./project-byo-llm-database.md),
 including retiring the legacy triggers that reset settings based on key row presence.
 
 ```http
-PATCH /api/projects/1/settings
+PATCH /api/5/projects/1/settings
 Content-Type: application/json
 
 { "auto_summary_enabled": false, "max_messages_per_llm_run": 100 }
@@ -178,15 +180,7 @@ messaging account IDs already returned by GET members. If the bot token is not
 configured, the endpoint returns `503`; if Telegram cannot return the current
 administrator list, it returns `502`.
 
-POST accepts `{"username":"khang","messaging_account_id":"123456"}`.
-Both values are required, trimmed, and limited to 100 characters. The username is
-looked up exactly and case-insensitively. The messaging account ID is the member's
-account identifier on the project's Discord server or Telegram group. The response
-uses the same member shape with `role: "member"`. An unknown username returns
-`404`, existing membership returns `409`, and an invalid username or messaging
-account ID returns `422`.
-
-The batch endpoint accepts the same pair of fields for each selected account:
+POST `/api/{user_id}/projects/{project_id}/members` accepts the batch member shape:
 
 ```json
 {
@@ -197,19 +191,23 @@ The batch endpoint accepts the same pair of fields for each selected account:
 }
 ```
 
-The list must contain at least one member. All usernames are resolved and checked
-before any membership is written; any invalid or duplicate selection rolls back the
-entire batch. Added accounts receive the `member` project role.
+The single-member `POST` handler and `/members/batch` path are replaced by this
+unified batch route. Both `username` and `messaging_account_id` are required,
+trimmed, and limited to 100 characters. Each username is looked up
+case-insensitively (`404` if unknown), and `messaging_account_id` is the member's
+account identifier on the project's Discord server or Telegram group. The list must
+contain at least one member. All usernames and duplicate/existing memberships
+(`409`) are checked before any membership is written; any invalid or duplicate
+selection rolls back the entire batch. Added accounts receive the `member` project
+role and the response returns `201` with a list of member objects.
 
 DELETE returns `404` if the target is not in the project and `409` for a target
-with role `manager`. Otherwise it removes the membership and permanently deletes
-all tasks assigned to that member in the project, regardless of status. If a
-remaining task was parented to a deleted task, it is retained as a top-level task.
-The operation returns `204`.
+with role `manager`. Otherwise it removes the `[Project_Member]` row and returns
+`204` (associated task cleanup/cascade is handled at the database level if configured).
 
 ## Deleting a project
 
-DELETE `/api/projects/{project_id}` removes the project itself. Only a manager of the
+DELETE `/api/{user_id}/projects/{project_id}` removes the project itself. Only a manager of the
 project may call it; anyone else receives `403` and an unknown project `404`.
 
 The server deletes, in one transaction: the project row, every membership, every task

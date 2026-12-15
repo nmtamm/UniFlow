@@ -11,8 +11,10 @@ from pydantic import ValidationError
 from ...schemas.task import (
     ResourceCreate,
     TaskResource,
+    TaskCreate,
+    TaskResponse,
+    TaskStatusUpdateRequest,
 )
-from ...schemas.task import TaskResponse, TaskStatusUpdateRequest
 
 # Import necessary services
 from ..external_services import ExternalServices
@@ -129,8 +131,11 @@ class TaskService:
             ) from exc
 
     async def create(
-        self, project_id, request: TaskResponse, files=None, actor_user_id=None
+        self, project_id, request: TaskCreate, files=None, actor_user_id=None
     ):
+        logger.info(
+            "Creating task for project_id: %s, request: %s", project_id, request
+        )
         backend = self.backend
         # Step 1: Verify project existence
         project = await asyncio.to_thread(
@@ -288,7 +293,7 @@ class TaskService:
 
         await asyncio.to_thread(self.backend.update, task_id, request)
 
-        return self.get_task_by_id(project_id=project_id, task_id=task_id)
+        return await self.get_task_by_id(project_id=project_id, task_id=task_id)
 
     async def may_reach(self, context, user_id):
         """The owner of a personal task, or the assignee or a manager of a project task."""

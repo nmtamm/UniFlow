@@ -9,13 +9,13 @@ from app.services.messaging.repository import MessagingRepository
 from app.services.messaging.service import MessagingService
 
 
-class MessagingServiceTests(unittest.TestCase):
+class MessagingServiceTests(unittest.IsolatedAsyncioTestCase):
     def test_service_owns_repository_by_default(self):
-        service = MessagingService(storage_backend=Mock())
+        service = MessagingService()
 
         self.assertIsInstance(service.backend, MessagingRepository)
 
-    def test_discord_callback_uses_service_method_and_injected_backend(self):
+    async def test_discord_callback_uses_service_method_and_injected_backend(self):
         backend = Mock()
         service = MessagingService(backend=backend)
         servers = [{"id": "guild-1", "name": "Project"}]
@@ -24,7 +24,7 @@ class MessagingServiceTests(unittest.TestCase):
         )
 
         with patch.object(service, "get_discord_servers", return_value=servers):
-            response = service.discord_callback(request)
+            response = await service.discord_callback(request)
 
         self.assertEqual(response.status_code, 200)
         backend.add_temp_discord_servers.assert_called_once_with(servers, "12")

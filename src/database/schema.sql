@@ -417,9 +417,23 @@ BEGIN
         [metrics_json] NVARCHAR(MAX) NOT NULL DEFAULT '["completion_rate","on_time_rate","calibrated_points"]',
         [created_by] INT NULL,
         [created_at] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        CONSTRAINT [CK_Performance_Cycle_Status] CHECK ([status] IN ('peer_reviewing', 'manager_reviewing', 'completed')),
         FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
         FOREIGN KEY ([created_by]) REFERENCES [User]([id]) ON DELETE NO ACTION
     );
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.check_constraints
+    WHERE name = 'CK_Performance_Cycle_Status'
+      AND parent_object_id = OBJECT_ID('dbo.Performance_Cycle')
+)
+BEGIN
+    ALTER TABLE [Performance_Cycle]
+    ADD CONSTRAINT [CK_Performance_Cycle_Status]
+        CHECK ([status] IN ('peer_reviewing', 'manager_reviewing', 'completed'));
 END;
 GO
 
