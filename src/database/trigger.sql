@@ -510,6 +510,62 @@ END;
 GO
 
 
+-- BR: Khi Performance Cycle chuyển trạng thái sang 'manager_reviewing' -> Tạo notification cho Manager của project
+CREATE OR ALTER TRIGGER trg_Performance_Cycle_ManagerReview_Notification
+ON [Performance_Cycle]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON;
+
+    IF NOT UPDATE([status])
+        RETURN;
+
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inserted AS i
+        INNER JOIN deleted AS d ON d.[id] = i.[id]
+        WHERE d.[status] <> 'manager_reviewing'
+          AND i.[status] = 'manager_reviewing'
+    )
+        RETURN;
+
+    DECLARE @UtcNow DATETIME = GETUTCDATE();
+
+    DECLARE @CreatedNotifications TABLE (
+        [notification_id] INT NOT NULL,
+        [project_id] INT NOT NULL
+    );
+
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT
+        inserted.[id],
+        inserted.[project_id]
+    INTO @CreatedNotifications ([notification_id], [project_id])
+    SELECT
+        N'Performance cycle "' + COALESCE(i.[name], i.[id]) + N'" is ready for manager review.',
+        @UtcNow,
+        i.[project_id],
+        NULL,
+        N'performance_review_reminder'
+    FROM inserted AS i
+    INNER JOIN deleted AS d ON d.[id] = i.[id]
+    WHERE d.[status] <> 'manager_reviewing'
+      AND i.[status] = 'manager_reviewing';
+
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT DISTINCT
+        cn.[notification_id],
+        pm.[user_id],
+        N'unread'
+    FROM @CreatedNotifications AS cn
+    INNER JOIN [Project_Member] AS pm ON pm.[project_id] = cn.[project_id]
+    INNER JOIN [Role] AS r ON r.[id] = pm.[role_id]
+    WHERE r.[name] = N'Manager';
+END;
+GO
+
+
 -- BR: Đặt lại giá trị cho các trường bị vi phạm trong Project khi không có API key
 -- Khi chỉnh sửa bảng Project
 CREATE OR ALTER TRIGGER trg_Project_EnforceNoApiKeyDefaults
