@@ -271,7 +271,7 @@ class SummaryApiTests(unittest.TestCase):
         for project_id in ("abc", "0", "-1", "2147483648"):
             self.assertEqual(
                 self.client.post(f"/api/5/projects/{project_id}/summarize").status_code,
-                401,
+                422,
             )
 
 
