@@ -1,9 +1,11 @@
 """Feature-owned SQL repository operations migrated from the legacy database module."""
 
 import logging
+from datetime import timezone
 
 from ...database.database_connection import get_db_connection
 from ...schemas.notification import Notification
+from ...utils.datetime import to_utc_isoformat
 
 logger = logging.getLogger(__name__)
 
@@ -105,10 +107,17 @@ class NotificationRepository:
                         user_id=user_id,
                         project_id=row[3],
                         task_id=row[4],
-                        created_at=row[2].isoformat() if row[2] else None,
+                        created_at=(
+                            row[2]
+                            .replace(tzinfo=timezone.utc)
+                            .isoformat()
+                            .replace("+00:00", "Z")
+                            if row[2]
+                            else None
+                        ),
                         unread=unread,
                         task_title=row[7],
-                        due_date=row[8].isoformat() if row[8] else None,
+                        due_date=to_utc_isoformat(row[8]),
                         kind=kind,
                         event=row[5],
                         actor_id=manager_id,

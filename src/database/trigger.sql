@@ -1,6 +1,6 @@
 -- BR: Status của task chỉ được tiến lên không được lùi lại (không có vòng lặp trạng thái).
 -- Thứ tự tiến triển: pending-accept (1) -> to-do (2) -> on-going (3) -> in-review (4) -> rework-requested (5) -> done (6).
-USE UniFlowDB;
+USE UniFlowDB
 GO
 
 CREATE OR ALTER TRIGGER trg_Task_EnforceStatusProgression
@@ -8,7 +8,7 @@ ON [Task]
 AFTER UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     IF UPDATE(status)
     BEGIN
@@ -26,7 +26,7 @@ BEGIN
                     AND child.status <> 'done'
               )
         )
-            RETURN;
+            RETURN
 
         IF EXISTS (
             SELECT 1
@@ -52,11 +52,11 @@ BEGIN
                     ELSE 0 END)
         )
         BEGIN
-            RAISERROR ('Business Rule Violation: Task status cannot regress or loop. You can only progress the status forward.', 16, 1);
-            ROLLBACK TRANSACTION;
+            RAISERROR ('Business Rule Violation: Task status cannot regress or loop. You can only progress the status forward.', 16, 1)
+            ROLLBACK TRANSACTION
         END
     END
-END;
+END
 GO
 
 
@@ -67,7 +67,7 @@ ON [Task]
 AFTER UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     IF UPDATE(status)
     BEGIN
@@ -78,17 +78,17 @@ BEGIN
             WHERE i.status = 'done' AND child.status <> 'done'
         )
         BEGIN
-            RAISERROR ('Business Rule Violation: Cannot mark a parent task as done while it has child tasks that are not done. Please complete all child tasks first.', 16, 1);
-            ROLLBACK TRANSACTION;
-            RETURN;
+            RAISERROR ('Business Rule Violation: Cannot mark a parent task as done while it has child tasks that are not done. Please complete all child tasks first.', 16, 1)
+            ROLLBACK TRANSACTION
+            RETURN
         END;
 
-        ;WITH AncestorChain AS (
+        WITH AncestorChain AS (
             -- Start with tasks just marked 'done'
             SELECT
                 i.id,
                 i.parent_task_id,
-                i.complete_time AS propagated_complete_time
+                COALESCE(i.complete_time, GETUTCDATE()) AS propagated_complete_time
             FROM inserted i
             WHERE i.status = 'done'
 
@@ -107,9 +107,44 @@ BEGIN
         SET t.status = 'done',
             t.complete_time = ac.propagated_complete_time
         FROM [Task] t
-        INNER JOIN AncestorChain ac ON t.id = ac.id;
-    END;
-END;
+        INNER JOIN AncestorChain ac ON t.id = ac.id
+    END
+END
+GO
+
+
+-- BR: Tự động cập nhật submission_date (UTC) khi Task chuyển sang 'in-review'
+-- và complete_time (UTC) khi Task chuyển sang 'done'
+CREATE OR ALTER TRIGGER trg_Task_UpdateStatusTimestamps
+ON [Task]
+AFTER UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    IF NOT UPDATE([status])
+        RETURN
+
+    DECLARE @UtcNow DATETIME = GETUTCDATE()
+
+    UPDATE t
+    SET
+        t.[submission_date] = CASE
+            WHEN d.[status] <> N'in-review' AND i.[status] = N'in-review'
+                THEN CASE WHEN @UtcNow < t.[assigned_time] THEN t.[assigned_time] ELSE @UtcNow END
+            ELSE t.[submission_date]
+        END,
+        t.[complete_time] = CASE
+            WHEN d.[status] <> N'done' AND i.[status] = N'done'
+                THEN CASE WHEN @UtcNow < t.[assigned_time] THEN t.[assigned_time] ELSE @UtcNow END
+            ELSE t.[complete_time]
+        END
+    FROM [Task] AS t
+    INNER JOIN inserted AS i ON i.[id] = t.[id]
+    INNER JOIN deleted AS d ON d.[id] = t.[id]
+    WHERE (d.[status] <> N'in-review' AND i.[status] = N'in-review')
+       OR (d.[status] <> N'done' AND i.[status] = N'done')
+END
 GO
 
 
@@ -120,18 +155,18 @@ ON [Task]
 AFTER INSERT, UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     IF NOT EXISTS (SELECT 1 FROM inserted WHERE [personal] = 0)
        AND NOT EXISTS (SELECT 1 FROM deleted WHERE [personal] = 0)
-        RETURN;
+        RETURN
 
     DECLARE @TaskEvents TABLE (
         [task_id] INT NOT NULL,
         [event] NVARCHAR(50) NOT NULL,
         [content] NVARCHAR(250) NOT NULL,
         PRIMARY KEY ([task_id], [event])
-    );
+    )
 
     INSERT INTO @TaskEvents ([task_id], [event], [content])
     SELECT
@@ -197,13 +232,13 @@ BEGIN
     LEFT JOIN deleted d ON d.[id] = i.[id]
     WHERE d.[id] IS NULL
       AND i.[personal] = 0
-      AND i.[status] = N'pending-accept';
+      AND i.[status] = N'pending-accept'
 
     DECLARE @CreatedTaskNotifications TABLE (
         [notification_id] INT NOT NULL,
         [task_id] INT NOT NULL,
         [event] NVARCHAR(50) NOT NULL
-    );
+    )
 
     INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
     OUTPUT
@@ -211,9 +246,9 @@ BEGIN
         inserted.[task_id],
         inserted.[event]
     INTO @CreatedTaskNotifications ([notification_id], [task_id], [event])
-    SELECT e.[content], GETDATE(), t.[project_id], t.[id], e.[event]
+    SELECT e.[content], GETUTCDATE(), t.[project_id], t.[id], e.[event]
     FROM @TaskEvents e
-    INNER JOIN [Task] t ON t.[id] = e.[task_id];
+    INNER JOIN [Task] t ON t.[id] = e.[task_id]
 
     INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
     SELECT DISTINCT cn.[notification_id], t.[user_id], N'unread'
@@ -230,7 +265,7 @@ BEGIN
     INNER JOIN [Project_Member] pm ON pm.[project_id] = t.[project_id]
     INNER JOIN [Role] r ON r.[id] = pm.[role_id]
     WHERE cn.[event] = N'submitted_for_review'
-      AND r.[name] = N'manager';
+      AND r.[name] = N'manager'
 
     ------------------------------------------------------------------
     -- 4. Task chuyển thành 'done' -> Xoá tất cả feedback record của task
@@ -244,9 +279,9 @@ BEGIN
         WHERE i.[personal] = 0
           AND d.[personal] = 0
           AND i.[status] = 'done'
-          AND d.[status] <> 'done';
-    END;
-END;
+          AND d.[status] <> 'done'
+    END
+END
 GO
 
 
@@ -256,30 +291,30 @@ ON [Summary]
 AFTER INSERT
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     DECLARE @CreatedSummaryNotifications TABLE (
         [notification_id] INT NOT NULL,
         [project_id] INT NOT NULL
-    );
+    )
 
     INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
     OUTPUT inserted.[id], inserted.[project_id]
     INTO @CreatedSummaryNotifications ([notification_id], [project_id])
     SELECT
         N'Project ''' + p.name + N''' has a new summary (checkpoint: ' + CONVERT(NVARCHAR(30), i.[checkpoint], 120) + N').',
-        GETDATE(),
+        GETUTCDATE(),
         i.project_id,
         NULL,
         N'summary_created'
     FROM inserted i
-    JOIN [Project] p ON i.project_id = p.id;
+    JOIN [Project] p ON i.project_id = p.id
 
     INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
     SELECT DISTINCT created.[notification_id], pm.[user_id], N'unread'
     FROM @CreatedSummaryNotifications created
-    INNER JOIN [Project_Member] pm ON pm.[project_id] = created.[project_id];
-END;
+    INNER JOIN [Project_Member] pm ON pm.[project_id] = created.[project_id]
+END
 GO
 
 
@@ -289,9 +324,9 @@ ON [Resource]
 AFTER INSERT, UPDATE, DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    DECLARE @ChangedTasks TABLE ([task_id] INT NOT NULL PRIMARY KEY);
+    DECLARE @ChangedTasks TABLE ([task_id] INT NOT NULL PRIMARY KEY)
 
     INSERT INTO @ChangedTasks ([task_id])
     SELECT changed.[task_id]
@@ -311,32 +346,32 @@ BEGIN
         WHERE i.[id] IS NULL
            OR i.[task_id] <> d.[task_id]
            OR ISNULL(i.[url], N'') <> ISNULL(d.[url], N'')
-    ) changed;
+    ) changed
 
     DECLARE @CreatedResourceNotifications TABLE (
         [notification_id] INT NOT NULL,
         [task_id] INT NOT NULL
-    );
+    )
 
     INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
     OUTPUT inserted.[id], inserted.[task_id]
     INTO @CreatedResourceNotifications ([notification_id], [task_id])
     SELECT
         N'Task #' + CAST(t.[id] AS NVARCHAR(20)) + N' attachments have been updated.',
-        GETDATE(),
+        GETUTCDATE(),
         t.[project_id],
         t.[id],
         N'task_updated'
     FROM @ChangedTasks changed
     INNER JOIN [Task] t ON t.[id] = changed.[task_id]
     WHERE t.[personal] = 0
-      AND t.[user_id] IS NOT NULL;
+      AND t.[user_id] IS NOT NULL
 
     INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
     SELECT created.[notification_id], t.[user_id], N'unread'
     FROM @CreatedResourceNotifications created
-    INNER JOIN [Task] t ON t.[id] = created.[task_id];
-END;
+    INNER JOIN [Task] t ON t.[id] = created.[task_id]
+END
 GO
 
 
@@ -346,13 +381,13 @@ ON [Feedback]
 AFTER INSERT, UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     DECLARE @FeedbackEvents TABLE (
         [task_id] INT NOT NULL,
         [event] NVARCHAR(50) NOT NULL,
         PRIMARY KEY ([task_id], [event])
-    );
+    )
 
     -- 1. New feedback created (status = 'open') -> Notify manager
     INSERT INTO @FeedbackEvents ([task_id], [event])
@@ -360,7 +395,7 @@ BEGIN
     FROM inserted i
     LEFT JOIN deleted d ON d.[id] = i.[id]
     WHERE d.[id] IS NULL
-      AND i.[status] = N'open';
+      AND i.[status] = N'open'
 
     -- 2. Feedback status changed to 'resent' or 'feedback_rejected' -> Notify member
     INSERT INTO @FeedbackEvents ([task_id], [event])
@@ -370,7 +405,7 @@ BEGIN
     FROM inserted i
     INNER JOIN deleted d ON d.[id] = i.[id]
     WHERE i.[status] <> d.[status]
-      AND i.[status] IN (N'resent', N'feedback_rejected');
+      AND i.[status] IN (N'resent', N'feedback_rejected')
 
     -- 3. Manager replied to feedback while its status remains open
     INSERT INTO @FeedbackEvents ([task_id], [event])
@@ -383,7 +418,7 @@ BEGIN
         [notification_id] INT NOT NULL,
         [task_id] INT NOT NULL,
         [event] NVARCHAR(50) NOT NULL
-    );
+    )
 
     INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
     OUTPUT
@@ -399,12 +434,12 @@ BEGIN
             WHEN N'reply' THEN N'Manager replied to feedback for task #' + CAST(t.[id] AS NVARCHAR(20))
             ELSE N'Feedback update for task #' + CAST(t.[id] AS NVARCHAR(20))
         END,
-        GETDATE(),
+        GETUTCDATE(),
         t.[project_id],
         t.[id],
         e.[event]
     FROM @FeedbackEvents e
-    INNER JOIN [Task] t ON t.[id] = e.[task_id];
+    INNER JOIN [Task] t ON t.[id] = e.[task_id]
 
     INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
     SELECT DISTINCT cn.[notification_id], pm.[user_id], N'unread'
@@ -420,8 +455,8 @@ BEGIN
     SELECT cn.[notification_id], t.[user_id], N'unread'
     FROM @CreatedNotifications cn
     INNER JOIN [Task] t ON t.[id] = cn.[task_id]
-    WHERE cn.[event] IN (N'resent', N'feedback_rejected', N'reply');
-END;
+    WHERE cn.[event] IN (N'resent', N'feedback_rejected', N'reply')
+END
 GO
 
 
@@ -431,7 +466,7 @@ ON [Project]
 AFTER UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     IF UPDATE([latest_reminder_time])
     BEGIN
@@ -440,9 +475,9 @@ BEGIN
         FROM [Project_Member] AS pm
         INNER JOIN inserted AS i ON i.[id] = pm.[project_id]
         INNER JOIN deleted AS d ON d.[id] = i.[id]
-        WHERE i.[latest_reminder_time] <> d.[latest_reminder_time];
-    END;
-END;
+        WHERE i.[latest_reminder_time] <> d.[latest_reminder_time]
+    END
+END
 GO
 
 
@@ -452,23 +487,23 @@ ON [Performance_Cycle_Reminder]
 AFTER INSERT
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
     IF NOT EXISTS (SELECT 1 FROM inserted)
-        RETURN;
+        RETURN
 
-    DECLARE @UtcNow DATETIME = GETUTCDATE();
-    DECLARE @CycleId VARCHAR(64);
-    DECLARE @ProjectId INT;
+    DECLARE @UtcNow DATETIME = GETUTCDATE()
+    DECLARE @CycleId VARCHAR(64)
+    DECLARE @ProjectId INT
 
     SELECT TOP (1)
         @CycleId = i.[cycle_id],
         @ProjectId = i.[project_id]
-    FROM inserted AS i;
+    FROM inserted AS i
 
     DECLARE @CreatedReminderNotifications TABLE (
         [notification_id] INT NOT NULL
-    );
+    )
 
     -- Tạo một notification dùng chung cho batch hiện tại (một cycle/project)
     INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
@@ -494,7 +529,7 @@ BEGIN
         SELECT 1
         FROM [Performance_Cycle]
         WHERE [id] = @CycleId
-    );
+    )
 
     -- Tạo một bản ghi unread cho mỗi reviewer phân biệt trong inserted
     INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
@@ -505,101 +540,133 @@ BEGIN
     FROM @CreatedReminderNotifications AS crn
     CROSS JOIN inserted AS i
     WHERE i.[cycle_id] = @CycleId
-      AND i.[reviewer_id] IS NOT NULL;
-END;
+      AND i.[reviewer_id] IS NOT NULL
+END
 GO
 
 
--- BR: Đặt lại giá trị cho các trường bị vi phạm trong Project khi không có API key
--- Khi chỉnh sửa bảng Project
-CREATE OR ALTER TRIGGER trg_Project_EnforceNoApiKeyDefaults
-ON [Project]
+-- BR: Khi Performance Cycle chuyển trạng thái sang 'manager_reviewing' -> Tạo notification cho Manager của project
+CREATE OR ALTER TRIGGER trg_Performance_Cycle_ManagerReview_Notification
+ON [Performance_Cycle]
 AFTER UPDATE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    IF TRIGGER_NESTLEVEL() > 1
-        RETURN;
+    IF NOT UPDATE([status])
+        RETURN
 
-    UPDATE p
-    SET
-        p.[auto_summary_interval_minutes] = CASE
-            WHEN p.[auto_summary_interval_minutes] < 30 THEN 1440
-            ELSE p.[auto_summary_interval_minutes]
-        END,
-        p.[auto_extract_interval_minutes] = CASE
-            WHEN p.[auto_extract_interval_minutes] < 30 THEN 1440
-            ELSE p.[auto_extract_interval_minutes]
-        END,
-        p.[llm_cooldown_minutes] = CASE
-            WHEN p.[llm_cooldown_minutes] < 30 THEN 30
-            ELSE p.[llm_cooldown_minutes]
-        END,
-        p.[max_messages_per_llm_run] = CASE
-            WHEN p.[max_messages_per_llm_run] > 200 THEN 200
-            ELSE p.[max_messages_per_llm_run]
-        END
-    FROM [Project] AS p
-    INNER JOIN inserted AS i
-        ON p.[id] = i.[id]
-    WHERE NOT EXISTS (
+    IF NOT EXISTS (
         SELECT 1
-        FROM [Project_Api_Key] AS pak
-        WHERE pak.[project_id] = p.[id]
+        FROM inserted AS i
+        INNER JOIN deleted AS d ON d.[id] = i.[id]
+        WHERE d.[status] <> 'manager_reviewing'
+          AND i.[status] = 'manager_reviewing'
     )
-    AND (
-        p.[auto_summary_interval_minutes] < 30
-        OR p.[auto_extract_interval_minutes] < 30
-        OR p.[llm_cooldown_minutes] < 30
-        OR p.[max_messages_per_llm_run] > 200
-    );
-END;
+        RETURN
+
+    DECLARE @UtcNow DATETIME = GETUTCDATE()
+
+    DECLARE @CreatedNotifications TABLE (
+        [notification_id] INT NOT NULL,
+        [project_id] INT NOT NULL
+    )
+
+    INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+    OUTPUT
+        inserted.[id],
+        inserted.[project_id]
+    INTO @CreatedNotifications ([notification_id], [project_id])
+    SELECT
+        N'Performance cycle "' + COALESCE(i.[name], i.[id]) + N'" is ready for manager review.',
+        @UtcNow,
+        i.[project_id],
+        NULL,
+        N'performance_review_reminder'
+    FROM inserted AS i
+    INNER JOIN deleted AS d ON d.[id] = i.[id]
+    WHERE d.[status] <> 'manager_reviewing'
+      AND i.[status] = 'manager_reviewing'
+
+    INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+    SELECT DISTINCT
+        cn.[notification_id],
+        pm.[user_id],
+        N'unread'
+    FROM @CreatedNotifications AS cn
+    INNER JOIN [Project_Member] AS pm ON pm.[project_id] = cn.[project_id]
+    INNER JOIN [Role] AS r ON r.[id] = pm.[role_id]
+    WHERE r.[name] = N'Manager'
+END
 GO
--- Khi chỉnh sửa bảng Project_Api_Key
-CREATE OR ALTER TRIGGER trg_Project_Api_Key_AfterDeleteResetDefaults
-ON [Project_Api_Key]
-AFTER DELETE
+
+
+-- BR: Set sprint_id = null trong bảng Temp_Proposal trước khi xoá proposed sprint trong bảng Sprint
+CREATE OR ALTER TRIGGER [dbo].[trg_Sprint_InsteadOfDelete_Proposed]
+ON [dbo].[Sprint]
+INSTEAD OF DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    IF TRIGGER_NESTLEVEL() > 1
-        RETURN;
+    UPDATE tp
+    SET tp.[sprint_id] = NULL
+    FROM [dbo].[Temp_Proposal] tp
+    INNER JOIN deleted d ON tp.[sprint_id] = d.[id]
+    WHERE d.[is_proposed] = 1
 
-    UPDATE p
-    SET
-        p.[auto_summary_interval_minutes] = CASE
-            WHEN p.[auto_summary_interval_minutes] < 30 THEN 1440
-            ELSE p.[auto_summary_interval_minutes]
-        END,
-        p.[auto_extract_interval_minutes] = CASE
-            WHEN p.[auto_extract_interval_minutes] < 30 THEN 1440
-            ELSE p.[auto_extract_interval_minutes]
-        END,
-        p.[llm_cooldown_minutes] = CASE
-            WHEN p.[llm_cooldown_minutes] < 30 THEN 30
-            ELSE p.[llm_cooldown_minutes]
-        END,
-        p.[max_messages_per_llm_run] = CASE
-            WHEN p.[max_messages_per_llm_run] > 200 THEN 200
-            ELSE p.[max_messages_per_llm_run]
-        END
-    FROM [Project] AS p
-    WHERE p.[id] IN (SELECT DISTINCT [project_id] FROM deleted)
-      AND NOT EXISTS (
-          SELECT 1
-          FROM [Project_Api_Key] AS pak
-          WHERE pak.[project_id] = p.[id]
-      )
-      AND (
-          p.[auto_summary_interval_minutes] < 30
-          OR p.[auto_extract_interval_minutes] < 30
-          OR p.[llm_cooldown_minutes] < 30
-          OR p.[max_messages_per_llm_run] > 200
-      );
-END;
+    DELETE s
+    FROM [dbo].[Sprint] s
+    INNER JOIN deleted d ON s.[id] = d.[id]
+END
 GO
+
+
+-- BR: Set purpose_id = null trong bảng Temp_Proposal trước khi xoá proposed purpose trong bảng Purpose
+CREATE OR ALTER TRIGGER [dbo].[trg_Purpose_InsteadOfDelete_Proposed]
+ON [dbo].[Purpose]
+INSTEAD OF DELETE
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    UPDATE tp
+    SET tp.[purpose_id] = NULL
+    FROM [dbo].[Temp_Proposal] tp
+    INNER JOIN deleted d ON tp.[purpose_id] = d.[id]
+    WHERE d.[is_proposed] = 1
+
+    DELETE p
+    FROM [dbo].[Purpose] p
+    INNER JOIN deleted d ON p.[id] = d.[id]
+END
+GO
+
+
+-- BR: Xoá tất cả record trong bảng Temp_Proposal khi cả sprint_id and purpose_id bằng NULL.
+CREATE OR ALTER TRIGGER [dbo].[trg_Temp_Proposal_CleanupNulls]
+ON [dbo].[Temp_Proposal]
+AFTER INSERT, UPDATE
+AS
+BEGIN
+    SET NOCOUNT ON
+
+    -- Only run if sprint_id or purpose_id was affected and candidate rows exist
+    IF NOT EXISTS (
+        SELECT 1
+        FROM inserted
+        WHERE [sprint_id] IS NULL AND [purpose_id] IS NULL
+    )
+        RETURN
+
+    DELETE tp
+    FROM [dbo].[Temp_Proposal] tp
+    INNER JOIN inserted i ON tp.[id] = i.[id]
+    WHERE tp.[sprint_id] IS NULL
+      AND tp.[purpose_id] IS NULL
+END
+GO
+
 
 -- BR: Xoá các task thuộc project và user khi Project_Member bị xoá.
 -- Giữ task của thành viên khác và bỏ liên kết cha của chúng trước khi xoá.
@@ -608,16 +675,16 @@ ON [Project_Member]
 AFTER DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
+    DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY)
 
     INSERT INTO @TaskIds ([id])
     SELECT t.[id]
     FROM [Task] AS t
     INNER JOIN deleted AS d
         ON d.[project_id] = t.[project_id]
-       AND d.[user_id] = t.[user_id];
+       AND d.[user_id] = t.[user_id]
 
     UPDATE child
     SET child.[parent_task_id] = NULL
@@ -628,14 +695,14 @@ BEGIN
         SELECT 1
         FROM @TaskIds AS removed_child
         WHERE removed_child.[id] = child.[id]
-    );
+    )
 
     DELETE FROM [Performance_Task_Weight]
-    WHERE [task_id] IN (SELECT [id] FROM @TaskIds);
+    WHERE [task_id] IN (SELECT [id] FROM @TaskIds)
 
     DELETE FROM [Task]
-    WHERE [id] IN (SELECT [id] FROM @TaskIds);
-END;
+    WHERE [id] IN (SELECT [id] FROM @TaskIds)
+END
 GO
 
 
@@ -645,18 +712,18 @@ ON [Project]
 INSTEAD OF DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    DECLARE @ProjectIds TABLE ([id] INT PRIMARY KEY);
+    DECLARE @ProjectIds TABLE ([id] INT PRIMARY KEY)
     INSERT INTO @ProjectIds ([id])
-    SELECT [id] FROM deleted;
+    SELECT [id] FROM deleted
 
     IF NOT EXISTS (SELECT 1 FROM @ProjectIds)
-        RETURN;
+        RETURN
 
     DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
 
-    ;WITH TaskTree ([id], [path]) AS (
+    WITH TaskTree ([id], [path]) AS (
         SELECT
             t.[id],
             CAST('/' + CONVERT(VARCHAR(20), t.[id]) + '/' AS VARCHAR(MAX))
@@ -685,13 +752,13 @@ BEGIN
     INSERT INTO @TaskIds ([id])
     SELECT DISTINCT [id]
     FROM TaskTree
-    OPTION (MAXRECURSION 32767);
+    OPTION (MAXRECURSION 32767)
 
     DELETE FROM [Performance_Task_Weight]
-    WHERE [task_id] IN (SELECT [id] FROM @TaskIds);
+    WHERE [task_id] IN (SELECT [id] FROM @TaskIds)
 
     DELETE FROM [Notification]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
 
     DELETE FROM [Temp_Telegram_Group]
     WHERE [chat_id] IN (
@@ -699,7 +766,7 @@ BEGIN
         FROM [Project]
         WHERE [id] IN (SELECT [id] FROM @ProjectIds)
           AND [platform] = N'Telegram'
-    );
+    )
 
     DELETE tm
     FROM [Telegram_Message] AS tm
@@ -708,7 +775,7 @@ BEGIN
         FROM [Project]
         WHERE [id] IN (SELECT [id] FROM @ProjectIds)
           AND [platform] = N'Telegram'
-    );
+    )
 
     DELETE FROM [Temp_Extracted_Task]
     WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
@@ -717,32 +784,32 @@ BEGIN
        )
        OR [purpose_id] IN (
             SELECT [id] FROM [Purpose] WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
-       );
+       )
 
     DELETE FROM [Project_Api_Key]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
 
     DELETE FROM [Summary]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
 
     DELETE FROM [Project_Member]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
 
     DELETE FROM [Performance_Cycle]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
 
     DELETE FROM [Task]
-    WHERE [id] IN (SELECT [id] FROM @TaskIds);
+    WHERE [id] IN (SELECT [id] FROM @TaskIds)
 
     DELETE FROM [Sprint]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
 
     DELETE FROM [Purpose]
-    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds);
+    WHERE [project_id] IN (SELECT [id] FROM @ProjectIds)
 
     DELETE FROM [Project]
-    WHERE [id] IN (SELECT [id] FROM @ProjectIds);
-END;
+    WHERE [id] IN (SELECT [id] FROM @ProjectIds)
+END
 GO
 
 
@@ -752,18 +819,18 @@ ON [User]
 INSTEAD OF DELETE
 AS
 BEGIN
-    SET NOCOUNT ON;
+    SET NOCOUNT ON
 
-    DECLARE @UserIds TABLE ([id] INT PRIMARY KEY);
+    DECLARE @UserIds TABLE ([id] INT PRIMARY KEY)
     INSERT INTO @UserIds ([id])
-    SELECT [id] FROM deleted;
+    SELECT [id] FROM deleted
 
     IF NOT EXISTS (SELECT 1 FROM @UserIds)
-        RETURN;
+        RETURN
 
     DECLARE @TaskIds TABLE ([id] INT PRIMARY KEY);
 
-    ;WITH TaskTree ([id], [path]) AS (
+    WITH TaskTree ([id], [path]) AS (
         SELECT
             t.[id],
             CAST('/' + CONVERT(VARCHAR(20), t.[id]) + '/' AS VARCHAR(MAX))
@@ -786,39 +853,39 @@ BEGIN
     INSERT INTO @TaskIds ([id])
     SELECT DISTINCT [id]
     FROM TaskTree
-    OPTION (MAXRECURSION 32767);
+    OPTION (MAXRECURSION 32767)
 
     DELETE FROM [Notification_User]
-    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds)
 
     UPDATE [Performance_Cycle]
     SET [created_by] = NULL
-    WHERE [created_by] IN (SELECT [id] FROM @UserIds);
+    WHERE [created_by] IN (SELECT [id] FROM @UserIds)
 
     DELETE FROM [Performance_Peer_Assignment]
     WHERE [reviewee_id] IN (SELECT [id] FROM @UserIds)
-       OR [reviewer_id] IN (SELECT [id] FROM @UserIds);
+       OR [reviewer_id] IN (SELECT [id] FROM @UserIds)
 
     DELETE FROM [Performance_Reviewee]
-    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds)
 
     DELETE FROM [Performance_Task_Weight]
     WHERE [reviewee_id] IN (SELECT [id] FROM @UserIds)
-       OR [task_id] IN (SELECT [id] FROM @TaskIds);
+       OR [task_id] IN (SELECT [id] FROM @TaskIds)
 
     DELETE FROM [Temp_Extracted_Task]
-    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds)
 
     DELETE FROM [Temp_Discord_Server]
-    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds)
 
     DELETE FROM [Project_Member]
-    WHERE [user_id] IN (SELECT [id] FROM @UserIds);
+    WHERE [user_id] IN (SELECT [id] FROM @UserIds)
 
     DELETE FROM [Task]
-    WHERE [id] IN (SELECT [id] FROM @TaskIds);
+    WHERE [id] IN (SELECT [id] FROM @TaskIds)
 
     DELETE FROM [User]
-    WHERE [id] IN (SELECT [id] FROM @UserIds);
-END;
+    WHERE [id] IN (SELECT [id] FROM @UserIds)
+END
 GO

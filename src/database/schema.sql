@@ -10,6 +10,9 @@ GO
 USE UniFlowDB;
 GO
 
+SET QUOTED_IDENTIFIER ON;
+GO
+
 -- 1. User Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'User')
 BEGIN
@@ -57,6 +60,19 @@ BEGIN
         [auto_extract_enabled] BIT NOT NULL DEFAULT 0,
         [summarization_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
         [extraction_status] NVARCHAR(20) NOT NULL DEFAULT 'idle',
+        -- BYO-LLM: policy, run lease, cursors and retry times (project-byo-llm-database.md)
+        [ai_limits_unlocked] BIT NOT NULL CONSTRAINT [DF_Project_AiLimitsUnlocked] DEFAULT 0,
+        [ai_key_revision] BIGINT NOT NULL CONSTRAINT [DF_Project_AiKeyRevision] DEFAULT 0,
+        [ai_run_token] VARCHAR(36) NULL,
+        [ai_run_expires_at] DATETIME2(6) NULL,
+        [ai_run_called_at] DATETIME2(6) NULL,
+        [last_llm_run_at] DATETIME2(6) NULL,
+        [summary_cursor_time] DATETIME2(6) NULL,
+        [summary_cursor_id] BIGINT NULL,
+        [extract_cursor_time] DATETIME2(6) NULL,
+        [extract_cursor_id] BIGINT NULL,
+        [summary_retry_at] DATETIME2(6) NULL,
+        [extract_retry_at] DATETIME2(6) NULL,
         CONSTRAINT [CK_Project_Platform] CHECK ([platform] IN ('Discord', 'Telegram')),
         CONSTRAINT [CK_Project_ReminderInterval] CHECK ([reminder_interval_minutes] >= 30),
         CONSTRAINT [CK_Project_AutoSummaryInterval] CHECK ([auto_summary_interval_minutes] > 0),
@@ -75,10 +91,33 @@ BEGIN
     CREATE TABLE [Project_Api_Key] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [project_id] INT NOT NULL,
-        [api_key] NVARCHAR(500) NOT NULL,
+        [key_ciphertext] VARBINARY(1024) NOT NULL,
+        [key_fingerprint] BINARY(32) NOT NULL,
+        [key_hint] NVARCHAR(9) NOT NULL,
         CONSTRAINT [FK_Project_Api_Key_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
     );
 END;
+GO
+
+-- 4b. Project_Ai_Model_Retry table
+IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Project_Ai_Model_Retry')
+BEGIN
+    CREATE TABLE [Project_Ai_Model_Retry] (
+        [key_id] INT NOT NULL,
+        [model] NVARCHAR(128) NOT NULL,
+        [retry_at] DATETIME2(6) NOT NULL,
+        CONSTRAINT [PK_Project_Ai_Model_Retry] PRIMARY KEY ([key_id], [model]),
+        CONSTRAINT [FK_Project_Ai_Model_Retry_Key] FOREIGN KEY ([key_id])
+            REFERENCES [Project_Api_Key]([id]) ON DELETE CASCADE
+    );
+END;
+GO
+
+-- Duplicate fingerprints are rejected per project (filtered while legacy rows have NULLs).
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = 'UX_Project_Api_Key_Project_Fingerprint')
+    CREATE UNIQUE NONCLUSTERED INDEX [UX_Project_Api_Key_Project_Fingerprint]
+    ON [Project_Api_Key]([project_id], [key_fingerprint])
+    WHERE [key_fingerprint] IS NOT NULL;
 GO
 
 -- 5. Summary Table
@@ -86,7 +125,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Summary')
 BEGIN
     CREATE TABLE [Summary] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [checkpoint] DATETIME NOT NULL,
+        [checkpoint] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         [summary] NVARCHAR(MAX) NOT NULL,
         [project_id] INT NOT NULL,
         CONSTRAINT [FK_Summary_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION
@@ -152,7 +191,7 @@ BEGIN
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [title] NVARCHAR(100) NOT NULL,
         [description] NVARCHAR(MAX) NULL,
-        [assigned_time] DATETIME NOT NULL,
+        [assigned_time] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         [due_date] DATETIME NOT NULL,
         [submission_date] DATETIME NULL,
         [complete_time] DATETIME NULL,
@@ -195,7 +234,7 @@ BEGIN
     CREATE TABLE [Notification] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
         [content] NVARCHAR(MAX) NOT NULL,
-        [date] DATETIME NOT NULL,
+        [date] DATETIME NOT NULL DEFAULT GETUTCDATE(),
         [project_id] INT NOT NULL,
         [task_id] INT NULL,
         [event] NVARCHAR(50) NOT NULL DEFAULT 'assigned',
@@ -378,9 +417,23 @@ BEGIN
         [metrics_json] NVARCHAR(MAX) NOT NULL DEFAULT '["completion_rate","on_time_rate","calibrated_points"]',
         [created_by] INT NULL,
         [created_at] DATETIME NOT NULL DEFAULT GETUTCDATE(),
+        CONSTRAINT [CK_Performance_Cycle_Status] CHECK ([status] IN ('peer_reviewing', 'manager_reviewing', 'completed')),
         FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
         FOREIGN KEY ([created_by]) REFERENCES [User]([id]) ON DELETE NO ACTION
     );
+END;
+GO
+
+IF NOT EXISTS (
+    SELECT 1
+    FROM sys.check_constraints
+    WHERE name = 'CK_Performance_Cycle_Status'
+      AND parent_object_id = OBJECT_ID('dbo.Performance_Cycle')
+)
+BEGIN
+    ALTER TABLE [Performance_Cycle]
+    ADD CONSTRAINT [CK_Performance_Cycle_Status]
+        CHECK ([status] IN ('peer_reviewing', 'manager_reviewing', 'completed'));
 END;
 GO
 
@@ -392,7 +445,7 @@ BEGIN
         [user_id] INT NOT NULL,
         [excluded] BIT NOT NULL DEFAULT 0,
         [self_submitted] BIT NOT NULL DEFAULT 0,
-        [self_submitted_at] DATETIME NULL,
+        [self_submitted_at] DATETIME NULL DEFAULT GETUTCDATE(),
         [self_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
         [self_skipped] BIT NOT NULL DEFAULT 0,
         [manager_markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
@@ -402,7 +455,7 @@ BEGIN
         CONSTRAINT [CK_Perf_Reviewee_Rating] CHECK ([final_rating] IS NULL OR ([final_rating] >= 1 AND [final_rating] <= 5)),
         CONSTRAINT [UQ_Perf_Reviewee_Cycle_User] UNIQUE ([cycle_id], [user_id]),
         FOREIGN KEY ([cycle_id]) REFERENCES [Performance_Cycle]([id]) ON DELETE CASCADE,
-        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION
+        FOREIGN KEY ([user_id]) REFERENCES [User]([id]) ON DELETE NO ACTION,
     );
 END;
 GO
@@ -415,7 +468,7 @@ BEGIN
         [reviewee_id] INT NOT NULL,
         [reviewer_id] INT NOT NULL,
         [submitted] BIT NOT NULL DEFAULT 0,
-        [submitted_at] DATETIME NULL,
+        [submitted_at] DATETIME NULL DEFAULT GETUTCDATE(),
         [markdown] NVARCHAR(MAX) NOT NULL DEFAULT '',
         [skipped] BIT NOT NULL DEFAULT 0,
         CONSTRAINT [UQ_Perf_Peer_Cycle_Pair] UNIQUE ([cycle_id], [reviewee_id], [reviewer_id]),

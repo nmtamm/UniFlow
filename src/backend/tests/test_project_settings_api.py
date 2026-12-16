@@ -1,6 +1,7 @@
 """Contract tests for the project settings and membership endpoints."""
 
 import unittest
+from datetime import datetime
 from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import FastAPI
@@ -471,3 +472,24 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
         self.assertEqual(conn.commits, 0)
         self.assertEqual(conn.rollbacks, 1)
         self.assertTrue(conn.closed)
+
+    def test_project_latest_timestamp_updates_use_naive_utc_datetime(self):
+        for method_name, column_name in (
+            ("update_latest_extraction_time", "[latest_extraction_time]"),
+            ("update_latest_summarization_time", "[latest_summarization_time]"),
+            ("update_latest_reminder_time", "[latest_reminder_time]"),
+        ):
+            with self.subTest(method=method_name):
+                conn = Mock()
+                conn.cursor.return_value.rowcount = 1
+                repository = ProjectRepository(lambda: conn)
+
+                getattr(repository, method_name)("srv-1")
+
+                sql, value, server_id = conn.cursor.return_value.execute.call_args.args
+                self.assertIn(f"{column_name} = ?", sql)
+                self.assertIsInstance(value, datetime)
+                self.assertIsNone(value.tzinfo)
+                self.assertEqual(server_id, "srv-1")
+                conn.commit.assert_called_once_with()
+                conn.close.assert_called_once_with()

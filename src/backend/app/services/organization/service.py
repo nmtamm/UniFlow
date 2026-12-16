@@ -40,12 +40,14 @@ class OrganizationBackend(Protocol):
         is_proposed: bool = False,
     ) -> Sprint: ...
 
-    def create_purpose(self, project_id: int, description: str) -> Purpose: ...
+    def create_purpose(
+        self, project_id: int, description: str, is_proposed: bool = False
+    ) -> Purpose: ...
 
     def get_unpurposed_tasks(self, project_id: int) -> list[dict[str, Any]]: ...
 
     def add_or_update_proposal(
-        self, sprint_id: int, purpose_id: int, task_ids: list[int]
+        self, sprint_id: Optional[int], purpose_id: Optional[int], task_ids: list[int]
     ) -> None: ...
 
     def get_proposal_assignments(
@@ -188,6 +190,20 @@ class OrganizationService:
         unpurposed_tasks = [task for task in tasks if task.purpose_id is None]
         return unpurposed_tasks
 
+    async def _remaining_ids(self, project_id, candidates, *, sprint: bool):
+        # Gemini can take long enough for manual edits or another draft save.
+        tasks = (
+            await self.get_unsprinted_tasks(project_id)
+            if sprint
+            else await self.get_unpurposed_tasks(project_id)
+        )
+        pending = await self.get_proposal_assignments(sprint, not sprint)
+        if pending is None:
+            raise HTTPException(503, "Could not load pending assignments.")
+        return ({task.id for task in candidates} & {task.id for task in tasks}) - {
+            row["task_id"] for row in pending
+        }
+
     async def create_sprint_proposal(
         self,
         client,
@@ -206,9 +222,14 @@ class OrganizationService:
         if result is None:
             return None
 
-        # Step 2: Create new sprints and assign tasks
+        available = await self._remaining_ids(project_id, unsprinted_tasks, sprint=True)
+        valid_ids = {item.id for item in existing_sprints}
         for proposal in result.proposals:
             sprint = proposal.sprint
+            task_ids = [i for i in dict.fromkeys(proposal.task_ids) if i in available]
+            if not task_ids or (sprint.id is not None and sprint.id not in valid_ids):
+                continue
+            available.difference_update(task_ids)
 
             if sprint.id is None:
                 # Create a new proposed sprint
@@ -228,14 +249,11 @@ class OrganizationService:
                 # Reuse an existing sprint
                 sprint_id = sprint.id
 
-            # Assign tasks
-            if proposal.task_ids:
-                await asyncio.to_thread(
-                    self.backend.add_or_update_proposal,
-                    sprint_id=sprint_id,
-                    purpose_id=None,
-                    task_ids=proposal.task_ids,
-                )
+            await self.add_or_update_proposal(
+                sprint_id=sprint_id,
+                purpose_id=None,
+                task_ids=task_ids,
+            )
 
         return result
 
@@ -249,7 +267,7 @@ class OrganizationService:
         )
 
     async def add_or_update_proposal(
-        self, sprint_id: int, purpose_id: int, task_ids: list[int]
+        self, sprint_id: Optional[int], purpose_id: Optional[int], task_ids: list[int]
     ):
         return await asyncio.to_thread(
             self.backend.add_or_update_proposal,
@@ -274,6 +292,10 @@ class OrganizationService:
     async def clean_up_sprints(self, sprint_ids: list[int]):
         for sprint_id in sprint_ids:
             await asyncio.to_thread(self.backend.delete_sprint, sprint_id=sprint_id)
+
+    async def clean_up_purposes(self, purpose_ids: list[int]):
+        for purpose_id in purpose_ids:
+            await asyncio.to_thread(self.backend.delete_purpose, purpose_id=purpose_id)
 
     async def update_sprint_proposed_status(self, sprint_id: int, is_proposed: bool):
         """Update the is_proposed status of a sprint."""
@@ -301,9 +323,16 @@ class OrganizationService:
         if result is None:
             return None
 
-        # Step 2: Create new purposes and assign tasks
+        available = await self._remaining_ids(
+            project_id, unpurposed_tasks, sprint=False
+        )
+        valid_ids = {item.id for item in existing_purposes}
         for proposal in result.proposals:
             purpose = proposal.purpose
+            task_ids = [i for i in dict.fromkeys(proposal.task_ids) if i in available]
+            if not task_ids or (purpose.id is not None and purpose.id not in valid_ids):
+                continue
+            available.difference_update(task_ids)
 
             if purpose.id is None:
                 # Create a new proposed purpose
@@ -320,14 +349,11 @@ class OrganizationService:
                 # Reuse an existing purpose
                 purpose_id = purpose.id
 
-            # Assign tasks
-            if proposal.task_ids:
-                await asyncio.to_thread(
-                    self.backend.add_or_update_proposal,
-                    sprint_id=None,
-                    purpose_id=purpose_id,
-                    task_ids=proposal.task_ids,
-                )
+            await self.add_or_update_proposal(
+                sprint_id=None,
+                purpose_id=purpose_id,
+                task_ids=task_ids,
+            )
 
         return result
 

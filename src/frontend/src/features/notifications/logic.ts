@@ -1,5 +1,5 @@
 import type { FeedbackReason, InboxItem, ProjectId, TaskFeedbackStatus, Tone } from '@/types';
-import { diffDays, formatShort, today } from '@/utils/date';
+import { diffDays, formatShort, localDateKey, localTime, today } from '@/utils/date';
 
 export type InboxFilter = 'all' | InboxItem['kind'];
 export type InboxDay = 'Today' | 'Yesterday' | 'Earlier';
@@ -50,7 +50,7 @@ export function visibleInbox<T extends InboxItem>(
 }
 
 export function inboxDay(createdAt: string, now: string = today()): InboxDay {
-  const days = diffDays(createdAt.slice(0, 10), now);
+  const days = diffDays(localDateKey(createdAt), now);
   if (days <= 0) return 'Today';
   if (days === 1) return 'Yesterday';
   return 'Earlier';
@@ -59,8 +59,8 @@ export function inboxDay(createdAt: string, now: string = today()): InboxDay {
 /** Return the time for recent notifications and the date for older ones. */
 export function inboxTime(createdAt: string, now: string = today()): string {
   return inboxDay(createdAt, now) === 'Earlier'
-    ? formatShort(createdAt.slice(0, 10))
-    : createdAt.slice(11, 16);
+    ? formatShort(localDateKey(createdAt))
+    : localTime(createdAt);
 }
 
 /** Groups items (already newest first) under Today, Yesterday and Earlier, skipping empty days. */

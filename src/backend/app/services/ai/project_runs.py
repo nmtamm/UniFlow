@@ -8,7 +8,7 @@ from datetime import datetime, timedelta, timezone
 from ...utils.config import GEMINI_API_KEYS, GEMINI_MODELS
 from ..extraction.repository import ExtractionRepository
 from ..messaging.service import MessagingService
-from ..projects.repository import ProjectRepository
+from ..organization.service import OrganizationService
 from ..summaries.repository import SummaryRepository
 from .key_crypto import KeyProtection, KeyProtectionError
 from .provider import Failure, GeminiProvider
@@ -146,10 +146,9 @@ class ProjectRuns:
         return BatchResult(retry_seconds=min(outcomes, default=None))
 
     @staticmethod
-    def _save_batch(cursor, project_id, kind, result, batch):
+    def _save_batch(cursor, project_id, kind, result):
         if kind == "summary":
-            stamp = max(utc_naive(message["timestamp"]) for message in batch)
-            SummaryRepository.insert_summary(cursor, project_id, result.text, stamp)
+            SummaryRepository.insert_summary(cursor, project_id, result.text)
         elif result.no_task_reason is None:
             repository = ExtractionRepository()
             for task in result.tasks or []:
@@ -201,9 +200,9 @@ class ProjectRuns:
 
         purposes, sprints = [], []
         if kind == "extract":
-            project = ProjectRepository()
-            purposes = await asyncio.to_thread(project.get_project_purpose_descriptions, project_id)
-            sprints = await asyncio.to_thread(project.get_project_sprint_names, project_id)
+            organization = OrganizationService()
+            purposes = await organization.get_project_purpose_descriptions(project_id)
+            sprints = await organization.get_project_sprint_names(project_id)
             if purposes is None or sprints is None:
                 raise ValueError("Project organization data is unavailable.")
 
@@ -267,7 +266,7 @@ class ProjectRuns:
             position = (utc_naive(end["timestamp"]), int(end.get("message_id", end.get("id"))))
 
             def save(cursor):
-                self._save_batch(cursor, project_id, kind, output.value, batch)
+                self._save_batch(cursor, project_id, kind, output.value)
 
             await asyncio.to_thread(
                 self.repository.commit_batch, project_id, kind, claim.token, output.key_id,

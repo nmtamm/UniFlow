@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useToast } from '@/hooks/useToast';
 import { api, ApiError } from '@/services/api';
 import type { ProposalApplyStatus } from '@/services/api/autoDivision';
@@ -55,9 +55,12 @@ function useAssignmentProposal<T extends AssignmentProposal>(
   const refresh = useBoardRefresh(memberId);
   const metadata = { sprints: kind === 'sprint', purposes: kind === 'purpose' };
   const showToast = useToast();
-  const proposal = pending?.proposal ?? undefined;
-  const version = proposal
-    ? { proposal_id: proposal.proposal_id, revision: proposal.revision }
+  const [preview, setPreview] = useState<T>();
+  const latest = useRef<T | undefined>(undefined);
+  const proposal = preview ?? pending?.proposal ?? undefined;
+  const saved = pending?.proposal;
+  const version = saved
+    ? { proposal_id: saved.proposal_id, revision: saved.revision }
     : null;
   const pendingTaskIds = new Set(proposal?.assignments.map(({ task_id }) => task_id));
   const remainingCount = pending?.remaining_task_count;
@@ -87,13 +90,45 @@ function useAssignmentProposal<T extends AssignmentProposal>(
       }
     });
 
-  const stage = (edit: (current: T | undefined) => T | undefined) =>
-    runWithReconciliation(projectId, async () => {
-      if (!pending || !projectId) return;
-      const next = edit(proposal);
-      if (!next || next === proposal) return;
-      setPending(await updateDraft(memberId, projectId, version, next));
+  const stage = (edit: (current: T | undefined) => T | undefined) => {
+    if (!pending || !projectId || (busy && !latest.current)) return;
+    const current = latest.current ?? proposal;
+    const next = edit(current);
+    if (!next || next === current) return;
+
+    // Each edit includes the entire draft. Keep only the newest queued snapshot.
+    const saving = Boolean(latest.current);
+    latest.current = next;
+    setPreview(next);
+    if (saving) return;
+
+    void run(async () => {
+      let expected = version;
+      try {
+        while (latest.current) {
+          const draft = latest.current;
+          const result = await updateDraft(memberId, projectId, expected, draft);
+          if (latest.current === draft) {
+            setPending(result);
+            break;
+          }
+          const confirmed = result.proposal;
+          expected = confirmed
+            ? { proposal_id: confirmed.proposal_id, revision: confirmed.revision }
+            : null;
+        }
+      } catch (error) {
+        // A timed-out write may have reached the server. Reload before allowing Apply.
+        reset();
+        if (isTaskConflict(error)) await refresh(projectId, metadata);
+        await read(projectId);
+        throw new ApiError('Could not save all changes. Review the reloaded draft.');
+      } finally {
+        latest.current = undefined;
+        setPreview(undefined);
+      }
     });
+  };
 
   const generate = (id: number) =>
     runWithReconciliation(id, async () => {
@@ -127,7 +162,8 @@ function useAssignmentProposal<T extends AssignmentProposal>(
   return {
     proposal,
     stage,
-    busy,
+    saving: preview !== undefined && pending !== undefined,
+    busy: busy && (preview === undefined || pending === undefined),
     error,
     reset,
     load: (id: number) => void run(() => read(id)),

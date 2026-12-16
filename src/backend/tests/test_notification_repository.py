@@ -1,5 +1,6 @@
 import sqlite3
 import unittest
+from datetime import datetime
 from unittest.mock import Mock, patch
 
 from fastapi import FastAPI
@@ -12,6 +13,33 @@ from app.utils.auth_token import create_access_token
 
 
 class NotificationRepositoryTests(unittest.TestCase):
+    def test_notification_timestamps_are_serialized_as_utc(self):
+        connection = Mock()
+        connection.cursor.return_value.fetchall.return_value = [
+            (
+                10,
+                "Assigned a task",
+                datetime(2026, 11, 20, 9, 0),
+                1,
+                2,
+                "assigned",
+                "unread",
+                "Build project board",
+                datetime(2026, 11, 22, 16, 59),
+                "pending-accept",
+                None,
+                None,
+            )
+        ]
+        repository = NotificationRepository(connection_factory=lambda: connection)
+
+        notification = repository.get_notifications(
+            user_id=7, projects=[{"id": 1, "manager_id": 8}]
+        )[0]
+
+        self.assertEqual(notification.created_at, "2026-11-20T09:00:00Z")
+        self.assertEqual(notification.due_date, "2026-11-22T16:59:00+00:00")
+
     def test_mark_notification_read_scopes_update_and_supports_retries(self):
         db = sqlite3.connect(":memory:")
         self.addCleanup(db.close)

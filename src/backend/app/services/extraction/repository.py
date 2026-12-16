@@ -19,7 +19,7 @@ from ...error.extraction import ExtractionError
 
 # Import necessary utilities
 from ...database.database_connection import get_db_connection
-from ...utils.datetime import to_utc_isoformat
+from ...utils.datetime import to_naive_utc_datetime, to_utc_isoformat
 
 logger = logging.getLogger(__name__)
 
@@ -164,7 +164,7 @@ class ExtractionRepository:
             due_date_str = task.due_date.strip()
             if due_date_str:
                 try:
-                    task.due_date = datetime.fromisoformat(due_date_str)
+                    task.due_date = to_naive_utc_datetime(due_date_str)
                 except ValueError:
                     logger.warning(
                         "Invalid due_date format '%s', saving as None.",
@@ -173,6 +173,8 @@ class ExtractionRepository:
                     task.due_date = None
             else:
                 task.due_date = None
+        elif isinstance(task.due_date, datetime):
+            task.due_date = to_naive_utc_datetime(task.due_date)
 
         cursor.execute(
             """
@@ -357,8 +359,7 @@ class ExtractionRepository:
 
     def edit_extracted_task(self, task: ExtractedTaskResponse) -> bool:
         try:
-            if isinstance(task.due_date, str):
-                task.due_date = datetime.fromisoformat(task.due_date)
+            task.due_date = to_naive_utc_datetime(task.due_date)
             if task.sprint_id == 0:
                 task.sprint_id = None
             if task.purpose_id == 0:

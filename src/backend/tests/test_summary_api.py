@@ -88,14 +88,14 @@ class MemorySummaryRepository:
     def get_project_summaries(self, project_id):
         return [r for r in self.records if r.project_id == project_id]
 
-    def save(self, project_id, summary, checkpoint):
-        self.saves.append((project_id, summary, checkpoint))
+    def save(self, project_id, summary):
+        self.saves.append((project_id, summary))
         new_id = len(self.records) + 1
         self.records.append(
             ProjectSummary(
                 id=new_id,
                 project_id=project_id,
-                checkpoint=checkpoint,
+                checkpoint=NOW,
                 summary=summary,
             )
         )
@@ -291,7 +291,7 @@ class SummaryServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertFalse(checkpoints[0].is_latest)
         self.assertTrue(checkpoints[1].is_latest)
 
-    async def test_summarize_batches_messages_saves_checkpoints_and_updates_status(self):
+    async def test_summarize_batches_messages_saves_summaries_and_updates_status(self):
         repo = MemorySummaryRepository()
         service = SummaryService(backend=repo, clock=lambda: NOW)
         service.database_services = Mock()
@@ -319,8 +319,8 @@ class SummaryServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(
             repo.saves,
             [
-                (1, "Batch 1 summary", datetime(2026, 11, 13, 10, 5, tzinfo=timezone.utc)),
-                (1, "Batch 2 summary", datetime(2026, 11, 13, 10, 10, tzinfo=timezone.utc)),
+                (1, "Batch 1 summary"),
+                (1, "Batch 2 summary"),
             ],
         )
         self.assertTrue(repo.closed)
@@ -380,14 +380,13 @@ class SummaryRepositoryTests(unittest.TestCase):
                 self.fail("Lock should not be acquired")
         self.assertEqual(conn.cursor.return_value.execute.call_count, 1)
 
-    def test_save_uses_parameterized_insert_with_naive_utc_checkpoint(self):
+    def test_save_uses_parameterized_insert_without_setting_checkpoint(self):
         conn = Mock()
-        SummaryRepository(lambda: conn).save(1, "Summary ' with quotes", NOW)
+        SummaryRepository(lambda: conn).save(1, "Summary ' with quotes")
         call_args = conn.cursor.return_value.execute.call_args.args
         self.assertIn("INSERT INTO [Summary]", call_args[0])
-        self.assertEqual(
-            call_args[1:], (NOW.replace(tzinfo=None), "Summary ' with quotes", 1)
-        )
+        self.assertNotIn("[checkpoint]", call_args[0])
+        self.assertEqual(call_args[1:], ("Summary ' with quotes", 1))
         conn.close.assert_called_once()
 
     def test_checkpoint_normalized_to_utc(self):

@@ -69,14 +69,35 @@ describe('visibleInbox', () => {
 
 describe('inbox dates', () => {
   it('groups by day and formats the time', () => {
-    expect(inboxDay('2026-10-17T09:00', '2026-10-17')).toBe('Today');
-    expect(inboxDay('2026-10-16T09:00', '2026-10-17')).toBe('Yesterday');
-    expect(inboxDay('2026-10-12T09:00', '2026-10-17')).toBe('Earlier');
-    expect(inboxTime('2026-10-17T09:05', '2026-10-17')).toBe('09:05');
-    expect(inboxTime('2026-10-12T09:05', '2026-10-17')).toBe('2026-10-12');
+    const recentTimestamp = new Date('2026-10-17T09:05:00Z');
+    const recentTime = `${String(recentTimestamp.getHours()).padStart(2, '0')}:${String(
+      recentTimestamp.getMinutes(),
+    ).padStart(2, '0')}`;
+    const olderTimestamp = new Date('2026-10-12T09:05:00Z');
+    const olderDate = `${olderTimestamp.getFullYear()}-${String(
+      olderTimestamp.getMonth() + 1,
+    ).padStart(2, '0')}-${String(olderTimestamp.getDate()).padStart(2, '0')}`;
+
+    expect(inboxDay('2026-10-17T09:00:00Z', '2026-10-17')).toBe('Today');
+    expect(inboxDay('2026-10-16T09:00:00Z', '2026-10-17')).toBe('Yesterday');
+    expect(inboxDay('2026-10-12T09:00:00Z', '2026-10-17')).toBe('Earlier');
+    expect(inboxTime('2026-10-17T09:05:00Z', '2026-10-17')).toBe(recentTime);
+    expect(inboxTime('2026-10-12T09:05:00Z', '2026-10-17')).toBe(olderDate);
     expect(groupInboxByDay([task, feedback], '2026-10-17').map((g) => g.day)).toEqual([
       'Today',
       'Yesterday',
     ]);
+  });
+
+  it('uses the local date when a UTC timestamp falls on a different local day', () => {
+    const timestamp = '2026-10-17T23:30:00Z';
+    const date = new Date(timestamp);
+    const localDate = [
+      date.getFullYear(),
+      String(date.getMonth() + 1).padStart(2, '0'),
+      String(date.getDate()).padStart(2, '0'),
+    ].join('-');
+
+    expect(inboxDay(timestamp, localDate)).toBe('Today');
   });
 });
