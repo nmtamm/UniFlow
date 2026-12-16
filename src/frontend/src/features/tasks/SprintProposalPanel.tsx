@@ -46,16 +46,17 @@ export function SprintProposalPanel({
     ...projectSprints
       .filter(({ id }) => !represented.has(id))
       .map((sprint) => ({
-        sprint_key: `sprint-${sprint.id}`,
+        sprint_key: String(sprint.id),
         sprint_id: sprint.id,
+        is_proposed: false,
         name: sprint.name,
         start_date: sprint.start_date ?? '',
         end_date: String(sprint.end_date ?? ''),
       })),
   ];
-  const options = sprintChoices.map(({ sprint_key, name, sprint_id }) => ({
+  const options = sprintChoices.map(({ sprint_key, name, sprint_id, is_proposed }) => ({
     key: sprint_key,
-    label: (name.trim() || 'Unnamed sprint') + (sprint_id === null ? ' (AI suggestion)' : ''),
+    label: (name.trim() || 'Unnamed sprint') + (sprint_id === null || is_proposed ? ' (AI suggestion)' : ''),
   }));
   const choose = (id: number, key: string) =>
     changeAssignment(
@@ -146,7 +147,7 @@ export function SprintProposalPanel({
                   name={name}
                   meta={
                     <>
-                      {isNew && <span className="organize-target-new">New</span>}
+                      {(isNew || sprint.is_proposed) && <span className="organize-target-new">New</span>}
                       <span>
                         {[day(sprint.start_date), day(sprint.end_date)].filter(Boolean).join(' – ')}
                       </span>

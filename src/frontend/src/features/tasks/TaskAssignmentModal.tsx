@@ -119,6 +119,9 @@ export function TaskAssignmentModal({
   const proposedCount = isPurpose
     ? purposeAuto.proposal?.assignments.filter(({ purpose_key }) => purpose_key !== null).length
     : sprintAuto.proposal?.assignments.filter(({ sprint_key }) => sprint_key !== null).length;
+  const hasTemporaryGroups = isPurpose
+    ? purposeAuto.proposal?.purposes.some((item) => item.is_proposed)
+    : sprintAuto.proposal?.sprints.some((item) => item.is_proposed);
   const invalidProposal = isPurpose
     ? purposeAuto.proposal?.purposes.some(
       ({ purpose_id, purpose_key, description }) =>
@@ -267,7 +270,7 @@ export function TaskAssignmentModal({
       ? 'Tag with purpose'
       : 'Move to sprint';
   const disabled = isAuto
-    ? !selected || !autoEnabled || !auto.loaded || !proposedCount || Boolean(invalidProposal)
+    ? auto.saving || !selected || !autoEnabled || !auto.loaded || (!proposedCount && !hasTemporaryGroups) || Boolean(invalidProposal)
     : !manualEnabled || !selected || !target || !taskIds.length;
 
   const submit = () => {
@@ -278,6 +281,7 @@ export function TaskAssignmentModal({
 
   const queue = {
     enabled: autoEnabled,
+    saving: auto.saving,
     loading: auto.busy && !auto.loaded,
     loadFailed: !auto.loaded && Boolean(auto.error),
     pendingTaskIds: auto.pendingTaskIds,
@@ -316,10 +320,10 @@ export function TaskAssignmentModal({
   /** The bench's tab bar: it decides how the two compartments relate. */
   const modePill = (
     <div className="sprint-planning-modes" role="group" aria-label="How to organize">
-      <button type="button" aria-pressed={!isAuto} onClick={() => changeMode('manual')}>
+      <button type="button" disabled={auto.saving} aria-pressed={!isAuto} onClick={() => changeMode('manual')}>
         <Icon name="sliders" /> Choose manually
       </button>
-      <button type="button" aria-pressed={isAuto} onClick={() => changeMode('auto')}>
+      <button type="button" disabled={auto.saving} aria-pressed={isAuto} onClick={() => changeMode('auto')}>
         <Icon name="sparkles" /> Suggest with AI
       </button>
     </div>
@@ -335,6 +339,7 @@ export function TaskAssignmentModal({
       maxWidth={880}
       action={isAuto ? undefined : action}
       busy={manual.busy || auto.busy}
+      closeDisabled={manual.busy || auto.busy || auto.saving}
       error={isAuto ? auto.error : manual.error}
       disabled={disabled}
       onClose={onClose}
@@ -354,6 +359,7 @@ export function TaskAssignmentModal({
               Project
             </span>
             <Select
+              disabled={auto.saving}
               ariaLabelledBy="organize-project-label"
               value={selected ? projectId : ''}
               placeholder="Select a project"
@@ -369,6 +375,7 @@ export function TaskAssignmentModal({
         <div className="organize-axis" role="group" aria-label="Organize tasks by">
           <button
             type="button"
+            disabled={auto.saving}
             className="organize-axis-option"
             data-axis="sprint"
             aria-pressed={!isPurpose}
@@ -384,6 +391,7 @@ export function TaskAssignmentModal({
           </button>
           <button
             type="button"
+            disabled={auto.saving}
             className="organize-axis-option"
             data-axis="purpose"
             aria-pressed={isPurpose}
@@ -403,6 +411,7 @@ export function TaskAssignmentModal({
       {!manualEnabled && !isAuto && selected && (
         <SprintManagementPreview message="Task assignments can’t be saved yet." />
       )}
+      {auto.saving && <p role="status" className="text-sm text-muted">Saving&hellip;</p>}
       {isAuto && auto.applyNotPersisted && (
         <p
           role="status"

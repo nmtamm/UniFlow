@@ -180,7 +180,7 @@ class OrganizationRepository:
                 conn.close()
 
     def add_or_update_proposal(
-        self, sprint_id: int, purpose_id: int, task_ids: list[int]
+        self, sprint_id: Optional[int], purpose_id: Optional[int], task_ids: list[int]
     ):
         if sprint_id is not None and purpose_id is not None:
             raise ValueError("Cannot specify both sprint_id and purpose_id.")
@@ -188,49 +188,34 @@ class OrganizationRepository:
         if sprint_id is None and purpose_id is None:
             raise ValueError("Must specify either sprint_id or purpose_id.")
 
-        conn = self.connection_factory()
-        if conn:
-            try:
-                cursor = conn.cursor()
-
-                # Check if task id already existed in Temp_Proposal
-                already_exists_task_ids = []
-                for task_id in task_ids:
-                    cursor.execute(
-                        "SELECT 1 FROM Temp_Proposal WHERE task_id = ?",
-                        (task_id,),
-                    )
-                    if cursor.fetchone() is not None:
-                        already_exists_task_ids.append(task_id)
-
-                if already_exists_task_ids:
-                    # Update existing records
-                    for task_id in already_exists_task_ids:
-                        if sprint_id is not None:
-                            cursor.execute(
-                                "UPDATE Temp_Proposal SET sprint_id = ?, purpose_id = NULL WHERE task_id = ?",
-                                (sprint_id, task_id),
-                            )
-                        else:
-                            cursor.execute(
-                                "UPDATE Temp_Proposal SET purpose_id = ?, sprint_id = NULL WHERE task_id = ?",
-                                (purpose_id, task_id),
-                            )
-
-                else:
-                    # Insert new records
-                    for task_id in task_ids:
-                        cursor.execute(
-                            "INSERT INTO Temp_Proposal (task_id, sprint_id, purpose_id) VALUES (?, ?, ?)",
-                            (task_id, sprint_id, purpose_id),
-                        )
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                logger.error(
-                    f"Error adding or updating proposal for sprint_id {sprint_id}, purpose_id {purpose_id}, task_ids {task_ids}: {e}"
+        conn = self._write_connection()
+        try:
+            cursor = conn.cursor()
+            for task_id in dict.fromkeys(task_ids):
+                cursor.execute(
+                    "SELECT 1 FROM Temp_Proposal WHERE task_id = ?", (task_id,)
                 )
-                raise
+                if cursor.fetchone() is None:
+                    cursor.execute(
+                        "INSERT INTO Temp_Proposal (task_id, sprint_id, purpose_id) VALUES (?, ?, ?)",
+                        (task_id, sprint_id, purpose_id),
+                    )
+                elif sprint_id is not None:
+                    cursor.execute(
+                        "UPDATE Temp_Proposal SET sprint_id = ? WHERE task_id = ?",
+                        (sprint_id, task_id),
+                    )
+                else:
+                    cursor.execute(
+                        "UPDATE Temp_Proposal SET purpose_id = ? WHERE task_id = ?",
+                        (purpose_id, task_id),
+                    )
+            conn.commit()
+        except Exception:
+            conn.rollback()
+            raise
+        finally:
+            conn.close()
 
     def get_proposal_assignments(
         self, sprint_id: Optional[bool], purpose_id: Optional[bool]
@@ -275,6 +260,11 @@ class OrganizationRepository:
             finally:
                 conn.close()
 
+    def _write_connection(self):
+        conn = self.connection_factory()
+        if conn is None:
+            raise RuntimeError("Could not connect to update proposals.")
+        return conn
 
     def delete_proposal(
         self,
@@ -285,81 +275,78 @@ class OrganizationRepository:
         """Clear sprint_id and/or purpose_id if the other remains populated;
         otherwise delete the Temp_Proposal row if both fields would be empty.
         """
-        conn = self.connection_factory()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                if sprint and not purpose:
-                    cursor.execute(
-                        "UPDATE Temp_Proposal SET sprint_id = NULL WHERE task_id = ? AND purpose_id IS NOT NULL",
-                        (task_id,),
-                    )
-                    cursor.execute(
-                        "DELETE FROM Temp_Proposal WHERE task_id = ? AND purpose_id IS NULL",
-                        (task_id,),
-                    )
-                elif purpose and not sprint:
-                    cursor.execute(
-                        "UPDATE Temp_Proposal SET purpose_id = NULL WHERE task_id = ? AND sprint_id IS NOT NULL",
-                        (task_id,),
-                    )
-                    cursor.execute(
-                        "DELETE FROM Temp_Proposal WHERE task_id = ? AND sprint_id IS NULL",
-                        (task_id,),
-                    )
-                else:
-                    # Both flags set (both fields cleared -> empty) or neither set -> delete row
-                    cursor.execute(
-                        "DELETE FROM Temp_Proposal WHERE task_id = ?",
-                        (task_id,),
-                    )
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                logger.error(
-                    f"Error deleting proposal for task_id {task_id}, sprint {sprint}, purpose {purpose}: {e}"
+        conn = self._write_connection()
+        try:
+            cursor = conn.cursor()
+            if sprint and not purpose:
+                cursor.execute(
+                    "UPDATE Temp_Proposal SET sprint_id = NULL WHERE task_id = ? AND purpose_id IS NOT NULL",
+                    (task_id,),
                 )
-                raise
-            finally:
-                conn.close()
+                cursor.execute(
+                    "DELETE FROM Temp_Proposal WHERE task_id = ? AND purpose_id IS NULL",
+                    (task_id,),
+                )
+            elif purpose and not sprint:
+                cursor.execute(
+                    "UPDATE Temp_Proposal SET purpose_id = NULL WHERE task_id = ? AND sprint_id IS NOT NULL",
+                    (task_id,),
+                )
+                cursor.execute(
+                    "DELETE FROM Temp_Proposal WHERE task_id = ? AND sprint_id IS NULL",
+                    (task_id,),
+                )
+            else:
+                # Both flags set (both fields cleared -> empty) or neither set -> delete row
+                cursor.execute(
+                    "DELETE FROM Temp_Proposal WHERE task_id = ?",
+                    (task_id,),
+                )
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(
+                f"Error deleting proposal for task_id {task_id}, sprint {sprint}, purpose {purpose}: {e}"
+            )
+            raise
+        finally:
+            conn.close()
 
     def delete_sprint(self, sprint_id: int) -> None:
         """Delete a sprint from the database."""
-        conn = self.connection_factory()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "DELETE FROM Sprint WHERE id = ? AND is_proposed = 1",
-                    (sprint_id,),
-                )
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                logger.error(f"Error deleting sprint with sprint_id {sprint_id}: {e}")
-                raise
-            finally:
-                conn.close()
+        conn = self._write_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "DELETE FROM Sprint WHERE id = ? AND is_proposed = 1",
+                (sprint_id,),
+            )
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error deleting sprint with sprint_id {sprint_id}: {e}")
+            raise
+        finally:
+            conn.close()
 
     def update_sprint_record(self, sprint_id: int, updates: dict) -> None:
         """Update a sprint's details in the database."""
-        conn = self.connection_factory()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                set_clause = ", ".join(f"{key} = ?" for key in updates.keys())
-                values = list(updates.values()) + [sprint_id]
-                cursor.execute(
-                    f"UPDATE Sprint SET {set_clause} WHERE id = ? AND is_proposed = 1",
-                    values,
-                )
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                logger.error(f"Error updating sprint with sprint_id {sprint_id}: {e}")
-                raise
-            finally:
-                conn.close()
+        conn = self._write_connection()
+        try:
+            cursor = conn.cursor()
+            set_clause = ", ".join(f"{key} = ?" for key in updates.keys())
+            values = list(updates.values()) + [sprint_id]
+            cursor.execute(
+                f"UPDATE Sprint SET {set_clause} WHERE id = ? AND is_proposed = 1",
+                values,
+            )
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error updating sprint with sprint_id {sprint_id}: {e}")
+            raise
+        finally:
+            conn.close()
 
     def update_sprint_proposed_status(self, sprint_id: int, is_proposed: bool) -> None:
         """Update the proposed status of a sprint."""
@@ -367,45 +354,39 @@ class OrganizationRepository:
 
     def delete_purpose(self, purpose_id: int) -> None:
         """Delete a purpose from the database."""
-        conn = self.connection_factory()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                cursor.execute(
-                    "DELETE FROM Purpose WHERE id = ? AND is_proposed = 1",
-                    (purpose_id,),
-                )
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                logger.error(
-                    f"Error deleting purpose with purpose_id {purpose_id}: {e}"
-                )
-                raise
-            finally:
-                conn.close()
+        conn = self._write_connection()
+        try:
+            cursor = conn.cursor()
+            cursor.execute(
+                "DELETE FROM Purpose WHERE id = ? AND is_proposed = 1",
+                (purpose_id,),
+            )
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error deleting purpose with purpose_id {purpose_id}: {e}")
+            raise
+        finally:
+            conn.close()
 
     def update_purpose_record(self, purpose_id: int, updates: dict) -> None:
         """Update a purpose's details in the database."""
-        conn = self.connection_factory()
-        if conn:
-            try:
-                cursor = conn.cursor()
-                set_clause = ", ".join(f"{key} = ?" for key in updates.keys())
-                values = list(updates.values()) + [purpose_id]
-                cursor.execute(
-                    f"UPDATE Purpose SET {set_clause} WHERE id = ? AND is_proposed = 1",
-                    values,
-                )
-                conn.commit()
-            except Exception as e:
-                conn.rollback()
-                logger.error(
-                    f"Error updating purpose with purpose_id {purpose_id}: {e}"
-                )
-                raise
-            finally:
-                conn.close()
+        conn = self._write_connection()
+        try:
+            cursor = conn.cursor()
+            set_clause = ", ".join(f"{key} = ?" for key in updates.keys())
+            values = list(updates.values()) + [purpose_id]
+            cursor.execute(
+                f"UPDATE Purpose SET {set_clause} WHERE id = ? AND is_proposed = 1",
+                values,
+            )
+            conn.commit()
+        except Exception as e:
+            conn.rollback()
+            logger.error(f"Error updating purpose with purpose_id {purpose_id}: {e}")
+            raise
+        finally:
+            conn.close()
 
     def update_purpose_proposed_status(
         self, purpose_id: int, is_proposed: bool

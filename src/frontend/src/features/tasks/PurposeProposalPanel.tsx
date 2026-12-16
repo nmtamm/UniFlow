@@ -46,15 +46,16 @@ export function PurposeProposalPanel({
     ...projectPurposes
       .filter(({ id }) => !represented.has(id))
       .map(({ id, description }) => ({
-        purpose_key: `purpose-${id}`,
+        purpose_key: String(id),
         purpose_id: id,
+        is_proposed: false,
         description,
       })),
   ];
-  const options = purposeChoices.map(({ purpose_key, description, purpose_id }) => ({
+  const options = purposeChoices.map(({ purpose_key, description, purpose_id, is_proposed }) => ({
     key: purpose_key,
     label:
-      (description.trim() || 'Unnamed purpose') + (purpose_id === null ? ' (AI suggestion)' : ''),
+      (description.trim() || 'Unnamed purpose') + (purpose_id === null || is_proposed ? ' (AI suggestion)' : ''),
   }));
   const choose = (id: number, key: string) =>
     onChange(
@@ -135,7 +136,7 @@ export function PurposeProposalPanel({
       >
         {proposal ? (
           <div className="organize-target-list">
-            {purposeChoices.map(({ purpose_key, purpose_id, description }) => {
+            {purposeChoices.map(({ purpose_key, purpose_id, description, is_proposed }) => {
               const count = counts.get(purpose_key) ?? 0;
               const isNew = purpose_id === null;
               const name = description.trim() || 'Unnamed purpose';
@@ -145,7 +146,7 @@ export function PurposeProposalPanel({
                   name={name}
                   meta={
                     <>
-                      {isNew && <span className="organize-target-new">New</span>}
+                      {(isNew || is_proposed) && <span className="organize-target-new">New</span>}
                       <span>{benchLoad(count)}</span>
                     </>
                   }

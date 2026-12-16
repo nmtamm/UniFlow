@@ -4,6 +4,7 @@ import axios from 'axios';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/services/api';
 import type { PurposeProposalDraft } from '@/services/api/tasks';
+import { today } from '@/utils/date';
 import { renderBoard } from './boardTestUtils';
 
 afterEach(() => vi.restoreAllMocks());
@@ -13,7 +14,7 @@ const card = (title: string) => screen.findByRole('article', { name: `${title}. 
 const button = (name: string) => screen.getByRole('button', { name });
 const modal = (name: string) => within(screen.getByRole('dialog', { name }));
 const createReworkPath = '/api/7/projects/1/tasks';
-const proposalPath = '/api/projects/1/sprint-proposals';
+const proposalPath = '/api/7/projects/1/sprint-proposals';
 
 describe('Request rework', () => {
   it.each(['card', 'Task Detail'])(
@@ -270,7 +271,7 @@ describe('New personal task', () => {
         const task = {
           ...rows[0],
           id: 25,
-          ...(data as { title: string; description: string; due_date: string }),
+          ...JSON.parse(String((data as FormData).get('task'))),
           user_id: 7,
           project_id: Number(project),
           status: 'to-do' as const,
@@ -308,16 +309,18 @@ describe('New personal task', () => {
       }
       expect(await card('My private checklist')).toHaveTextContent('Personal');
       expect(post).toHaveBeenCalledExactlyOnceWith(
-        expect.stringContaining(`/api/projects/${project}/tasks`),
-        expect.objectContaining({
-          title: 'My private checklist',
-          description: 'Review notes',
-          due_date: expect.stringMatching(/T23:59:00[+-]\d{2}:\d{2}$/),
-          personal: true,
-          user_id: 7,
-        }),
-        auth,
+        expect.stringContaining(`/api/7/projects/${project}/tasks`),
+        expect.any(FormData),
+        expect.objectContaining(auth),
       );
+      const payload = post.mock.calls[0][1] as FormData;
+      expect(JSON.parse(String(payload.get('task')))).toMatchObject({
+        title: 'My private checklist',
+        description: 'Review notes',
+        due_date: expect.stringMatching(/T23:59:00[+-]\d{2}:\d{2}$/),
+        personal: true,
+        user_id: 7,
+      });
       expect(
         get.mock.calls.filter(([url]) => url.endsWith(`/api/7/projects/${project}/tasks`)).length,
       ).toBeGreaterThanOrEqual(2);
@@ -372,24 +375,24 @@ describe('Manual sprint management', () => {
     );
     post.mockImplementation(async (url, payload) => {
       const path = new URL(url).pathname;
-      if (path === '/api/projects/1/sprints') {
+      if (path === '/api/7/projects/1/sprints') {
         const saved = { ...(payload as { name: string }), id: 12, project_id: 1 };
         sprints.push(saved);
         return { status: 201, data: saved };
       }
-      if (path === '/api/projects/1/purposes') {
+      if (path === '/api/7/projects/1/purposes') {
         const saved = { ...(payload as { description: string }), id: 22, project_id: 1 };
         purposes.push(saved);
         return { status: 201, data: saved };
       }
-      if (path === '/api/projects/1/sprint-assignments') {
+      if (path === '/api/7/projects/1/sprint-assignments') {
         const input = payload as { sprint_id: number; task_ids: number[] };
         for (const row of rows) {
           if (input.task_ids.includes(row.id)) row.sprint_id = input.sprint_id;
         }
         return { status: 204 };
       }
-      if (path === '/api/projects/1/purpose-assignments') {
+      if (path === '/api/7/projects/1/purpose-assignments') {
         const input = payload as { purpose_id: number; task_ids: number[] };
         for (const row of rows) {
           if (input.task_ids.includes(row.id)) row.purpose_id = input.purpose_id;
@@ -494,19 +497,19 @@ describe('Manual sprint management', () => {
     );
     expect(post).toHaveBeenNthCalledWith(
       1,
-      expect.stringContaining('/api/projects/1/sprints'),
+      expect.stringContaining('/api/7/projects/1/sprints'),
       { name: 'Release Sprint', description: '', start_date: '2026-12-02', end_date: '2026-12-12' },
       auth,
     );
     expect(post).toHaveBeenNthCalledWith(
       2,
-      expect.stringContaining('/api/projects/1/purposes'),
+      expect.stringContaining('/api/7/projects/1/purposes'),
       { description: 'Release validation' },
       auth,
     );
     expect(post).toHaveBeenNthCalledWith(
       3,
-      expect.stringContaining('/api/projects/1/sprint-assignments'),
+      expect.stringContaining('/api/7/projects/1/sprint-assignments'),
       { task_ids: [7, 27], sprint_id: 12 },
       auth,
     );
@@ -523,7 +526,7 @@ describe('Manual sprint management', () => {
     );
     expect(post).toHaveBeenNthCalledWith(
       4,
-      expect.stringContaining('/api/projects/1/purpose-assignments'),
+      expect.stringContaining('/api/7/projects/1/purpose-assignments'),
       { task_ids: [7], purpose_id: 22 },
       auth,
     );
@@ -545,8 +548,8 @@ describe('Manual sprint management', () => {
       sprints: Array.from({ length: 9 }, (_, index) => ({
         id: 40 + index,
         name: `Iteration ${index + 1}`,
-        start_date: index === 2 ? '2026-11-20' : '2026-10-01',
-        end_date: index === 2 ? '2026-11-30' : '2026-10-07',
+        start_date: index === 2 ? today() : '2026-10-01',
+        end_date: index === 2 ? today() : '2026-10-07',
       })),
     });
     const entry = 'Organize tasks';
@@ -634,6 +637,64 @@ describe('Manual sprint management', () => {
 });
 
 describe('Sprint proposals', () => {
+  it.each(['sprint', 'purpose'] as const)(
+    'can clear the last %s, reassign by numeric ID and apply an empty AI group',
+    async (kind) => {
+      const user = userEvent.setup();
+      const { get, post } = renderBoard();
+      const originalGet = get.getMockImplementation()!;
+      const path = `/api/7/projects/1/${kind}-proposals`;
+      const group = {
+        [`${kind}_key`]: '42',
+        [`${kind}_id`]: 42,
+        is_proposed: true,
+        description: 'AI group',
+        name: 'AI group',
+        start_date: '2026-12-01',
+        end_date: '2026-12-07',
+      };
+      const draft = {
+        proposal_id: 'plan',
+        revision: 1,
+        [`${kind}s`]: [group],
+        assignments: [{ task_id: 7, [`${kind}_key`]: '42' }],
+      };
+      get.mockImplementation((url, ...args) =>
+        new URL(url).pathname === path
+          ? Promise.resolve({ data: { proposal: draft, remaining_task_count: 0 } })
+          : originalGet(url, ...args),
+      );
+      const put = vi.spyOn(axios, 'put').mockImplementation(async (_url, data) => ({
+        data: { proposal: { ...draft, ...(data as object) }, remaining_task_count: 1 },
+      }));
+      post.mockResolvedValue({ status: 200, data: { status: 'persisted' } });
+      await card('Uncategorized task');
+      await user.click(button('Organize tasks'));
+      const form = modal('Organize tasks');
+      if (kind === 'purpose') await user.click(form.getByRole('button', { name: /Purposes/ }));
+      await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
+      const clear = async () => {
+        await user.selectOptions(await form.findByLabelText('Uncategorized task'), '');
+        const picker = await form.findByLabelText(`Choose ${kind} for Uncategorized task`);
+        expect(put).toHaveBeenLastCalledWith(
+          expect.stringContaining(path), expect.objectContaining({ assignments: [] }), auth,
+        );
+        return picker;
+      };
+      const picker = await clear();
+      const id = kind === 'sprint' ? '11' : '21';
+      await user.selectOptions(picker, id);
+      expect(await form.findByLabelText('Uncategorized task')).toHaveValue(id);
+      await clear();
+      const apply = form.getByRole('button', { name: `Apply ${kind} suggestions` });
+      expect(apply).toBeEnabled();
+      await user.click(apply);
+      expect(post).toHaveBeenCalledWith(
+        expect.stringContaining(`${path}/plan/apply`), { expected_revision: 1 }, auth,
+      );
+    },
+  );
+
   const sprint = {
     sprint_key: 'new-1',
     sprint_id: null,
@@ -642,6 +703,46 @@ describe('Sprint proposals', () => {
     end_date: '2026-12-07',
   };
   const draft = { sprints: [sprint], assignments: [{ task_id: 7, sprint_key: sprint.sprint_key }] };
+
+  it('keeps the latest selection while saving and reloads on failure', async () => {
+    const user = userEvent.setup();
+    const { get } = renderBoard();
+    const originalGet = get.getMockImplementation()!;
+    const proposal = { ...draft, proposal_id: 'plan', revision: 1 };
+    get.mockImplementation((url, ...args) =>
+      new URL(url).pathname === proposalPath
+        ? Promise.resolve({ data: { proposal, remaining_task_count: 0 } })
+        : originalGet(url, ...args),
+    );
+    let finish!: () => void;
+    const put = vi.spyOn(axios, 'put').mockImplementationOnce(() => new Promise((resolve) => {
+      finish = () => resolve({ data: {
+        proposal: { ...proposal, assignments: [], revision: 2 }, remaining_task_count: 1,
+      } });
+    })).mockRejectedValueOnce(new Error('offline'));
+    await card('Uncategorized task');
+    await user.click(button('Organize tasks'));
+    const form = modal('Organize tasks');
+    await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
+    await user.selectOptions(await form.findByLabelText('Uncategorized task'), '');
+    expect(form.getByText(/Saving/)).toBeVisible();
+    await user.selectOptions(form.getByLabelText('Choose sprint for Uncategorized task'), 'new-1');
+    await user.selectOptions(form.getByLabelText('Uncategorized task'), '11');
+    expect(form.getByLabelText('Uncategorized task')).toHaveValue('11');
+    const apply = form.getByRole('button', { name: 'Apply sprint suggestions' });
+    expect(apply).toBeDisabled();
+    expect(form.getByRole('button', { name: 'Choose manually' })).toBeDisabled();
+    expect(put).toHaveBeenCalledTimes(1);
+    await act(async () => finish());
+    expect(put).toHaveBeenCalledTimes(2);
+    expect(put).toHaveBeenLastCalledWith(expect.stringContaining(proposalPath), expect.objectContaining({
+      expected_proposal: { proposal_id: 'plan', revision: 2 },
+      assignments: [{ task_id: 7, sprint_key: '11' }],
+    }), auth);
+    expect(await form.findByText(/Could not save all changes/)).toBeVisible();
+    expect(form.getByLabelText('Uncategorized task')).toHaveValue('new-1');
+    expect(apply).toBeEnabled();
+  });
 
   it('loads saved suggestions, adds remaining tasks on request and preserves preview edits', async () => {
     vi.stubEnv('VITE_TASK_SPRINT_API', 'true');
@@ -835,7 +936,7 @@ describe('Sprint proposals', () => {
 it('lets a manager edit a purpose proposal and review a fresh one on conflict', async () => {
   vi.stubEnv('VITE_TASK_PURPOSE_PROPOSAL_API', 'true');
   const user = userEvent.setup();
-  const proposalPath = '/api/projects/1/purpose-proposals';
+  const proposalPath = '/api/7/projects/1/purpose-proposals';
   const purposes = [{ id: 21, description: 'Backend' }];
   const { get, post, rows } = renderBoard({ purposes });
   const definitions = [

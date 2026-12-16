@@ -11,6 +11,7 @@ export function BoardRequestForm({
   footerNote,
   onClose,
   busy,
+  closeDisabled = busy,
   error,
   action,
   cancelLabel = 'Cancel',
@@ -26,6 +27,7 @@ export function BoardRequestForm({
   footerNote?: ReactNode;
   onClose: () => void;
   busy: boolean;
+  closeDisabled?: boolean;
   error: string;
   action?: string;
   cancelLabel?: string;
@@ -43,14 +45,14 @@ export function BoardRequestForm({
       className={className}
       maxWidth={maxWidth}
       onClose={onClose}
-      closeDisabled={busy}
+      closeDisabled={closeDisabled}
       footerAlign={footerNote ? 'between' : 'end'}
       footer={
         action ? (
           <>
             {footerNote}
             <div className="flex flex-wrap items-center justify-end gap-2.5">
-              <Button variant="ghost" disabled={busy} onClick={onClose}>
+              <Button variant="ghost" disabled={closeDisabled} onClick={onClose}>
                 {cancelLabel}
               </Button>
               <Button type="submit" form={formId} variant="primary" disabled={busy || disabled}>

@@ -52,6 +52,12 @@ class OrganizeApiTests(unittest.TestCase):
         self.org_service.delete_proposal = AsyncMock(return_value=None)
 
         self.task_service = Mock()
+        self.task_service.get_project_tasks = AsyncMock(
+            return_value=[
+                SimpleNamespace(id=i, project_id=1, sprint_id=None, purpose_id=None)
+                for i in (10, 12)
+            ]
+        )
         self.task_service.update_task_sprint_id = AsyncMock(return_value=None)
         self.task_service.update_task_purpose_id = AsyncMock(return_value=None)
 
@@ -143,6 +149,16 @@ class OrganizeApiTests(unittest.TestCase):
         )
 
     def test_manual_sprint_and_purpose_assignments_return_204(self):
+        self.task_service.get_project_tasks.return_value = [
+            SimpleNamespace(id=i, project_id=1, sprint_id=None, purpose_id=None)
+            for i in (1, 2, 3)
+        ]
+        self.org_service.get_project_sprints.return_value = [
+            SimpleNamespace(id=11, project_id=1, is_proposed=False)
+        ]
+        self.org_service.get_project_purposes.return_value = [
+            SimpleNamespace(id=21, project_id=1, is_proposed=False)
+        ]
         res_sprint = self.client.post(
             "/api/1/projects/1/sprint-assignments",
             json={"sprint_id": 11, "task_ids": [1, 2]},
@@ -198,7 +214,7 @@ class OrganizeApiTests(unittest.TestCase):
             json={
                 "sprints": [
                     {
-                        "sprint_key": "sprint-11",
+                        "sprint_key": "11",
                         "sprint_id": 11,
                         "name": "Sprint AI",
                         "description": "Auto",
@@ -206,13 +222,12 @@ class OrganizeApiTests(unittest.TestCase):
                         "end_date": "2026-12-08",
                     }
                 ],
-                "assignments": [{"task_id": 10, "sprint_key": "sprint-11"}],
+                "assignments": [{"task_id": 10, "sprint_key": "11"}],
             },
         )
         self.assertEqual(saved.status_code, 200)
-        self.org_service.add_or_update_proposal.assert_awaited_with(
-            sprint_id=11, purpose_id=None, task_ids=[10]
-        )
+        # Re-saving the same draft does not rewrite unchanged rows.
+        self.org_service.add_or_update_proposal.assert_not_awaited()
 
         applied = self.client.post(
             "/api/1/projects/1/sprint-proposals/p1/apply",
@@ -227,7 +242,7 @@ class OrganizeApiTests(unittest.TestCase):
             sprint_id=11, is_proposed=False
         )
         self.org_service.delete_proposal.assert_awaited_once_with(
-            task_id=None, sprint=True, purpose=False
+            task_id=10, sprint=True, purpose=False
         )
 
     def test_ai_purpose_proposal_generate_save_and_apply(self):
@@ -268,9 +283,8 @@ class OrganizeApiTests(unittest.TestCase):
             },
         )
         self.assertEqual(saved.status_code, 200)
-        self.org_service.add_or_update_proposal.assert_awaited_with(
-            sprint_id=None, purpose_id=21, task_ids=[10]
-        )
+        # Re-saving the same draft does not rewrite unchanged rows.
+        self.org_service.add_or_update_proposal.assert_not_awaited()
 
         applied = self.client.post(
             "/api/1/projects/1/purpose-proposals/p1/apply",
@@ -285,7 +299,7 @@ class OrganizeApiTests(unittest.TestCase):
             purpose_id=21, is_proposed=False
         )
         self.org_service.delete_proposal.assert_awaited_once_with(
-            task_id=None, sprint=False, purpose=True
+            task_id=10, sprint=False, purpose=True
         )
 
     def test_sprint_and_purpose_read_routes(self):
@@ -344,6 +358,11 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual([t.id for t in unpurposed], [2])
 
     async def test_create_sprint_and_purpose_proposals_persist_new_definitions(self):
+        candidates = [
+            SimpleNamespace(id=i, sprint_id=None, purpose_id=None) for i in (10, 11)
+        ]
+        self.service.database_services.tasks.get_project_tasks.return_value = candidates
+        self.backend.get_proposal_assignments.return_value = []
         self.service.external_services.gemini.sprint_propose.return_value = (
             GeneratedSprintProposals(
                 proposals=[
@@ -371,7 +390,10 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await self.service.create_sprint_proposal(
-            client=Mock(), project_id=1, unsprinted_tasks=[], existing_sprints=[]
+            client=Mock(),
+            project_id=1,
+            unsprinted_tasks=candidates,
+            existing_sprints=[],
         )
         self.backend.create_sprint.assert_called_once()
         self.backend.add_or_update_proposal.assert_called_once_with(
@@ -396,7 +418,10 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         await self.service.create_purpose_proposal(
-            client=Mock(), project_id=1, unpurposed_tasks=[], existing_purposes=[]
+            client=Mock(),
+            project_id=1,
+            unpurposed_tasks=candidates,
+            existing_purposes=[],
         )
         self.backend.create_purpose.assert_called_once()
         self.backend.add_or_update_proposal.assert_called_once_with(

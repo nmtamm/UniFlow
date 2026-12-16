@@ -572,7 +572,7 @@ class TaskRepository:
             finally:
                 conn.close()
 
-        return []
+        raise TaskError(503, "Could not load project tasks.")
 
     # Summary: Get tasks for bots command, return only id, title, description, due_date, status
     def get_tasks(self, user_id: int, project_id: int):
