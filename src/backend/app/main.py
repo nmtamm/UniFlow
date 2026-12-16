@@ -61,6 +61,14 @@ async def lifespan(app: FastAPI):
         KeyProtection()
         await asyncio.to_thread(RunRepository().verify_ready)
 
+    # Verify project loading before starting any background tasks.
+    projects = await ProjectService().get_all_projects()
+    if projects is None:
+        raise RuntimeError(
+            "Could not load projects from SQL Server. Check the preceding database "
+            "error, SERVER and DATABASE settings, and network connectivity."
+        )
+
     logger.info("Starting Discord client...")
 
     discord_task = asyncio.create_task(start_discord_client())
@@ -77,8 +85,6 @@ async def lifespan(app: FastAPI):
     pr_scheduler = PerformanceReviewScheduler()
     pr_scheduler.start()
 
-    # Load existing projects from database
-    projects = await ProjectService().get_all_projects()
     for project in projects:
         project_scheduler.update_project(project)
 
