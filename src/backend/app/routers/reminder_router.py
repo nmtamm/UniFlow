@@ -10,6 +10,7 @@ from ..schemas.reminder import (
 
 # Import necessary services
 from ..services.reminders.service import ReminderService
+from ..error.reminder import ReminderError
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Reminder"])
@@ -30,7 +31,10 @@ async def list_reminders(
     scope='self' is the member window (to-do / on-going); scope='team'
     is the manager window (in-review) over the projects they manage.
     """
-    return await ReminderService().list_pending(user_id, project_id, scope)
+    try:
+        return await ReminderService().list_pending(user_id, project_id, scope)
+    except ReminderError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.post(

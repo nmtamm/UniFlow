@@ -5,7 +5,7 @@ import json
 import unittest
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import AsyncMock, Mock, call, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
@@ -233,6 +233,34 @@ class ManualTaskSchemaTests(unittest.TestCase):
             "user_id": ASSIGNEE_ID,
         }
 
+    def test_personal_and_official_creation_accept_boundary_title_lengths(self):
+        personal = TaskCreate.model_validate(
+            {
+                "title": "T" * 100,
+                "due_date": "2026-11-16T23:59:00+07:00",
+                "user_id": ASSIGNEE_ID,
+                "personal": True,
+            }
+        )
+        official = TaskCreate.model_validate(
+            {
+                **self.body,
+                "title": "O" * 100,
+            }
+        )
+        self.assertEqual(len(personal.title), 100)
+        self.assertEqual(len(official.title), 100)
+
+        with self.assertRaises(ValidationError):
+            TaskCreate.model_validate(
+                {
+                    "title": "T" * 101,
+                    "due_date": "2026-11-16T23:59:00+07:00",
+                    "user_id": ASSIGNEE_ID,
+                    "personal": True,
+                }
+            )
+
     def test_task_create_validates_rework_personal_and_server_fields(self):
         for invalid in (
             {**self.body, "is_rework": True},
@@ -352,6 +380,61 @@ class ManualTaskServiceTests(unittest.IsolatedAsyncioTestCase):
             1, request, actor_user_id=MANAGER_ID
         )
 
+        personal = TaskCreate(
+            title="Plan review",
+            description="Prepare the personal review checklist.",
+            due_date="2026-11-16T23:59:00+07:00",
+            user_id=ASSIGNEE_ID,
+            personal=True,
+        )
+        personal_created = await self.service.create(
+            1, personal, actor_user_id=ASSIGNEE_ID
+        )
+        self.assertEqual(personal_created.id, 10)
+        self.backend.create.assert_has_calls(
+            [
+                call(1, request, actor_user_id=MANAGER_ID),
+                call(1, personal, actor_user_id=ASSIGNEE_ID),
+            ]
+        )
+
+        self.service.database_services.projects.get_project.return_value = None
+        with self.assertRaises(TaskError) as missing_project:
+            await self.service.create(1, request, actor_user_id=MANAGER_ID)
+        self.assertEqual(missing_project.exception.status_code, 404)
+
+        self.service.database_services.projects.get_project.return_value = SimpleNamespace(
+            id=1
+        )
+        unknown_assignee = TaskCreate(
+            description="Assign to a project outsider.",
+            due_date="2026-11-16T23:59:00+07:00",
+            user_id=OUTSIDER_ID,
+        )
+        with self.assertRaises(TaskError) as unknown_member:
+            await self.service.create(1, unknown_assignee, actor_user_id=MANAGER_ID)
+        self.assertEqual(unknown_member.exception.status_code, 403)
+
+        bad_sprint = TaskCreate(
+            description="Invalid sprint relationship.",
+            due_date="2026-11-16T23:59:00+07:00",
+            user_id=ASSIGNEE_ID,
+            sprint_id=999,
+        )
+        with self.assertRaises(TaskError) as invalid_sprint:
+            await self.service.create(1, bad_sprint, actor_user_id=MANAGER_ID)
+        self.assertEqual(invalid_sprint.exception.status_code, 400)
+
+        bad_purpose = TaskCreate(
+            description="Invalid purpose relationship.",
+            due_date="2026-11-16T23:59:00+07:00",
+            user_id=ASSIGNEE_ID,
+            purpose_id=999,
+        )
+        with self.assertRaises(TaskError) as invalid_purpose:
+            await self.service.create(1, bad_purpose, actor_user_id=MANAGER_ID)
+        self.assertEqual(invalid_purpose.exception.status_code, 400)
+
         # Personal task cannot be created for someone else
         personal_for_other = TaskCreate(
             title="Private",
@@ -457,6 +540,46 @@ class ManualTaskServiceTests(unittest.IsolatedAsyncioTestCase):
 
 
 class TaskRepositoryReworkTests(unittest.TestCase):
+    def test_official_and_personal_creation_store_their_expected_initial_status(self):
+        cases = (
+            (
+                TaskCreate(
+                    description="Official assignment.",
+                    due_date=datetime.now(timezone.utc) + timedelta(days=1),
+                    user_id=ASSIGNEE_ID,
+                    personal=False,
+                ),
+                "pending-accept",
+            ),
+            (
+                TaskCreate(
+                    title="Personal task",
+                    due_date=datetime.now(timezone.utc) + timedelta(days=1),
+                    user_id=ASSIGNEE_ID,
+                    personal=True,
+                ),
+                "to-do",
+            ),
+        )
+
+        for request, expected_status in cases:
+            with self.subTest(personal=request.personal):
+                connection = ReworkCreationConnection()
+                backend = TaskRepository(connection_factory=lambda: connection)
+                task_id = backend.create(1, request, actor_user_id=MANAGER_ID)
+                insert = next(
+                    i
+                    for i, statement in enumerate(connection.cursor_instance.statements)
+                    if "INSERT INTO [Task]" in statement
+                )
+                parameters = connection.cursor_instance.parameters[insert]
+                self.assertEqual(parameters[3], expected_status)
+                self.assertEqual(parameters[4], 1 if request.personal else 0)
+                self.assertEqual(parameters[5], ASSIGNEE_ID)
+                self.assertEqual(parameters[6], 1)
+                self.assertEqual(task_id, 10)
+                self.assertTrue(connection.committed)
+
     def test_same_day_end_of_day_deadline_is_compared_and_stored_in_utc(self):
         assigned_time = datetime(2030, 3, 10, 10, 0)
         connection = ReworkCreationConnection(assigned_time)

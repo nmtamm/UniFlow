@@ -174,6 +174,32 @@ class ExtractionRepositoryTests(unittest.TestCase):
         )
         self.assertIsNone(update_call.args[3])
 
+    def test_delete_extracted_task_commits_and_rejects_missing_candidate(self):
+        cursor = self.connection.cursor.return_value
+        cursor.rowcount = 1
+
+        self.assertTrue(self.repository.delete_extracted_task(7))
+        self.assertIn(
+            "DELETE FROM Temp_Extracted_Task",
+            cursor.execute.call_args.args[0],
+        )
+        self.connection.commit.assert_called_once_with()
+
+        cursor.rowcount = 0
+        self.connection.commit.reset_mock()
+        self.assertFalse(self.repository.delete_extracted_task(404))
+        self.connection.commit.assert_not_called()
+
+    def test_delete_extracted_task_rolls_back_on_database_error(self):
+        cursor = self.connection.cursor.return_value
+        cursor.execute.side_effect = RuntimeError("database failure")
+
+        with self.assertLogs("app.services.extraction.repository", level="ERROR"):
+            self.assertFalse(self.repository.delete_extracted_task(7))
+
+        calls = self.connection.mock_calls
+        self.assertLess(calls.index(call.rollback()), calls.index(call.close()))
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -48,3 +48,47 @@ For macOS/Linux, run:
 ```bash
 curl "http://localhost:8000/api/test-database"  
 ```
+
+## Run backend unit tests
+
+From the repository root, run:
+
+```bash
+cd src/backend
+PYTHONPATH=. pytest -q
+```
+
+To run only the manual task creation tests:
+
+```bash
+cd src/backend
+PYTHONPATH=. pytest -q tests/test_manual_task_api.py
+```
+
+To run account management unit tests:
+
+```bash
+cd src/backend
+PYTHONPATH=. pytest -q tests/test_account_management.py
+```
+
+To run extract-task unit tests:
+
+```bash
+cd src/backend
+PYTHONPATH=. pytest -q tests/test_extraction_*.py
+```
+
+To run review and rework management unit tests:
+
+```bash
+cd src/backend
+PYTHONPATH=. pytest -q tests/test_review_rework_management.py
+```
+
+To run proactive notification unit tests:
+
+```bash
+cd src/backend
+PYTHONPATH=. pytest -q tests/test_proactive_notification.py
+```

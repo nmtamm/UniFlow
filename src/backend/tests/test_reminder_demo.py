@@ -44,6 +44,7 @@ class ReminderDemoDataTests(unittest.TestCase):
         ]
         self.db = Mock()
         self.db.projects.get_unread_project_ids.return_value = [PROJECT_ID]
+        self.db.projects.get_role.return_value = "Manager"
         self.db.tasks.get_project_tasks_for_reminders.return_value = self.rows
         self.service = ReminderService()
         self.service.database_services = self.db

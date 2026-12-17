@@ -45,6 +45,7 @@ class ReminderApiTests(unittest.TestCase):
     def setUp(self):
         self.db = Mock()
         self.db.projects.get_unread_project_ids.return_value = [1]
+        self.db.projects.get_role.return_value = "Manager"
         self.db.tasks.get_project_tasks_for_reminders.return_value = [task_row()]
 
         self.service = ReminderService()

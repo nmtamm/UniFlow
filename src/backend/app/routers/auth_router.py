@@ -120,7 +120,17 @@ def change_password(
 
 
 @router.delete("/users/{user_id}", response_model=AuthSuccessResponse)
-def delete_account(user_id: str, data: DeleteAccountRequest, service: Service):
+def delete_account(
+    user_id: str,
+    data: DeleteAccountRequest,
+    service: Service,
+    current_user_id: Annotated[int, Depends(get_verified_user_id)],
+):
+    target_user_id = execute(lambda: AuthService._parse_user_id(user_id))
+    if target_user_id != current_user_id:
+        raise HTTPException(
+            status_code=403, detail="You can only delete your own account."
+        )
     return execute(lambda: service.delete_account(user_id, data))
 
 

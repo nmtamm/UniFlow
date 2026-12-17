@@ -626,7 +626,7 @@ class TaskRepository:
                     t.assigned_time,
                     t.due_date
                 FROM Task t
-                WHERE t.project_id = ?
+                WHERE t.project_id = ? AND t.personal = 0
                 """,
                 (project_id,),
             )

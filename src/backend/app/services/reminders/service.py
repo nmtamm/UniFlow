@@ -129,27 +129,33 @@ class ReminderService:
             )
             return []
 
-        # Load lightweight task rows (no resources) for reminder derivation.
+        audience = audience_for(scope)
+
+        if audience == "manager":
+            role = await asyncio.to_thread(
+                self.database_services.projects.get_role, user_id, project_id
+            )
+            if not role or role.lower() != "manager":
+                raise ReminderError(
+                    403, "Only project managers can view team reminders."
+                )
+
+        # Load lightweight task rows only after scope authorization succeeds.
         tasks = await asyncio.to_thread(
             self.database_services.tasks.get_project_tasks_for_reminders, project_id
         )
 
-        audience = audience_for(scope)
-
         if audience == "manager":
-            MANAGER_EXCLUDED_STATUSES = {"done", "rework-requested"}
             filtered_tasks = [
                 task
                 for task in tasks
-                if task.get("status") not in MANAGER_EXCLUDED_STATUSES
+                if task.get("status") in MANAGER_WINDOW
             ]
         elif audience == "member":
-            # If audience is "member", filter out tasks with status "done" or "in-review"
-            MEMBER_EXCLUDED_STATUSES = {"done", "in-review", "rework-requested"}
             filtered_tasks = [
                 task
                 for task in tasks
-                if task.get("status") not in MEMBER_EXCLUDED_STATUSES
+                if task.get("status") in MEMBER_WINDOW
             ]
         else:
             raise ReminderError(400, f"Invalid audience: {audience}")

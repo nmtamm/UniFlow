@@ -59,6 +59,7 @@ from ..services.ai.feature import project_byo_enabled
 
 # Import all necessary error classes
 from ..error.extraction import ExtractionError
+from ..error.task import TaskError
 
 load_dotenv()
 
@@ -502,6 +503,8 @@ async def accept_task_router(
         return await TaskService().accept_task_service(
             task_id=task_id, user_id=user_id, project_id=project_id
         )
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except HTTPException:
         raise
     except Exception as e:
@@ -534,6 +537,8 @@ async def update_task_status_router(
             user_id=user_id,
             project_id=project_id,
         )
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except HTTPException:
         raise
     except Exception as e:
@@ -577,6 +582,8 @@ async def create_manual_task(
             request=task_data,
             files=files or [],
         )
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except Exception as e:
         logger.error(
             f"Error creating manual task for user {user_id} in project {project_id}: {e}"
