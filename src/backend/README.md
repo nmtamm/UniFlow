@@ -93,33 +93,33 @@ cd src/backend
 PYTHONPATH=. pytest -q tests/test_proactive_notification.py
 ```
 
-To run Add Project unit and system tests:
+To run Add Project unit tests (`unittest` + `Mock`):
 
 ```bash
 cd src/backend
-PYTHONPATH=. python -m unittest tests/test_unit_add_project.py tests/test_system_add_project.py -v
+PYTHONPATH=. python -m unittest tests/test_unit_add_project.py -v
 ```
 
-To run Performance Review unit and system tests:
+To run Performance Review unit tests (`unittest` + `Mock`):
 
 ```bash
 cd src/backend
-PYTHONPATH=. python -m unittest tests/test_performance_review_api.py tests/test_system_performance_review.py -v
+PYTHONPATH=. python -m unittest tests/test_performance_review_api.py -v
 ```
 
-To run In-Chat Command Execution unit and system tests (Discord + Telegram):
+To run In-Chat Command Execution unit tests (`unittest` + `Mock`, Discord + Telegram):
 
 ```bash
 cd src/backend
-PYTHONPATH=. python -m unittest tests/test_unit_inchat_commands.py tests/test_system_inchat_commands.py -v
+PYTHONPATH=. python -m unittest tests/test_unit_inchat_commands.py -v
 
 cd src/telegram_server
 PYTHONPATH=. python -m unittest tests/test_unit_telegram_commands.py -v
 ```
 
-To run Browser E2E system tests (Playwright — Add Project & Performance Review):
+To run all Automated System Tests (Cypress — Add Project, Performance Review, In-Chat Command Execution):
 
 ```bash
 cd e2e
-npx playwright test
+npx cypress run
 ```
