@@ -1,29 +1,29 @@
-describe('System Test (Cypress): In-Chat Command Execution', () => {
-  const apiBase = 'http://localhost:8000/api';
-  const suffix = Math.random().toString(36).slice(2, 8);
-  const username = `e2e_chat_${suffix}`;
-  const serverId = `999000${suffix}`;
-  const memberChatId = `888000${suffix}`;
-  const outsiderChatId = `777000${suffix}`;
-  const seededStatuses = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'];
+const API_BASE = 'http://localhost:8000/api';
+const SUFFIX = Math.random().toString(36).slice(2, 8);
+const USERNAME = `e2e_chat_${SUFFIX}`;
+const SERVER_ID = `999000${SUFFIX}`;
+const MEMBER_CHAT_ID = `888000${SUFFIX}`;
+const OUTSIDER_CHAT_ID = `777000${SUFFIX}`;
+const SEEDED_STATUSES = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'];
 
+describe('System Test (Cypress): In-Chat Command Execution', () => {
   before(() => {
     cy.task(
       'runSql',
       `
       SET NOCOUNT ON;
       DECLARE @uid INT, @pid INT;
-      INSERT INTO [User] ([user_name], [password], [fullname]) VALUES (N'${username}', N'HashedPass123!', N'Chat SysTest User');
+      INSERT INTO [User] ([user_name], [password], [fullname]) VALUES (N'${USERNAME}', N'HashedPass123!', N'Chat SysTest User');
       SET @uid = SCOPE_IDENTITY();
 
       DECLARE @p TABLE ([id] INT);
       INSERT INTO [Project] ([name], [server_id], [platform])
       OUTPUT INSERTED.[id] INTO @p
-      VALUES (N'__sys_chat_${suffix}', N'${serverId}', N'Discord');
+      VALUES (N'__sys_chat_${SUFFIX}', N'${SERVER_ID}', N'Discord');
       SELECT @pid = [id] FROM @p;
 
       INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      VALUES (@pid, @uid, N'${memberChatId}', 2, 1);
+      VALUES (@pid, @uid, N'${MEMBER_CHAT_ID}', 2, 1);
 
       INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
       VALUES
@@ -38,14 +38,14 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
         (DATEADD(hour, -2, GETUTCDATE()), N'Checkpoint 1: Kickoff decisions', @pid),
         (DATEADD(hour, -1, GETUTCDATE()), N'Checkpoint 2: API integration complete', @pid);
       `,
-    );
+    ).should('deep.include', { ok: true });
   });
 
   after(() => {
     cy.task(
       'runSql',
       `
-      DECLARE @pid INT = (SELECT [id] FROM [Project] WHERE [server_id] = N'${serverId}');
+      DECLARE @pid INT = (SELECT [id] FROM [Project] WHERE [server_id] = N'${SERVER_ID}');
       IF @pid IS NOT NULL
       BEGIN
         DELETE FROM [Notification_User]
@@ -56,30 +56,30 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
         DELETE FROM [Project_Member] WHERE [project_id] = @pid;
         DELETE FROM [Project] WHERE [id] = @pid;
       END
-      DELETE FROM [User] WHERE [user_name] = N'${username}';
+      DELETE FROM [User] WHERE [user_name] = N'${USERNAME}';
       `,
     );
   });
 
   it('E2E: /api/tasks returns all 5 statuses, filters each status accurately, and rejects unlinked user', () => {
     cy.request({
-      url: `${apiBase}/tasks`,
-      qs: { messaging_account_id: memberChatId, server_id: serverId },
+      url: `${API_BASE}/tasks`,
+      qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: SERVER_ID },
     }).then((res) => {
       expect(res.status).to.eq(200);
-      for (const st of seededStatuses) {
+      for (const st of SEEDED_STATUSES) {
         expect(res.body).to.include(`Task-${st}`);
       }
     });
 
-    for (const targetStatus of seededStatuses) {
+    for (const targetStatus of SEEDED_STATUSES) {
       cy.request({
-        url: `${apiBase}/tasks`,
-        qs: { messaging_account_id: memberChatId, server_id: serverId, status: targetStatus },
+        url: `${API_BASE}/tasks`,
+        qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: SERVER_ID, status: targetStatus },
       }).then((res) => {
         expect(res.status).to.eq(200);
         expect(res.body).to.include(`Task-${targetStatus}`);
-        for (const other of seededStatuses) {
+        for (const other of SEEDED_STATUSES) {
           if (other !== targetStatus) {
             expect(res.body).not.to.include(`Task-${other}`);
           }
@@ -88,18 +88,20 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
     }
 
     cy.request({
-      url: `${apiBase}/tasks`,
-      qs: { messaging_account_id: outsiderChatId, server_id: serverId },
+      url: `${API_BASE}/tasks`,
+      qs: { messaging_account_id: OUTSIDER_CHAT_ID, server_id: SERVER_ID },
     }).then((res) => {
       expect(res.status).to.eq(200);
-      expect(res.body).to.eq('You are not associated with any project. Please join a project first.');
+      expect(res.body).to.eq(
+        'You are not associated with any project. Please join a project first.',
+      );
     });
   });
 
   it('E2E: /api/summaries returns ordered SQL checkpoints (200) and enforces membership (403) / existence (404)', () => {
     cy.request({
-      url: `${apiBase}/summaries`,
-      qs: { messaging_account_id: memberChatId, server_id: serverId },
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: SERVER_ID },
     }).then((res) => {
       expect(res.status).to.eq(200);
       expect(res.body).to.have.length(2);
@@ -108,15 +110,19 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
     });
 
     cy.request({
-      url: `${apiBase}/summaries`,
-      qs: { messaging_account_id: outsiderChatId, server_id: serverId },
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: OUTSIDER_CHAT_ID, server_id: SERVER_ID },
       failOnStatusCode: false,
-    }).its('status').should('eq', 403);
+    })
+      .its('status')
+      .should('eq', 403);
 
     cy.request({
-      url: `${apiBase}/summaries`,
-      qs: { messaging_account_id: memberChatId, server_id: `missing_${suffix}` },
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: `missing_${SUFFIX}` },
       failOnStatusCode: false,
-    }).its('status').should('eq', 404);
+    })
+      .its('status')
+      .should('eq', 404);
   });
 });

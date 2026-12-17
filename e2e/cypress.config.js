@@ -1,12 +1,33 @@
 const { defineConfig } = require('cypress');
 const { execFileSync } = require('node:child_process');
 
+function resolveBackendContainer() {
+  if (process.env.BACKEND_CONTAINER) {
+    return process.env.BACKEND_CONTAINER;
+  }
+  try {
+    const names = execFileSync('docker', ['ps', '--format', '{{.Names}}'], {
+      encoding: 'utf8',
+    })
+      .split('\n')
+      .map((name) => name.trim());
+    if (names.includes('backendcontainer')) return 'backendcontainer';
+    if (names.includes('mycontainer')) return 'mycontainer';
+  } catch {
+    // Fall back to default container name from backend README
+  }
+  return 'backendcontainer';
+}
+
 function runBackendSql(query) {
+  const container = resolveBackendContainer();
   const code = `
 import os
 import pyodbc
 import sys
+from dotenv import load_dotenv
 
+load_dotenv()
 connection = pyodbc.connect(
     "Driver={ODBC Driver 18 for SQL Server};"
     "Server=" + os.environ["SERVER"] + ";"
@@ -23,18 +44,21 @@ connection.close()
 
   execFileSync(
     'docker',
-    ['exec', 'backendcontainer', 'python', '-c', code, query],
+    ['exec', container, 'python', '-c', code, query],
     { stdio: 'pipe' },
   );
 }
 
 function runBackendSqlRows(query) {
+  const container = resolveBackendContainer();
   const code = `
 import json
 import os
 import pyodbc
 import sys
+from dotenv import load_dotenv
 
+load_dotenv()
 connection = pyodbc.connect(
     "Driver={ODBC Driver 18 for SQL Server};"
     "Server=" + os.environ["SERVER"] + ";"
@@ -55,7 +79,7 @@ connection.close()
 
   const output = execFileSync(
     'docker',
-    ['exec', 'backendcontainer', 'python', '-c', code, query],
+    ['exec', container, 'python', '-c', code, query],
     { stdio: 'pipe', encoding: 'utf8' },
   );
   const lines = output.trim().split('\n');
@@ -67,6 +91,8 @@ module.exports = defineConfig({
   allowCypressEnv: false,
   e2e: {
     baseUrl: 'http://localhost:5173',
+    specPattern: 'tests/**/*.cy.js',
+    supportFile: false,
     viewportWidth: 1440,
     viewportHeight: 900,
     defaultCommandTimeout: 15_000,
