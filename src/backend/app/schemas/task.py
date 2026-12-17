@@ -163,7 +163,11 @@ class TaskResponse(BaseModel):
     def valid_task(self):
         if self.description is not None and not self.description.strip():
             raise ValueError("description must not be blank")
-        if self.due_date < self.assigned_time:
+        if (
+            self.due_date is not None
+            and self.assigned_time is not None
+            and self.due_date < self.assigned_time
+        ):
             raise ValueError("due_date cannot precede assigned_time")
         if any(resource.task_id != self.id for resource in self.resources):
             raise ValueError("Resources must belong to the returned task")

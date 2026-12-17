@@ -16,18 +16,18 @@ import type {
   UpsertReviewReportInput,
 } from '@/types';
 
-export function usePerformanceCycles(projectId: number, enabled = true) {
+export function usePerformanceCycles(userId: number, projectId: number, enabled = true) {
   return useQuery({
     queryKey: queryKeys.performanceCycles(projectId),
-    queryFn: () => api.performanceReview.listPerformanceCycles(projectId),
+    queryFn: () => api.performanceReview.listPerformanceCycles(userId, projectId),
     enabled: enabled && projectId > 0,
   });
 }
 
-export function useCycleTracking(projectId: number, cycleId: string | null, enabled = true) {
+export function useCycleTracking(userId: number, projectId: number, cycleId: string | null, enabled = true) {
   return useQuery({
     queryKey: queryKeys.performanceTracking(projectId, cycleId ?? ''),
-    queryFn: () => api.performanceReview.getPerformanceCycleTracking(projectId, cycleId!),
+    queryFn: () => api.performanceReview.getPerformanceCycleTracking(userId, projectId, cycleId!),
     enabled: enabled && projectId > 0 && Boolean(cycleId),
   });
 }
@@ -48,7 +48,7 @@ export function useProjectTasksForCycle(userId: number, projectId: number, enabl
   });
 }
 
-export function usePerformanceReviewMutations(projectId: number, cycleId: string | null) {
+export function usePerformanceReviewMutations(userId: number, projectId: number, cycleId: string | null) {
   const qc = useQueryClient();
   const showToast = useToast();
 
@@ -61,7 +61,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
 
   const createCycle = useMutation({
     mutationFn: (input: CreateCycleInput) =>
-      api.performanceReview.createPerformanceCycle(projectId, input),
+      api.performanceReview.createPerformanceCycle(userId, projectId, input),
     onSuccess: () => {
       showToast('Review cycle launched successfully!', 'success');
       invalidateAll();
@@ -71,7 +71,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
 
   const deleteCycle = useMutation({
     mutationFn: (targetCycleId: string) =>
-      api.performanceReview.deletePerformanceCycle(projectId, targetCycleId),
+      api.performanceReview.deletePerformanceCycle(userId, projectId, targetCycleId),
     onSuccess: (_res, targetCycleId) => {
       showToast('Review cycle deleted.', 'info');
       void qc.invalidateQueries({ queryKey: queryKeys.performanceCycles(projectId) });
@@ -83,6 +83,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   const resolveDeadline = useMutation({
     mutationFn: (args: { targetCycleId: string; input: ResolveDeadlineInput }) =>
       api.performanceReview.resolvePerformanceCycleDeadline(
+        userId,
         projectId,
         args.targetCycleId,
         args.input,
@@ -97,6 +98,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   const skipPending = useMutation({
     mutationFn: (args: { targetCycleId: string; reviewerIds: string[] }) =>
       api.performanceReview.skipPendingPerformanceReviewers(
+        userId,
         projectId,
         args.targetCycleId,
         args.reviewerIds,
@@ -111,7 +113,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
 
   const sendReminder = useMutation({
     mutationFn: (payload: SendCycleReminderPayload) =>
-      api.performanceReview.sendPerformanceReviewReminder(payload),
+      api.performanceReview.sendPerformanceReviewReminder(userId, payload),
     onSuccess: (res) => {
       showToast(
         `Reminder sent to ${res.sentCount} pending reviewer${res.sentCount === 1 ? '' : 's'}.`,
@@ -122,8 +124,8 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   });
 
   const updateWeight = useMutation({
-    mutationFn: (args: { userId: string; input: UpdateTaskWeightInput }) =>
-      api.performanceReview.updateReviewTaskWeight(projectId, cycleId!, args.userId, args.input),
+    mutationFn: (args: { revieweeId: string; input: UpdateTaskWeightInput }) =>
+      api.performanceReview.updateReviewTaskWeight(userId, projectId, cycleId!, args.revieweeId, args.input),
     onMutate: async (args) => {
       if (!cycleId) return {};
       const trackingKey = queryKeys.performanceTracking(projectId, cycleId);
@@ -135,27 +137,27 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
         qc.setQueryData<CycleTrackingSnapshot>(trackingKey, {
           ...previous,
           memberAssignments: previous.memberAssignments.map((assignment) =>
-            assignment.id === args.userId
+            assignment.id === args.revieweeId
               ? {
-                  ...assignment,
-                  tasks: assignment.tasks.map((task) =>
-                    task.id === args.input.taskId
-                      ? { ...task, [field]: args.input.weight }
-                      : task,
-                  ),
-                }
+                ...assignment,
+                tasks: assignment.tasks.map((task) =>
+                  task.id === args.input.taskId
+                    ? { ...task, [field]: args.input.weight }
+                    : task,
+                ),
+              }
               : assignment,
           ),
           reviewees: previous.reviewees.map((reviewee) =>
-            reviewee.id === args.userId
+            reviewee.id === args.revieweeId
               ? {
-                  ...reviewee,
-                  tasks: reviewee.tasks.map((task) =>
-                    task.id === args.input.taskId
-                      ? { ...task, [field]: args.input.weight }
-                      : task,
-                  ),
-                }
+                ...reviewee,
+                tasks: reviewee.tasks.map((task) =>
+                  task.id === args.input.taskId
+                    ? { ...task, [field]: args.input.weight }
+                    : task,
+                ),
+              }
               : reviewee,
           ),
         });
@@ -178,7 +180,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
 
   const upsertReport = useMutation({
     mutationFn: (input: UpsertReviewReportInput) =>
-      api.performanceReview.upsertPerformanceReviewReport(projectId, cycleId!, input),
+      api.performanceReview.upsertPerformanceReviewReport(userId, projectId, cycleId!, input),
     onSuccess: (_, vars) => {
       if (vars.submit) {
         showToast('Review submitted successfully!', 'success');
@@ -192,8 +194,8 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   });
 
   const saveManagerDraft = useMutation({
-    mutationFn: (args: { userId: string; input: SaveManagerDraftInput }) =>
-      api.performanceReview.saveManagerReviewDraft(projectId, cycleId!, args.userId, args.input),
+    mutationFn: (args: { revieweeId: string; input: SaveManagerDraftInput }) =>
+      api.performanceReview.saveManagerReviewDraft(userId, projectId, cycleId!, args.revieweeId, args.input),
     onSuccess: () => {
       invalidateAll();
     },
@@ -201,11 +203,12 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   });
 
   const publishFinal = useMutation({
-    mutationFn: (args: { userId: string; input: PublishFinalReviewInput }) =>
+    mutationFn: (args: { revieweeId: string; input: PublishFinalReviewInput }) =>
       api.performanceReview.publishFinalPerformanceReview(
+        userId,
         projectId,
         cycleId!,
-        args.userId,
+        args.revieweeId,
         args.input,
       ),
     onSuccess: () => {
@@ -217,7 +220,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
 
   const completeCycle = useMutation({
     mutationFn: (targetCycleId: string) =>
-      api.performanceReview.completePerformanceCycle(projectId, targetCycleId),
+      api.performanceReview.completePerformanceCycle(userId, projectId, targetCycleId),
     onSuccess: () => {
       showToast('Review cycle finalized and completed!', 'success');
       invalidateAll();
@@ -227,7 +230,7 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
 
   const generateAiReport = useMutation({
     mutationFn: (input: AiPerformanceReportInput) =>
-      api.performanceReview.generateAiPerformanceReport(projectId, cycleId!, input),
+      api.performanceReview.generateAiPerformanceReport(userId, projectId, cycleId!, input),
     onError: (err: Error) => {
       showToast(err.message || 'AI generation failed.', 'warn');
       if (err instanceof ApiError && err.status === 409) invalidateAll();
@@ -235,21 +238,22 @@ export function usePerformanceReviewMutations(projectId: number, cycleId: string
   });
 
   const exportReport = useMutation({
-    mutationFn: async (args: { userId: string; format: FinalReportExportFormat }) => {
+    mutationFn: async (args: { revieweeId: string; format: FinalReportExportFormat }) => {
       if (args.format === 'pdf') {
         window.print();
         return;
       }
       const blob = await api.performanceReview.exportFinalPerformanceReport(
+        userId,
         projectId,
         cycleId!,
-        args.userId,
+        args.revieweeId,
         args.format,
       );
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
       a.href = url;
-      a.download = `performance-report-${args.userId}.${args.format === 'markdown' ? 'md' : args.format}`;
+      a.download = `performance-report-${args.revieweeId}.${args.format === 'markdown' ? 'md' : args.format}`;
       document.body.appendChild(a);
       a.click();
       a.remove();

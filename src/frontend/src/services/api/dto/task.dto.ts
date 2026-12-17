@@ -41,6 +41,7 @@ export interface CreateTaskInput {
 }
 
 export interface SprintProposalDraft {
+  removed_sprint_ids?: number[];
   sprints: Array<{
     sprint_key: string;
     is_proposed?: boolean;
@@ -58,6 +59,7 @@ export interface SprintProposal extends SprintProposalDraft {
 }
 
 export interface PurposeProposalDraft {
+  removed_purpose_ids?: number[];
   purposes: Array<{ purpose_key: string; is_proposed?: boolean; purpose_id: number | null; description: string }>;
   assignments: Array<{ task_id: number; purpose_key: string | null }>;
 }

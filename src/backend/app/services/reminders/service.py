@@ -156,6 +156,7 @@ class ReminderService:
                 task
                 for task in tasks
                 if task.get("status") in MEMBER_WINDOW
+                and task.get("user_id") == user_id
             ]
         else:
             raise ReminderError(400, f"Invalid audience: {audience}")

@@ -163,6 +163,7 @@ async def check_project_existence_router(
 @router.get(
     "/{user_id}/projects/{project_id}/settings",
     response_model=ProjectSettingsResponse,
+    summary="Get settings of a project for a user",
 )
 async def get_project_settings_router(
     project_id: int,
@@ -174,6 +175,7 @@ async def get_project_settings_router(
 @router.patch(
     "/{user_id}/projects/{project_id}/settings",
     response_model=ProjectSettingsResponse,
+    summary="Update settings of a project for a user",
 )
 async def patch_project_settings_router(
     project_id: int,
@@ -217,25 +219,6 @@ async def get_project_platform_members_router(
         )
 
 
-# @router.post(
-#     "/{user_id}/projects/{project_id}/members",
-#     response_model=ProjectSettingsMemberResponse,
-#     status_code=status.HTTP_201_CREATED,
-#     summary="Add a member to a project with a specific role and messaging account",
-# )
-# async def add_managed_project_member_router(
-#     project_id: int,
-#     request: AddProjectSettingsMemberRequest,
-#     user_id: int,
-# ):
-#     return await ProjectService().add_managed_project_member(
-#         project_id,
-#         user_id,
-#         request.username,
-#         request.messaging_account_id,
-#     )
-
-
 @router.post(
     "/{user_id}/projects/{project_id}/members",
     response_model=list[ProjectSettingsMemberResponse],
@@ -257,6 +240,7 @@ async def add_managed_project_members_router(
 @router.delete(
     "/{user_id}/projects/{project_id}/members/{target_user_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a member from a project",
 )
 async def remove_managed_project_member_router(
     project_id: int,
@@ -274,6 +258,7 @@ async def remove_managed_project_member_router(
 @router.delete(
     "/{user_id}/projects/{project_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete a managed project",
 )
 async def delete_managed_project_router(
     project_id: int,

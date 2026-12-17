@@ -11,6 +11,8 @@ export function BoardRequestForm({
   footerNote,
   onClose,
   busy,
+  busyLabel = 'Working\u2026',
+  destructive = false,
   closeDisabled = busy,
   error,
   action,
@@ -27,6 +29,8 @@ export function BoardRequestForm({
   footerNote?: ReactNode;
   onClose: () => void;
   busy: boolean;
+  busyLabel?: string;
+  destructive?: boolean;
   closeDisabled?: boolean;
   error: string;
   action?: string;
@@ -55,7 +59,7 @@ export function BoardRequestForm({
               <Button variant="ghost" disabled={closeDisabled} onClick={onClose}>
                 {cancelLabel}
               </Button>
-              <Button type="submit" form={formId} variant="primary" disabled={busy || disabled}>
+              <Button type="submit" form={formId} variant={destructive ? 'destructive' : 'primary'} disabled={busy || disabled}>
                 {action}
               </Button>
             </div>
@@ -77,7 +81,7 @@ export function BoardRequestForm({
         </fieldset>
         {busy && (
           <p role="status" className="mt-3 text-sm text-muted">
-            Working…
+            {busyLabel}
           </p>
         )}
         {error && (

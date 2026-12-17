@@ -261,7 +261,6 @@ export async function answerFeedback(input: {
         project_id: projectId,
         title: changes?.title.trim() || task.title,
         description: changes ? changes.description.trim() : task.description,
-        assigned_time: task.assignedDate,
         due_date: changes ? (deadlineAtEndOfDay(changes.dueDate) ?? task.dueDate) : task.dueDate,
         personal: task.isPersonal,
         user_id: changes?.assigneeId ?? task.assigneeId,

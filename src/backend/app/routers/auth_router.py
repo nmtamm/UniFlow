@@ -52,7 +52,11 @@ def execute(operation):
         ) from exc
 
 
-@router.post("/auth/login", response_model=LoginResponse)
+@router.post(
+    "/auth/login",
+    response_model=LoginResponse,
+    summary="Authenticate user and return access token",
+)
 def login(data: LoginRequest, service: Service):
     return execute(lambda: service.login(data))
 
@@ -119,7 +123,11 @@ def change_password(
     return execute(lambda: service.change_password(data))
 
 
-@router.delete("/users/{user_id}", response_model=AuthSuccessResponse)
+@router.delete(
+    "/users/{user_id}",
+    response_model=AuthSuccessResponse,
+    summary="Delete user account",
+)
 def delete_account(
     user_id: str,
     data: DeleteAccountRequest,

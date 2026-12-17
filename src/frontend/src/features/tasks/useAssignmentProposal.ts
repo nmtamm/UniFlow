@@ -77,18 +77,34 @@ function useAssignmentProposal<T extends AssignmentProposal>(
     setNewTaskIds([]);
   };
 
+  const reconcile = async (id: number) => {
+    reset();
+    await refresh(id, metadata);
+    await read(id);
+    throw new ApiError('Pending suggestions have changed. Review the latest draft.');
+  };
+
   const runWithReconciliation = (id: number, write: () => Promise<void>) =>
     void run(async () => {
       try {
         await write();
       } catch (error) {
         if (!isTaskConflict(error)) throw error;
-        reset();
-        await refresh(id, metadata);
-        await read(id);
-        throw new ApiError('Pending suggestions have changed. Review the latest draft.');
+        await reconcile(id);
       }
     });
+
+  // Modal edits wait for confirmation. Ordinary failures stay in the editor.
+  const saveConfirmed = async (draft: T) => {
+    if (busy || latest.current || !version) throw new ApiError('Wait for the draft to finish saving.');
+    try {
+      setPending(await updateDraft(memberId, projectId, version, draft));
+      clearError();
+    } catch (error) {
+      if (!isTaskConflict(error)) throw error;
+      await run(() => reconcile(projectId));
+    }
+  };
 
   const stage = (edit: (current: T | undefined) => T | undefined) => {
     if (!pending || !projectId || (busy && !latest.current)) return;
@@ -162,6 +178,7 @@ function useAssignmentProposal<T extends AssignmentProposal>(
   return {
     proposal,
     stage,
+    saveConfirmed,
     saving: preview !== undefined && pending !== undefined,
     busy: busy && (preview === undefined || pending === undefined),
     error,
@@ -182,7 +199,7 @@ export function useSprintProposal(
   projectId: number,
   onApplied: () => void,
 ) {
-  const { stage, ...request } = useAssignmentProposal<SprintProposalDraft>(
+  const { stage, saveConfirmed, ...request } = useAssignmentProposal<SprintProposalDraft>(
     memberId,
     projectId,
     onApplied,
@@ -193,16 +210,17 @@ export function useSprintProposal(
     api.autoDivision.applySprintProposal,
   );
 
-  const editSprint = (key: string, values: SprintSetupValues) =>
-    stage(
-      (current) =>
-        current && {
-          ...current,
-          sprints: current.sprints.map((sprint) =>
-            sprint.sprint_key === key ? { ...sprint, ...values } : sprint,
-          ),
-        },
-    );
+  const editSprint = async (key: string, values: SprintSetupValues) => {
+    const current = request.proposal;
+    const item = current?.sprints.find((group) => group.sprint_key === key && group.is_proposed === true);
+    if (!current || !item?.sprint_id) throw new ApiError('This suggestion is no longer available.');
+    if (item.name === values.name && (item.description ?? '') === values.description &&
+        item.start_date === values.start_date && item.end_date === values.end_date) return;
+    await saveConfirmed({
+      sprints: current.sprints.map((group) => group === item ? { ...group, ...values } : group),
+      assignments: current.assignments,
+    });
+  };
 
   const changeAssignment = (
     id: number,
@@ -225,15 +243,16 @@ export function useSprintProposal(
       };
     });
 
-  const removeSprint = (key: string) =>
-    stage((current) => {
-      if (!current?.sprints.some((item) => item.sprint_key === key && item.sprint_id === null))
-        return current;
-      return {
-        sprints: current.sprints.filter(({ sprint_key }) => sprint_key !== key),
-        assignments: current.assignments.filter(({ sprint_key }) => sprint_key !== key),
-      };
+  const removeSprint = async (key: string) => {
+    const current = request.proposal;
+    const item = current?.sprints.find((group) => group.sprint_key === key && group.is_proposed === true);
+    if (!current || !item?.sprint_id) throw new ApiError('This suggestion is no longer available.');
+    await saveConfirmed({
+      removed_sprint_ids: [item.sprint_id],
+      sprints: current.sprints.filter((group) => group !== item),
+      assignments: current.assignments.filter((row) => row.sprint_key !== key),
     });
+  };
 
   return { ...request, editSprint, removeSprint, changeAssignment };
 }
@@ -243,7 +262,7 @@ export function usePurposeProposal(
   projectId: number,
   onApplied: () => void,
 ) {
-  const { stage, ...request } = useAssignmentProposal<PurposeProposalDraft>(
+  const { stage, saveConfirmed, ...request } = useAssignmentProposal<PurposeProposalDraft>(
     memberId,
     projectId,
     onApplied,
@@ -254,16 +273,16 @@ export function usePurposeProposal(
     api.autoDivision.applyPurposeProposal,
   );
 
-  const editPurpose = (key: string, description: string) =>
-    stage(
-      (current) =>
-        current && {
-          ...current,
-          purposes: current.purposes.map((purpose) =>
-            purpose.purpose_key === key ? { ...purpose, description } : purpose,
-          ),
-        },
-    );
+  const editPurpose = async (key: string, description: string) => {
+    const current = request.proposal;
+    const item = current?.purposes.find((group) => group.purpose_key === key && group.is_proposed === true);
+    if (!current || !item?.purpose_id) throw new ApiError('This suggestion is no longer available.');
+    if (item.description === description) return;
+    await saveConfirmed({
+      purposes: current.purposes.map((group) => group === item ? { ...group, description } : group),
+      assignments: current.assignments,
+    });
+  };
 
   const changeAssignment = (
     id: number,
@@ -286,15 +305,16 @@ export function usePurposeProposal(
       };
     });
 
-  const removePurpose = (key: string) =>
-    stage((current) => {
-      if (!current?.purposes.some((item) => item.purpose_key === key && item.purpose_id === null))
-        return current;
-      return {
-        purposes: current.purposes.filter(({ purpose_key }) => purpose_key !== key),
-        assignments: current.assignments.filter(({ purpose_key }) => purpose_key !== key),
-      };
+  const removePurpose = async (key: string) => {
+    const current = request.proposal;
+    const item = current?.purposes.find((group) => group.purpose_key === key && group.is_proposed === true);
+    if (!current || !item?.purpose_id) throw new ApiError('This suggestion is no longer available.');
+    await saveConfirmed({
+      removed_purpose_ids: [item.purpose_id],
+      purposes: current.purposes.filter((group) => group !== item),
+      assignments: current.assignments.filter((row) => row.purpose_key !== key),
     });
+  };
 
   return { ...request, editPurpose, removePurpose, changeAssignment };
 }

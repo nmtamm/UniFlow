@@ -20,6 +20,7 @@ Scope = Annotated[Literal["self", "team"], Query()]
 @router.get(
     "/{user_id}/reminders",
     response_model=list[ReminderRead],
+    summary="List reminders for a user",
 )
 async def list_reminders(
     user_id: int,
@@ -40,6 +41,7 @@ async def list_reminders(
 @router.post(
     "/{user_id}/projects/{project_id}/reminders/read",
     status_code=204,
+    summary="Mark unread reminder flags as read for a user's selected project",
 )
 async def mark_reminders_read(
     user_id: int,

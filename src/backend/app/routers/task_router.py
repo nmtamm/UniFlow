@@ -561,6 +561,7 @@ async def get_task(messaging_account_id: str, server_id: str, status=None):
 @router.post(
     "/{user_id}/projects/{project_id}/tasks",
     response_model=TaskResponse,
+    summary="Create a manual task for a user in a project",
 )
 async def create_manual_task(
     project_id: int,
@@ -595,6 +596,7 @@ async def create_manual_task(
 @router.patch(
     "/{user_id}/projects/{project_id}/tasks/{task_id}",
     response_model=TaskResponse,
+    summary="Update a task's metadata",
 )
 async def update_task_metadata(
     task_id: int,
@@ -612,6 +614,7 @@ async def update_task_metadata(
 @router.get(
     "/{user_id}/projects/{project_id}/tasks/{task_id}/resources",
     response_model=list[TaskResource],
+    summary="List a task's resource links",
 )
 async def list_task_resources(
     task_id: int,
@@ -686,6 +689,7 @@ ADD_RESOURCE_BODY = {
     response_model=Union[TaskResource, list[TaskResource]],
     status_code=status.HTTP_201_CREATED,
     openapi_extra=ADD_RESOURCE_BODY,
+    summary="Attach a resource link or upload files to a task",
 )
 async def add_task_resource(
     task_id: int,
@@ -708,6 +712,7 @@ async def add_task_resource(
 @router.delete(
     "/{user_id}/projects/{project_id}/tasks/{task_id}/resources/{resource_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    summary="Remove a task's resource",
 )
 async def remove_task_resource(
     task_id: int,
@@ -726,6 +731,7 @@ async def remove_task_resource(
 @router.delete(
     "/{user_id}/projects/{project_id}/tasks/{task_id}",
     status_code=status.HTTP_204_NO_CONTENT,
+    summary="Delete an owner's personal task or a Manager's pending project task",
 )
 async def delete_pending_task(
     user_id: int,

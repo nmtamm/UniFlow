@@ -54,9 +54,9 @@ export function SprintProposalPanel({
         end_date: String(sprint.end_date ?? ''),
       })),
   ];
-  const options = sprintChoices.map(({ sprint_key, name, sprint_id, is_proposed }) => ({
+  const options = sprintChoices.map(({ sprint_key, name, is_proposed }) => ({
     key: sprint_key,
-    label: (name.trim() || 'Unnamed sprint') + (sprint_id === null || is_proposed ? ' (AI suggestion)' : ''),
+    label: (name.trim() || 'Unnamed sprint') + (is_proposed === true ? ' (AI suggestion)' : ''),
   }));
   const choose = (id: number, key: string) =>
     changeAssignment(
@@ -65,7 +65,8 @@ export function SprintProposalPanel({
       sprintChoices.find(({ sprint_key }) => sprint_key === key),
     );
   const counts = new Map<string, number>();
-  for (const { sprint_key } of proposal?.assignments ?? []) {
+  for (const { task_id, sprint_key } of proposal?.assignments ?? []) {
+    if (!byId.has(task_id)) continue;
     if (sprint_key !== null) counts.set(sprint_key, (counts.get(sprint_key) ?? 0) + 1);
   }
 
@@ -74,10 +75,11 @@ export function SprintProposalPanel({
       .filter(({ task_id }) => queue.pendingTaskIds.has(task_id))
       .map(({ task_id, sprint_key }) => {
         const task = byId.get(task_id);
+        if (!task) return null;
         const picker = (
           <select
             className="organize-row-pick"
-            aria-label={task?.title ?? `Task ${task_id}`}
+            aria-label={task.title}
             aria-describedby={`proposed-sprint-task-${task_id}`}
             value={sprint_key ?? ''}
             onChange={(event) => choose(task_id, event.target.value)}
@@ -90,16 +92,6 @@ export function SprintProposalPanel({
             ))}
           </select>
         );
-        if (!task) {
-          return (
-            <div className="organize-row" key={task_id}>
-              <span className="organize-row-body">
-                <span className="organize-row-title">Task {task_id}</span>
-              </span>
-              {picker}
-            </div>
-          );
-        }
         return (
           <BenchTaskRow
             key={task_id}
@@ -139,7 +131,7 @@ export function SprintProposalPanel({
           <div className="organize-target-list">
             {sprintChoices.map((sprint) => {
               const count = counts.get(sprint.sprint_key) ?? 0;
-              const isNew = sprint.sprint_id === null;
+              const isNew = sprint.is_proposed === true;
               const name = sprint.name.trim() || 'Unnamed sprint';
               return (
                 <BenchTargetRow
@@ -147,7 +139,7 @@ export function SprintProposalPanel({
                   name={name}
                   meta={
                     <>
-                      {(isNew || sprint.is_proposed) && <span className="organize-target-new">New</span>}
+                      {isNew && <span className="organize-target-new">New</span>}
                       <span>
                         {[day(sprint.start_date), day(sprint.end_date)].filter(Boolean).join(' – ')}
                       </span>
@@ -157,6 +149,7 @@ export function SprintProposalPanel({
                 >
                   {isNew && (
                     <ProposalTargetActions
+                      disabled={queue.saving}
                       name={name}
                       onEdit={() => editSprint(sprint.sprint_key)}
                       onRemove={() => removeSprint(sprint.sprint_key)}

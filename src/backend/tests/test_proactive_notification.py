@@ -61,6 +61,16 @@ class ProactiveReminderServiceTests(unittest.IsolatedAsyncioTestCase):
             PROJECT_ID
         )
 
+    async def test_member_scope_excludes_tasks_assigned_to_other_users(self):
+        self.db.tasks.get_project_tasks_for_reminders.return_value = [
+            task_row(1, "to-do", "My task"),
+            task_row(2, "to-do", "Other task") | {"user_id": 999},
+        ]
+        reminders = await self.service.list_pending(
+            USER_ID, PROJECT_ID, scope="self"
+        )
+        self.assertEqual([reminder.task_id for reminder in reminders], [1])
+
     async def test_team_scope_only_returns_in_review_for_manager(self):
         reminders = await self.service.list_pending(
             USER_ID, PROJECT_ID, scope="team"

@@ -30,7 +30,10 @@ logger = logging.getLogger(__name__)
 CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 
 
-@router.get("/{user_id}/projects/{project_id}/stream")
+@router.get(
+    "/{user_id}/projects/{project_id}/stream",
+    summary="Stream notifications, summary status, extraction status, reminders, and tasks for a user in a project",
+)
 async def event_stream(user_id: int, project_id: int):
 
     notification_queue = await notification_sse_manager.connect(user_id=user_id)
