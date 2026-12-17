@@ -406,7 +406,7 @@ class PerformanceReviewRepository:
     def delete_cycle(self, project_id: int, cycle_id: str) -> DeleteCycleResponse:
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._fetch_cycle_row(cursor, project_id, cycle_id)
+            self._load_cycle_row(cursor, project_id, cycle_id)
             cursor.execute(
                 """
                 DELETE FROM [Performance_Cycle]
