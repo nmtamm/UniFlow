@@ -406,7 +406,7 @@ GO
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Cycle')
 BEGIN
     CREATE TABLE [Performance_Cycle] (
-        [id] VARCHAR(64) PRIMARY KEY,
+        [id] INT IDENTITY(1,1) PRIMARY KEY,
         [project_id] INT NOT NULL,
         [name] NVARCHAR(255) NOT NULL,
         [preset] VARCHAR(20) NOT NULL DEFAULT 'custom',
@@ -441,7 +441,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Reviewee')
 BEGIN
     CREATE TABLE [Performance_Reviewee] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [cycle_id] VARCHAR(64) NOT NULL,
+        [cycle_id] INT NOT NULL,
         [user_id] INT NOT NULL,
         [excluded] BIT NOT NULL DEFAULT 0,
         [self_submitted] BIT NOT NULL DEFAULT 0,
@@ -464,7 +464,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Peer_Assignmen
 BEGIN
     CREATE TABLE [Performance_Peer_Assignment] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [cycle_id] VARCHAR(64) NOT NULL,
+        [cycle_id] INT NOT NULL,
         [reviewee_id] INT NOT NULL,
         [reviewer_id] INT NOT NULL,
         [submitted] BIT NOT NULL DEFAULT 0,
@@ -483,7 +483,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Task_Weight')
 BEGIN
     CREATE TABLE [Performance_Task_Weight] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [cycle_id] VARCHAR(64) NOT NULL,
+        [cycle_id] INT NOT NULL,
         [reviewee_id] INT NOT NULL,
         [task_id] INT NOT NULL,
         [self_weight] VARCHAR(16) NOT NULL DEFAULT 'normal',
@@ -500,7 +500,7 @@ IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Performance_Cycle_Reminder
 BEGIN
     CREATE TABLE [Performance_Cycle_Reminder] (
         [id] INT IDENTITY(1,1) PRIMARY KEY,
-        [cycle_id] VARCHAR(64) NOT NULL,
+        [cycle_id] INT NOT NULL,
         [project_id] INT NOT NULL,
         [reviewee_id] INT NOT NULL,
         [reviewer_id] INT NOT NULL,

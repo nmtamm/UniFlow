@@ -6,7 +6,6 @@ import json
 from contextlib import contextmanager
 from datetime import date, datetime, time, timezone
 from typing import Any, Optional
-from uuid import uuid4
 
 from ...schemas.performance_review import (
     CreateCycleRequest,
@@ -237,20 +236,21 @@ class PerformanceReviewRepository:
             cursor, "[Performance_Task_Weight]", _TASK_WEIGHT_COLUMNS, updates, filters
         )
 
-    def _load_cycle_row(self, cursor, project_id: int, cycle_id: str):
+    def _load_cycle_row(self, cursor, project_id: int, cycle_id: int | str):
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         cursor.execute(
             """
             SELECT [id], [project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json]
             FROM [Performance_Cycle]
             WHERE [id] = ? AND [project_id] = ?
             """,
-            cycle_id,
+            cycle_uid,
             project_id,
         )
         row = cursor.fetchone()
         if row is None:
             raise PerformanceReviewError(
-                404, f"Performance cycle '{cycle_id}' not found."
+                404, f"Performance cycle '{cycle_uid}' not found."
             )
         return row
 
@@ -306,7 +306,8 @@ class PerformanceReviewRepository:
     def _build_cycle_response_with_visibility(
         self, cursor, cycle_row, caller_id: int
     ) -> tuple[ReviewCycleResponse, bool]:
-        cycle_id = str(cycle_row[0])
+        cycle_uid = int(cycle_row[0])
+        cycle_id = str(cycle_uid)
         project_id = int(cycle_row[1])
         name = str(cycle_row[2])
         start_str = self._fmt_date(cycle_row[4])
@@ -320,7 +321,7 @@ class PerformanceReviewRepository:
             FROM [Performance_Reviewee]
             WHERE [cycle_id] = ?
             """,
-            cycle_id,
+            cycle_uid,
         )
         reviewee_rows = cursor.fetchall()
         active_reviewees = [r for r in reviewee_rows if not bool(r[1])]
@@ -332,7 +333,7 @@ class PerformanceReviewRepository:
             FROM [Performance_Peer_Assignment]
             WHERE [cycle_id] = ?
             """,
-            cycle_id,
+            cycle_uid,
         )
         peer_rows = cursor.fetchall()
 
@@ -403,20 +404,21 @@ class PerformanceReviewRepository:
                     result.append(cycle)
             return result
 
-    def delete_cycle(self, project_id: int, cycle_id: str) -> DeleteCycleResponse:
+    def delete_cycle(self, project_id: int, cycle_id: int | str) -> DeleteCycleResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._load_cycle_row(cursor, project_id, cycle_id)
+            self._load_cycle_row(cursor, project_id, cycle_uid)
             cursor.execute(
                 """
                 DELETE FROM [Performance_Cycle]
                 WHERE [id] = ? AND [project_id] = ?
                 """,
-                cycle_id,
+                cycle_uid,
                 project_id,
             )
             conn.commit()
-            return DeleteCycleResponse(deleted=True, cycleId=cycle_id)
+            return DeleteCycleResponse(deleted=True, cycleId=str(cycle_uid))
 
     def create_cycle(
         self, project_id: int, caller_id: int, body: CreateCycleRequest
@@ -424,15 +426,15 @@ class PerformanceReviewRepository:
         with self.connection() as conn:
             cursor = conn.cursor()
 
-            cycle_id = f"cycle-{uuid4().hex[:8]}"
             metrics_json = json.dumps(body.metrics)
             cursor.execute(
                 """
+                SET NOCOUNT ON;
                 INSERT INTO [Performance_Cycle]
-                    ([id], [project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json], [created_by])
-                VALUES (?, ?, ?, ?, ?, ?, ?, 'peer_reviewing', ?, ?)
+                    ([project_id], [name], [preset], [start_date], [end_date], [deadline], [status], [metrics_json], [created_by])
+                VALUES (?, ?, ?, ?, ?, ?, 'peer_reviewing', ?, ?);
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
                 """,
-                cycle_id,
                 project_id,
                 body.name.strip(),
                 body.preset,
@@ -442,6 +444,7 @@ class PerformanceReviewRepository:
                 metrics_json,
                 caller_id,
             )
+            cycle_id = int(cursor.fetchone()[0])
 
             for assignment in body.assignments:
                 rev_id = self._parse_int_id(assignment.revieweeId, "revieweeId")
@@ -503,13 +506,14 @@ class PerformanceReviewRepository:
     def resolve_deadline(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         caller_id: int,
         body: ResolveDeadlineRequest,
     ) -> ReviewCycleResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._load_cycle_row(cursor, project_id, cycle_id)
+            self._load_cycle_row(cursor, project_id, cycle_uid)
 
             self.update_performance_cycle_record(
                 cursor,
@@ -517,47 +521,48 @@ class PerformanceReviewRepository:
                     "deadline": self._cycle_deadline_for_storage(body.extendedDeadline),
                     "status": "peer_reviewing",
                 },
-                {"id": cycle_id, "project_id": project_id},
+                {"id": cycle_uid, "project_id": project_id},
             )
             if body.skippedReviewerIds:
-                self._apply_skips(cursor, cycle_id, body.skippedReviewerIds)
+                self._apply_skips(cursor, cycle_uid, body.skippedReviewerIds)
 
             conn.commit()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             return self._build_cycle_response(cursor, cycle_row, caller_id)
 
     def skip_pending(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         caller_id: int,
         body: SkipPendingRequest,
     ) -> ReviewCycleResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._load_cycle_row(cursor, project_id, cycle_id)
+            self._load_cycle_row(cursor, project_id, cycle_uid)
 
             if body.reviewerIds:
-                self._apply_skips(cursor, cycle_id, body.reviewerIds)
+                self._apply_skips(cursor, cycle_uid, body.reviewerIds)
             else:
                 self.update_performance_reviewee_record(
                     cursor,
                     {"self_skipped": 1},
-                    {"cycle_id": cycle_id, "self_submitted": 0},
+                    {"cycle_id": cycle_uid, "self_submitted": 0},
                 )
                 self.update_performance_peer_assignment_record(
                     cursor,
                     {"skipped": 1},
-                    {"cycle_id": cycle_id, "submitted": 0},
+                    {"cycle_id": cycle_uid, "submitted": 0},
                 )
 
             self.update_performance_cycle_record(
                 cursor,
                 {"status": "manager_reviewing"},
-                {"id": cycle_id, "project_id": project_id},
+                {"id": cycle_uid, "project_id": project_id},
             )
             conn.commit()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             return self._build_cycle_response(cursor, cycle_row, caller_id)
 
     def _fetch_reviewee_tasks(
@@ -663,11 +668,12 @@ class PerformanceReviewRepository:
         )
 
     def get_tracking(
-        self, project_id: int, cycle_id: str, caller_id: int
+        self, project_id: int, cycle_id: int | str, caller_id: int
     ) -> CycleTrackingSnapshotResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             cycle = self._build_cycle_response(cursor, cycle_row, caller_id)
 
             cursor.execute(
@@ -681,7 +687,7 @@ class PerformanceReviewRepository:
                 WHERE pr.[cycle_id] = ?
                 ORDER BY pr.[id] ASC
                 """,
-                cycle_id,
+                cycle_uid,
             )
             reviewee_rows = cursor.fetchall()
 
@@ -695,7 +701,7 @@ class PerformanceReviewRepository:
                 WHERE pa.[cycle_id] = ?
                 ORDER BY pa.[id] ASC
                 """,
-                cycle_id,
+                cycle_uid,
             )
             peer_rows = cursor.fetchall()
 
@@ -719,7 +725,7 @@ class PerformanceReviewRepository:
                 is_calibrated = bool(r[8])
 
                 tasks, stats = self._fetch_reviewee_tasks(
-                    cursor, project_id, cycle_id, uid, cycle.startDate, cycle.endDate
+                    cursor, project_id, cycle_uid, uid, cycle.startDate, cycle.endDate
                 )
                 tasks_count = len(tasks)
                 workload_status = (
@@ -839,13 +845,14 @@ class PerformanceReviewRepository:
     def send_reminders(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         caller_id: int,
         body: SendCycleReminderRequest,
     ) -> SendReminderResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            self._load_cycle_row(cursor, project_id, cycle_id)
+            self._load_cycle_row(cursor, project_id, cycle_uid)
 
             targets = []
             for target in body.targets:
@@ -861,12 +868,12 @@ class PerformanceReviewRepository:
                 )
 
             if not targets:
-                return SendReminderResponse(sentCount=0, cycleId=cycle_id)
+                return SendReminderResponse(sentCount=0, cycleId=str(cycle_uid))
 
             cursor.execute(
                 """
                 SET NOCOUNT ON;
-                DECLARE @cycle_id VARCHAR(64) = ?, @project_id INT = ?;
+                DECLARE @cycle_id INT = ?, @project_id INT = ?;
                 DECLARE @recorded TABLE ([reviewer_id] INT NOT NULL);
 
                 INSERT INTO [Performance_Cycle_Reminder]
@@ -901,7 +908,7 @@ class PerformanceReviewRepository:
 
                 SELECT COUNT(DISTINCT [reviewer_id]) FROM @recorded;
                 """,
-                cycle_id,
+                cycle_uid,
                 project_id,
                 body.scope,
                 caller_id,
@@ -909,7 +916,7 @@ class PerformanceReviewRepository:
             )
             recipient_count = int(cursor.fetchone()[0])
             conn.commit()
-            return SendReminderResponse(sentCount=recipient_count, cycleId=cycle_id)
+            return SendReminderResponse(sentCount=recipient_count, cycleId=str(cycle_uid))
 
     @staticmethod
     def _cycle_status(cycle_row) -> str:
@@ -959,17 +966,18 @@ class PerformanceReviewRepository:
     def update_task_weight(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         user_id: str,
         caller_id: int,
         body: UpdateTaskWeightRequest,
     ) -> UpdateWeightResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             if body.role == "self":
                 conn.autocommit = False
             cursor = conn.cursor()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
 
             if body.role == "self" and caller_id != target_uid:
                 raise PerformanceReviewError(
@@ -989,7 +997,7 @@ class PerformanceReviewRepository:
 
             if body.role == "self":
                 self._require_cycle_open_for_member(cycle_row)
-                self._require_editable_assignment(cursor, cycle_id, "self", target_uid, caller_id)
+                self._require_editable_assignment(cursor, cycle_uid, "self", target_uid, caller_id)
             else:
                 cycle_status = self._cycle_status(cycle_row)
                 if cycle_status == "peer_reviewing":
@@ -1008,7 +1016,7 @@ class PerformanceReviewRepository:
                 SELECT [id] FROM [Performance_Task_Weight]
                 WHERE [cycle_id] = ? AND [reviewee_id] = ? AND [task_id] = ?
                 """,
-                cycle_id,
+                cycle_uid,
                 target_uid,
                 body.taskId,
             )
@@ -1023,7 +1031,7 @@ class PerformanceReviewRepository:
                         ([cycle_id], [reviewee_id], [task_id], [self_weight], [manager_weight])
                     VALUES (?, ?, ?, ?, ?)
                     """,
-                    cycle_id,
+                    cycle_uid,
                     target_uid,
                     body.taskId,
                     self_w,
@@ -1040,7 +1048,7 @@ class PerformanceReviewRepository:
             tasks, _ = self._fetch_reviewee_tasks(
                 cursor,
                 project_id,
-                cycle_id,
+                cycle_uid,
                 target_uid,
                 self._fmt_date(cycle_row[4]),
                 self._fmt_date(cycle_row[5]),
@@ -1056,11 +1064,12 @@ class PerformanceReviewRepository:
     def upsert_review(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         kind: str,
         caller_id: int,
         body: UpsertReviewReportRequest,
     ) -> UpsertReviewResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         target_uid = self._parse_int_id(body.targetUserId, "targetUserId")
         if kind == "self" and caller_id != target_uid:
             raise PerformanceReviewError(403, "You can only edit your own self-review.")
@@ -1068,9 +1077,9 @@ class PerformanceReviewRepository:
         with self.connection() as conn:
             conn.autocommit = False
             cursor = conn.cursor()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             self._require_cycle_open_for_member(cycle_row)
-            self._require_editable_assignment(cursor, cycle_id, kind, target_uid, caller_id)
+            self._require_editable_assignment(cursor, cycle_uid, kind, target_uid, caller_id)
 
             if kind == "self":
                 updates = {"self_markdown": body.markdown}
@@ -1079,7 +1088,7 @@ class PerformanceReviewRepository:
                 updated = self.update_performance_reviewee_record(
                     cursor,
                     updates,
-                    {"cycle_id": cycle_id, "user_id": target_uid},
+                    {"cycle_id": cycle_uid, "user_id": target_uid},
                 )
                 if not updated:
                     raise PerformanceReviewError(404, "Reviewee not found in cycle.")
@@ -1091,7 +1100,7 @@ class PerformanceReviewRepository:
                     cursor,
                     updates,
                     {
-                        "cycle_id": cycle_id,
+                        "cycle_id": cycle_uid,
                         "reviewee_id": target_uid,
                         "reviewer_id": caller_id,
                     },
@@ -1113,15 +1122,16 @@ class PerformanceReviewRepository:
     def save_manager_draft(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         user_id: str,
         caller_id: int,
         body: SaveManagerDraftRequest,
     ) -> SaveManagerDraftResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             if self._cycle_status(cycle_row) != "manager_reviewing":
                 raise PerformanceReviewError(
                     409,
@@ -1135,7 +1145,7 @@ class PerformanceReviewRepository:
             updated = self.update_performance_reviewee_record(
                 cursor,
                 fields,
-                {"cycle_id": cycle_id, "user_id": target_uid},
+                {"cycle_id": cycle_uid, "user_id": target_uid},
             )
             if not updated:
                 raise PerformanceReviewError(404, "Reviewee not found in cycle.")
@@ -1149,15 +1159,16 @@ class PerformanceReviewRepository:
     def publish_final_review(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         user_id: str,
         caller_id: int,
         body: PublishFinalReviewRequest,
     ) -> PublishReviewResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         target_uid = self._parse_int_id(user_id, "user_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             if self._cycle_status(cycle_row) == "completed":
                 raise PerformanceReviewError(409, "Completed cycles cannot be edited.")
 
@@ -1170,7 +1181,7 @@ class PerformanceReviewRepository:
                     "is_calibrated": 1,
                     "published_at": now_utc,
                 },
-                {"cycle_id": cycle_id, "user_id": target_uid},
+                {"cycle_id": cycle_uid, "user_id": target_uid},
             )
             if not updated:
                 raise PerformanceReviewError(404, "Reviewee not found in cycle.")
@@ -1181,12 +1192,13 @@ class PerformanceReviewRepository:
     def complete_cycle(
         self,
         project_id: int,
-        cycle_id: str,
+        cycle_id: int | str,
         caller_id: int,
     ) -> ReviewCycleResponse:
+        cycle_uid = self._parse_int_id(cycle_id, "cycle_id")
         with self.connection() as conn:
             cursor = conn.cursor()
-            cycle_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             if self._cycle_status(cycle_row) != "manager_reviewing":
                 raise PerformanceReviewError(
                     409,
@@ -1199,7 +1211,7 @@ class PerformanceReviewRepository:
                 FROM [Performance_Reviewee]
                 WHERE [cycle_id] = ? AND [excluded] = 0 AND [is_calibrated] = 0
                 """,
-                cycle_id,
+                cycle_uid,
             )
             remaining = int(cursor.fetchone()[0])
             if remaining > 0:
@@ -1211,8 +1223,8 @@ class PerformanceReviewRepository:
             self.update_performance_cycle_record(
                 cursor,
                 {"status": "completed"},
-                {"id": cycle_id, "project_id": project_id},
+                {"id": cycle_uid, "project_id": project_id},
             )
             conn.commit()
-            updated_row = self._load_cycle_row(cursor, project_id, cycle_id)
+            updated_row = self._load_cycle_row(cursor, project_id, cycle_uid)
             return self._build_cycle_response(cursor, updated_row, caller_id)

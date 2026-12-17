@@ -85,7 +85,7 @@ class ReminderTarget(BaseModel):
 
 
 class SendCycleReminderRequest(BaseModel):
-    cycleId: str
+    cycleId: Annotated[str, BeforeValidator(lambda v: str(v))]
     projectId: int
     scope: Literal["all_pending", "reviewee", "reviewer"]
     targets: list[ReminderTarget] = Field(default_factory=list)
