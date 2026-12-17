@@ -94,7 +94,7 @@ def create_performance_cycle(
 )
 def delete_performance_cycle(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     caller_id: CurrentUserId,
     service: Service,
     user_id: int,
@@ -109,7 +109,7 @@ def delete_performance_cycle(
 )
 def resolve_cycle_deadline(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     body: ResolveDeadlineRequest,
     caller_id: CurrentUserId,
     service: Service,
@@ -127,7 +127,7 @@ def resolve_cycle_deadline(
 )
 def skip_pending_reviewers(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     body: SkipPendingRequest,
     caller_id: CurrentUserId,
     service: Service,
@@ -143,7 +143,7 @@ def skip_pending_reviewers(
 )
 def get_cycle_tracking(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     caller_id: CurrentUserId,
     service: Service,
     user_id: int,
@@ -158,7 +158,7 @@ def get_cycle_tracking(
 )
 def send_cycle_reminders(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     body: SendCycleReminderRequest,
     caller_id: CurrentUserId,
     service: Service,
@@ -176,7 +176,7 @@ def send_cycle_reminders(
 )
 def update_review_task_weight(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     reviewee_id: str,
     body: UpdateTaskWeightRequest,
     caller_id: CurrentUserId,
@@ -197,7 +197,7 @@ def update_review_task_weight(
 )
 def upsert_review_report(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     kind: Literal["self", "peer"],
     body: UpsertReviewReportRequest,
     caller_id: CurrentUserId,
@@ -216,7 +216,7 @@ def upsert_review_report(
 )
 def save_manager_draft(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     reviewee_id: str,
     body: SaveManagerDraftRequest,
     caller_id: CurrentUserId,
@@ -237,7 +237,7 @@ def save_manager_draft(
 )
 def publish_final_review(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     reviewee_id: str,
     body: PublishFinalReviewRequest,
     caller_id: CurrentUserId,
@@ -258,7 +258,7 @@ def publish_final_review(
 )
 def complete_performance_cycle(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     caller_id: CurrentUserId,
     service: Service,
     user_id: int,
@@ -273,7 +273,7 @@ def complete_performance_cycle(
 )
 def generate_ai_report(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     body: AiReportRequest,
     caller_id: CurrentUserId,
     service: Service,
@@ -290,7 +290,7 @@ def generate_ai_report(
 )
 def export_final_report(
     project_id: int,
-    cycle_id: str,
+    cycle_id: int,
     reviewee_id: str,
     caller_id: CurrentUserId,
     service: Service,

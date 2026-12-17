@@ -493,7 +493,7 @@ BEGIN
         RETURN
 
     DECLARE @UtcNow DATETIME = GETUTCDATE()
-    DECLARE @CycleId VARCHAR(64)
+    DECLARE @CycleId INT
     DECLARE @ProjectId INT
 
     SELECT TOP (1)
@@ -511,7 +511,7 @@ BEGIN
         inserted.[id]
     INTO @CreatedReminderNotifications ([notification_id])
     SELECT TOP (1)
-        N'You have pending performance reviews for ' + COALESCE(pc.[name], @CycleId) + N'.',
+        N'You have pending performance reviews for ' + COALESCE(pc.[name], CAST(@CycleId AS NVARCHAR(20))) + N'.',
         @UtcNow,
         COALESCE(pc.[project_id], @ProjectId),
         NULL,
@@ -520,7 +520,7 @@ BEGIN
     WHERE pc.[id] = @CycleId
     UNION ALL
     SELECT TOP (1)
-        N'You have pending performance reviews for ' + @CycleId + N'.',
+        N'You have pending performance reviews for ' + CAST(@CycleId AS NVARCHAR(20)) + N'.',
         @UtcNow,
         @ProjectId,
         NULL,
@@ -578,7 +578,7 @@ BEGIN
         inserted.[project_id]
     INTO @CreatedNotifications ([notification_id], [project_id])
     SELECT
-        N'Performance cycle "' + COALESCE(i.[name], i.[id]) + N'" is ready for manager review.',
+        N'Performance cycle "' + COALESCE(i.[name], CAST(i.[id] AS NVARCHAR(20))) + N'" is ready for manager review.',
         @UtcNow,
         i.[project_id],
         NULL,
