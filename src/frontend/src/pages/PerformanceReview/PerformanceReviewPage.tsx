@@ -43,8 +43,9 @@ export function PerformanceReviewPage() {
     }
   }, [isManager, activeScreen]);
 
-  const cyclesQuery = usePerformanceCycles(projectId, !isAll);
+  const cyclesQuery = usePerformanceCycles(member.id, projectId, !isAll);
   const trackingQuery = useCycleTracking(
+    member.id,
     projectId,
     selectedCycleId,
     !isAll && (activeScreen !== 1 || resolveOpen),
@@ -59,7 +60,7 @@ export function PerformanceReviewPage() {
     projectId,
     !isAll && isManager && createOpen,
   );
-  const mutations = usePerformanceReviewMutations(projectId, selectedCycleId);
+  const mutations = usePerformanceReviewMutations(member.id, projectId, selectedCycleId);
 
   if (isAll) {
     return (
@@ -162,9 +163,9 @@ export function PerformanceReviewPage() {
               snapshot={snapshot}
               members={membersQuery.data ?? []}
               onReturnOverview={() => setActiveScreen(1)}
-              onUpdateSelfWeight={async (userId, taskId, weight) => {
+              onUpdateSelfWeight={async (revieweeId, taskId, weight) => {
                 await mutations.updateWeight.mutateAsync({
-                  userId,
+                  revieweeId,
                   input: { taskId, role: 'self', weight },
                 });
               }}
@@ -203,9 +204,9 @@ export function PerformanceReviewPage() {
               onSendReminder={async (payload) => {
                 await mutations.sendReminder.mutateAsync(payload);
               }}
-              onUpdateManagerWeight={async (userId, taskId, weight) => {
+              onUpdateManagerWeight={async (revieweeId, taskId, weight) => {
                 await mutations.updateWeight.mutateAsync({
-                  userId,
+                  revieweeId,
                   input: { taskId, role: 'manager', weight },
                 });
               }}
@@ -213,15 +214,15 @@ export function PerformanceReviewPage() {
                 const res = await mutations.generateAiReport.mutateAsync(args);
                 return res.markdown;
               }}
-              onSaveDraft={async (userId, markdown, rating) => {
+              onSaveDraft={async (revieweeId, markdown, rating) => {
                 await mutations.saveManagerDraft.mutateAsync({
-                  userId,
+                  revieweeId,
                   input: { markdown, rating },
                 });
               }}
-              onPublishReview={async (userId, rating, markdown) => {
+              onPublishReview={async (revieweeId, rating, markdown) => {
                 await mutations.publishFinal.mutateAsync({
-                  userId,
+                  revieweeId,
                   input: { rating, markdown },
                 });
               }}
@@ -240,8 +241,8 @@ export function PerformanceReviewPage() {
               snapshot={snapshot}
               members={membersQuery.data ?? []}
               onReturn={() => setActiveScreen(1)}
-              onExport={async (userId, format) => {
-                await mutations.exportReport.mutateAsync({ userId, format });
+              onExport={async (revieweeId, format) => {
+                await mutations.exportReport.mutateAsync({ revieweeId, format });
               }}
             />
           )}

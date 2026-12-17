@@ -187,7 +187,10 @@ async def assign_purpose_endpoint(
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
-@router.get("/{user_id}/projects/{project_id}/sprint-proposals")
+@router.get(
+    "/{user_id}/projects/{project_id}/sprint-proposals",
+    summary="Get AI sprint proposal for a project",
+)
 async def get_sprint_proposal_endpoint(
     project_id: int,
     user_id: int,
@@ -196,7 +199,10 @@ async def get_sprint_proposal_endpoint(
     return (await _load_plan(project_id, "sprint")).response()
 
 
-@router.put("/{user_id}/projects/{project_id}/sprint-proposals")
+@router.put(
+    "/{user_id}/projects/{project_id}/sprint-proposals",
+    summary="Save a draft of AI sprint proposal",
+)
 async def save_sprint_proposal_endpoint(
     project_id: int,
     payload: SprintDraftUpdate,
@@ -212,7 +218,10 @@ async def save_sprint_proposal_endpoint(
     return saved.response()
 
 
-@router.post("/{user_id}/projects/{project_id}/sprint-proposals")
+@router.post(
+    "/{user_id}/projects/{project_id}/sprint-proposals",
+    summary="Generate an AI sprint proposal for a project",
+)
 async def create_sprint_proposal_endpoint(
     project_id: int,
     payload: GenerateProposal,
@@ -239,13 +248,19 @@ async def apply_sprint_proposal_endpoint(
     return ProposalApplyResult(status="persisted")
 
 
-@router.get("/{user_id}/projects/{project_id}/purpose-proposals")
+@router.get(
+    "/{user_id}/projects/{project_id}/purpose-proposals",
+    summary="Get AI purpose proposal for a project",
+)
 async def get_purpose_proposal_endpoint(project_id: int, user_id: int):
     await _require_manager(user_id, project_id)
     return (await _load_plan(project_id, "purpose")).response()
 
 
-@router.put("/{user_id}/projects/{project_id}/purpose-proposals")
+@router.put(
+    "/{user_id}/projects/{project_id}/purpose-proposals",
+    summary="Save a draft of AI purpose proposal",
+)
 async def save_purpose_proposal_endpoint(
     project_id: int,
     payload: PurposeDraftUpdate,

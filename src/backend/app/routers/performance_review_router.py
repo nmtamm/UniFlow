@@ -34,7 +34,7 @@ from ..utils.auth_token import get_current_user_id
 logger = logging.getLogger(__name__)
 
 router = APIRouter(
-    prefix="/projects/{project_id}/performance-cycles",
+    prefix="/{user_id}/projects/{project_id}/performance-cycles",
     tags=["Performance Review"],
 )
 
@@ -61,14 +61,23 @@ def execute(operation):
         ) from exc
 
 
-@router.get("", response_model=list[ReviewCycleResponse])
+@router.get(
+    "",
+    response_model=list[ReviewCycleResponse],
+    summary="List performance review cycles for a project",
+)
 def list_performance_cycles(
     project_id: int, caller_id: CurrentUserId, service: Service
 ):
     return execute(lambda: service.list_cycles(project_id, caller_id))
 
 
-@router.post("", response_model=ReviewCycleResponse, status_code=201)
+@router.post(
+    "",
+    response_model=ReviewCycleResponse,
+    status_code=201,
+    summary="Create a new performance review cycle for a project",
+)
 def create_performance_cycle(
     project_id: int,
     body: CreateCycleRequest,
@@ -78,77 +87,114 @@ def create_performance_cycle(
     return execute(lambda: service.create_cycle(project_id, caller_id, body))
 
 
-@router.delete("/{cycle_id}", response_model=DeleteCycleResponse)
+@router.delete(
+    "/{cycle_id}",
+    response_model=DeleteCycleResponse,
+    summary="Delete a performance review cycle for a project",
+)
 def delete_performance_cycle(
     project_id: int,
     cycle_id: str,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(lambda: service.delete_cycle(project_id, cycle_id, caller_id))
 
 
-@router.patch("/{cycle_id}/deadline", response_model=ReviewCycleResponse)
+@router.patch(
+    "/{cycle_id}/deadline",
+    response_model=ReviewCycleResponse,
+    summary="Resolve the deadline for a performance review cycle",
+)
 def resolve_cycle_deadline(
     project_id: int,
     cycle_id: str,
     body: ResolveDeadlineRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(
         lambda: service.resolve_deadline(project_id, cycle_id, caller_id, body)
     )
 
 
-@router.post("/{cycle_id}/skip-pending", response_model=ReviewCycleResponse)
+@router.post(
+    "/{cycle_id}/skip-pending",
+    response_model=ReviewCycleResponse,
+    summary="Skip pending reviewers for a performance review cycle",
+)
 def skip_pending_reviewers(
     project_id: int,
     cycle_id: str,
     body: SkipPendingRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(lambda: service.skip_pending(project_id, cycle_id, caller_id, body))
 
 
-@router.get("/{cycle_id}/tracking", response_model=CycleTrackingSnapshotResponse)
+@router.get(
+    "/{cycle_id}/tracking",
+    response_model=CycleTrackingSnapshotResponse,
+    summary="Get tracking snapshot for a performance review cycle",
+)
 def get_cycle_tracking(
-    project_id: int, cycle_id: str, caller_id: CurrentUserId, service: Service
+    project_id: int,
+    cycle_id: str,
+    caller_id: CurrentUserId,
+    service: Service,
+    user_id: int,
 ):
     return execute(lambda: service.get_tracking(project_id, cycle_id, caller_id))
 
 
-@router.post("/{cycle_id}/reminders", response_model=SendReminderResponse)
+@router.post(
+    "/{cycle_id}/reminders",
+    response_model=SendReminderResponse,
+    summary="Send reminders for a performance review cycle",
+)
 def send_cycle_reminders(
     project_id: int,
     cycle_id: str,
     body: SendCycleReminderRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(
         lambda: service.send_reminders(project_id, cycle_id, caller_id, body)
     )
 
 
-@router.patch("/{cycle_id}/reviewees/{user_id}/weights", response_model=UpdateWeightResponse)
+@router.patch(
+    "/{cycle_id}/reviewees/{reviewee_id}/weights",
+    response_model=UpdateWeightResponse,
+    summary="Update review task weights for a reviewee in a cycle",
+)
 def update_review_task_weight(
     project_id: int,
     cycle_id: str,
-    user_id: str,
+    reviewee_id: str,
     body: UpdateTaskWeightRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(
         lambda: service.update_task_weight(
-            project_id, cycle_id, user_id, caller_id, body
+            project_id, cycle_id, reviewee_id, caller_id, body
         )
     )
 
 
-@router.put("/{cycle_id}/reviews/{kind}", response_model=UpsertReviewResponse)
+@router.put(
+    "/{cycle_id}/reviews/{kind}",
+    response_model=UpsertReviewResponse,
+    summary="Upsert a review report for a cycle",
+)
 def upsert_review_report(
     project_id: int,
     cycle_id: str,
@@ -156,79 +202,104 @@ def upsert_review_report(
     body: UpsertReviewReportRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(
         lambda: service.upsert_review(project_id, cycle_id, kind, caller_id, body)
     )
 
 
-@router.put("/{cycle_id}/reviewees/{user_id}/draft", response_model=SaveManagerDraftResponse)
+@router.put(
+    "/{cycle_id}/reviewees/{reviewee_id}/draft",
+    response_model=SaveManagerDraftResponse,
+    summary="Save a manager's draft review for a reviewee in a cycle",
+)
 def save_manager_draft(
     project_id: int,
     cycle_id: str,
-    user_id: str,
+    reviewee_id: str,
     body: SaveManagerDraftRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(
         lambda: service.save_manager_draft(
-            project_id, cycle_id, user_id, caller_id, body
+            project_id, cycle_id, reviewee_id, caller_id, body
         )
     )
 
 
-@router.post("/{cycle_id}/reviewees/{user_id}/publish", response_model=PublishReviewResponse)
+@router.post(
+    "/{cycle_id}/reviewees/{reviewee_id}/publish",
+    response_model=PublishReviewResponse,
+    summary="Publish the final review for a reviewee in a cycle",
+)
 def publish_final_review(
     project_id: int,
     cycle_id: str,
-    user_id: str,
+    reviewee_id: str,
     body: PublishFinalReviewRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(
         lambda: service.publish_final_review(
-            project_id, cycle_id, user_id, caller_id, body
+            project_id, cycle_id, reviewee_id, caller_id, body
         )
     )
 
 
-@router.post("/{cycle_id}/complete", response_model=ReviewCycleResponse)
+@router.post(
+    "/{cycle_id}/complete",
+    response_model=ReviewCycleResponse,
+    summary="Complete a performance review cycle for a project",
+)
 def complete_performance_cycle(
     project_id: int,
     cycle_id: str,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(lambda: service.complete_cycle(project_id, cycle_id, caller_id))
 
 
-@router.post("/{cycle_id}/ai/report", response_model=AiReportResponse)
+@router.post(
+    "/{cycle_id}/ai/report",
+    response_model=AiReportResponse,
+    summary="Generate an AI report for a performance review cycle",
+)
 def generate_ai_report(
     project_id: int,
     cycle_id: str,
     body: AiReportRequest,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
 ):
     return execute(
         lambda: service.generate_ai_report(project_id, cycle_id, caller_id, body)
     )
 
 
-@router.get("/{cycle_id}/reviewees/{user_id}/export")
+@router.get(
+    "/{cycle_id}/reviewees/{reviewee_id}/export",
+    summary="Export the final review report for a reviewee in a cycle",
+)
 def export_final_report(
     project_id: int,
     cycle_id: str,
-    user_id: str,
+    reviewee_id: str,
     caller_id: CurrentUserId,
     service: Service,
+    user_id: int,
     format: Literal["pdf", "docx", "markdown"] = Query("markdown"),
 ):
     content, media_type, filename = execute(
         lambda: service.export_final_report(
-            project_id, cycle_id, user_id, caller_id, format
+            project_id, cycle_id, reviewee_id, caller_id, format
         )
     )
     return Response(

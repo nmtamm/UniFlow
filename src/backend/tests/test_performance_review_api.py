@@ -58,7 +58,9 @@ class PerformanceReviewDatabaseHandoffTest(unittest.TestCase):
 
     def test_final_storage_conversion_preserves_minutes_across_utc_midnight(self):
         body = CreateCycleRequest(
-            name="Minute test", startDate="2026-11-06", endDate="2026-12-06",
+            name="Minute test",
+            startDate="2026-11-06",
+            endDate="2026-12-06",
             deadline="2026-12-21T00:15:00+07:00",
             assignments=[{"revieweeId": "1", "peerIds": [], "excluded": False}],
         )
@@ -170,7 +172,9 @@ class PerformanceReviewTrackingVisibilityTest(unittest.TestCase):
 
     def tracking_response(self, role):
         self.service.database_services.projects.get_role.return_value = role
-        return get_cycle_tracking(1, "cycle-test1", 1, self.service).model_dump(mode="json")
+        return get_cycle_tracking(1, "cycle-test1", 1, self.service, 1).model_dump(
+            mode="json"
+        )
 
     def test_manager_receives_full_cycle_tracking(self):
         result = self.tracking_response("Manager")
@@ -182,12 +186,19 @@ class PerformanceReviewTrackingVisibilityTest(unittest.TestCase):
         self.assertEqual(result["pendingReviewers"], [])
         self.assertEqual(
             result["memberAssignments"],
-            [assignment.model_dump(mode="json") for assignment in self.snapshot.memberAssignments],
+            [
+                assignment.model_dump(mode="json")
+                for assignment in self.snapshot.memberAssignments
+            ],
         )
 
     def test_member_receives_only_own_published_final_report(self):
         self.snapshot.reviewees[0] = self.snapshot.reviewees[0].model_copy(
-            update={"isCalibrated": True, "finalRating": 4, "managerReportMarkdown": "Final evaluation"}
+            update={
+                "isCalibrated": True,
+                "finalRating": 4,
+                "managerReportMarkdown": "Final evaluation",
+            }
         )
         result = self.tracking_response("Member")
         self.assertEqual([reviewee["id"] for reviewee in result["reviewees"]], ["1"])
@@ -209,7 +220,9 @@ class PerformanceReviewTrackingVisibilityTest(unittest.TestCase):
 class PerformanceReviewWeightPermissionsTest(unittest.TestCase):
     def setUp(self):
         self.repo = MagicMock()
-        self.repo.update_task_weight.return_value = UpdateWeightResponse(calibratedPoints=3)
+        self.repo.update_task_weight.return_value = UpdateWeightResponse(
+            calibratedPoints=3
+        )
         self.service = PerformanceReviewService(backend=self.repo)
         self.service.database_services.projects = MagicMock()
 
@@ -217,26 +230,34 @@ class PerformanceReviewWeightPermissionsTest(unittest.TestCase):
         self.service.database_services.projects.get_role.return_value = "Member"
         body = UpdateTaskWeightRequest(taskId=101, role="self", weight="heavy")
 
-        result = update_review_task_weight(1, "cycle-test1", "1", body, 1, self.service)
+        result = update_review_task_weight(
+            1, "cycle-test1", "1", body, 1, self.service, 1
+        )
 
         self.assertEqual(result.calibratedPoints, 3)
-        self.repo.update_task_weight.assert_called_once_with(1, "cycle-test1", "1", 1, body)
+        self.repo.update_task_weight.assert_called_once_with(
+            1, "cycle-test1", "1", 1, body
+        )
 
     def test_manager_can_update_manager_weight(self):
         self.service.database_services.projects.get_role.return_value = "Manager"
         body = UpdateTaskWeightRequest(taskId=101, role="manager", weight="heavy")
 
-        result = update_review_task_weight(1, "cycle-test1", "1", body, 4, self.service)
+        result = update_review_task_weight(
+            1, "cycle-test1", "1", body, 4, self.service, 1
+        )
 
         self.assertEqual(result.calibratedPoints, 3)
-        self.repo.update_task_weight.assert_called_once_with(1, "cycle-test1", "1", 4, body)
+        self.repo.update_task_weight.assert_called_once_with(
+            1, "cycle-test1", "1", 4, body
+        )
 
     def test_member_cannot_update_manager_weight(self):
         self.service.database_services.projects.get_role.return_value = "Member"
         body = UpdateTaskWeightRequest(taskId=101, role="manager", weight="heavy")
 
         with self.assertRaises(HTTPException) as error:
-            update_review_task_weight(1, "cycle-test1", "1", body, 1, self.service)
+            update_review_task_weight(1, "cycle-test1", "1", body, 1, self.service, 1)
 
         self.assertEqual(error.exception.status_code, 403)
         self.repo.update_task_weight.assert_not_called()
@@ -266,7 +287,9 @@ class PerformanceReviewCycleLockRepositoryTest(unittest.TestCase):
             for submit in (False, True):
                 with self.subTest(kind=kind, submit=submit):
                     self.cursor.reset_mock()
-                    self.cursor.fetchone.side_effect = [self._cycle_row("manager_reviewing")]
+                    self.cursor.fetchone.side_effect = [
+                        self._cycle_row("manager_reviewing")
+                    ]
                     body = UpsertReviewReportRequest(
                         targetUserId="1",
                         kind=kind,
@@ -293,7 +316,10 @@ class PerformanceReviewCycleLockRepositoryTest(unittest.TestCase):
         result = self.repo.upsert_review(1, "cycle-test1", "peer", 2, body)
 
         self.assertTrue(result.submitted)
-        self.assertIn("UPDATE [Performance_Peer_Assignment]", self.cursor.execute.call_args.args[0])
+        self.assertIn(
+            "UPDATE [Performance_Peer_Assignment]",
+            self.cursor.execute.call_args.args[0],
+        )
         self.conn.commit.assert_called_once()
 
     def test_manager_reviewing_rejects_self_task_weight_change(self):
@@ -312,7 +338,9 @@ class PerformanceReviewCycleLockRepositoryTest(unittest.TestCase):
                 self.cursor.reset_mock()
                 self.conn.commit.reset_mock()
                 self.cursor.fetchone.side_effect = [self._cycle_row(status_val), (1,)]
-                body = UpdateTaskWeightRequest(taskId=101, role="manager", weight="heavy")
+                body = UpdateTaskWeightRequest(
+                    taskId=101, role="manager", weight="heavy"
+                )
 
                 with self.assertRaises(PerformanceReviewError) as error:
                     self.repo.update_task_weight(1, "cycle-test1", "1", 4, body)
@@ -344,13 +372,16 @@ class PerformanceReviewReminderRepositoryTest(unittest.TestCase):
         result = self.repo.send_reminders(1, "cycle-test1", 4, self.body)
 
         self.assertEqual(result.sentCount, 1)
-        self.assertEqual(self.cursor.execute.call_count, 2)  # Cycle lookup and one insert.
+        self.assertEqual(
+            self.cursor.execute.call_count, 2
+        )  # Cycle lookup and one insert.
         sql, cycle_id, project_id, scope, manager_id, targets_json = (
             self.cursor.execute.call_args.args
         )
         self.assertIn("INSERT INTO [Performance_Cycle_Reminder]", sql)
         self.assertEqual(
-            (cycle_id, project_id, scope, manager_id), ("cycle-test1", 1, "all_pending", 4)
+            (cycle_id, project_id, scope, manager_id),
+            ("cycle-test1", 1, "all_pending", 4),
         )
         self.assertEqual(
             json.loads(targets_json),
@@ -363,7 +394,9 @@ class PerformanceReviewReminderRepositoryTest(unittest.TestCase):
 
     def test_self_only_request_does_not_execute_an_insert(self):
         self.body.scope = "reviewer"
-        self.body.targets = [ReminderTarget(revieweeId="2", reviewerId="4", reviewType="peer")]
+        self.body.targets = [
+            ReminderTarget(revieweeId="2", reviewerId="4", reviewType="peer")
+        ]
 
         result = self.repo.send_reminders(1, "cycle-test1", 4, self.body)
 
@@ -417,7 +450,9 @@ class PerformanceReviewApiTest(unittest.TestCase):
 
         self.service = PerformanceReviewService(backend=self.repo)
         self.service.database_services.projects.get_role = MagicMock(
-            side_effect=lambda user_id, _project_id: "Manager" if user_id == 4 else "Member"
+            side_effect=lambda user_id, _project_id: (
+                "Manager" if user_id == 4 else "Member"
+            )
         )
         app.dependency_overrides[get_performance_review_service] = lambda: self.service
         self.client = TestClient(app)
@@ -432,16 +467,18 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertIsInstance(service.backend, PerformanceReviewRepository)
 
     def test_requires_auth_token(self):
-        resp = self.client.get("/api/projects/1/performance-cycles")
+        resp = self.client.get("/api/1/projects/1/performance-cycles")
         self.assertEqual(resp.status_code, 401)
 
     def test_list_and_create_cycle(self):
-        resp = self.client.get("/api/projects/1/performance-cycles", headers=self.headers)
+        resp = self.client.get(
+            "/api/1/projects/1/performance-cycles", headers=self.headers
+        )
         self.assertEqual(resp.status_code, 200)
         self.assertEqual(resp.json()[0]["id"], "cycle-test1")
 
         create_resp = self.client.post(
-            "/api/projects/1/performance-cycles",
+            "/api/1/projects/1/performance-cycles",
             headers=self.headers,
             json={
                 "name": "Q4 2026 Review",
@@ -450,7 +487,9 @@ class PerformanceReviewApiTest(unittest.TestCase):
                 "endDate": "2026-12-31",
                 "deadline": "2027-01-07",
                 "metrics": ["completion_rate", "on_time_rate", "calibrated_points"],
-                "assignments": [{"revieweeId": "1", "peerIds": ["2"], "excluded": False}],
+                "assignments": [
+                    {"revieweeId": "1", "peerIds": ["2"], "excluded": False}
+                ],
             },
         )
         self.assertEqual(create_resp.status_code, 201)
@@ -464,7 +503,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
     def test_create_cycle_rejects_empty_or_all_excluded_assignments(self):
         for assignments in ([], [{"revieweeId": "1", "peerIds": [], "excluded": True}]):
             resp = self.client.post(
-                "/api/projects/1/performance-cycles",
+                "/api/1/projects/1/performance-cycles",
                 headers=self.headers,
                 json={
                     "name": "Empty Cycle",
@@ -480,14 +519,16 @@ class PerformanceReviewApiTest(unittest.TestCase):
 
     def test_create_cycle_rejects_manager_as_peer_reviewer(self):
         resp = self.client.post(
-            "/api/projects/1/performance-cycles",
+            "/api/1/projects/1/performance-cycles",
             headers=self.headers,
             json={
                 "name": "Manager Peer Cycle",
                 "startDate": "2027-01-01",
                 "endDate": "2027-01-31",
                 "deadline": "2027-02-14T23:59:00+07:00",
-                "assignments": [{"revieweeId": "1", "peerIds": ["4"], "excluded": False}],
+                "assignments": [
+                    {"revieweeId": "1", "peerIds": ["4"], "excluded": False}
+                ],
             },
         )
         self.assertEqual(resp.status_code, 400)
@@ -497,7 +538,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
     def test_create_cycle_validates_deadline_against_end_date_and_current_time(self):
         # On or before End Date -> 422
         on_end = self.client.post(
-            "/api/projects/1/performance-cycles",
+            "/api/1/projects/1/performance-cycles",
             headers=self.headers,
             json={
                 "name": "Bad Deadline",
@@ -511,7 +552,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
 
         # In the past / not later than current time -> 422
         past = self.client.post(
-            "/api/projects/1/performance-cycles",
+            "/api/1/projects/1/performance-cycles",
             headers=self.headers,
             json={
                 "name": "Past Deadline",
@@ -526,7 +567,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
 
         # 00:00 on the day after End Date (future) -> 201
         ok = self.client.post(
-            "/api/projects/1/performance-cycles",
+            "/api/1/projects/1/performance-cycles",
             headers=self.headers,
             json={
                 "name": "Midnight Next Day",
@@ -539,7 +580,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertEqual(ok.status_code, 201)
 
     def test_extend_deadline_accepts_an_offset_and_rejects_a_naive_time(self):
-        route = "/api/projects/1/performance-cycles/cycle-test1/deadline"
+        route = "/api/1/projects/1/performance-cycles/cycle-test1/deadline"
         invalid = self.client.patch(
             route, headers=self.headers, json={"extendedDeadline": "2027-01-08T00:15"}
         )
@@ -560,14 +601,14 @@ class PerformanceReviewApiTest(unittest.TestCase):
 
     def test_tracking_weights_reviews_publish(self):
         snap = self.client.get(
-            "/api/projects/1/performance-cycles/cycle-test1/tracking",
+            "/api/1/projects/1/performance-cycles/cycle-test1/tracking",
             headers=self.headers,
         )
         self.assertEqual(snap.status_code, 200)
         self.assertEqual(snap.json()["reviewees"][0]["id"], "1")
 
         w = self.client.patch(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/weights",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/weights",
             headers=self.headers,
             json={"taskId": 101, "role": "manager", "weight": "heavy"},
         )
@@ -575,7 +616,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertEqual(w.json()["calibratedPoints"], 3)
 
         rev = self.client.put(
-            "/api/projects/1/performance-cycles/cycle-test1/reviews/self",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviews/self",
             headers=self.headers,
             json={
                 "targetUserId": "1",
@@ -588,7 +629,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertTrue(rev.json()["submitted"])
 
         draft = self.client.put(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/draft",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/draft",
             headers=self.headers,
             json={"markdown": "Short draft", "rating": 4},
         )
@@ -596,14 +637,14 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertTrue(draft.json()["saved"])
 
         member_draft = self.client.put(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/draft",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/draft",
             headers={"Authorization": f"Bearer {create_access_token(2)}"},
             json={"markdown": "Unauthorized draft"},
         )
         self.assertEqual(member_draft.status_code, 403)
 
         pub = self.client.post(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/publish",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/publish",
             headers=self.headers,
             json={
                 "rating": 5,
@@ -614,35 +655,35 @@ class PerformanceReviewApiTest(unittest.TestCase):
         self.assertEqual(pub.json()["rating"], 5)
 
         short_pub = self.client.post(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/publish",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/publish",
             headers=self.headers,
             json={"rating": 5, "markdown": "# Short"},
         )
         self.assertEqual(short_pub.status_code, 422)
 
         comp = self.client.post(
-            "/api/projects/1/performance-cycles/cycle-test1/complete",
+            "/api/1/projects/1/performance-cycles/cycle-test1/complete",
             headers=self.headers,
         )
         self.assertEqual(comp.status_code, 200)
         self.assertEqual(comp.json()["status"], "completed")
 
         member_comp = self.client.post(
-            "/api/projects/1/performance-cycles/cycle-test1/complete",
+            "/api/1/projects/1/performance-cycles/cycle-test1/complete",
             headers={"Authorization": f"Bearer {create_access_token(2)}"},
         )
         self.assertEqual(member_comp.status_code, 403)
 
     def test_exports(self):
         md = self.client.get(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=markdown",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=markdown",
             headers=self.headers,
         )
         self.assertEqual(md.status_code, 200)
         self.assertIn("Doan Tuan Anh", md.text)
 
         docx = self.client.get(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=docx",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=docx",
             headers=self.headers,
         )
         self.assertEqual(docx.status_code, 200)
@@ -650,7 +691,7 @@ class PerformanceReviewApiTest(unittest.TestCase):
             self.assertIn("word/document.xml", zf.namelist())
 
         pdf = self.client.get(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=pdf",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=pdf",
             headers=self.headers,
         )
         self.assertEqual(pdf.status_code, 200)
@@ -660,14 +701,16 @@ class PerformanceReviewApiTest(unittest.TestCase):
         # Authorization resolves through projects.get_role, configured in setUp.
         member_headers = {"Authorization": f"Bearer {create_access_token(2)}"}
         resp = self.client.get(
-            "/api/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=markdown",
+            "/api/1/projects/1/performance-cycles/cycle-test1/reviewees/1/export?format=markdown",
             headers=member_headers,
         )
         self.assertEqual(resp.status_code, 403)
 
     def test_error_mapping(self):
         self.repo.list_cycles.side_effect = PerformanceReviewError(403, "Forbidden")
-        resp = self.client.get("/api/projects/1/performance-cycles", headers=self.headers)
+        resp = self.client.get(
+            "/api/1/projects/1/performance-cycles", headers=self.headers
+        )
         self.assertEqual(resp.status_code, 403)
 
 
@@ -677,21 +720,38 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         self.repo = MagicMock()
         self.repo.get_tracking.return_value = self.snapshot
         self.ai_client = MagicMock()
-        self.service = PerformanceReviewService(backend=self.repo, ai_client=self.ai_client)
+        self.service = PerformanceReviewService(
+            backend=self.repo, ai_client=self.ai_client
+        )
         self.service.database_services.projects = MagicMock()
         self.service.database_services.projects.get_role.return_value = "Manager"
 
-    def request_ai_report(self, mode="generate", draft_text="", *, kind="manager", caller_id=4):
-        body = AiReportRequest(targetUserId="1", kind=kind, mode=mode, draftText=draft_text)
-        return generate_ai_report(1, "cycle-test1", body=body, caller_id=caller_id, service=self.service)
+    def request_ai_report(
+        self, mode="generate", draft_text="", *, kind="manager", caller_id=4, user_id=4
+    ):
+        body = AiReportRequest(
+            targetUserId="1", kind=kind, mode=mode, draftText=draft_text
+        )
+        return generate_ai_report(
+            1,
+            "cycle-test1",
+            body=body,
+            caller_id=caller_id,
+            service=self.service,
+            user_id=1,
+        )
 
     def mock_configured_gemini(self, outcomes, *, key_count=None):
         self.service.ai_client = None
         if key_count is None:
             key_count = len(outcomes)
         keys = [f"test-key-{index}" for index in range(1, key_count + 1)]
-        self.enterContext(patch.object(performance_review_service, "GEMINI_API_KEYS", keys))
-        client_factory = self.enterContext(patch.object(performance_review_service.genai, "Client"))
+        self.enterContext(
+            patch.object(performance_review_service, "GEMINI_API_KEYS", keys)
+        )
+        client_factory = self.enterContext(
+            patch.object(performance_review_service.genai, "Client")
+        )
         clients = []
         for outcome in outcomes:
             client = MagicMock()
@@ -707,17 +767,21 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
             with self.subTest(role=role, kind=kind, caller_id=caller_id):
                 self.service.database_services.projects.get_role.return_value = role
                 with self.assertRaises(HTTPException) as error:
-                    self.request_ai_report("polish", "My draft", kind=kind, caller_id=caller_id)
+                    self.request_ai_report(
+                        "polish", "My draft", kind=kind, caller_id=caller_id, user_id=1
+                    )
 
                 self.assertEqual(error.exception.status_code, 403)
-                self.service.database_services.projects.get_role.assert_called_with(caller_id, 1)
+                self.service.database_services.projects.get_role.assert_called_with(
+                    caller_id, 1
+                )
                 self.repo.get_tracking.assert_not_called()
                 self.ai_client.models.generate_content.assert_not_called()
 
     def test_ai_requires_an_assignment_of_the_requested_kind_and_target(self):
         self.service.database_services.projects.get_role.return_value = "Member"
         with self.assertRaises(HTTPException) as wrong_kind:
-            self.request_ai_report(kind="peer", caller_id=3)
+            self.request_ai_report(kind="peer", caller_id=3, user_id=3)
         self.assertEqual(wrong_kind.exception.status_code, 403)
 
         peer_assignment = self.snapshot.memberAssignments[0].model_copy(
@@ -725,27 +789,38 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         )
         self.snapshot.memberAssignments = [peer_assignment]
         with self.assertRaises(HTTPException) as wrong_target:
-            self.request_ai_report(kind="peer", caller_id=2)
+            self.request_ai_report(kind="peer", caller_id=2, user_id=2)
         self.assertEqual(wrong_target.exception.status_code, 403)
 
         with self.assertRaises(HTTPException) as no_self_assignment:
-            self.request_ai_report(kind="self", caller_id=1)
+            self.request_ai_report(kind="self", caller_id=1, user_id=1)
         self.assertEqual(no_self_assignment.exception.status_code, 403)
         self.ai_client.models.generate_content.assert_not_called()
 
     def test_ai_allows_assigned_self_and_peer_reviews(self):
         self.service.database_services.projects.get_role.return_value = "Member"
-        self.ai_client.models.generate_content.return_value = SimpleNamespace(text="# Gemini report")
+        self.ai_client.models.generate_content.return_value = SimpleNamespace(
+            text="# Gemini report"
+        )
 
-        self.assertEqual(self.request_ai_report(kind="self", caller_id=1).markdown, "# Gemini report")
+        self.assertEqual(
+            self.request_ai_report(kind="self", caller_id=1, user_id=1).markdown,
+            "# Gemini report",
+        )
 
-        peer_assignment = self.snapshot.memberAssignments[0].model_copy(update={"isSelf": False})
+        peer_assignment = self.snapshot.memberAssignments[0].model_copy(
+            update={"isSelf": False}
+        )
         self.snapshot.memberAssignments = [peer_assignment]
-        response = self.request_ai_report("polish", "My draft", kind="peer", caller_id=2)
+        response = self.request_ai_report(
+            "polish", "My draft", kind="peer", caller_id=2, user_id=2
+        )
         self.assertEqual(response.markdown, "# Gemini report")
         self.repo.get_tracking.assert_called_with(1, "cycle-test1", 2)
 
-    def test_ai_rejects_member_reviews_when_cycle_is_manager_reviewing_before_calling_gemini(self):
+    def test_ai_rejects_member_reviews_when_cycle_is_manager_reviewing_before_calling_gemini(
+        self,
+    ):
         self.service.database_services.projects.get_role.return_value = "Member"
         self.snapshot.cycle.status = "manager_reviewing"
         assignment = self.snapshot.memberAssignments[0]
@@ -756,7 +831,13 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
             for mode in ("generate", "polish"):
                 with self.subTest(kind=kind, mode=mode):
                     with self.assertRaises(HTTPException) as error:
-                        self.request_ai_report(mode, "My draft", kind=kind, caller_id=caller_id)
+                        self.request_ai_report(
+                            mode,
+                            "My draft",
+                            kind=kind,
+                            caller_id=caller_id,
+                            user_id=caller_id,
+                        )
                     self.assertEqual(error.exception.status_code, 409)
         self.ai_client.models.generate_content.assert_not_called()
 
@@ -774,7 +855,9 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         generate_content.return_value = SimpleNamespace(text="  # Gemini report\n")
         tasks = self.snapshot.reviewees[0].tasks
         tasks.append(
-            tasks[0].model_copy(update={"id": 102, "title": "Ship docs", "managerReview": ""})
+            tasks[0].model_copy(
+                update={"id": 102, "title": "Ship docs", "managerReview": ""}
+            )
         )
 
         for mode in ("generate", "polish"):
@@ -802,7 +885,9 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
             self.request_ai_report()
 
         self.assertEqual(error.exception.status_code, 503)
-        self.assertEqual(error.exception.detail, "Gemini is not configured for performance reviews.")
+        self.assertEqual(
+            error.exception.detail, "Gemini is not configured for performance reviews."
+        )
         client_factory.assert_not_called()
 
     def test_ai_stops_at_first_successful_configured_key(self):
@@ -837,12 +922,16 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         )
         first_request = clients[0].models.generate_content.call_args
         for client in clients[:3]:
-            self.assertEqual(client.models.generate_content.call_args_list, [first_request])
+            self.assertEqual(
+                client.models.generate_content.call_args_list, [first_request]
+            )
             client.__exit__.assert_called_once()
         clients[3].models.generate_content.assert_not_called()
 
     def test_ai_skips_an_explicitly_invalid_api_key(self):
-        invalid_key = APIError(400, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}})
+        invalid_key = APIError(
+            400, {"error": {"details": [{"reason": "API_KEY_INVALID"}]}}
+        )
         client_factory, clients = self.mock_configured_gemini(
             [
                 invalid_key,
@@ -862,9 +951,13 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
             performance_review_service.GEMINI_MODELS[1],
         )
 
-    def test_ai_uses_configured_model_order_after_all_keys_for_the_first_model_fail(self):
+    def test_ai_uses_configured_model_order_after_all_keys_for_the_first_model_fail(
+        self,
+    ):
         models = ["gemini-4-argon", "gemini-4-neon", "gemini-4-hydrogen"]
-        self.enterContext(patch.object(performance_review_service, "GEMINI_MODELS", models))
+        self.enterContext(
+            patch.object(performance_review_service, "GEMINI_MODELS", models)
+        )
         client_factory, clients = self.mock_configured_gemini(
             [
                 APIError(429, {"status": "RESOURCE_EXHAUSTED"}),
@@ -875,21 +968,31 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
             key_count=2,
         )
 
-        self.assertEqual(self.request_ai_report("polish", "My draft").markdown, "# Gemini report")
+        self.assertEqual(
+            self.request_ai_report("polish", "My draft").markdown, "# Gemini report"
+        )
         self.assertEqual(
             [call.kwargs["api_key"] for call in client_factory.call_args_list],
             ["test-key-1", "test-key-2", "test-key-1", "test-key-1"],
         )
-        requests = [client.models.generate_content.call_args.kwargs for client in clients]
+        requests = [
+            client.models.generate_content.call_args.kwargs for client in clients
+        ]
         self.assertEqual(
             [request["model"] for request in requests],
             [models[0], models[0], models[1], models[2]],
         )
-        self.assertTrue(all(request["contents"] == requests[0]["contents"] for request in requests))
+        self.assertTrue(
+            all(request["contents"] == requests[0]["contents"] for request in requests)
+        )
 
     def test_ai_returns_error_after_all_models_and_keys_fail(self):
         self.enterContext(
-            patch.object(performance_review_service, "GEMINI_MODELS", ["gemini-4-argon", "gemini-4-neon"])
+            patch.object(
+                performance_review_service,
+                "GEMINI_MODELS",
+                ["gemini-4-argon", "gemini-4-neon"],
+            )
         )
         client_factory, clients = self.mock_configured_gemini(
             [APIError(429, {"status": "RESOURCE_EXHAUSTED"}) for _ in range(20)],
@@ -917,13 +1020,18 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         client_factory.assert_called_once()
 
     def test_ai_provider_failure_returns_error_without_markdown(self):
-        self.ai_client.models.generate_content.side_effect = RuntimeError("Provider failure")
+        self.ai_client.models.generate_content.side_effect = RuntimeError(
+            "Provider failure"
+        )
 
         with self.assertRaises(HTTPException) as error:
             self.request_ai_report()
 
         self.assertEqual(error.exception.status_code, 502)
-        self.assertEqual(error.exception.detail, "Gemini could not complete the request. Please try again.")
+        self.assertEqual(
+            error.exception.detail,
+            "Gemini could not complete the request. Please try again.",
+        )
 
     def test_ai_empty_provider_response_returns_error_without_markdown(self):
         client_factory, _ = self.mock_configured_gemini(
@@ -934,7 +1042,9 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
             self.request_ai_report("polish", "My report draft")
 
         self.assertEqual(error.exception.status_code, 502)
-        self.assertEqual(error.exception.detail, "Gemini returned no report. Please try again.")
+        self.assertEqual(
+            error.exception.detail, "Gemini returned no report. Please try again."
+        )
         client_factory.assert_called_once()
 
 
@@ -1040,9 +1150,13 @@ class Screen1OperationsTest(unittest.TestCase):
         from app.schemas.performance_review import DeleteCycleResponse
 
         backend = MagicMock()
-        backend.delete_cycle.return_value = DeleteCycleResponse(deleted=True, cycleId="cycle-1")
+        backend.delete_cycle.return_value = DeleteCycleResponse(
+            deleted=True, cycleId="cycle-1"
+        )
         db_services = SimpleNamespace(
-            projects=SimpleNamespace(get_role=MagicMock(side_effect=["member", "manager"]))
+            projects=SimpleNamespace(
+                get_role=MagicMock(side_effect=["member", "manager"])
+            )
         )
         svc = PerformanceReviewService(backend=backend)
         svc.database_services = db_services
