@@ -3,7 +3,7 @@
 ## Test run
 
 - **Date:** 2026-12-17
-- **Spec:** `cypress/e2e/extract-task.cy.js`
+- **Spec:** `e2e/tests/extract-task.cy.js`
 - **Result:** 7 passing, 0 failing
 - **Backend unit tests:** 6 passing
 - **Runtime:** Cypress 15.21.2 / Electron
@@ -33,4 +33,27 @@ The suite also exercises candidate editing/discarding, but these are supporting 
 ## Functional coverage contribution
 
 This suite tests F09 and supporting candidate editing/discard behaviors.
-**Functional coverage = 1 tested use cases / 23 use-case-model features x 100 = 4.35%%**
+**Functional coverage = 1 tested use case / 23 use-case-model features x 100 = 4.35%**
+
+## How to run this system test
+
+### 1. Start the application
+
+Start Microsoft SQL Server and the backend using [src/backend/README.md](/Users/nguyenthidieu/Documents/GitHub/CS300_Project/src/backend/README.md), then start the frontend:
+
+```bash
+cd src/frontend
+npm install
+npm run dev
+```
+
+### 2. Install and run Cypress
+
+```bash
+cd e2e
+npm install
+npx cypress install
+npm run cypress:extract-task
+```
+
+The suite inserts temporary extracted candidates, opens and edits them through the live UI, tests discard behavior and missing deadlines, and removes the candidate fixtures after the run.

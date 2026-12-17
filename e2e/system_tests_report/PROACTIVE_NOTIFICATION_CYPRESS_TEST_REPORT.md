@@ -3,7 +3,7 @@
 ## Test run
 
 - **Date:** 2026-12-17
-- **Spec:** `cypress/e2e/proactive-notification.cy.js`
+- **Spec:** `e2e/tests/proactive-notification.cy.js`
 - **Result:** 11 passing, 0 failing
 - **Backend unit tests:** 9 passing, 4 subtests passing
 - **Runtime:** Cypress 15.21.2 / Electron
@@ -42,3 +42,26 @@ The first assigned-task group has enough scenarios; the remaining proactive feat
 ## Functional coverage contribution
 
 Proactive Notification adds application behavior beyond the 23-item use-case model. It is not counted as an additional model use case unless the use-case model is updated.
+
+## How to run this system test
+
+### 1. Start the application
+
+Start Microsoft SQL Server and the backend using [src/backend/README.md](/Users/nguyenthidieu/Documents/GitHub/CS300_Project/src/backend/README.md), then start the frontend:
+
+```bash
+cd src/frontend
+npm install
+npm run dev
+```
+
+### 2. Install and run Cypress
+
+```bash
+cd e2e
+npm install
+npx cypress install
+npm run cypress:proactive-notification
+```
+
+The suite creates assigned tasks in supported and unsupported statuses, sets project reminder read state, and verifies member/manager reminder API responses and UI read confirmation.

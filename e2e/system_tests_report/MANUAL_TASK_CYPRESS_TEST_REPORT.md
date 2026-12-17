@@ -3,7 +3,7 @@
 ## Test run
 
 - **Date:** 2026-12-17
-- **Spec:** `cypress/e2e/manual-task-creation.cy.js`
+- **Spec:** `e2e/tests/manual-task-creation.cy.js`
 - **Result:** 17 passing, 0 failing
 - **Runtime:** Cypress 15.21.2 / Electron
 - **Database:** Microsoft SQL Server
@@ -40,5 +40,28 @@ The F11 count includes manual assignment and the manual/extracted allocation rej
 
 The suite adds F10, F11, and F14 coverage, but F14 needs four more dedicated deletion scenarios to meet the minimum-five-scenarios rule.
 **Functional coverage = 3 tested use cases / 23 use-case-model features x 100 = 13.04%**
+
+## How to run this system test
+
+### 1. Start the application
+
+Start Microsoft SQL Server and the backend as described in [src/backend/README.md](/Users/nguyenthidieu/Documents/GitHub/CS300_Project/src/backend/README.md). Start the frontend:
+
+```bash
+cd src/frontend
+npm install
+npm run dev
+```
+
+### 2. Install and run Cypress
+
+```bash
+cd e2e
+npm install
+npx cypress install
+npm run cypress:manual-task
+```
+
+The suite uses Cypress fixtures and SQL cleanup to test official tasks, personal tasks, assignments, resources, deletion, and allocation feedback.
 
 

@@ -3,7 +3,7 @@
 ## Test run
 
 - **Date:** 2026-12-17
-- **Spec:** `cypress/e2e/review-rework-management.cy.js`
+- **Spec:** `e2e/tests/review-rework-management.cy.js`
 - **Result:** 8 passing, 0 failing
 - **Runtime:** Cypress 15.21.2 / Electron
 - **Database:** Microsoft SQL Server
@@ -33,3 +33,26 @@
 
 This suite tests F18 and F19:
 **Functional coverage = 2 tested use cases / 23 use-case-model features x 100 = 8.7%**
+
+## How to run this system test
+
+### 1. Start the application
+
+Start Microsoft SQL Server and the backend using [src/backend/README.md](/Users/nguyenthidieu/Documents/GitHub/CS300_Project/src/backend/README.md), then start the frontend:
+
+```bash
+cd src/frontend
+npm install
+npm run dev
+```
+
+### 2. Install and run Cypress
+
+```bash
+cd e2e
+npm install
+npx cypress install
+npm run cypress:review-rework
+```
+
+The suite creates temporary in-review parent/child tasks, executes review and rework actions, verifies SQL status changes, and removes its fixtures after the run.

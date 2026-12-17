@@ -3,7 +3,7 @@
 ## Test run
 
 - **Date:** 2026-12-17
-- **Spec:** `cypress/e2e/account-management.cy.js`
+- **Spec:** `e2e/tests/account-management.cy.js`
 - **Result:** 35 passing, 0 failing
 - **Runtime:** Cypress 15.21.2 / Electron
 - **Database:** Microsoft SQL Server
@@ -36,4 +36,29 @@
 This spec tests Account Management use cases F01-F06.
 
 **Functional coverage = 6 tested use cases / 23 use-case-model features x 100 = 26.09%**
+
+## How to run this system test
+
+### 1. Start the application
+
+From the repository root, start Microsoft SQL Server and the backend using the project setup in [src/backend/README.md](/Users/nguyenthidieu/Documents/GitHub/CS300_Project/src/backend/README.md). Then start the frontend:
+
+```bash
+cd src/frontend
+npm install
+npm run dev
+```
+
+Keep the frontend available at `http://localhost:5173`.
+
+### 2. Install and run Cypress
+
+```bash
+cd e2e
+npm install
+npx cypress install
+npm run cypress:account
+```
+
+The suite creates isolated account fixtures, executes registration/login/profile/password/deletion scenarios, and cleans them from Microsoft SQL Server after the run.
 
