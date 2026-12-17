@@ -9,8 +9,11 @@
     "cypress:manual-task": "cypress run --spec \"cypress/e2e/manual-task-creation.cy.js\"",
     "cypress:account": "cypress run --spec \"cypress/e2e/account-management.cy.js\"",
     "cypress:review-rework": "cypress run --spec \"cypress/e2e/review-rework-management.cy.js\"",
-    "cypress:proactive-notification": "cypress run --spec \"cypress/e2e/proactive-notification.cy.js\"",
-    "cypress:extract-task": "cypress run --spec \"cypress/e2e/extract-task.cy.js\""
+    "cypress:proactive-notification": "cypress run --spec \"tests/proactive-notification.cy.js\"",
+    "cypress:extract-task": "cypress run --spec \"tests/extract-task.cy.js\"",
+    "cypress:add-project": "cypress run --spec \"tests/add-project.cy.js\"",
+    "cypress:performance-review": "cypress run --spec \"tests/performance-review.cy.js\"",
+    "cypress:inchat-commands": "cypress run --spec \"tests/inchat-commands.cy.js\""
   },
   "keywords": [],
   "type": "commonjs",
