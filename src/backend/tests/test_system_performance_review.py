@@ -272,11 +272,18 @@ class PerformanceReviewSystemTests(unittest.TestCase):
         cur.execute("SELECT [status] FROM [Performance_Cycle] WHERE [id] = ?", (cycle_id,))
         self.assertEqual(cur.fetchone()[0], "completed")
 
-        # 10. Export final report in Markdown and PDF formats
-        exp_md = self.client.get(
+        # 10. Export final report: Member gets 403 (Manager-only), Manager gets Markdown and PDF
+        exp_member = self.client.get(
             f"{base}/{cycle_id}/reviewees/{self.m1_id}/export",
             params={"format": "markdown"},
             headers=self.m1_headers,
+        )
+        self.assertEqual(exp_member.status_code, 403)
+
+        exp_md = self.client.get(
+            f"{base}/{cycle_id}/reviewees/{self.m1_id}/export",
+            params={"format": "markdown"},
+            headers=self.mgr_headers,
         )
         self.assertEqual(exp_md.status_code, 200)
         self.assertGreater(len(exp_md.content), 20)
@@ -284,7 +291,7 @@ class PerformanceReviewSystemTests(unittest.TestCase):
         exp_pdf = self.client.get(
             f"{base}/{cycle_id}/reviewees/{self.m1_id}/export",
             params={"format": "pdf"},
-            headers=self.m1_headers,
+            headers=self.mgr_headers,
         )
         self.assertEqual(exp_pdf.status_code, 200)
         self.assertTrue(exp_pdf.content.startswith(b"%PDF"))
