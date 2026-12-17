@@ -7,7 +7,8 @@
     "test": "echo \"Error: no test specified\" && exit 1",
     "cypress": "cypress open",
     "cypress:manual-task": "cypress run --spec \"cypress/e2e/manual-task-creation.cy.js\"",
-    "cypress:account": "cypress run --spec \"cypress/e2e/account-management.cy.js\""
+    "cypress:account": "cypress run --spec \"cypress/e2e/account-management.cy.js\"",
+    "cypress:review-rework": "cypress run --spec \"cypress/e2e/review-rework-management.cy.js\""
   },
   "keywords": [],
   "type": "commonjs",
