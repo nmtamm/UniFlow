@@ -248,17 +248,19 @@ export function BenchTargetRow({
 }
 
 export function ProposalTargetActions({
+  disabled,
   name,
   onEdit,
   onRemove,
 }: {
   name: string;
+  disabled: boolean;
   onEdit: () => void;
   onRemove: () => void;
 }) {
   return (
     <div className="organize-target-actions">
-      <Button aria-label={`Edit ${name}`} size="xs" icon="edit" onClick={onEdit}>
+      <Button disabled={disabled} aria-label={`Edit ${name}`} size="xs" icon="edit" onClick={onEdit}>
         Edit
       </Button>
       <Button
@@ -266,6 +268,7 @@ export function ProposalTargetActions({
         variant="destructive"
         size="xs"
         icon="trash"
+        disabled={disabled}
         onClick={onRemove}
       >
         Remove

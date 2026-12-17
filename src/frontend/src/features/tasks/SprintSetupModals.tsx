@@ -22,7 +22,7 @@ export type SprintSetupValues = Pick<
 
 type SetupAction<T> =
   | { onCreated: (id: number) => void; edit?: never }
-  | { onCreated?: never; edit: { initial: T; onUpdate: (value: T) => void } };
+  | { onCreated?: never; edit: { initial: T; onUpdate: (value: T) => Promise<void> } };
 
 function SetupNameField({
   label,
@@ -78,7 +78,7 @@ export function NewSprintModal({
   const [description, setDescription] = useState(edit?.initial.description ?? '');
   const [start, setStart] = useState(edit?.initial.start_date.slice(0, 10) ?? '');
   const [end, setEnd] = useState(edit?.initial.end_date.slice(0, 10) ?? '');
-  const { run, busy, error } = useBoardRequest('Could not create the sprint. Try again.');
+  const { run, busy, error } = useBoardRequest(edit ? 'Could not save changes. Try again.' : 'Could not create the sprint. Try again.');
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
   const invalidRange = Boolean(start && end && end < start);
@@ -96,7 +96,10 @@ export function NewSprintModal({
       end_date: end,
     };
     if (edit) {
-      edit.onUpdate(values);
+      void run(async () => {
+        await edit.onUpdate(values);
+        onClose();
+      });
       return;
     }
     void run(async () => {
@@ -116,6 +119,7 @@ export function NewSprintModal({
       action={edit ? 'Update sprint' : 'Create sprint'}
       cancelLabel="Back"
       busy={busy}
+      busyLabel={edit ? 'Saving\u2026' : undefined}
       error={error}
       disabled={!enabled || !name.trim() || !start || !end || invalidRange}
       onClose={onClose}
@@ -174,7 +178,7 @@ export function NewPurposeModal({
   edit,
 }: SetupProps & SetupAction<string>) {
   const [name, setName] = useState(edit?.initial ?? '');
-  const { run, busy, error } = useBoardRequest('Could not create the purpose. Try again.');
+  const { run, busy, error } = useBoardRequest(edit ? 'Could not save changes. Try again.' : 'Could not create the purpose. Try again.');
   const refresh = useBoardRefresh(memberId);
   const showToast = useToast();
   const { session } = useSession();
@@ -184,7 +188,10 @@ export function NewPurposeModal({
   }
   const submit = () => {
     if (edit) {
-      edit.onUpdate(name.trim());
+      void run(async () => {
+        await edit.onUpdate(name.trim());
+        onClose();
+      });
       return;
     }
     void run(async () => {
@@ -204,6 +211,7 @@ export function NewPurposeModal({
       action={edit ? 'Update purpose' : 'Create purpose'}
       cancelLabel="Back"
       busy={busy}
+      busyLabel={edit ? 'Saving\u2026' : undefined}
       error={error}
       disabled={!enabled || !name.trim()}
       onClose={onClose}

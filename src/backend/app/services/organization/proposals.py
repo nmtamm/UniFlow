@@ -2,6 +2,7 @@
 
 from collections import defaultdict
 from dataclasses import dataclass
+from datetime import date
 from typing import Literal
 
 from fastapi import HTTPException
@@ -11,7 +12,7 @@ from ...schemas.purpose import Purpose
 from ...schemas.sprint import Sprint
 from ...schemas.task import TaskResponse
 from ..tasks.service import TaskService
-from .service import OrganizationService
+from .service import OrganizationService, is_divisible
 
 Kind = Literal["sprint", "purpose"]
 
@@ -26,6 +27,7 @@ class ProposalPlan:
     eligible: dict[int, TaskResponse]
     pending: dict[int, int]
     protected: set[int]
+    personal_pending: set[int]
 
     @classmethod
     async def load(
@@ -53,7 +55,7 @@ class ProposalPlan:
         }
         field = f"{kind}_id"
         by_id = {t.id: t for t in project_tasks if t.project_id == project_id}
-        eligible = {i: t for i, t in by_id.items() if getattr(t, field) is None}
+        eligible = {i: t for i, t in by_id.items() if is_divisible(t, sprint=sprint)}
         protected = {
             getattr(t, field) for t in by_id.values() if getattr(t, field) is not None
         }
@@ -72,9 +74,26 @@ class ProposalPlan:
                 )
             pending[task_id] = target
 
+        # Keep GET read-only. Quarantine legacy personal rows until the next write.
+        personal_pending = {i for i in pending if by_id[i].personal}
+        for i in personal_pending:
+            del pending[i]
         return cls(
-            project_id, kind, service, tasks, targets, eligible, pending, protected
+            project_id,
+            kind,
+            service,
+            tasks,
+            targets,
+            eligible,
+            pending,
+            protected,
+            personal_pending,
         )
+
+    async def clear_personal_pending(self):
+        for task_id in self.personal_pending:
+            await self.clear(task_id)
+        self.personal_pending.clear()
 
     def remaining(self):
         return [task for i, task in self.eligible.items() if i not in self.pending]
@@ -123,7 +142,85 @@ class ProposalPlan:
             purpose=self.kind == "purpose",
         )
 
-    async def save(self, assignments):
+    def _validate_group(self, group):
+        if self.kind == "purpose":
+            if not group.description.strip():
+                raise HTTPException(422, "Purpose name is required.")
+            return
+        if not 1 <= len(group.name.strip()) <= 100:
+            raise HTTPException(422, "Sprint name must contain 1 to 100 characters.")
+        for value in (group.start_date, group.end_date):
+            try:
+                if date.fromisoformat(value).isoformat() != value:
+                    raise ValueError
+            except ValueError:
+                raise HTTPException(422, "Use YYYY-MM-DD for sprint dates.") from None
+        OrganizationService.validate_sprint_dates(group.start_date, group.end_date)
+
+    def _collect_group_updates(self, groups, removed):
+        seen = set()
+        updates = {}
+        # Repository builds column names dynamically. Only use these literal fields.
+        fields = (
+            ("name", "description", "start_date", "end_date")
+            if self.kind == "sprint"
+            else ("description",)
+        )
+        for item in groups:
+            i = getattr(item, f"{self.kind}_id")
+            if (
+                not i
+                or i < 1
+                or getattr(item, f"{self.kind}_key") != str(i)
+                or i in seen
+                or i in removed
+            ):
+                raise HTTPException(422, "Invalid, duplicate or removed group.")
+            seen.add(i)
+            current = self.targets.get(i)
+            if not current:
+                raise HTTPException(409, "Group no longer available in this project.")
+            if not current.is_proposed:
+                continue
+            changes = {}
+            for field in fields:
+                old, new = getattr(current, field), getattr(item, field)
+                if field in ("name", "description"):
+                    new = (new or "").strip()
+                    old = (old or "").strip()
+                if new != old:
+                    changes[field] = new
+            if changes:
+                self._validate_group(current.model_copy(update=changes))
+                updates[i] = changes
+        return updates
+
+    def verify_saved(self, updates, removed_ids):
+        if set(removed_ids) & (self.targets.keys() | set(self.pending.values())):
+            raise HTTPException(409, "Group removal could not be confirmed.")
+        for i, changes in updates.items():
+            group = self.targets.get(i)
+            if (
+                not group
+                or not group.is_proposed
+                or any(
+                    getattr(group, field) != value for field, value in changes.items()
+                )
+            ):
+                raise HTTPException(409, "Group update could not be confirmed.")
+
+    async def save(self, assignments, groups=(), removed_ids=()):
+        removed = set(removed_ids)
+        if len(removed) != len(removed_ids):
+            raise HTTPException(422, "Duplicate removal request.")
+        for i in removed:
+            if (
+                i not in self.targets
+                or not self.targets[i].is_proposed
+                or i in self.protected
+            ):
+                raise HTTPException(409, "Group is unavailable or in use.")
+        updates = self._collect_group_updates(groups, removed)
         choices = {}
         seen = set()
         for assignment in assignments:
@@ -138,6 +235,28 @@ class ProposalPlan:
                 raise HTTPException(422, f"Invalid {self.kind} key.")
             choices[task_id] = int(key)
         self.validate(choices)
+        if removed & set(choices.values()):
+            raise HTTPException(422, "Cannot assign to a removed group.")
+        # A stale removal must not silently clear or rewrite unrelated rows.
+        if removed and (
+            updates
+            or any(
+                choices.get(i) != target
+                for i, target in self.pending.items()
+                if target not in removed
+            )
+            or choices.keys() - self.pending.keys()
+        ):
+            raise HTTPException(
+                409, "Review changed assignments before removing a group."
+            )
+
+        await self.clear_personal_pending()
+        for i, fields in updates.items():
+            if self.kind == "sprint":
+                await self.service.update_sprint_record(i, fields)
+            else:
+                await self.service.update_purpose_record(i, fields)
 
         changes = defaultdict(list)
         for task_id, target in choices.items():
@@ -150,7 +269,15 @@ class ProposalPlan:
                 task_ids=ids,
             )
         for task_id in self.pending.keys() - choices.keys():
-            await self.clear(task_id)
+            if self.pending[task_id] not in removed:
+                await self.clear(task_id)
+        # SQL Server delete triggers clear only the removed axis and clean empty rows.
+        if removed:
+            if self.kind == "sprint":
+                await self.service.clean_up_sprints(sorted(removed))
+            else:
+                await self.service.clean_up_purposes(sorted(removed))
+        return updates
 
     async def assign(self, choices: dict[int, int], *, manual: bool):
         self.validate(choices)
@@ -174,6 +301,7 @@ class ProposalPlan:
                 await self.clear(task_id)
 
     async def apply(self):
+        await self.clear_personal_pending()
         stale = self.pending.keys() - self.eligible.keys()
         if stale:
             # An external assignment wins. Discard only obsolete suggestions before reload.
@@ -183,9 +311,11 @@ class ProposalPlan:
                 409, "Assignments changed. Review the remaining suggestions."
             )
 
-        await self.assign(self.pending, manual=False)
         used = set(self.pending.values())
         proposed = {i for i, group in self.targets.items() if group.is_proposed}
+        for i in proposed & used:
+            self._validate_group(self.targets[i])
+        await self.assign(self.pending, manual=False)
         unused = sorted(proposed - used - self.protected)
         if self.kind == "sprint":
             for i in proposed & used:

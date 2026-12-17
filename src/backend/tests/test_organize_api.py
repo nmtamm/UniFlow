@@ -54,7 +54,9 @@ class OrganizeApiTests(unittest.TestCase):
         self.task_service = Mock()
         self.task_service.get_project_tasks = AsyncMock(
             return_value=[
-                SimpleNamespace(id=i, project_id=1, sprint_id=None, purpose_id=None)
+                SimpleNamespace(
+                    id=i, project_id=1, personal=False, sprint_id=None, purpose_id=None
+                )
                 for i in (10, 12)
             ]
         )
@@ -76,6 +78,101 @@ class OrganizeApiTests(unittest.TestCase):
 
         self.client = make_client()
         self.addCleanup(self.client.close)
+
+    def test_personal_only_draft_get_is_read_only_and_generate_cleans_without_ai(self):
+        self.task_service.get_project_tasks.return_value = [
+            SimpleNamespace(
+                id=5, project_id=1, personal=True, sprint_id=None, purpose_id=None
+            )
+        ]
+        self.org_service.get_project_purposes.return_value = [
+            Purpose(id=1, project_id=1, is_proposed=False, description="Existing")
+        ]
+        self.org_service.get_proposal_assignments.return_value = [
+            {"task_id": 5, "purpose_id": 1, "sprint_id": None}
+        ]
+        path = "/api/1/projects/1/purpose-proposals"
+        empty = {"proposal": None, "remaining_task_count": 0}
+        self.assertEqual(self.client.get(path).json(), empty)
+        self.org_service.delete_proposal.assert_not_awaited()
+        self.assertEqual(self.client.post(path, json={}).json(), empty)
+        self.org_service.delete_proposal.assert_awaited_once_with(
+            task_id=5, sprint=False, purpose=True
+        )
+        self.org_service.create_purpose_proposal.assert_not_called()
+
+    def test_edit_and_explicit_remove_use_database_state(self):
+        for kind, group, field in [
+            (
+                "sprint",
+                Sprint(
+                    id=42,
+                    project_id=1,
+                    is_proposed=True,
+                    name="Draft",
+                    description=None,
+                    start_date="2026-12-01",
+                    end_date="2026-12-08",
+                ),
+                "name",
+            ),
+            (
+                "purpose",
+                Purpose(id=42, project_id=1, is_proposed=True, description="Draft"),
+                "description",
+            ),
+        ]:
+            with self.subTest(kind=kind):
+                path = f"/api/1/projects/1/{kind}-proposals"
+                revised = group.model_copy(update={field: "Updated"})
+                read = getattr(self.org_service, f"get_project_{kind}s")
+                read.side_effect = [[group], [revised], [revised], []]
+                update = AsyncMock()
+                remove = AsyncMock()
+                setattr(self.org_service, f"update_{kind}_record", update)
+                setattr(self.org_service, f"clean_up_{kind}s", remove)
+                item = revised.model_dump(exclude={"id"})
+                item.update(
+                    {
+                        f"{kind}_key": "42",
+                        f"{kind}_id": 42,
+                        "is_proposed": False,
+                        "project_id": 2,
+                    }
+                )
+                result = self.client.put(
+                    path, json={f"{kind}s": [item], "assignments": []}
+                )
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertTrue(result.json()["proposal"][kind + "s"][0]["is_proposed"])
+                update.assert_awaited_once_with(42, {field: "Updated"})
+                result = self.client.put(
+                    path,
+                    json={
+                        f"{kind}s": [],
+                        "assignments": [],
+                        f"removed_{kind}_ids": [42],
+                    },
+                )
+                self.assertEqual(result.status_code, 200, result.text)
+                self.assertIsNone(result.json()["proposal"])
+                remove.assert_awaited_once_with([42])
+
+    def test_edit_returns_conflict_when_update_did_not_persist(self):
+        self.org_service.get_project_purposes.return_value = [
+            Purpose(id=42, project_id=1, is_proposed=True, description="Original")
+        ]
+        self.org_service.update_purpose_record = AsyncMock()
+        response = self.client.put(
+            "/api/1/projects/1/purpose-proposals",
+            json={
+                "purposes": [
+                    {"purpose_key": "42", "purpose_id": 42, "description": "New"}
+                ],
+                "assignments": [],
+            },
+        )
+        self.assertEqual(response.status_code, 409)
 
     def test_create_sprint_returns_201_and_validates_name_and_dates(self):
         blank_name = self.client.post(
@@ -150,7 +247,9 @@ class OrganizeApiTests(unittest.TestCase):
 
     def test_manual_sprint_and_purpose_assignments_return_204(self):
         self.task_service.get_project_tasks.return_value = [
-            SimpleNamespace(id=i, project_id=1, sprint_id=None, purpose_id=None)
+            SimpleNamespace(
+                id=i, project_id=1, personal=False, sprint_id=None, purpose_id=None
+            )
             for i in (1, 2, 3)
         ]
         self.org_service.get_project_sprints.return_value = [
@@ -349,8 +448,8 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_unsprinted_and_unpurposed_tasks_filter_assigned_items(self):
         self.service.database_services.tasks.get_project_tasks.return_value = [
-            SimpleNamespace(id=1, sprint_id=None, purpose_id=5),
-            SimpleNamespace(id=2, sprint_id=4, purpose_id=None),
+            SimpleNamespace(id=1, personal=False, sprint_id=None, purpose_id=5),
+            SimpleNamespace(id=2, personal=False, sprint_id=4, purpose_id=None),
         ]
         unsprinted = await self.service.get_unsprinted_tasks(1)
         unpurposed = await self.service.get_unpurposed_tasks(1)
@@ -359,7 +458,8 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_create_sprint_and_purpose_proposals_persist_new_definitions(self):
         candidates = [
-            SimpleNamespace(id=i, sprint_id=None, purpose_id=None) for i in (10, 11)
+            SimpleNamespace(id=i, personal=False, sprint_id=None, purpose_id=None)
+            for i in (10, 11)
         ]
         self.service.database_services.tasks.get_project_tasks.return_value = candidates
         self.backend.get_proposal_assignments.return_value = []

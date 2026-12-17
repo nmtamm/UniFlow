@@ -23,6 +23,11 @@ from ...error.organization import OrganizationError
 logger = logging.getLogger(__name__)
 
 
+def is_divisible(task: TaskResponse, *, sprint: bool) -> bool:
+    """Personal tasks never participate in project assignment or AI prompts."""
+    return not task.personal and (task.sprint_id if sprint else task.purpose_id) is None
+
+
 class OrganizationBackend(Protocol):
     """Persistence operations required by project-organization use cases."""
 
@@ -61,11 +66,15 @@ class OrganizationBackend(Protocol):
         purpose: Optional[bool] = None,
     ) -> None: ...
 
+    def update_sprint_record(self, sprint_id: int, updates: dict) -> None: ...
+
     def delete_sprint(self, sprint_id: int) -> None: ...
 
     def update_sprint_proposed_status(
         self, sprint_id: int, is_proposed: bool
     ) -> None: ...
+
+    def update_purpose_record(self, purpose_id: int, updates: dict) -> None: ...
 
     def delete_purpose(self, purpose_id: int) -> None: ...
 
@@ -176,9 +185,11 @@ class OrganizationService:
         )
 
         # Filter tasks that are not assigned to any sprint
-        unsprinted_tasks = [task for task in tasks if task.sprint_id is None]
+        unsprinted_tasks = [task for task in tasks if is_divisible(task, sprint=True)]
 
-        logger.info("Unsprinted tasks for project %s: %s", project_id, unsprinted_tasks)
+        logger.info(
+            "Unsprinted tasks for project %s: %d", project_id, len(unsprinted_tasks)
+        )
         return unsprinted_tasks
 
     async def get_unpurposed_tasks(self, project_id: int):
@@ -187,7 +198,7 @@ class OrganizationService:
         )
 
         # Filter tasks that are not assigned to any purpose
-        unpurposed_tasks = [task for task in tasks if task.purpose_id is None]
+        unpurposed_tasks = [task for task in tasks if is_divisible(task, sprint=False)]
         return unpurposed_tasks
 
     async def _remaining_ids(self, project_id, candidates, *, sprint: bool):
@@ -211,7 +222,11 @@ class OrganizationService:
         unsprinted_tasks: list[TaskResponse],
         existing_sprints: list[Sprint],
     ):
-        # Step 1: Generate proposals
+        unsprinted_tasks = [
+            task for task in unsprinted_tasks if is_divisible(task, sprint=True)
+        ]
+        if not unsprinted_tasks:
+            return None
         result = await asyncio.to_thread(
             self.external_services.gemini.sprint_propose,
             client=client,
@@ -289,9 +304,15 @@ class OrganizationService:
             purpose=purpose,
         )
 
+    async def update_sprint_record(self, sprint_id: int, updates: dict):
+        await asyncio.to_thread(self.backend.update_sprint_record, sprint_id, updates)
+
     async def clean_up_sprints(self, sprint_ids: list[int]):
         for sprint_id in sprint_ids:
             await asyncio.to_thread(self.backend.delete_sprint, sprint_id=sprint_id)
+
+    async def update_purpose_record(self, purpose_id: int, updates: dict):
+        await asyncio.to_thread(self.backend.update_purpose_record, purpose_id, updates)
 
     async def clean_up_purposes(self, purpose_ids: list[int]):
         for purpose_id in purpose_ids:
@@ -312,7 +333,11 @@ class OrganizationService:
         unpurposed_tasks: list[TaskResponse],
         existing_purposes: list[Purpose],
     ):
-        # Step 1: Generate proposals
+        unpurposed_tasks = [
+            task for task in unpurposed_tasks if is_divisible(task, sprint=False)
+        ]
+        if not unpurposed_tasks:
+            return None
         result = await asyncio.to_thread(
             self.external_services.gemini.purpose_propose,
             client=client,

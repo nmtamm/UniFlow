@@ -52,10 +52,10 @@ export function PurposeProposalPanel({
         description,
       })),
   ];
-  const options = purposeChoices.map(({ purpose_key, description, purpose_id, is_proposed }) => ({
+  const options = purposeChoices.map(({ purpose_key, description, is_proposed }) => ({
     key: purpose_key,
     label:
-      (description.trim() || 'Unnamed purpose') + (purpose_id === null || is_proposed ? ' (AI suggestion)' : ''),
+      (description.trim() || 'Unnamed purpose') + (is_proposed === true ? ' (AI suggestion)' : ''),
   }));
   const choose = (id: number, key: string) =>
     onChange(
@@ -64,7 +64,8 @@ export function PurposeProposalPanel({
       purposeChoices.find(({ purpose_key }) => purpose_key === key),
     );
   const counts = new Map<string, number>();
-  for (const { purpose_key } of proposal?.assignments ?? []) {
+  for (const { task_id, purpose_key } of proposal?.assignments ?? []) {
+    if (!byId.has(task_id)) continue;
     if (purpose_key !== null) counts.set(purpose_key, (counts.get(purpose_key) ?? 0) + 1);
   }
 
@@ -73,10 +74,11 @@ export function PurposeProposalPanel({
       .filter(({ task_id }) => queue.pendingTaskIds.has(task_id))
       .map(({ task_id, purpose_key }) => {
         const task = byId.get(task_id);
+        if (!task) return null;
         const picker = (
           <select
             className="organize-row-pick"
-            aria-label={task?.title ?? `Task ${task_id}`}
+            aria-label={task.title}
             aria-describedby={`proposed-purpose-task-${task_id}`}
             value={purpose_key ?? ''}
             onChange={(event) => choose(task_id, event.target.value)}
@@ -89,16 +91,6 @@ export function PurposeProposalPanel({
             ))}
           </select>
         );
-        if (!task) {
-          return (
-            <div className="organize-row" key={task_id}>
-              <span className="organize-row-body">
-                <span className="organize-row-title">Task {task_id}</span>
-              </span>
-              {picker}
-            </div>
-          );
-        }
         return (
           <BenchTaskRow
             key={task_id}
@@ -136,9 +128,9 @@ export function PurposeProposalPanel({
       >
         {proposal ? (
           <div className="organize-target-list">
-            {purposeChoices.map(({ purpose_key, purpose_id, description, is_proposed }) => {
+            {purposeChoices.map(({ purpose_key, description, is_proposed }) => {
               const count = counts.get(purpose_key) ?? 0;
-              const isNew = purpose_id === null;
+              const isNew = is_proposed === true;
               const name = description.trim() || 'Unnamed purpose';
               return (
                 <BenchTargetRow
@@ -146,13 +138,14 @@ export function PurposeProposalPanel({
                   name={name}
                   meta={
                     <>
-                      {(isNew || is_proposed) && <span className="organize-target-new">New</span>}
+                      {isNew && <span className="organize-target-new">New</span>}
                       <span>{benchLoad(count)}</span>
                     </>
                   }
                 >
                   {isNew && (
                     <ProposalTargetActions
+                      disabled={queue.saving}
                       name={name}
                       onEdit={() => editPurpose(purpose_key)}
                       onRemove={() => removePurpose(purpose_key)}

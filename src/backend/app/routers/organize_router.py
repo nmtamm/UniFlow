@@ -3,7 +3,7 @@ from typing import Literal
 
 from fastapi import APIRouter, HTTPException, Response, status
 from google import genai
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
 from ..schemas.purpose import (
     Purpose,
@@ -38,11 +38,11 @@ class GenerateProposal(BaseModel):
 
 
 class SprintDraftUpdate(SprintProposalDraft, GenerateProposal):
-    pass
+    removed_sprint_ids: list[PositiveInt] = Field(default_factory=list)
 
 
 class PurposeDraftUpdate(PurposeProposalDraft, GenerateProposal):
-    pass
+    removed_purpose_ids: list[PositiveInt] = Field(default_factory=list)
 
 
 class ProposalApply(BaseModel):
@@ -72,6 +72,7 @@ async def _load_plan(project_id: int, kind: Kind):
 
 async def _generate(project_id: int, kind: Kind):
     plan = await _load_plan(project_id, kind)
+    await plan.clear_personal_pending()
     candidates = plan.remaining()
     if not candidates:
         return plan.response()
@@ -203,8 +204,12 @@ async def save_sprint_proposal_endpoint(
 ):
     await _require_manager(user_id, project_id)
     plan = await _load_plan(project_id, "sprint")
-    await plan.save(payload.assignments)
-    return (await _load_plan(project_id, "sprint")).response()
+    updates = await plan.save(
+        payload.assignments, payload.sprints, payload.removed_sprint_ids
+    )
+    saved = await _load_plan(project_id, "sprint")
+    saved.verify_saved(updates, payload.removed_sprint_ids)
+    return saved.response()
 
 
 @router.post("/{user_id}/projects/{project_id}/sprint-proposals")
@@ -248,8 +253,12 @@ async def save_purpose_proposal_endpoint(
 ):
     await _require_manager(user_id, project_id)
     plan = await _load_plan(project_id, "purpose")
-    await plan.save(payload.assignments)
-    return (await _load_plan(project_id, "purpose")).response()
+    updates = await plan.save(
+        payload.assignments, payload.purposes, payload.removed_purpose_ids
+    )
+    saved = await _load_plan(project_id, "purpose")
+    saved.verify_saved(updates, payload.removed_purpose_ids)
+    return saved.response()
 
 
 @router.post("/{user_id}/projects/{project_id}/purpose-proposals")

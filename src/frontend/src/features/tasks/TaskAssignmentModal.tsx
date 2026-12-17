@@ -62,6 +62,8 @@ export function TaskAssignmentModal({
   const [type, setType] = useState<AssignmentType>('sprint');
   const [mode, setMode] = useState<Mode>('manual');
   const [setupView, setSetupView] = useState<AssignmentType>();
+  const [removeTarget, setRemoveTarget] = useState<string>();
+  const removal = useBoardRequest('Could not remove this suggestion. Try again.');
   const [editTarget, setEditTarget] = useState<string>();
   const [projectId, setProjectId] = useState(isAll ? '' : String(projects[0].project.id));
   const [drafts, setDrafts] = useState({ sprint: EMPTY_DRAFT, purpose: EMPTY_DRAFT });
@@ -120,12 +122,12 @@ export function TaskAssignmentModal({
     ? purposeAuto.proposal?.assignments.filter(({ purpose_key }) => purpose_key !== null).length
     : sprintAuto.proposal?.assignments.filter(({ sprint_key }) => sprint_key !== null).length;
   const hasTemporaryGroups = isPurpose
-    ? purposeAuto.proposal?.purposes.some((item) => item.is_proposed)
-    : sprintAuto.proposal?.sprints.some((item) => item.is_proposed);
+    ? purposeAuto.proposal?.purposes.some((item) => item.is_proposed === true)
+    : sprintAuto.proposal?.sprints.some((item) => item.is_proposed === true);
   const invalidProposal = isPurpose
     ? purposeAuto.proposal?.purposes.some(
-      ({ purpose_id, purpose_key, description }) =>
-        purpose_id === null &&
+      ({ is_proposed, purpose_key, description }) =>
+        is_proposed === true &&
         !description.trim() &&
         purposeAuto.proposal?.assignments.some(
           (assignment) => assignment.purpose_key === purpose_key,
@@ -133,7 +135,7 @@ export function TaskAssignmentModal({
     )
     : sprintAuto.proposal?.sprints.some(
       (item) =>
-        item.sprint_id === null &&
+        item.is_proposed === true &&
         (!item.name.trim() ||
           !item.start_date ||
           !item.end_date ||
@@ -217,6 +219,48 @@ export function TaskAssignmentModal({
     );
   }
 
+  if (selected && removeTarget) {
+    const name = isPurpose
+      ? purposeAuto.proposal?.purposes.find(
+          (item) => item.purpose_key === removeTarget && item.is_proposed === true,
+        )?.description
+      : sprintAuto.proposal?.sprints.find(
+          (item) => item.sprint_key === removeTarget && item.is_proposed === true,
+        )?.name;
+    const count = (isPurpose
+      ? purposeAuto.proposal?.assignments.filter((row) => row.purpose_key === removeTarget)
+      : sprintAuto.proposal?.assignments.filter((row) => row.sprint_key === removeTarget)
+    )?.length ?? 0;
+    const close = () => {
+      removal.clearError();
+      setRemoveTarget(undefined);
+    };
+    if (name !== undefined) {
+      return (
+        <BoardRequestForm
+          title={`Remove ${type}?`}
+          icon="trash"
+          action={`Remove ${type}`}
+          destructive
+          busy={removal.busy}
+          busyLabel="Removing&hellip;"
+          error={removal.error}
+          onClose={close}
+          onSubmit={() => void removal.run(async () => {
+            if (isPurpose) await purposeAuto.removePurpose(removeTarget);
+            else await sprintAuto.removeSprint(removeTarget);
+            close();
+          })}
+        >
+          <p>Remove &ldquo;{name.trim() || `Unnamed ${type}`}&rdquo; from this proposal?</p>
+          {count > 0 && (
+            <p>{count} {count === 1 ? 'task' : 'tasks'} will return to Needs a suggestion. No tasks will be deleted.</p>
+          )}
+        </BoardRequestForm>
+      );
+    }
+  }
+
   if (selected && editTarget) {
     const setup = {
       project: selected.project,
@@ -226,7 +270,7 @@ export function TaskAssignmentModal({
     };
     if (isPurpose) {
       const purpose = purposeAuto.proposal?.purposes.find(
-        (item) => item.purpose_key === editTarget && item.purpose_id === null,
+        (item) => item.purpose_key === editTarget && item.is_proposed === true,
       );
       if (purpose) {
         return (
@@ -234,17 +278,14 @@ export function TaskAssignmentModal({
             {...setup}
             edit={{
               initial: purpose.description,
-              onUpdate: (value) => {
-                purposeAuto.editPurpose(editTarget, value);
-                setup.onClose();
-              },
+              onUpdate: (value) => purposeAuto.editPurpose(editTarget, value),
             }}
           />
         );
       }
     } else {
       const sprint = sprintAuto.proposal?.sprints.find(
-        (item) => item.sprint_key === editTarget && item.sprint_id === null,
+        (item) => item.sprint_key === editTarget && item.is_proposed === true,
       );
       if (sprint) {
         return (
@@ -252,10 +293,7 @@ export function TaskAssignmentModal({
             {...setup}
             edit={{
               initial: sprint,
-              onUpdate: (value) => {
-                sprintAuto.editSprint(editTarget, value);
-                setup.onClose();
-              },
+              onUpdate: (value) => sprintAuto.editSprint(editTarget, value),
             }}
           />
         );
@@ -264,13 +302,17 @@ export function TaskAssignmentModal({
   }
 
   const isAuto = mode === 'auto';
+  const visiblePendingIds = new Set(
+    unassigned.filter(({ id }) => auto.pendingTaskIds.has(id)).map(({ id }) => id),
+  );
+  const hasUnavailableTasks = visiblePendingIds.size !== auto.pendingTaskIds.size;
   const action = isAuto
     ? `Apply ${type} suggestions`
     : isPurpose
       ? 'Tag with purpose'
       : 'Move to sprint';
   const disabled = isAuto
-    ? auto.saving || !selected || !autoEnabled || !auto.loaded || (!proposedCount && !hasTemporaryGroups) || Boolean(invalidProposal)
+    ? hasUnavailableTasks || auto.saving || !selected || !autoEnabled || !auto.loaded || (!proposedCount && !hasTemporaryGroups) || Boolean(invalidProposal)
     : !manualEnabled || !selected || !target || !taskIds.length;
 
   const submit = () => {
@@ -284,7 +326,7 @@ export function TaskAssignmentModal({
     saving: auto.saving,
     loading: auto.busy && !auto.loaded,
     loadFailed: !auto.loaded && Boolean(auto.error),
-    pendingTaskIds: auto.pendingTaskIds,
+    pendingTaskIds: visiblePendingIds,
     newTaskIds: auto.newTaskIds,
     remainingCount: auto.remainingCount,
     applyAction: (
@@ -412,6 +454,11 @@ export function TaskAssignmentModal({
         <SprintManagementPreview message="Task assignments can’t be saved yet." />
       )}
       {auto.saving && <p role="status" className="text-sm text-muted">Saving&hellip;</p>}
+      {isAuto && hasUnavailableTasks && (
+        <p role="alert" className="form-error">
+          Some suggested tasks are unavailable. Refresh the board before applying suggestions.
+        </p>
+      )}
       {isAuto && auto.applyNotPersisted && (
         <p
           role="status"
@@ -433,7 +480,7 @@ export function TaskAssignmentModal({
               destinations={destinations}
               projectPurposes={selected.purposes}
               editPurpose={setEditTarget}
-              removePurpose={purposeAuto.removePurpose}
+              removePurpose={setRemoveTarget}
               onChange={purposeAuto.changeAssignment}
             />
           ) : (
@@ -445,7 +492,7 @@ export function TaskAssignmentModal({
               destinations={destinations}
               projectSprints={selected.sprints}
               editSprint={setEditTarget}
-              removeSprint={sprintAuto.removeSprint}
+              removeSprint={setRemoveTarget}
               changeAssignment={sprintAuto.changeAssignment}
             />
           )
