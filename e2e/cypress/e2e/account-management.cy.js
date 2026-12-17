@@ -71,7 +71,25 @@ function openDeleteModal() {
 
 describe('Account management', () => {
   before(() => {
-    register(USERS.login, FULL_NAMES.login);
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/auth/register`,
+      body: {
+        username: USERS.login,
+        password: TEST_PASS,
+        full_name: FULL_NAMES.login,
+      },
+      failOnStatusCode: false,
+    }).then((response) => {
+      if ([201, 400].includes(response.status)) {
+        cy.request({
+          method: 'POST',
+          url: `${API_BASE}/auth/reset-password`,
+          body: { username: USERS.login, new_password: TEST_PASS },
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [200, 400]);
+      }
+    });
     register(USERS.account, FULL_NAMES.account);
     register(USERS.reset, FULL_NAMES.reset);
     register(USERS.project, FULL_NAMES.project);
