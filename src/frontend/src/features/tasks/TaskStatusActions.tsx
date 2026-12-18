@@ -1,31 +1,22 @@
-import { Button, Icon } from '@/components/ui';
+import { Icon } from '@/components/ui';
 import type { Task } from '@/types';
-import { canDeleteTask, canMoveTask, canRequestRework, openChildOf, type BoardViewer } from './logic';
-import type { MoveTask } from './useBoard';
+import { canDeleteTask, openChildOf, type BoardViewer } from './logic';
 
 export function TaskStatusActions({
   task,
   allTasks,
   viewer,
-  move,
   busy,
-  onRework,
-  onOpen,
   onDelete,
 }: {
   task: Task;
   allTasks: Task[];
   viewer: BoardViewer;
-  move: MoveTask;
   busy: boolean;
-  onRework?: (task: Task) => void;
-  onOpen?: () => void;
   onDelete?: (task: Task) => void;
 }) {
   const openChild = openChildOf(task, allTasks);
-  const can = (status: Task['status']) => canMoveTask(task, status, viewer, allTasks);
   const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
-  const canRework = Boolean(onRework);
   const deleteTitle = task.isPersonal ? 'Delete personal task' : 'Delete pending task';
   const deleteLabel = `${deleteTitle} "${task.title}"`;
 
@@ -36,32 +27,11 @@ export function TaskStatusActions({
           Saving…
         </span>
       )}
-      {!busy && task.status === 'pending-accept' && (
-        can('to-do') ? (
-          <Button size="xs" variant="green" icon="check" onClick={() => void move(task, 'to-do')}>
-            Accept task
-          </Button>
-        ) : (
-          <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
-            <Icon name="clock" size={12} />
-            Waiting for acceptance
-          </span>
-        )
-      )}
-      {!busy && can('on-going') && (
-        <Button size="xs" variant="primary" icon="play" onClick={() => void move(task, 'on-going')}>
-          Start task
-        </Button>
-      )}
-      {!busy && can('in-review') && (
-        <Button
-          size="xs"
-          variant="amber"
-          icon="arrowUpRight"
-          onClick={() => void move(task, 'in-review')}
-        >
-          Send to review
-        </Button>
+      {!busy && task.status === 'pending-accept' && task.assigneeId !== viewer.memberId && (
+        <span className="text-[11px] font-semibold text-amber flex items-center gap-1">
+          <Icon name="clock" size={12} />
+          Waiting for acceptance
+        </span>
       )}
       {!busy &&
         task.status === 'in-review' &&
@@ -69,37 +39,9 @@ export function TaskStatusActions({
           <span className="text-[10.5px] font-mono text-amber">
             Resolving rework ({openChild.id})
           </span>
-        ) : can('done') ? (
-          onOpen ? (
-            <Button size="xs" variant="primary" icon="eye" onClick={onOpen}>
-              Review task
-            </Button>
-          ) : (
-            <>
-              <Button
-                size="xs"
-                variant="green"
-                icon="check"
-                aria-label={task.isPersonal ? 'Complete task' : '✓ Approve'}
-                onClick={() => void move(task, 'done')}
-              >
-                {task.isPersonal ? 'Complete' : 'Approve'}
-              </Button>
-              {canRequestRework(task, viewer, allTasks) && canRework && (
-                <Button
-                  size="xs"
-                  variant="red"
-                  icon="rotateCcw"
-                  onClick={() => onRework?.(task)}
-                >
-                  Request rework
-                </Button>
-              )}
-            </>
-          )
-        ) : (
+        ) : !task.isPersonal && viewer.roles.get(task.projectId) !== 'manager' ? (
           <span className="text-muted font-medium text-[11px]">In manager review</span>
-        ))}
+        ) : null)}
       {!busy && task.status === 'done' && (
         <span
           className="inline-flex items-center text-green"

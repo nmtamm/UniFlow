@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError } from '@/services/api';
 import type { PurposeProposalDraft } from '@/services/api/tasks';
 import { today } from '@/utils/date';
+import { dropTask } from './boardDragTestUtils';
 import { renderBoard } from './boardTestUtils';
 
 afterEach(() => vi.restoreAllMocks());
@@ -17,7 +18,7 @@ const createReworkPath = '/api/7/projects/1/tasks';
 const proposalPath = '/api/7/projects/1/sprint-proposals';
 
 describe('Request rework', () => {
-  it.each(['card', 'Task Detail'])(
+  it.each(['drop onto Done', 'Task Detail'])(
     'shows the submitted evaluation from %s and completes the parent after rework',
     async (source) => {
       const user = userEvent.setup();
@@ -58,8 +59,8 @@ describe('Request rework', () => {
       });
 
       const parentCard = await card('Review prototype');
-      if (source === 'card') {
-        await user.click(within(parentCard).getByRole('button', { name: 'Review task' }));
+      if (source === 'drop onto Done') {
+        dropTask(4, 'in-review', 'done');
       } else {
         await user.click(within(parentCard).getByRole('heading'));
       }
@@ -67,7 +68,9 @@ describe('Request rework', () => {
       await waitFor(() =>
         expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/), auth),
       );
-      await user.click(detail.getByRole('button', { name: 'Rework' }));
+      if (source === 'drop onto Done') {
+        await user.click(detail.getByRole('button', { name: 'Rework' }));
+      }
       expect(
         detail.queryByText('Opens the Create a rework task form linked to this task.'),
       ).not.toBeInTheDocument();
@@ -126,17 +129,19 @@ describe('Request rework', () => {
           is_rework: true,
         }),
       );
-      const childAction = (name: string | RegExp) =>
-        waitFor(async () =>
-          within(await card('Rework task from task Review prototype')).getByRole('button', {
-            name,
-          }),
-        );
-      await user.click(await childAction('Start task'));
+      dropTask(22, 'to-do', 'on-going');
       await user.click(modal('Start this task?').getByRole('button', { name: 'Move to On Going' }));
-      await user.click(await childAction('Send to review'));
-      await user.click(modal('Send task to review?').getByRole('button', { name: 'Move to In Review' }));
-      await user.click(await childAction('Review task'));
+      await within(screen.getByRole('region', { name: 'On Going column' })).findByRole('button', {
+        name: 'Drag handle for task 22',
+      });
+      dropTask(22, 'on-going', 'in-review');
+      await user.click(
+        modal('Send task to review?').getByRole('button', { name: 'Move to In Review' }),
+      );
+      await within(screen.getByRole('region', { name: 'In Review column' })).findByRole('button', {
+        name: 'Drag handle for task 22',
+      });
+      dropTask(22, 'in-review', 'done');
       const childDetail = modal('Rework task from task Review prototype');
       await user.type(childDetail.getByRole('textbox', { name: 'Review' }), 'Child verified.');
       await user.click(childDetail.getByRole('button', { name: 'Submit review' }));
@@ -161,16 +166,14 @@ describe('Request rework', () => {
     async (role) => {
       const { post } = renderBoard({ role, scope: 'ALL' });
       expect(
-        within(await card('My review in second project')).queryByRole('button', {
-          name: 'Review task',
-        }),
-      ).not.toBeInTheDocument();
+        within(await card('My review in second project')).queryByTitle('Drag to move card'),
+      ).toBeNull();
       if (role === 'manager') {
         expect(
-          within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
-        ).toBeEnabled();
+          within(await card('Review prototype')).getByTitle('Drag to move card'),
+        ).toBeVisible();
       } else {
-        expect(screen.queryByRole('button', { name: 'Review task' })).not.toBeInTheDocument();
+        expect(screen.queryByRole('button', { name: 'Drag handle for task 4' })).toBeNull();
       }
       expect(post).not.toHaveBeenCalled();
     },
@@ -186,16 +189,8 @@ describe('Request rework', () => {
           reject = fail;
         }),
     );
-    await user.click(
-      within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
-    );
+    await user.click(within(await card('Review prototype')).getByRole('heading'));
     const detail = modal('Review prototype');
-    expect(detail.getByRole('button', { name: 'Submit review' })).toBeVisible();
-    expect(detail.getByRole('textbox', { name: 'Review' })).toHaveAttribute(
-      'placeholder',
-      'Write a review…',
-    );
-    await user.click(detail.getByRole('button', { name: 'Rework' }));
     expect(detail.getByRole('textbox', { name: 'Review' })).toHaveAttribute(
       'placeholder',
       'What needs to change?',
@@ -238,20 +233,15 @@ describe('Request rework', () => {
   it('saves the manager review on Continue to rework and pre-fills it if rework creation is cancelled', async () => {
     const user = userEvent.setup();
     renderBoard({ legacyTaskApi: true });
-    await user.click(
-      within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
-    );
+    await user.click(within(await card('Review prototype')).getByRole('heading'));
     const detail = modal('Review prototype');
-    await user.click(detail.getByRole('button', { name: 'Rework' }));
     await user.type(detail.getByRole('textbox', { name: 'Review' }), 'Align cards on tablet.');
     await user.click(detail.getByRole('button', { name: 'Continue to rework' }));
 
     const form = modal('Create a rework task');
     await user.click(form.getByRole('button', { name: 'Cancel' }));
 
-    await user.click(
-      within(await card('Review prototype')).getByRole('button', { name: 'Review task' }),
-    );
+    await user.click(within(await card('Review prototype')).getByRole('heading'));
     const reopened = modal('Review prototype');
     expect(reopened.getByRole('textbox', { name: 'Review' })).toHaveValue('Align cards on tablet.');
     expect(reopened.getByRole('button', { name: 'Continue to rework' })).toBeEnabled();

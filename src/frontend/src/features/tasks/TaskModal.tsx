@@ -11,10 +11,9 @@ import { TaskEditPanel } from './TaskEditPanel';
 import { TaskEvaluation } from './TaskEvaluation';
 import { TaskFeedbackSection } from './TaskFeedbackSection';
 import { TaskModalFrame, TASK_MODAL_WIDTH } from './TaskModalFrame';
-import { TaskStatusActions } from './TaskStatusActions';
-import { canDeleteTask, evaluationOwnsMove, hasEvaluation, type BoardViewer } from './logic';
+import { canDeleteTask, hasEvaluation, type BoardViewer } from './logic';
 import { taskFromView, viewFromManagedTask, viewFromTask, type TaskView } from './taskView';
-import type { BoardProject, MoveTask } from './useBoard';
+import type { BoardProject } from './useBoard';
 import { useTaskEditDraft } from './useTaskEditDraft';
 
 const COMPACT_TASK_MODAL_WIDTH = 620;
@@ -38,7 +37,7 @@ export function TaskModal({
   allTasks,
   project,
   viewer,
-  move,
+  onComplete,
   busy,
   open,
   focusFeedbackId,
@@ -54,7 +53,7 @@ export function TaskModal({
   allTasks: Task[];
   project?: BoardProject;
   viewer: BoardViewer;
-  move: MoveTask;
+  onComplete?: (review?: string) => Promise<void>;
   busy: boolean;
   open: boolean;
   focusFeedbackId?: number | null;
@@ -140,7 +139,7 @@ export function TaskModal({
       allTasks={allTasks}
       project={project}
       viewer={viewer}
-      move={move}
+      onComplete={onComplete}
       busy={busy}
       open={open}
       focusFeedbackId={focusFeedbackId}
@@ -171,7 +170,7 @@ function TaskModalDetail({
   allTasks,
   project,
   viewer,
-  move,
+  onComplete,
   busy,
   open,
   focusFeedbackId,
@@ -191,7 +190,7 @@ function TaskModalDetail({
   allTasks: Task[];
   project?: BoardProject;
   viewer: BoardViewer;
-  move: MoveTask;
+  onComplete?: (review?: string) => Promise<void>;
   busy: boolean;
   open: boolean;
   focusFeedbackId?: number | null;
@@ -203,7 +202,6 @@ function TaskModalDetail({
   const edit = useTaskEditDraft(task, viewer, memberId, project);
   const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
   const evaluation = hasEvaluation(task);
-  const footerOwnsMove = !evaluationOwnsMove(task, viewer, allTasks, isManager);
   const isAssignee = task.assigneeId === memberId;
 
   if (open && edit.editing && project) {
@@ -234,7 +232,7 @@ function TaskModalDetail({
                 task={task}
                 allTasks={allTasks}
                 viewer={viewer}
-                move={move}
+                onComplete={onComplete}
                 busy={busy}
                 isManager={isManager}
                 onRework={onRework}
@@ -265,14 +263,7 @@ function TaskModalDetail({
         )
       }
       footer={
-        /*
-         * Three jobs in one bar. The header's X and Escape already close the dialog, so the
-         * left slot goes to the one action with no other way in — deleting — or, for someone
-         * who cannot delete, to saying why they are being offered what they are. The right
-         * slot carries editing and the moves that take the task forward, which is where a
-         * person looks for "what can I do with this".
-         */
-        canDelete || footerOwnsMove || edit.canEdit ? (
+        canDelete || edit.canEdit ? (
           <>
             {canDelete ? (
               <Button
@@ -299,16 +290,6 @@ function TaskModalDetail({
                 <Button size="sm" icon="edit" disabled={busy} onClick={edit.startEditing}>
                   Edit
                 </Button>
-              )}
-              {footerOwnsMove && (
-                <TaskStatusActions
-                  task={task}
-                  allTasks={allTasks}
-                  viewer={viewer}
-                  move={move}
-                  busy={busy}
-                  onRework={onRework}
-                />
               )}
             </div>
           </>

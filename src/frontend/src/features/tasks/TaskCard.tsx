@@ -6,7 +6,7 @@ import { cn } from '@/utils/cn';
 import { diffDays, parseDate, today } from '@/utils/date';
 import { formatResourceLabel } from '@/utils/task';
 import { openChildOf, type BoardViewer } from './logic';
-import type { BoardProject, MoveTask } from './useBoard';
+import type { BoardProject } from './useBoard';
 import { TaskStatusActions } from './TaskStatusActions';
 
 const shortDate = new Intl.DateTimeFormat('en', { month: 'short', day: 'numeric' });
@@ -24,10 +24,8 @@ interface TaskCardProps {
   allTasks: Task[];
   project: BoardProject;
   viewer: BoardViewer;
-  move: MoveTask;
   busy: boolean;
   onOpen: () => void;
-  onRework?: (task: Task) => void;
   onDelete?: (task: Task) => void;
   provided?: DraggableProvided;
   isDragging?: boolean;
@@ -40,10 +38,8 @@ export function TaskCard({
   allTasks,
   project,
   viewer,
-  move,
   busy,
   onOpen,
-  onRework,
   onDelete,
   provided,
   isDragging,
@@ -231,13 +227,10 @@ export function TaskCard({
         </div>
 
         <TaskStatusActions
-          onRework={onRework}
-          onOpen={onOpen}
           onDelete={onDelete}
           task={task}
           allTasks={allTasks}
           viewer={viewer}
-          move={move}
           busy={busy}
         />
       </div>

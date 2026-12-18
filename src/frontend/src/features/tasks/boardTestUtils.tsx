@@ -58,7 +58,7 @@ export function renderBoard(
     memberId?: number;
     managerId?: number;
     extraTasks?: ReturnType<typeof task>[];
-    sprints?: Array<{ id: number; name: string }>;
+    sprints?: Array<{ id: number; name: string; project_id?: number }>;
     purposes?: Array<{ id: number; description: string }>;
     /** The extraction candidate's deadline; defaults to one still in time. */
     candidateDueDate?: string | null;
@@ -163,7 +163,15 @@ export function renderBoard(
         { user_id: 8, username: 'Robin', fullname: 'Robin Tran' },
       ]);
     if (path.endsWith('/purposes')) return response(purposes);
-    if (path.endsWith('/sprints')) return response(sprints);
+    const projectSprints = path.match(/\/projects\/(\d+)\/sprints$/);
+    if (projectSprints) {
+      return response(
+        sprints.filter(
+          (sprint) =>
+            sprint.project_id === undefined || sprint.project_id === Number(projectSprints[1]),
+        ),
+      );
+    }
     if (path === '/api/7/notifications') {
       const notifications: Array<Record<string, unknown>> = feedbackRows
         .filter((entry) => entry.projectId === 1 && role === 'manager')

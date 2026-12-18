@@ -12,8 +12,8 @@ import type { Task, TaskStatus } from '@/types';
 import { cn } from '@/utils/cn';
 import { KANBAN_STATUSES, TASK_STATUS_LABEL } from '@/utils/task';
 import { TaskCard } from './TaskCard';
-import { getTaskDropTarget, type BoardViewer } from './logic';
-import type { BoardProject, MoveTask } from './useBoard';
+import { getTaskDropTarget, type BoardViewer, type TaskDropTarget } from './logic';
+import type { BoardProject } from './useBoard';
 
 type ColumnStatus = (typeof KANBAN_STATUSES)[number];
 
@@ -39,9 +39,8 @@ export function KanbanColumns({
   isSwimlane,
   projects,
   viewer,
-  move,
+  onMove,
   onOpen,
-  onRework,
   onDelete,
   optimistic,
   spotlight,
@@ -52,9 +51,8 @@ export function KanbanColumns({
   isSwimlane?: boolean;
   projects: BoardProject[];
   viewer: BoardViewer;
-  move: MoveTask;
+  onMove: (task: Task, target: TaskDropTarget) => void;
   onOpen: (task: Task) => void;
-  onRework?: (task: Task) => void;
   onDelete?: (task: Task) => void;
   optimistic: Record<number, TaskStatus>;
   /** Task ids to mark on arrival; see useTaskSpotlight. */
@@ -66,19 +64,25 @@ export function KanbanColumns({
   focus?: ColumnStatus;
 }) {
   const showToast = useToast();
-  const [drag, setDrag] = useState<{ source: TaskStatus; target: TaskStatus }>();
+  const [dropTarget, setDropTarget] = useState<TaskStatus>();
   const getDragTask = (id: string, source: string) =>
     tasks.find((task) => String(task.id) === id && task.status === source && !optimistic[task.id]);
 
   const handleDragStart = ({ draggableId, source }: DragStart) => {
+    if (focus) return;
     const task = getDragTask(draggableId, source.droppableId);
-    const target = task && getTaskDropTarget(task, viewer, allTasks);
-    if (task && target) setDrag({ source: task.status, target });
+    setDropTarget(task && getTaskDropTarget(task, viewer, allTasks));
   };
 
   const handleDragEnd = ({ destination, source, draggableId, reason }: DropResult) => {
-    setDrag(undefined);
-    if (reason !== 'DROP' || !destination || destination.droppableId === source.droppableId) return;
+    setDropTarget(undefined);
+    if (
+      focus ||
+      reason !== 'DROP' ||
+      !destination ||
+      destination.droppableId === source.droppableId
+    )
+      return;
     const task = getDragTask(draggableId, source.droppableId);
     if (!task) return;
     const target = getTaskDropTarget(task, viewer, allTasks);
@@ -91,11 +95,7 @@ export function KanbanColumns({
       );
       return;
     }
-    if (target === 'done') {
-      onOpen(task);
-      return;
-    }
-    void move(task, target);
+    onMove(task, target);
   };
 
   return (
@@ -109,7 +109,7 @@ export function KanbanColumns({
         {(focus ? [focus] : KANBAN_STATUSES).map((status) => {
           const column = tasks.filter((t) => t.status === status);
           const label = TASK_STATUS_LABEL[status];
-          const isDropTarget = !focus && drag?.target === status;
+          const isDropTarget = !focus && dropTarget === status;
           return (
             <section
               key={status}
@@ -150,7 +150,7 @@ export function KanbanColumns({
               </div>
               <Droppable
                 droppableId={status}
-                isDropDisabled={Boolean(drag && drag.source !== status && !isDropTarget)}
+                isDropDisabled={Boolean(focus || (dropTarget && !isDropTarget))}
               >
                 {(provided, snapshot) => (
                   <div
@@ -200,10 +200,8 @@ export function KanbanColumns({
                                 allTasks={allTasks}
                                 project={project}
                                 viewer={viewer}
-                                move={move}
                                 busy={busy}
                                 onOpen={() => onOpen(task)}
-                                onRework={onRework}
                                 onDelete={onDelete}
                                 provided={provided}
                                 isDragging={snapshot.isDragging}

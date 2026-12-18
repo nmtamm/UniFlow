@@ -9,19 +9,19 @@ import { KANBAN_STATUSES, TASK_STATUS_LABEL, type TaskSpotlightSource } from '@/
 import { KanbanColumns } from './KanbanColumns';
 import {
   canDeleteTask,
-  canMoveTask,
   canRequestRework,
   DEFAULT_FILTERS,
   filterBoardTasks,
   groupTasks,
   type GroupBy,
+  type TaskDropTarget,
 } from './logic';
 import { NewSprintModal } from './SprintSetupModals';
-import { useBoard, useBoardMoves, useDeleteBoardTask, type MoveTask } from './useBoard';
+import { useBoard, useBoardMoves, useDeleteBoardTask } from './useBoard';
 import { NewTaskButton, TaskAssignmentButton } from './BoardActions';
 import { NewTaskModal } from './NewTaskModal';
 import { TaskModal } from './TaskModal';
-import { StatusConfirmModal, type ConfirmableStatus } from './StatusConfirmModal';
+import { StatusConfirmModal } from './StatusConfirmModal';
 import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
 import { useTaskSpotlight } from './useTaskSpotlight';
 import './taskSpotlight.css';
@@ -30,8 +30,8 @@ import { useToast } from '@/hooks/useToast';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
   { value: 'none', label: 'None' },
-  { value: 'time', label: 'Time' },
   { value: 'purpose', label: 'Purpose' },
+  { value: 'sprint', label: 'Sprint' },
 ];
 
 /** Why these cards are marked, said from where the person just came. */
@@ -53,7 +53,7 @@ export function TaskBoardView() {
   const showToast = useToast();
   const [pendingMove, setPendingMove] = useState<{
     task: Task;
-    target: ConfirmableStatus;
+    target: TaskDropTarget;
   }>();
   const reworkTask =
     reworkTarget &&
@@ -79,16 +79,9 @@ export function TaskBoardView() {
   const pendingMoveProject =
     pendingMoveTask &&
     boardProjects.find(({ project }) => project.id === pendingMoveTask.projectId);
-  const requestMove: MoveTask = async (task, status, options) => {
-    if (
-      (status === 'to-do' || status === 'on-going' || status === 'in-review') &&
-      !optimistic[task.id] &&
-      canMoveTask(task, status, viewer, tasks)
-    ) {
-      setPendingMove({ task, target: status });
-      return;
-    }
-    await move(task, status, options);
+  const completionTask = pendingMove?.target === 'done' ? pendingMoveTask : undefined;
+  const requestMove = (task: Task, target: TaskDropTarget) => {
+    setPendingMove({ task, target });
   };
   const confirmPendingMove = async () => {
     if (!pendingMove || !pendingMoveTask) return;
@@ -126,7 +119,6 @@ export function TaskBoardView() {
           : `Deleted pending task "${target.title}".`,
         'success',
       );
-
     } catch {
       // Error toast handled by useDeleteBoardTask
     }
@@ -144,17 +136,26 @@ export function TaskBoardView() {
       projectSprints.map((sprint) => [sprint.id, sprint.name] as const),
     ),
   );
-  for (const task of tasks) {
-    if (task.sprint_id != null && task.sprint) sprints.set(task.sprint_id, task.sprint);
-  }
+  const projectNames = new Map(boardProjects.map(({ project }) => [project.id, project.name]));
   const sprintProjects = new Map(
     boardProjects.flatMap(({ project, sprints: projectSprints }) =>
       projectSprints.map((sprint) => [sprint.id, project.name] as const),
     ),
   );
-  const sprintOptions = [...sprints].sort(([, a], [, b]) =>
-    a.localeCompare(b, undefined, { numeric: true }),
-  );
+  for (const task of tasks) {
+    if (task.sprint_id == null || sprints.has(task.sprint_id)) continue;
+    sprints.set(task.sprint_id, task.sprint || `Sprint ${task.sprint_id}`);
+    const projectName = projectNames.get(task.projectId);
+    if (projectName) sprintProjects.set(task.sprint_id, projectName);
+  }
+  const sprintOptions = [...sprints]
+    .sort(([, a], [, b]) => a.localeCompare(b, undefined, { numeric: true }))
+    .map(([id, name]) => ({
+      id,
+      label: [...sprints].some(([otherId, otherName]) => otherId !== id && otherName === name)
+        ? `${name} · ${sprintProjects.get(id) ?? id}`
+        : name,
+    }));
   const savedFilters = useTaskBoardStore((state) => state.filters);
   const setFilters = useTaskBoardStore((state) => state.setFilters);
   const groupBy = useTaskBoardStore((state) => state.groupBy);
@@ -207,9 +208,10 @@ export function TaskBoardView() {
   const displayTasks = tasks.map((task) =>
     optimistic[task.id] ? { ...task, status: optimistic[task.id] } : task,
   );
-  const selectedProject = boardProjects.find(
-    ({ project }) => project.id === selectedTask?.projectId,
-  );
+  const detailTask = completionTask ?? selectedTask;
+  const detailTaskId = detailTask?.id ?? taskId;
+  const detailProjectId = detailTask?.projectId ?? projectId;
+  const detailProject = boardProjects.find(({ project }) => project.id === detailTask?.projectId);
   const visible = filterBoardTasks(displayTasks, viewer, filters);
   const visibleIds = new Set(visible.map((task) => task.id));
   const spotlightFound = spotlight ? accessible.filter((task) => spotlight.ids.has(task.id)) : [];
@@ -230,14 +232,13 @@ export function TaskBoardView() {
       boardProjects.flatMap(({ purposes }) => purposes.map((purpose) => purpose.description)),
     ),
   ];
-  const groups = groupTasks(visible, groupBy, purposes);
+  const groups = groupTasks(visible, groupBy, purposes, sprintOptions);
   const boardProps = {
     allTasks: tasks,
     viewer,
     projects: boardProjects,
-    move: requestMove,
+    onMove: requestMove,
     onOpen: updateTaskParams,
-    onRework: openRework,
     onDelete: requestDelete,
     optimistic,
     spotlight: spotlight?.ids,
@@ -329,11 +330,9 @@ export function TaskBoardView() {
               onValueChange={(value) => setFilters((f) => ({ ...f, sprint: value }))}
               options={[
                 { value: 'ALL', label: 'All sprints' },
-                ...sprintOptions.map(([id, name]) => ({
+                ...sprintOptions.map(({ id, label }) => ({
                   value: String(id),
-                  label: sprintOptions.some(([otherId, label]) => otherId !== id && label === name)
-                    ? `${name} · ${sprintProjects.get(id) ?? id}`
-                    : name,
+                  label,
                 })),
                 { value: 'NONE', label: 'Unsprinted' },
               ]}
@@ -364,8 +363,8 @@ export function TaskBoardView() {
               tabIndex={0}
               title={
                 isManager
-                  ? 'Drag cards one column forward. Approve a task to move it from In Review to Done, or request rework.'
-                  : 'Accept pending tasks to move them to To Do. Drag your tasks one column forward up to In Review.'
+                  ? 'Drag cards one column forward. Drop onto Done to submit a review, or open task details to request rework.'
+                  : 'Drag your cards one column forward to accept them or send them to review. Personal tasks can also be dragged to Done.'
               }
             >
               <Icon name="info" size={13} className="text-muted" />
@@ -440,13 +439,13 @@ export function TaskBoardView() {
               if (group.tasks.length === 0) return null;
               return (
                 <section
-                  key={group.name}
+                  key={group.id}
                   className="bg-white/65 backdrop-blur-sm rounded-xl p-3 md:p-3.5 border border-border mb-3 shadow-card-sm"
                   aria-label={group.name}
                 >
                   <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-border/80 gap-2 flex-wrap">
                     <div className="text-[13px] font-bold text-ink flex items-center gap-2">
-                      <Tag tone="klein">{groupBy === 'time' ? 'Time' : 'Purpose'}</Tag>
+                      <Tag tone="klein">{groupBy === 'sprint' ? 'Sprint' : 'Purpose'}</Tag>
                       <span className="font-sans">{group.name}</span>
                     </div>
                     <Tag tone="ink">
@@ -462,21 +461,29 @@ export function TaskBoardView() {
 
       {/* Every status opens the same dialog: a pending task, a task in review and a task
           reached from a notification differ in what they allow, not in what they look like. */}
-      {taskId > 0 && (selectedTask || (projectId > 0 && !isLoading)) && (
+      {detailTaskId > 0 && (detailTask || (detailProjectId > 0 && !isLoading)) && (
         <TaskModal
-          task={selectedTask}
-          taskId={taskId}
-          projectId={selectedTask?.projectId ?? projectId}
+          key={`${detailProjectId}:${detailTaskId}:${Boolean(completionTask)}`}
+          task={detailTask}
+          taskId={detailTaskId}
+          projectId={detailProjectId}
           allTasks={tasks}
-          project={selectedProject}
+          project={detailProject}
           viewer={viewer}
-          move={requestMove}
-          busy={Boolean(optimistic[taskId])}
-          open={!reworkTask && !pendingMoveTask && !deleteTask}
-          focusFeedbackId={feedbackId}
+          onComplete={
+            completionTask
+              ? (review) => move(completionTask, 'done', review ? { review } : undefined)
+              : undefined
+          }
+          busy={Boolean(optimistic[detailTaskId])}
+          open={!reworkTask && (!pendingMoveTask || Boolean(completionTask)) && !deleteTask}
+          focusFeedbackId={completionTask ? null : feedbackId}
           onRework={openRework}
           onDelete={requestDelete}
-          onClose={() => updateTaskParams()}
+          onClose={() => {
+            if (completionTask) setPendingMove(undefined);
+            else updateTaskParams();
+          }}
         />
       )}
       {deleteTask && (
@@ -490,7 +497,7 @@ export function TaskBoardView() {
           }}
         />
       )}
-      {pendingMove && pendingMoveTask && (
+      {pendingMove && pendingMove.target !== 'done' && pendingMoveTask && (
         <StatusConfirmModal
           task={pendingMoveTask}
           targetStatus={pendingMove.target}
@@ -511,10 +518,12 @@ export function TaskBoardView() {
           reworkFrom={reworkTask}
           onReworkCreated={(id, projectId) => {
             setReworkTarget(undefined);
+            setPendingMove(undefined);
             updateTaskParams({ id, projectId });
           }}
           onClose={() => {
             setReworkTarget(undefined);
+            setPendingMove(undefined);
             updateTaskParams();
           }}
         />

@@ -21,11 +21,11 @@ describe('Opening one status on its own', () => {
     renderBoard();
     expect(await columns()).toHaveLength(KANBAN_STATUSES.length);
 
-    await chooseStatus('In progress');
+    await chooseStatus('On Going');
 
     const open = await columns();
     expect(open).toHaveLength(1);
-    expect(open[0]).toHaveAccessibleName('In progress column');
+    expect(open[0]).toHaveAccessibleName('On Going column');
     expect(within(open[0]).getByText('Connect APIs')).toBeVisible();
     expect(wayOut()).toHaveLength(1);
   });
@@ -34,7 +34,7 @@ describe('Opening one status on its own', () => {
     renderBoard();
     expect(await screen.findAllByTitle('Drag to move card')).not.toHaveLength(0);
 
-    await chooseStatus('To do');
+    await chooseStatus('To Do');
     // The only legal drop target is a column that is no longer mounted, so the handles go.
     expect(screen.queryAllByTitle('Drag to move card')).toHaveLength(0);
 
@@ -58,13 +58,13 @@ describe('Opening one status on its own', () => {
 
   it('opens one column inside every group, with a single way back out', async () => {
     renderBoard();
-    await chooseStatus('To do');
+    await chooseStatus('To Do');
     await userEvent.click(screen.getByRole('button', { name: 'Purpose' }));
 
     // Task 2 carries a purpose and task 7 does not, so To do spans two groups.
     const grouped = await columns();
     expect(grouped).toHaveLength(2);
-    for (const column of grouped) expect(column).toHaveAccessibleName('To do column');
+    for (const column of grouped) expect(column).toHaveAccessibleName('To Do column');
     expect(wayOut()).toHaveLength(1);
   });
 });

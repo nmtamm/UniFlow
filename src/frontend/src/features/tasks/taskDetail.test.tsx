@@ -40,51 +40,14 @@ describe('Task board details', () => {
     },
   );
 
-  it('saves a status change from the task detail via the current backend', async () => {
+  it('only offers rework when opened directly on an official task in review', async () => {
     const { patch } = renderBoard({ path: '/tasks?taskId=4&projectId=1' });
     const dialog = await screen.findByRole('dialog');
-    const reviewBox = await within(dialog).findByRole('textbox', { name: 'Review' });
-    const submitBtn = within(dialog).getByRole('button', { name: 'Submit review' });
-    expect(submitBtn).toBeDisabled();
-    await userEvent.type(reviewBox, 'Looks solid and ready.');
-    expect(submitBtn).toBeEnabled();
-    await userEvent.click(submitBtn);
-    expect(await screen.findByText('Moved "Review prototype" to Done.')).toBeVisible();
-    const result = await within(dialog).findByRole('group', { name: 'Submitted evaluation' });
-    expect(result).toHaveFocus();
-    expect(within(result).getByText('Accepted')).toHaveClass('tag-green');
-    expect(result).toHaveTextContent('Looks solid and ready.');
-    expect(reviewBox).not.toBeInTheDocument();
-    expect(patch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4\/status$/),
-      { expected_status: 'in-review', status: 'done', review: 'Looks solid and ready.' },
-      expect.anything(),
-    );
-  });
-
-  it('opens and accepts a pending task on the current backend without requesting new routes', async () => {
-    const { get, post } = renderBoard({
-      scope: 'ALL',
-      path: '/tasks?taskId=1&projectId=2',
-      legacyTaskApi: true,
-    });
-    const dialog = await screen.findByRole('dialog');
-    await userEvent.click(await within(dialog).findByRole('button', { name: 'Accept task' }));
     expect(
-      await within(screen.getByRole('region', { name: 'To Do column' })).findByText(
-        'Awaiting acceptance',
-      ),
-    ).toBeVisible();
-    expect(post).toHaveBeenCalledWith(
-      expect.stringContaining('/tasks/1/accept'),
-      undefined,
-      expect.objectContaining({ params: { user_id: 7 } }),
-    );
-    const paths = get.mock.calls.map(([url]) => new URL(url).pathname);
-    expect(paths).toContain('/api/7/projects/2/tasks/1');
-    expect(paths).not.toContain('/api/tasks/1');
-    expect(paths).not.toContain('/api/tasks/1/feedback');
-    expect(paths).not.toContain('/api/tasks/1/feedbacks');
+      await within(dialog).findByRole('button', { name: 'Continue to rework' }),
+    ).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: 'Submit review' })).toBeNull();
+    expect(patch).not.toHaveBeenCalled();
   });
 
   it('opens from a focused card and closes on Escape', async () => {
@@ -95,7 +58,7 @@ describe('Task board details', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Assignee')).toBeVisible();
     expect(within(dialog).getByRole('region', { name: 'Evaluation' })).toBeVisible();
-    expect(within(dialog).getByRole('button', { name: 'Submit review' })).toBeDisabled();
+    expect(within(dialog).queryByRole('button', { name: 'Submit review' })).toBeNull();
     expect(within(dialog).getByRole('button', { name: 'Feedback' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -142,26 +105,12 @@ describe('Task board details', () => {
     expect(within(dialog).queryByRole('region', { name: 'Feedback' })).not.toBeInTheDocument();
   });
 
-  it('opens a pending notification in the correct project and accepts it as the assignee', async () => {
+  it('opens a pending notification in the correct project without an accept button', async () => {
     const { post } = renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Second Project')).toBeVisible();
-    // Accepting is a forward move like any other, so it goes through the board's
-    // confirmation step rather than posting straight from the dialog.
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Accept task' }));
-    const confirm = await screen.findByRole('dialog');
-    await userEvent.click(within(confirm).getByRole('button', { name: 'Accept task' }));
-    expect(post).toHaveBeenCalledWith(expect.stringContaining('/tasks/1/accept'), undefined, {
-      headers: { Authorization: 'Bearer board-test-session' },
-    });
-    // The task dialog stays open on its now-accepted task, as it does for every other
-    // status change; only the confirmation step closes.
-    expect(
-      await within(screen.getByRole('region', { name: 'To Do column' })).findByText(
-        'Awaiting acceptance',
-      ),
-    ).toBeVisible();
-    expect(await screen.findByRole('dialog')).toBeVisible();
+    expect(within(dialog).queryByRole('button', { name: 'Accept task' })).toBeNull();
+    expect(post).not.toHaveBeenCalled();
   });
 
   it('displays long S3/Backblaze attachment URLs as clean filenames in Task Detail', async () => {
@@ -300,19 +249,20 @@ describe('Consolidated task feedback', () => {
     fireEvent.change(dateInput!, { target: { value: '2026-12-01' } });
     await userEvent.type(within(form).getByRole('textbox'), 'Allow time for device testing.');
     await userEvent.click(within(form).getByRole('button', { name: 'Send feedback' }));
-    expect(await within(panel).findByText('Allow time for device testing.')).toBeVisible();
-    expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/7\/projects\/2\/tasks\/1\/feedbacks$/),
-      expect.objectContaining({
-        task_id: 1,
-        project_id: 2,
-        requester_id: 7,
-        reason: 'deadline',
-        member_feedback: 'Allow time for device testing.',
-        requested_due_date: '2026-12-01T23:59:00',
-        status: 'open',
-      }),
-      expect.anything(),
+    await waitFor(() =>
+      expect(post).toHaveBeenCalledWith(
+        expect.stringMatching(/\/api\/7\/projects\/2\/tasks\/1\/feedbacks$/),
+        expect.objectContaining({
+          task_id: 1,
+          project_id: 2,
+          requester_id: 7,
+          reason: 'deadline',
+          member_feedback: 'Allow time for device testing.',
+          requested_due_date: '2026-12-01T23:59:00',
+          status: 'open',
+        }),
+        expect.anything(),
+      ),
     );
   });
 
@@ -435,98 +385,6 @@ describe('Consolidated task feedback', () => {
       expect.anything(),
     );
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument());
-  });
-
-  it('lets a member self-review and complete their own personal task in In Review', async () => {
-    const { patch } = renderBoard({
-      role: 'member',
-      path: '/tasks?taskId=97&projectId=1',
-      extraTasks: [
-        {
-          id: 97,
-          title: 'Personal study plan',
-          status: 'in-review',
-          project_id: 1,
-          user_id: 7,
-          description: 'Review my study milestones.',
-          personal: true,
-          assigned_time: '2026-11-19T08:00:00',
-          due_date: '2026-11-21T17:00:00+07:00',
-          sprint_id: null,
-          purpose_id: null,
-          parent_task_id: null,
-          attachments: [],
-          review: null,
-        },
-      ],
-    });
-    const dialog = await screen.findByRole('dialog', { name: 'Personal study plan' });
-    const evalSection = within(dialog).getByRole('region', { name: 'Evaluation' });
-    expect(dialog).toHaveStyle({ maxWidth: '620px' });
-    expect(evalSection.closest('.manage-layout')).toHaveClass('is-single');
-    expect(
-      within(evalSection).queryByText('This task is currently in manager review.'),
-    ).not.toBeInTheDocument();
-    expect(within(evalSection).queryByRole('button', { name: 'Rework' })).not.toBeInTheDocument();
-
-    const completeBtn = within(evalSection).getByRole('button', { name: 'Complete task' });
-    expect(completeBtn).toBeEnabled();
-
-    await userEvent.type(
-      within(evalSection).getByRole('textbox', { name: 'Self-review' }),
-      'Finished all practice sets.',
-    );
-    const submitBtn = within(evalSection).getByRole('button', {
-      name: 'Complete with self-review',
-    });
-    await userEvent.click(submitBtn);
-
-    expect(await screen.findByText('Moved "Personal study plan" to Done.')).toBeVisible();
-    expect(patch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/97\/status$/),
-      { expected_status: 'in-review', status: 'done', review: 'Finished all practice sets.' },
-      expect.anything(),
-    );
-    expect(await within(dialog).findByText('Self-review')).toBeVisible();
-    expect(
-      within(evalSection).getByRole('group', { name: 'Submitted evaluation' }),
-    ).toHaveTextContent('Completed');
-    expect(within(dialog).getByText('Finished all practice sets.')).toBeVisible();
-  });
-
-  it('lets a member complete their own personal task without writing a review', async () => {
-    const { patch } = renderBoard({
-      role: 'member',
-      path: '/tasks?taskId=96&projectId=1',
-      extraTasks: [
-        {
-          id: 96,
-          title: 'Quick personal errand',
-          status: 'in-review',
-          project_id: 1,
-          user_id: 7,
-          description: 'Finish personal checklist.',
-          personal: true,
-          assigned_time: '2026-11-19T08:00:00',
-          due_date: '2026-11-21T17:00:00+07:00',
-          sprint_id: null,
-          purpose_id: null,
-          parent_task_id: null,
-          attachments: [],
-          review: null,
-        },
-      ],
-    });
-    const dialog = await screen.findByRole('dialog', { name: 'Quick personal errand' });
-    const evalSection = within(dialog).getByRole('region', { name: 'Evaluation' });
-    await userEvent.click(within(evalSection).getByRole('button', { name: 'Complete task' }));
-
-    expect(await screen.findByText('Moved "Quick personal errand" to Done.')).toBeVisible();
-    expect(patch).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/96\/status$/),
-      { expected_status: 'in-review', status: 'done' },
-      expect.anything(),
-    );
   });
 });
 
@@ -724,7 +582,7 @@ describe('Editing a saved task', () => {
     const detail = await screen.findByRole('dialog');
     const detailFooter = detail.querySelector('.modal-footer') as HTMLElement;
     expect(within(detailFooter).getByRole('button', { name: 'Edit' })).toBeVisible();
-    expect(within(detailFooter).getByRole('button', { name: 'Start task' })).toBeVisible();
+    expect(within(detailFooter).queryByRole('button', { name: 'Start task' })).toBeNull();
 
     const editor = await openEditor(detail);
     expect(detail).not.toBeInTheDocument();

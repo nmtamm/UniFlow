@@ -1,6 +1,7 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { dropTask } from '@/features/tasks/boardDragTestUtils';
 import { CANDIDATE_DUE_DATE, renderBoard } from '@/features/tasks/boardTestUtils';
 import { api } from '@/services/api';
 
@@ -64,7 +65,8 @@ describe('Extraction to task board handoff', () => {
     expect(
       await within(dialog).findByRole('link', { name: 'https://example.com/release' }),
     ).toBeVisible();
-    await user.click(within(dialog).getByRole('button', { name: 'Accept task' }));
+    await user.keyboard('{Escape}');
+    dropTask(16, 'pending-accept', 'to-do');
     const confirm = await screen.findByRole('dialog');
     await user.click(within(confirm).getByRole('button', { name: 'Accept task' }));
     const todo = await screen.findByRole('region', { name: 'To Do column' });

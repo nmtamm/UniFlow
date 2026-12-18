@@ -66,11 +66,10 @@ describe('Zustand Client State Stores', () => {
   });
 
   it('manages task board filters and grouping', () => {
-    useTaskBoardStore.getState().setGroupBy('time');
-    expect(useTaskBoardStore.getState().groupBy).toBe('time');
+    useTaskBoardStore.getState().setGroupBy('sprint');
+    expect(useTaskBoardStore.getState().groupBy).toBe('sprint');
 
     useTaskBoardStore.getState().setFilters((f) => ({ ...f, status: 'on-going' }));
     expect(useTaskBoardStore.getState().filters.status).toBe('on-going');
-
   });
 });

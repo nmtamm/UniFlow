@@ -1,6 +1,6 @@
 import type { ProjectId, Role, Task, TaskStatus } from '@/types';
 import type { LinkRow } from './editPanelParts';
-import { parseDate, TIME_GROUPS, timeGroupOf, today } from '@/utils/date';
+import { parseDate, today } from '@/utils/date';
 import { DEFAULT_FILTERS, type BoardFilters, type GroupBy } from '@/stores/taskBoardStore';
 
 export { DEFAULT_FILTERS, type BoardFilters, type GroupBy };
@@ -44,7 +44,9 @@ export function canRequestRework(task: Task, viewer: BoardViewer, tasks: Task[])
   );
 }
 
-const nextStatus: Partial<Record<TaskStatus, TaskStatus>> = {
+export type TaskDropTarget = 'to-do' | 'on-going' | 'in-review' | 'done';
+
+const nextStatus: Partial<Record<TaskStatus, TaskDropTarget>> = {
   'pending-accept': 'to-do',
   'to-do': 'on-going',
   'on-going': 'in-review',
@@ -187,6 +189,7 @@ export function getTaskDropTarget(task: Task, viewer: BoardViewer, tasks: Task[]
 }
 
 export interface TaskGroup {
+  id: string;
   name: string;
   tasks: Task[];
 }
@@ -195,17 +198,28 @@ export function groupTasks(
   tasks: Task[],
   groupBy: GroupBy,
   purposes: string[],
-  now?: string,
+  sprints: { id: number; label: string }[] = [],
 ): TaskGroup[] {
-  if (groupBy === 'none') return [{ name: 'All tasks', tasks }];
-  if (groupBy === 'time') {
-    return TIME_GROUPS.map((name) => ({
-      name,
-      tasks: tasks.filter((task) => timeGroupOf(task.dueDate, now) === name),
-    }));
+  if (groupBy === 'none') return [{ id: 'all', name: 'All tasks', tasks }];
+  if (groupBy === 'sprint') {
+    const groups = new Map<number | null, TaskGroup>(
+      sprints.map(({ id, label }) => [id, { id: String(id), name: label, tasks: [] }]),
+    );
+    groups.set(null, { id: 'unsprinted', name: 'Unsprinted', tasks: [] });
+    for (const task of tasks) {
+      const sprintId = task.sprint_id ?? null;
+      let group = groups.get(sprintId);
+      if (!group) {
+        group = { id: String(sprintId), name: task.sprint || `Sprint ${sprintId}`, tasks: [] };
+        groups.set(sprintId, group);
+      }
+      group.tasks.push(task);
+    }
+    return [...groups.values()];
   }
   const names = new Set([...purposes, ...tasks.map((task) => task.purpose || 'No purpose')]);
   return [...names].map((name) => ({
+    id: name,
     name,
     tasks: tasks.filter((task) => (task.purpose || 'No purpose') === name),
   }));
@@ -239,23 +253,6 @@ export function isCurrentWindow(
 }
 
 /**
- * Whether the task modal's evaluation section will render the status change itself.
- *
- * The modal footer asks this before offering its own move actions, so an in-review task
- * never shows two Approve buttons.
- */
-export function evaluationOwnsMove(
-  task: Task,
-  viewer: BoardViewer,
-  tasks: Task[],
-  isManager: boolean,
-): boolean {
-  if (task.status !== 'in-review') return false;
-  if (isManager && !task.isPersonal) return true;
-  return task.isPersonal && canMoveTask(task, 'done', viewer, tasks);
-}
-
-/**
  * Whether a task has an evaluation section at all.
  *
  * A finished task keeps the section even with no review text: the dialog's fields do not
@@ -263,7 +260,9 @@ export function evaluationOwnsMove(
  * column is just a gap.
  */
 export function hasEvaluation(task: Task): boolean {
-  return task.status === 'in-review' || task.status === 'rework-requested' || task.status === 'done';
+  return (
+    task.status === 'in-review' || task.status === 'rework-requested' || task.status === 'done'
+  );
 }
 
 /**

@@ -4,13 +4,12 @@ import { useModalsStore } from '@/stores/modalsStore';
 import type { Task } from '@/types';
 import { CollapsibleCard } from './editPanelParts';
 import { canMoveTask, canRequestRework, openChildOf, type BoardViewer } from './logic';
-import type { MoveTask } from './useBoard';
 
 export function TaskEvaluation({
   task,
   allTasks,
   viewer,
-  move,
+  onComplete,
   busy,
   isManager,
   onRework,
@@ -18,14 +17,14 @@ export function TaskEvaluation({
   task: Task;
   allTasks: Task[];
   viewer: BoardViewer;
-  move: MoveTask;
+  onComplete?: (review?: string) => Promise<void>;
   busy: boolean;
   isManager: boolean;
   onRework: (task: Task) => void;
 }) {
   const openChild = openChildOf(task, allTasks);
   const isInReview = task.status === 'in-review';
-  const canApprove = isInReview && canMoveTask(task, 'done', viewer, allTasks);
+  const canApprove = Boolean(onComplete) && canMoveTask(task, 'done', viewer, allTasks);
   const canRework = isInReview && canRequestRework(task, viewer, allTasks);
   const canEvaluateOfficial = isInReview && isManager && !task.isPersonal;
   const canEvaluatePersonal = isInReview && task.isPersonal && canApprove;
@@ -57,7 +56,7 @@ export function TaskEvaluation({
     : task.isPersonal || !task.review
       ? 'Completed'
       : 'Accepted';
-  const isReworkDecision = canEvaluateOfficial && decision === 'rework';
+  const isReworkDecision = canEvaluateOfficial && (!canApprove || decision === 'rework');
   const review = reviewText.trim();
   const actionLabel = isReworkDecision
     ? 'Continue to rework'
@@ -87,7 +86,7 @@ export function TaskEvaluation({
     }
     setSubmitting(true);
     try {
-      await move(task, 'done', review ? { review } : undefined);
+      await onComplete?.(review || undefined);
     } finally {
       setSubmitting(false);
     }
@@ -132,7 +131,7 @@ export function TaskEvaluation({
             void submit();
           }}
         >
-          {canEvaluateOfficial && (
+          {canEvaluateOfficial && canApprove && canRework && (
             <div className="evaluation-decision">
               <span>Decision</span>
               <Segmented
@@ -174,7 +173,11 @@ export function TaskEvaluation({
           </Button>
         </form>
       ) : (
-        <p className="feedback-empty">This task is currently in manager review.</p>
+        <p className="feedback-empty">
+          {task.isPersonal
+            ? 'Drag this task to Done on the board to complete it.'
+            : 'This task is currently in manager review.'}
+        </p>
       )}
     </CollapsibleCard>
   );

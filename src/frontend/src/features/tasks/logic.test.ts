@@ -89,19 +89,27 @@ describe('task board rules', () => {
     ]);
   });
 
-  it('groups by the deadline date with overdue and undated cards retained', () => {
+  it('groups by sprint identity and keeps tasks without a sprint or matching sprint metadata', () => {
     const list = [
-      task({ id: 1, dueDate: '2026-10-17T18:30:00+07:00' }),
-      task({ id: 2, dueDate: '2026-10-16' }),
-      task({ id: 3, dueDate: '2026-10-20' }),
-      task({ id: 4, dueDate: '2026-10-21' }),
-      task({ id: 5, dueDate: '' }),
+      task({ id: 1, sprint_id: 11, sprint: 'Sprint 1' }),
+      task({ id: 2, projectId: 2, sprint_id: 22, sprint: 'Sprint 1' }),
+      task({ id: 3 }),
+      task({ id: 4, sprint_id: 33 }),
     ];
-    const groups = groupTasks(list, 'time', [], '2026-10-17');
-    expect(groups.map((group) => [group.name, ids(group.tasks)])).toEqual([
-      ['Due today', [1]],
-      ['Due this week', [2, 3]],
-      ['Upcoming / later', [4, 5]],
+    const groups = groupTasks(
+      list,
+      'sprint',
+      [],
+      [
+        { id: 11, label: 'Sprint 1 · First Project' },
+        { id: 22, label: 'Sprint 1 · Second Project' },
+      ],
+    );
+    expect(groups.map((group) => [group.id, group.name, ids(group.tasks)])).toEqual([
+      ['11', 'Sprint 1 · First Project', [1]],
+      ['22', 'Sprint 1 · Second Project', [2]],
+      ['unsprinted', 'Unsprinted', [3]],
+      ['33', 'Sprint 33', [4]],
     ]);
   });
 

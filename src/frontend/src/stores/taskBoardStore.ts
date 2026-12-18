@@ -1,7 +1,7 @@
 import { create } from 'zustand';
 import type { TaskStatus } from '@/types';
 
-export type GroupBy = 'none' | 'time' | 'purpose';
+export type GroupBy = 'none' | 'purpose' | 'sprint';
 
 export interface BoardFilters {
   assigneeId: number | 'ALL' | 'PROJECT';
