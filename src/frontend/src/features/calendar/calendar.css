@@ -1,5 +1,6 @@
 .calendar-panel {
-  padding: 20px 24px;
+  container: schedule / inline-size;
+  padding: clamp(8px, 2vw, 24px);
   display: flex;
   flex-direction: column;
   gap: 16px;
@@ -13,6 +14,32 @@
   padding-bottom: 12px;
   border-bottom: 1px solid var(--border);
 }
+.calendar-overview {
+  display: grid;
+  min-width: 0;
+  gap: 10px;
+}
+.calendar-heading,
+.calendar-month-controls,
+.calendar-legend,
+.calendar-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.calendar-heading > :last-child {
+  min-width: 0;
+}
+.calendar-legend,
+.calendar-actions {
+  flex-wrap: wrap;
+  min-width: 0;
+}
+.calendar-scope {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
 .calendar-icon {
   width: 38px;
   height: 38px;
@@ -22,6 +49,7 @@
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
 }
 .calendar-month {
   font-size: 18px;
@@ -44,6 +72,7 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-shrink: 0;
   cursor: pointer;
 }
 .month-nav:hover {
@@ -253,10 +282,29 @@
   word-break: break-word;
 }
 
-@media (max-width: 780px) {
-  .calendar-panel {
-    padding: 14px;
+@container schedule (max-width: 800px) {
+  .cal-cell {
+    padding-inline: 5px;
   }
+  .cal-count {
+    display: none;
+  }
+}
+
+@container schedule (max-width: 580px) {
+  .calendar-icon {
+    display: none;
+  }
+
+  .calendar-month {
+    font-size: 16px;
+  }
+
+  .month-nav {
+    width: 34px;
+    height: 34px;
+  }
+
   .cal-weekdays,
   .cal-grid {
     gap: 4px;
@@ -266,19 +314,20 @@
   }
   .cal-cell {
     min-height: 64px;
-    padding: 5px;
+    padding: 4px 2px;
   }
   .cal-head {
     font-size: 10.5px;
     padding: 5px 2px;
   }
   .cal-ev,
-  .cal-count,
+  .cal-out-month,
   .cal-cell .tag {
     display: none;
   }
   .cal-events::after {
     content: attr(data-count);
+    text-align: center;
     font-family: var(--mono);
     font-size: 10px;
     font-weight: 700;

@@ -1,6 +1,8 @@
 .shell {
+  --page-gutter: clamp(12px, 2vw, 24px);
   display: flex;
   height: 100vh;
+  height: 100dvh;
   overflow: hidden;
   padding: 14px;
   gap: 14px;
@@ -9,8 +11,8 @@
 
 /* Sidebar */
 .sidebar {
-  width: 244px;
-  min-width: 244px;
+  width: clamp(206px, 17.5vw, 244px);
+  flex-shrink: 0;
   background: var(--clay-surface);
   border-radius: var(--radius-xl);
   display: flex;
@@ -114,6 +116,7 @@
   font-size: 13px;
   font-weight: 700;
   color: var(--ink);
+  overflow-wrap: anywhere;
 }
 .user-meta {
   font-size: 11px;
@@ -129,6 +132,7 @@
 .main {
   flex: 1;
   min-width: 0;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
@@ -140,12 +144,15 @@
 }
 .page {
   flex: 1;
+  min-width: 0;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
 }
 .page-body {
-  padding: 20px 24px;
+  min-width: 0;
+  padding: 20px var(--page-gutter, 24px);
   display: flex;
   flex-direction: column;
   gap: 18px;
@@ -161,7 +168,7 @@
   min-height: 60px;
   display: flex;
   align-items: center;
-  padding: 8px 24px;
+  padding: 8px var(--page-gutter, 24px);
   gap: 12px;
   background: var(--glass);
   backdrop-filter: blur(12px);
@@ -176,6 +183,8 @@
   font-weight: 700;
   color: var(--ink);
   letter-spacing: -0.2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .topbar-sub {
   font-size: 12px;
@@ -184,27 +193,33 @@
   background: var(--clay-bg);
   padding: 3px 10px;
   border-radius: var(--radius-sm);
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .topbar-rule {
   flex: 1;
   min-width: 12px;
 }
 .topbar-actions {
+  min-width: 0;
   display: flex;
   align-items: center;
   gap: 8px;
   flex-wrap: wrap;
 }
 
-/* Mobile: the sidebar becomes a slide-in menu */
+/* Keep the full canvas available on phones and tablets in portrait orientation. */
 .mobile-bar {
   display: none;
 }
 .sidebar-backdrop {
   display: none;
 }
+.sidebar .sidebar-close {
+  display: none;
+}
 
-@media (max-width: 780px) {
+@media (max-width: 1080px) {
   .shell {
     padding: 0;
     gap: 0;
@@ -219,7 +234,8 @@
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 10px 16px;
+    flex-shrink: 0;
+    padding: 8px var(--page-gutter);
     background: var(--clay-card);
     border-bottom: 1px solid var(--border);
   }
@@ -230,6 +246,7 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    flex-shrink: 0;
   }
   .mobile-bar-scope {
     margin-left: auto;
@@ -239,6 +256,7 @@
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    min-width: 0;
   }
   .sidebar {
     position: fixed;
@@ -249,11 +267,18 @@
     min-width: 0;
     border-radius: 0 var(--radius-xl) var(--radius-xl) 0;
     transform: translateX(-105%);
+    visibility: hidden;
     transition: transform 0.22s ease;
     z-index: 950;
   }
   .sidebar.open {
     transform: translateX(0);
+    visibility: visible;
+  }
+  .sidebar .sidebar-close {
+    display: inline-flex;
+    align-self: flex-end;
+    margin: 10px 12px 0;
   }
   .sidebar-backdrop.open {
     display: block;
@@ -262,8 +287,11 @@
     background: var(--overlay);
     z-index: 940;
   }
+}
+
+@media (max-width: 599px) {
   .topbar {
-    padding: 10px 16px;
+    padding: 10px var(--page-gutter);
     position: static;
   }
   .topbar-rule {
@@ -273,7 +301,13 @@
     width: 100%;
   }
   .page-body {
-    padding: 16px;
+    padding-block: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sidebar {
+    transition: none;
   }
 }
 .user-row-link {

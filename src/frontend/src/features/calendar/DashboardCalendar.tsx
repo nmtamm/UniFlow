@@ -83,13 +83,13 @@ export function DashboardCalendar() {
   return (
     <Panel className="calendar-panel">
       <div className="calendar-header">
-        <div className="row" style={{ gap: 14 }}>
-          <div className="row" style={{ gap: 10 }}>
+        <div className="calendar-overview">
+          <div className="calendar-heading">
             <div className="calendar-icon">
               <Icon name="calendar" size={18} />
             </div>
             <div>
-              <div className="row" style={{ gap: 6 }}>
+              <div className="calendar-month-controls">
                 <button
                   type="button"
                   className="month-nav"
@@ -112,25 +112,25 @@ export function DashboardCalendar() {
               </div>
               <div className="calendar-sub">
                 {isManager
-                  ? 'Team schedule — click any date cell to inspect tasks'
+                  ? 'Team schedule. Select a date to see its tasks.'
                   : `Personal & assigned schedule — showing only tasks for ${member.name}`}
               </div>
             </div>
           </div>
-          <div className="row">
+          <div className="calendar-legend">
             {counts.map(({ status, count }) => (
               <Tag key={status} tone={TASK_STATUS_TONE[status]} dot style={{ fontSize: 11 }}>
                 {TASK_STATUS_LABEL[status]} ({count})
               </Tag>
             ))}
             {isAll && (
-              <Tag tone="purple" style={{ fontSize: 11 }}>
+              <Tag tone="purple" className="calendar-scope" style={{ fontSize: 11 }}>
                 Unified: {projects.map((p) => p.name).join(' + ')}
               </Tag>
             )}
           </div>
         </div>
-        <div className="row">
+        <div className="calendar-actions">
           <Button onClick={() => openDay(now)}>Today ({formatShort(now)})</Button>
           <Button variant="dark" onClick={() => navigate('/tasks')}>
             Open task board
@@ -181,10 +181,7 @@ export function DashboardCalendar() {
                   </span>
                 )}
               </div>
-              <div
-                className="cal-events"
-                data-count={dayTasks.length > 0 ? `${dayTasks.length}•` : ''}
-              >
+              <div className="cal-events" data-count={dayTasks.length || ''}>
                 {dayTasks.slice(0, MAX_CHIPS).map((task) => (
                   <div
                     key={task.id}

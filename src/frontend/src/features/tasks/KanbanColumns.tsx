@@ -100,12 +100,7 @@ export function KanbanColumns({
 
   return (
     <DragDropContext onDragStart={handleDragStart} onDragEnd={handleDragEnd}>
-      <div
-        className={cn(
-          'grid gap-3 items-start',
-          focus ? 'grid-cols-1' : 'grid-cols-1 md:grid-cols-2 lg:grid-cols-5',
-        )}
-      >
+      <div className={cn('grid gap-3 items-start', focus ? 'grid-cols-1' : 'task-board-columns')}>
         {(focus ? [focus] : KANBAN_STATUSES).map((status) => {
           const column = tasks.filter((t) => t.status === status);
           const label = TASK_STATUS_LABEL[status];

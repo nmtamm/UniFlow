@@ -1,6 +1,5 @@
 .project-confirmation {
   --confirmation-gutter: clamp(16px, 4vw, 26px);
-  max-height: min(88dvh, 45rem);
 }
 
 .project-confirmation .modal-header,
@@ -21,8 +20,10 @@
 }
 
 .project-confirmation .modal-body {
+  min-height: 0;
   gap: 18px;
   padding-block: 18px 20px;
+  overscroll-behavior: contain;
 }
 
 .project-confirmation-source {
@@ -164,9 +165,42 @@
   padding-block: 12px 16px;
 }
 
-@media (max-width: 780px) {
-  .project-confirmation {
-    max-height: 92dvh;
+@media (max-width: 599px) {
+  .project-confirmation .modal-body {
+    gap: 14px;
+  }
+}
+
+@media (max-height: 480px) {
+  .project-confirmation .modal-header,
+  .project-confirmation .modal-footer {
+    padding-block: 8px;
+  }
+
+  .project-confirmation .modal-body {
+    gap: 12px;
+    padding-block: 12px;
+  }
+}
+
+@media (min-width: 600px) and (max-height: 480px) {
+  .project-confirmation .modal-body {
+    display: grid;
+    grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+    align-items: start;
+  }
+
+  .project-confirmation-error {
+    grid-column: 1 / -1;
+  }
+
+  .project-confirmation-source {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 13px;
+  }
+
+  .project-confirmation-source h3 {
+    font-size: 20px;
   }
 }
 

@@ -26,6 +26,7 @@ import { DeleteTaskConfirmModal } from './DeleteTaskConfirmModal';
 import { useTaskSpotlight } from './useTaskSpotlight';
 import './taskSpotlight.css';
 import './taskFocus.css';
+import './taskBoard.css';
 import { useToast } from '@/hooks/useToast';
 
 const GROUP_OPTIONS: Array<{ value: GroupBy; label: string }> = [
@@ -72,8 +73,7 @@ export function TaskBoardView() {
   const pendingMoveTask =
     pendingMove &&
     (tasks.find(
-      ({ id, projectId }) =>
-        id === pendingMove.task.id && projectId === pendingMove.task.projectId,
+      ({ id, projectId }) => id === pendingMove.task.id && projectId === pendingMove.task.projectId,
     ) ??
       pendingMove.task);
   const pendingMoveProject =
@@ -160,6 +160,7 @@ export function TaskBoardView() {
   const setFilters = useTaskBoardStore((state) => state.setFilters);
   const groupBy = useTaskBoardStore((state) => state.groupBy);
   const setGroupBy = useTaskBoardStore((state) => state.setGroupBy);
+  const [showBoardControls, setShowBoardControls] = useState(false);
   const selectionContext = `${member.id}:${scope}:${isManager}`;
   const [assigneeSelection, setAssigneeSelection] = useState<{
     context: string;
@@ -220,8 +221,9 @@ export function TaskBoardView() {
     ? null
     : spotlightFound.length === 0
       ? 'Those tasks are not in this project view.'
-      : `Marked ${spotlightFound.length === 1 ? 'the task' : `the ${spotlightFound.length} tasks`
-      } ${SPOTLIGHT_SOURCE_NOTE[spotlight.source]}.`;
+      : `Marked ${
+          spotlightFound.length === 1 ? 'the task' : `the ${spotlightFound.length} tasks`
+        } ${SPOTLIGHT_SOURCE_NOTE[spotlight.source]}.`;
   // The mark is useless on a card a filter is hiding, so offer the one move that shows them all.
   const showSpotlitTasks = () => {
     setFilters((f) => ({ ...f, status: 'ALL', sprint: 'ALL' }));
@@ -251,8 +253,11 @@ export function TaskBoardView() {
       : 'Managed by PM';
 
   return (
-    <div className="page" inert={Boolean(reworkTask || pendingMoveTask || deleteTask)}>
-      <div className="sticky top-0 z-20 shrink-0">
+    <div
+      className="page task-board-page"
+      inert={Boolean(reworkTask || pendingMoveTask || deleteTask)}
+    >
+      <div className="task-board-header">
         <Topbar
           title="Task board"
           actions={
@@ -279,13 +284,29 @@ export function TaskBoardView() {
             </>
           }
         />
+        <div className="task-board-mobile-controls">
+          <Button
+            variant="outline"
+            icon="sliders"
+            aria-expanded={showBoardControls}
+            aria-controls="task-board-filters"
+            onClick={() => setShowBoardControls((open) => !open)}
+          >
+            Filters &amp; grouping
+          </Button>
+          {!focus && <span>Swipe for statuses</span>}
+        </div>
         <div
+          id="task-board-filters"
           role="group"
           aria-label="Board controls"
-          className="bg-clay-surface/95 backdrop-blur-sm border-b border-border px-4 md:px-6 py-2 flex items-center justify-between flex-wrap gap-2.5 shadow-subtle"
+          data-open={showBoardControls}
+          className="task-board-controls bg-clay-surface/95 border-b border-border py-2 flex items-center justify-between flex-wrap gap-2.5 shadow-subtle"
         >
-          <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-xs font-semibold text-ink-secondary">Filter:</span>
+          <div className="task-board-filters flex items-center gap-2 flex-wrap">
+            <span className="task-board-filter-label text-xs font-semibold text-ink-secondary">
+              Filter:
+            </span>
             <Select
               size="sm"
               ariaLabel="Filter by member"
@@ -339,16 +360,16 @@ export function TaskBoardView() {
               footerAction={
                 isManager
                   ? {
-                    label: 'New sprint',
-                    onSelect: () => setShowNewSprint(true),
-                  }
+                      label: 'New sprint',
+                      onSelect: () => setShowNewSprint(true),
+                    }
                   : undefined
               }
             />
 
             {/* Integrated sprint status indicator */}
             <div
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary-wash/80 border border-primary-border/60 text-[11px] font-semibold text-primary"
+              className="task-board-sprint-indicator flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-primary-wash/80 border border-primary-border/60 text-[11px] font-semibold text-primary"
               title={sprintText}
             >
               <Icon name="layers" size={12} className="text-primary" />
@@ -359,7 +380,7 @@ export function TaskBoardView() {
           <div className="flex items-center gap-3 flex-wrap">
             {/* Workflow guide tooltip replacing redundant banner */}
             <div
-              className="inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink cursor-help transition-colors py-1 px-2 rounded-md hover:bg-clay-card border border-transparent hover:border-border"
+              className="task-board-workflow inline-flex items-center gap-1.5 text-xs text-muted hover:text-ink cursor-help transition-colors py-1 px-2 rounded-md hover:bg-clay-card border border-transparent hover:border-border"
               tabIndex={0}
               title={
                 isManager
@@ -382,9 +403,15 @@ export function TaskBoardView() {
             </div>
           </div>
         </div>
+        {!focus && (
+          <p className="task-board-scroll-hint">
+            <Icon name="chevronsRight" size={14} />
+            Scroll sideways to see all statuses
+          </p>
+        )}
       </div>
 
-      <div className="flex-1 px-4 md:px-6 pb-6 pt-3">
+      <div className="task-board-content flex-1 pb-6 pt-3">
         {isLoading && (
           <p role="status" className="text-muted text-xs">
             Loading board…
@@ -431,32 +458,35 @@ export function TaskBoardView() {
             </Button>
           </div>
         )}
-        {!isLoading &&
-          (groupBy === 'none' ? (
-            <KanbanColumns tasks={visible} {...boardProps} />
-          ) : (
-            groups.map((group) => {
-              if (group.tasks.length === 0) return null;
-              return (
-                <section
-                  key={group.id}
-                  className="bg-white/65 backdrop-blur-sm rounded-xl p-3 md:p-3.5 border border-border mb-3 shadow-card-sm"
-                  aria-label={group.name}
-                >
-                  <div className="flex items-center justify-between mb-2.5 pb-2 border-b border-border/80 gap-2 flex-wrap">
-                    <div className="text-[13px] font-bold text-ink flex items-center gap-2">
-                      <Tag tone="klein">{groupBy === 'sprint' ? 'Sprint' : 'Purpose'}</Tag>
-                      <span className="font-sans">{group.name}</span>
+        {!isLoading && (
+          <div className={focus ? undefined : 'task-board-overview'}>
+            {groupBy === 'none' ? (
+              <KanbanColumns tasks={visible} {...boardProps} />
+            ) : (
+              groups.map((group) => {
+                if (group.tasks.length === 0) return null;
+                return (
+                  <section
+                    key={group.id}
+                    className="bg-white/65 rounded-xl p-3 md:p-3.5 border border-border mb-3 shadow-card-sm"
+                    aria-label={group.name}
+                  >
+                    <div className="task-board-group-heading flex items-center justify-between mb-2.5 pb-2 border-b border-border/80 gap-2 flex-wrap">
+                      <div className="text-[13px] font-bold text-ink flex items-center gap-2">
+                        <Tag tone="klein">{groupBy === 'sprint' ? 'Sprint' : 'Purpose'}</Tag>
+                        <span className="min-w-0 break-words font-sans">{group.name}</span>
+                      </div>
+                      <Tag tone="ink">
+                        {group.tasks.length} {group.tasks.length === 1 ? 'task' : 'tasks'}
+                      </Tag>
                     </div>
-                    <Tag tone="ink">
-                      {group.tasks.length} {group.tasks.length === 1 ? 'task' : 'tasks'}
-                    </Tag>
-                  </div>
-                  <KanbanColumns tasks={group.tasks} {...boardProps} isSwimlane />
-                </section>
-              );
-            })
-          ))}
+                    <KanbanColumns tasks={group.tasks} {...boardProps} isSwimlane />
+                  </section>
+                );
+              })
+            )}
+          </div>
+        )}
       </div>
 
       {/* Every status opens the same dialog: a pending task, a task in review and a task

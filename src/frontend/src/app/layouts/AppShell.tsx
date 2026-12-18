@@ -1,9 +1,13 @@
-import { useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, Outlet, useNavigate } from 'react-router-dom';
 import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useExtractionBadge } from '@/features/extraction';
-import { useCheckInPrompt, useInboxUnreadCount } from '@/features/notifications';
+import {
+  useCheckInPrompt,
+  useInboxUnreadCount,
+  useNotificationEvents,
+} from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
@@ -11,7 +15,6 @@ import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
 import { ModalsProvider } from '../providers/ModalsProvider';
 import { ProjectScopeProvider } from '../providers/ProjectScopeProvider';
-import { useNotificationEvents } from '@/features/notifications/useNotifications';
 
 /** Signed-in layout: sidebar, page outlet, and the app-wide dialogs. */
 export function AppShell() {
@@ -43,7 +46,27 @@ function ShellLayout() {
   useNotificationEvents();
 
   const [menuOpen, setMenuOpen] = useState(false);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
   const closeMenu = () => setMenuOpen(false);
+  const closeDrawer = useCallback(() => {
+    setMenuOpen(false);
+    menuTrigger.current?.focus();
+  }, []);
+
+  useEffect(() => {
+    if (!menuOpen) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (
+        event.key === 'Escape' &&
+        !event.defaultPrevented &&
+        !document.querySelector('.modal-overlay')
+      ) {
+        closeDrawer();
+      }
+    }
+    document.addEventListener('keydown', closeOnEscape);
+    return () => document.removeEventListener('keydown', closeOnEscape);
+  }, [closeDrawer, menuOpen]);
 
   const logOut = () => {
     signOut();
@@ -55,7 +78,7 @@ function ShellLayout() {
     <div className="shell">
       <Sidebar
         open={menuOpen}
-        onClose={closeMenu}
+        onClose={closeDrawer}
         header={<ProjectSwitcher onSwitched={closeMenu} />}
         footer={
           <div className="sidebar-footer">
@@ -136,9 +159,11 @@ function ShellLayout() {
       <main className="main">
         <div className="mobile-bar">
           <button
+            ref={menuTrigger}
             type="button"
             className="close-btn"
             aria-label="Open menu"
+            aria-controls="workspace-nav"
             aria-expanded={menuOpen}
             onClick={() => setMenuOpen(true)}
           >

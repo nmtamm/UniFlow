@@ -52,6 +52,11 @@
   align-items: center;
   gap: 6px;
 }
+.switcher-btn > div,
+.wordmark-sub > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
 .project-menu {
   position: absolute;
   top: calc(100% - 4px);
@@ -63,6 +68,9 @@
   box-shadow: var(--shadow-popover);
   border: 1px solid var(--border);
   z-index: 100;
+  max-height: min(55dvh, 24rem);
+  overflow-y: auto;
+  overscroll-behavior: contain;
   animation: clayFadeIn 0.18s ease;
 }
 .project-menu-label {
@@ -90,6 +98,10 @@
 }
 .project-option:hover {
   background: var(--clay-surface);
+}
+.project-option > span:first-child {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .project-option[aria-checked='true'] {
   background: var(--primary-light);

@@ -11,7 +11,7 @@ interface SidebarProps {
   footer: ReactNode;
 }
 
-/** Floating sidebar on desktop; a slide-in menu on phones. */
+/** Floating sidebar on desktop and a slide-in menu on narrower screens. */
 export function Sidebar({ open, onClose, header, children, footer }: SidebarProps) {
   return (
     <>
@@ -20,7 +20,22 @@ export function Sidebar({ open, onClose, header, children, footer }: SidebarProp
         onClick={onClose}
         aria-hidden="true"
       />
-      <aside className={cn('sidebar', open && 'open')} aria-label="Main navigation">
+      <aside
+        id="workspace-nav"
+        className={cn('sidebar', open && 'open')}
+        aria-label="Main navigation"
+      >
+        {open && (
+          <button
+            type="button"
+            onClick={onClose}
+            className="close-btn sidebar-close"
+            aria-label="Close menu"
+            autoFocus
+          >
+            <Icon name="close" size={15} />
+          </button>
+        )}
         <div className="sidebar-top">{header}</div>
         <nav className="sidebar-nav">{children}</nav>
         {footer}

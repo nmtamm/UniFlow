@@ -12,6 +12,7 @@ export { useInboxActions, useInboxUnreadCount, useProjectRoles, useTaskDetail } 
 export {
   useCheckInPrompt,
   useMyPendingCheckIns,
+  useNotificationEvents,
   usePendingCheckIn,
   usePendingCheckIns,
   // useReminderSettings,
