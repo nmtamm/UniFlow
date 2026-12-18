@@ -140,6 +140,7 @@ describe('task board API', () => {
         sprint_id: 8,
         purpose_id: 5,
         resources: source.attachments,
+        is_rework: false,
       });
     await expect(createTask(input, 7)).rejects.toThrow(
       'The server did not confirm task creation.',
@@ -190,6 +191,7 @@ describe('task board API', () => {
         sprint_id: null,
         purpose_id: null,
         resources: [],
+        is_rework: false,
       });
     await expect(createTask(input, 7)).rejects.toThrow(
       'The server did not confirm task creation.',
@@ -232,9 +234,9 @@ describe('task board API', () => {
     const result = await updateTaskMetadata(7, { sprint_id: 9, purpose_id: null }, 4, 1);
     expect(result.sprint_id).toBe(9);
     expect(patch).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7$/),
+      expect.stringMatching(/\/api\/4\/projects\/1\/tasks\/7$/),
       { sprint_id: 9, purpose_id: null },
-      expect.objectContaining({ params: { user_id: 4 } }),
+      expect.objectContaining({ headers: expect.any(Object) }),
     );
   });
 
@@ -243,8 +245,8 @@ describe('task board API', () => {
     const get = vi.spyOn(axios, 'get').mockResolvedValue({ data: rows });
     expect(await listTaskResources(7, 4, 1)).toEqual(rows);
     expect(get).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7\/resources$/),
-      expect.objectContaining({ params: { user_id: 4 } }),
+      expect.stringMatching(/\/api\/4\/projects\/1\/tasks\/7\/resources$/),
+      expect.objectContaining({ headers: expect.any(Object) }),
     );
   });
 
@@ -254,16 +256,16 @@ describe('task board API', () => {
     });
     await addTaskResource(7, 'https://example.com/spec', 4, 1);
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7\/resources$/),
+      expect.stringMatching(/\/api\/4\/projects\/1\/tasks\/7\/resources$/),
       { link: 'https://example.com/spec' },
-      expect.objectContaining({ params: { user_id: 4 } }),
+      expect.objectContaining({ headers: expect.any(Object) }),
     );
 
     const del = vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204, data: null });
     await removeTaskResource(7, 20, 4, 1);
     expect(del).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/tasks\/7\/resources\/20$/),
-      expect.objectContaining({ params: { user_id: 4 } }),
+      expect.stringMatching(/\/api\/4\/projects\/1\/tasks\/7\/resources\/20$/),
+      expect.objectContaining({ headers: expect.any(Object) }),
     );
   });
 

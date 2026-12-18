@@ -381,12 +381,16 @@ export function renderBoard(
       return Promise.resolve({ status: 201, data: fresh });
     }
     if (path.endsWith('/notifications/mark-all-read')) return response({ success: true });
-    if (path === '/api/projects/1/tasks') {
+    if (/^\/api\/(?:\d+\/)?projects\/1\/tasks$/.test(path)) {
+      const payload =
+        data instanceof FormData
+          ? (JSON.parse(String(data.get('task'))) as typeof body)
+          : body;
       // The server stores the title it was sent, and only falls back to the description.
-      const title = body?.title || (body?.description?.split('\n\n')[0] ?? '');
-      const fresh = task(10, title, 'to-do', 1, body?.user_id);
-      fresh.parent_task_id = body?.parent_task_id ?? null;
-      fresh.attachments = body?.resources ?? [];
+      const title = payload?.title || (payload?.description?.split('\n\n')[0] ?? '');
+      const fresh = task(10, title, 'to-do', 1, payload?.user_id);
+      fresh.parent_task_id = payload?.parent_task_id ?? null;
+      fresh.attachments = payload?.resources ?? [];
       rows.push(fresh);
       return Promise.resolve({ status: 201, data: fresh });
     }

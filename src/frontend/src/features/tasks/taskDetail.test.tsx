@@ -233,8 +233,14 @@ describe('Consolidated task feedback', () => {
     await userEvent.click(within(panel).getByRole('button', { name: 'Send reply' }));
     expect(await within(panel).findByText('Use the narrower scope.')).toBeVisible();
     expect(post).toHaveBeenCalledWith(
-      expect.stringContaining('/api/7/projects/1/feedbacks/6/reply'),
-      { manager_feedback: 'Use the narrower scope.', status: 'open' },
+      expect.stringContaining('/api/7/projects/1/tasks/4'),
+      expect.objectContaining({
+        feedback: expect.objectContaining({
+          id: 6,
+          manager_response: 'Use the narrower scope.',
+          status: 'closed',
+        }),
+      }),
       { headers: { Authorization: 'Bearer board-test-session' } },
     );
   });

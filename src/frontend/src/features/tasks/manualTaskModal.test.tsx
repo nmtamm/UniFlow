@@ -37,16 +37,19 @@ describe('Task board creation', () => {
     expect(
       get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/tasks')).length,
     ).toBeGreaterThanOrEqual(2);
-    expect(post).toHaveBeenCalledWith(
-      expect.stringContaining('/projects/1/tasks'),
+    const createCall = post.mock.calls.find(([url]) => /\/projects\/1\/tasks$/.test(String(url)));
+    expect(createCall).toBeDefined();
+    const form = createCall![1] as FormData;
+    expect(form).toBeInstanceOf(FormData);
+    expect(JSON.parse(String(form.get('task')))).toEqual(
       expect.objectContaining({
+        title: 'Add acceptance checklist',
         description: 'List review criteria.',
         user_id: 8,
         sprint_id: 11,
         purpose_id: 21,
         resources: ['https://example.com/spec'],
       }),
-      expect.anything(),
     );
   });
 
