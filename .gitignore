@@ -35,3 +35,10 @@ pathwa_scripts/
 /AGENTS.md
 /member-card.html
 /task-card.html
+
+# Unit Testing Agent & Coverage artifacts
+reports/
+.coverage
+.coverage.*
+coverage_*.json
+htmlcov_*/

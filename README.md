@@ -18,6 +18,9 @@ Read and follow guidelines in [Backend Guidelines](src/backend/README.md)
 Read and follow guidelines in [Frontend Guidelines](src/frontend/README.md)
 
 ## How to run build.yml before pushing to Github
+
+Use `act` to simulate the GitHub Actions CI/CD pipeline locally inside Docker before pushing to GitHub (to run unit tests and measure coverage directly without Docker or `act`, use the **Automated Unit Testing Agent** section below).
+
 ### For Windows:
 
 First download act using winget (if you did not install)
@@ -67,6 +70,7 @@ Open the run summary and download the files under **Artifacts**.
 
 - `uniflow-frontend` contains the Vite bundle. The build checks TypeScript before bundling.
 - `uniflow-backend` and `uniflow-telegram_server` contain Docker image archives tagged with the build commit SHA. The archives are kept for seven days.
+- `unit-test-reports` contains the unified JSON/Markdown test summary and Backend/Frontend HTML code coverage reports produced by `unit_testing_agent.py`. The archive is kept for seven days.
 
 Extract the downloaded Docker artifact ZIPs, then load the images locally.
 
@@ -76,3 +80,17 @@ docker load --input uniflow-telegram_server.tar.gz
 ```
 
 Use the component setup guides above for runtime configuration and database setup.
+
+## Automated Unit Testing Agent
+
+Run backend (`unittest` + `coverage.py`) and frontend (`vitest` + `@vitest/coverage-v8`) unit tests directly on your local machine from a single command (no Docker or `act` required), producing unified Pass/Fail and Statement/Method/Branch coverage reports:
+
+```bash
+# Run AI Summary unit tests + coverage (default)
+python scripts/unit_testing_agent.py --component ai-summary
+
+# Run all Backend, Telegram Server, and Frontend unit tests + coverage
+python scripts/unit_testing_agent.py --all
+```
+
+Reports are written to `reports/unit-tests/` (`unit-test-report.json`, `unit-test-report.md`, `backend-htmlcov/index.html`, and `frontend-coverage/index.html`).
