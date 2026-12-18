@@ -206,4 +206,73 @@ describe('SummaryCard', () => {
     await userEvent.click(button).catch(() => undefined);
     expect(summarize).not.toHaveBeenCalled();
   });
+
+  it('displays Generation failed status when summaryStatus is failed', () => {
+    render(<SummaryCard screen={createMockScreen({ summaryStatus: 'failed' })} />);
+    expect(screen.getByText('Generation failed', { selector: '.summary-sync-state' })).toBeInTheDocument();
+  });
+
+  it('keeps Copy button label when clipboard write fails', async () => {
+    const user = userEvent.setup();
+    const writeText = vi.fn().mockRejectedValue(new Error('Clipboard denied'));
+    Object.defineProperty(navigator, 'clipboard', {
+      value: { writeText },
+      configurable: true,
+    });
+
+    render(<SummaryCard screen={createMockScreen()} />);
+    await user.click(screen.getByRole('button', { name: 'Copy' }));
+
+    expect(writeText).toHaveBeenCalledWith(SAMPLE_MARKDOWN);
+    expect(screen.getByRole('button', { name: 'Copy' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Copied' })).not.toBeInTheDocument();
+  });
+
+  it('renders Markdown links with target="_blank" and rel="noopener noreferrer"', () => {
+    render(
+      <SummaryCard
+        screen={createMockScreen({
+          markdown: 'See [API docs](https://example.com/docs) for details.',
+        })}
+      />,
+    );
+
+    const link = screen.getByRole('link', { name: 'API docs' });
+    expect(link).toHaveAttribute('target', '_blank');
+    expect(link).toHaveAttribute('rel', 'noopener noreferrer');
+  });
+
+  it('returns null from SummarizeButton when no project is selected', () => {
+    const { container } = render(<SummarizeButton screen={createMockScreen({ project: null })} />);
+    expect(container).toBeEmptyDOMElement();
+  });
+
+  it('slugifies special characters in project name when downloading .md', async () => {
+    const user = userEvent.setup();
+    Object.defineProperty(URL, 'createObjectURL', {
+      value: vi.fn().mockReturnValue('blob:slug'),
+      configurable: true,
+      writable: true,
+    });
+    Object.defineProperty(URL, 'revokeObjectURL', {
+      value: vi.fn(),
+      configurable: true,
+      writable: true,
+    });
+    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const appendSpy = vi.spyOn(document.body, 'appendChild');
+
+    render(
+      <SummaryCard
+        screen={createMockScreen({
+          project: { ...mockProject, name: 'My Project / v2!' },
+        })}
+      />,
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Download .md' }));
+    const anchor = appendSpy.mock.calls.find(([node]) => node instanceof HTMLAnchorElement)?.[0] as HTMLAnchorElement | undefined;
+    expect(anchor?.download).toBe('my-project-v2-summary.md');
+    expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
 });
