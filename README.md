@@ -89,6 +89,9 @@ Run backend (`unittest` + `coverage.py`) and frontend (`vitest` + `@vitest/cover
 # Run AI Summary unit tests + coverage (default)
 python scripts/unit_testing_agent.py --component ai-summary
 
+# Run Interactive Task Board unit tests + coverage
+python scripts/unit_testing_agent.py --component task-board
+
 # Run all Backend, Telegram Server, and Frontend unit tests + coverage
 python scripts/unit_testing_agent.py --all
 ```

@@ -59,6 +59,70 @@ AI_SUMMARY_FE_COV_INCLUDE = [
     "src/dto/summary.dto.ts",
 ]
 
+TASK_BOARD_BE_TESTS = [
+    "tests/test_manual_task_api.py",
+    "tests/test_manual_task_resources.py",
+    "tests/test_organize_api.py",
+    "tests/test_organization_repository.py",
+    "tests/test_proposal_workflow.py",
+    "tests/test_task_review_api.py",
+    "tests/test_review_rework_management.py",
+    "tests/test_unit_review_rework.py",
+    "tests/test_unit_task_board.py",
+]
+
+TASK_BOARD_BE_COV_INCLUDE = [
+    "app/routers/task_router.py",
+    "app/routers/organize_router.py",
+    "app/services/tasks/*",
+    "app/services/organization/*",
+    "app/schemas/task.py",
+    "app/schemas/manual_tasks.py",
+    "app/schemas/sprint.py",
+    "app/error/task.py",
+]
+
+TASK_BOARD_FE_TESTS = [
+    "src/features/tasks/boardFocus.test.tsx",
+    "src/features/tasks/boardWorkflows.test.tsx",
+    "src/features/tasks/dnd.test.tsx",
+    "src/features/tasks/logic.test.ts",
+    "src/features/tasks/manualTaskModal.test.tsx",
+    "src/features/tasks/spotlight.test.tsx",
+    "src/features/tasks/taskDetail.test.tsx",
+    "src/services/api/tasks.test.ts",
+]
+
+TASK_BOARD_FE_COV_INCLUDE = [
+    "src/features/tasks/**/*.{ts,tsx}",
+    "src/services/api/tasks.ts",
+]
+
+TASK_BOARD_FE_COV_EXCLUDE = [
+    "**/*.test.*",
+    "**/*TestUtils*",
+    "**/index.ts",
+    "src/features/tasks/ExtractedCandidatePanel.tsx",
+    "src/features/tasks/ExtractedTaskEditModal.tsx",
+]
+
+COMPONENT_SUITES = {
+    "ai-summary": {
+        "be_tests": AI_SUMMARY_BE_TESTS,
+        "be_cov_include": AI_SUMMARY_BE_COV_INCLUDE,
+        "fe_tests": AI_SUMMARY_FE_TESTS,
+        "fe_cov_include": AI_SUMMARY_FE_COV_INCLUDE,
+        "fe_cov_exclude": [],
+    },
+    "task-board": {
+        "be_tests": TASK_BOARD_BE_TESTS,
+        "be_cov_include": TASK_BOARD_BE_COV_INCLUDE,
+        "fe_tests": TASK_BOARD_FE_TESTS,
+        "fe_cov_include": TASK_BOARD_FE_COV_INCLUDE,
+        "fe_cov_exclude": TASK_BOARD_FE_COV_EXCLUDE,
+    },
+}
+
 
 @dataclass
 class CoverageMetrics:
@@ -241,9 +305,10 @@ def run_backend_suite(
     suite_name = f"Backend ({component})"
     env = build_backend_env(BACKEND_DIR)
 
-    if component == "ai-summary":
-        unit_args = ["-m", "unittest", *AI_SUMMARY_BE_TESTS, "-v"]
-        include_arg = ",".join(AI_SUMMARY_BE_COV_INCLUDE)
+    cfg = COMPONENT_SUITES.get(component)
+    if cfg is not None:
+        unit_args = ["-m", "unittest", *cfg["be_tests"], "-v"]
+        include_arg = ",".join(cfg["be_cov_include"])
     else:
         unit_args = ["-m", "unittest", "discover", "-s", "tests", "-v"]
         include_arg = None
@@ -394,8 +459,9 @@ def run_frontend_suite(
         "--reporter=json",
         f"--outputFile={vitest_json_file}",
     ]
-    if component == "ai-summary":
-        cmd.extend(AI_SUMMARY_FE_TESTS)
+    cfg = COMPONENT_SUITES.get(component)
+    if cfg is not None:
+        cmd.extend(cfg["fe_tests"])
 
     if with_coverage:
         cmd.extend(
@@ -408,9 +474,11 @@ def run_frontend_suite(
                 f"--coverage.reportsDirectory={cov_dir}",
             ]
         )
-        if component == "ai-summary":
-            for pattern in AI_SUMMARY_FE_COV_INCLUDE:
+        if cfg is not None:
+            for pattern in cfg["fe_cov_include"]:
                 cmd.append(f"--coverage.include={pattern}")
+            for pattern in cfg["fe_cov_exclude"]:
+                cmd.append(f"--coverage.exclude={pattern}")
 
     env = os.environ.copy()
     env["NO_COLOR"] = "1"
@@ -597,7 +665,7 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     )
     parser.add_argument(
         "--component",
-        choices=["ai-summary", "all"],
+        choices=["ai-summary", "task-board", "all"],
         default="ai-summary",
         help="Component scope to test (default: ai-summary).",
     )
