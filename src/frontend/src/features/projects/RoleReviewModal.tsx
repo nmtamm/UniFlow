@@ -1,149 +1,218 @@
-import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useId, useRef, useState } from 'react';
 import { Modal } from '@/components/modals';
-import { Button } from '@/components/ui';
-import type { SocialAccount, ProjectMember, BackendRole } from '@/types';
+import { Button, Icon, Tag } from '@/components/ui';
+import { useSession } from '@/hooks/useSession';
+import { useToast } from '@/hooks/useToast';
+import { queryKeys } from '@/services/api';
 import { addProject } from '@/services/api/projects';
-import { useSession } from "@/hooks/useSession"
+import type { BackendRole, ProjectMember, SocialAccount } from '@/types';
+import { initialsFor } from '@/utils/account';
+import './projectConfirmation.css';
 
 interface RoleReviewModalProps {
-    serverName?: string;
-    serverID: string;
-    platform: string;
-    members: SocialAccount[];
-    usernames: Record<string, string>;
-    roles: Record<string, BackendRole>;
-    onBack: () => void;
-    onConfirm?: () => void | Promise<void>;
-    onComplete: () => void;
-    saveToExistingProject?: boolean;
-    isSaving?: boolean;
+  serverName?: string;
+  serverID: string;
+  platform: string;
+  members: SocialAccount[];
+  usernames: Record<string, string>;
+  roles: Record<string, BackendRole>;
+  onBack: () => void;
+  onConfirm?: () => void | Promise<void>;
+  onComplete: () => void;
+  saveToExistingProject?: boolean;
+  isSaving?: boolean;
 }
 
 export function RoleReviewModal({
-    serverName,
-    serverID,
-    platform,
-    members,
-    usernames,
-    roles,
-    onBack,
-    onConfirm,
-    onComplete,
-    saveToExistingProject = false,
-    isSaving = false,
+  serverName,
+  serverID,
+  platform,
+  members,
+  usernames,
+  roles,
+  onBack,
+  onConfirm,
+  onComplete,
+  saveToExistingProject = false,
+  isSaving = false,
 }: RoleReviewModalProps) {
-    const [error, setError] = useState<string | null>(null);
-    const { session } = useSession();
-    const userId = session?.member.id ?? 0;
-    if (!userId) {
-        throw new Error('User ID is not available in session');
-    }
-    async function confirm() {
-        setError(null);
-        try {
-            if (saveToExistingProject) {
-                if (!onConfirm) {
-                    throw new Error('The project-member save handler is unavailable.');
-                }
-                await onConfirm();
-                onComplete();
-                return;
-            }
+  const [error, setError] = useState<string | null>(null);
+  const [submitting, setSubmitting] = useState(false);
+  const submitInFlight = useRef(false);
+  const teamHeadingId = useId();
+  const { session } = useSession();
+  const queryClient = useQueryClient();
+  const showToast = useToast();
+  const busy = isSaving || submitting;
+  const isTelegram = platform.toLowerCase() === 'telegram';
+  const projectName = serverName?.trim() || (isTelegram ? 'Unknown Group' : 'Unknown Server');
+  const memberCount = `${members.length} ${members.length === 1 ? 'member' : 'members'}`;
+  const isManager = (member: SocialAccount) => roles[member.id].name.toLowerCase() === 'manager';
+  const reviewMembers = [...members].sort((a, b) => Number(isManager(b)) - Number(isManager(a)));
+  const submitLabel = saveToExistingProject ? 'Confirm assignments →' : 'Add project';
+  const pendingLabel = saveToExistingProject ? 'Adding members…' : 'Adding project…';
 
-            const assignments: ProjectMember[] = members.map((member) => ({
-                user_name: usernames[member.id].trim(),
-                messaging_account_id: String(member.id),
-                role: roles[member.id].id,
-            }));
-            await addProject(serverID, serverName ?? 'Unknown Server', platform, assignments, userId);
-            alert('Project added successfully!');
-            onComplete();
-            window.location.reload();
-        } catch (saveError) {
-            setError(
-                saveError instanceof Error
-                    ? saveError.message
-                    : 'Could not save these member assignments.',
-            );
+  function back() {
+    if (!isSaving && !submitInFlight.current) onBack();
+  }
+
+  async function confirm() {
+    if (isSaving || submitInFlight.current) return;
+    submitInFlight.current = true;
+    setSubmitting(true);
+    setError(null);
+
+    try {
+      if (saveToExistingProject) {
+        if (!onConfirm) {
+          throw new Error('The project-member save handler is unavailable.');
         }
+        await onConfirm();
+      } else {
+        const userId = session?.member.id;
+        if (!userId) {
+          throw new Error('Your session has expired. Sign in again to add the project.');
+        }
+        const assignments: ProjectMember[] = members.map((member) => ({
+          user_name: usernames[member.id].trim(),
+          messaging_account_id: String(member.id),
+          role: roles[member.id].id,
+        }));
+        await addProject(serverID, projectName, platform, assignments, userId);
+        void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
+        showToast(`"${projectName}" added successfully.`, 'success');
+      }
+      onComplete();
+    } catch (saveError) {
+      const fallbackMessage = saveToExistingProject
+        ? 'Could not save these member assignments.'
+        : 'Could not add this project. Try again.';
+      setError(saveError instanceof Error ? saveError.message : fallbackMessage);
+    } finally {
+      submitInFlight.current = false;
+      setSubmitting(false);
     }
+  }
 
-    return (
-        <Modal
-            open
-            onClose={onBack}
-            closeDisabled={isSaving}
-            icon="users"
-            iconStyle="solid"
-            title="Review member assignments"
-            subtitle="Please review the usernames and project roles before confirming."
-            maxWidth={680}
-            footer={
-                <>
-                    <Button onClick={onBack} disabled={isSaving}>
-                        ← Back to edit
-                    </Button>
-
-                    <Button
-                        variant="dark"
-                        disabled={isSaving}
-                        onClick={() => void confirm()}
-                    >
-                        {isSaving ? 'Adding members…' : 'Confirm assignments →'}
-                    </Button>
-                </>
-            }
+  return (
+    <Modal
+      open
+      onClose={back}
+      closeDisabled={busy}
+      className={saveToExistingProject ? undefined : 'project-confirmation'}
+      icon={saveToExistingProject ? 'users' : 'plus'}
+      iconStyle={saveToExistingProject ? 'solid' : 'soft'}
+      title={saveToExistingProject ? 'Review member assignments' : 'Confirm new project'}
+      subtitle={
+        saveToExistingProject
+          ? 'Please review the usernames and project roles before confirming.'
+          : undefined
+      }
+      maxWidth={saveToExistingProject ? 680 : 620}
+      footer={
+        saveToExistingProject ? (
+          <>
+            <Button onClick={back} disabled={busy}>
+              ← Back to edit
+            </Button>
+            <Button variant="dark" disabled={busy} onClick={() => void confirm()}>
+              {busy ? pendingLabel : submitLabel}
+            </Button>
+          </>
+        ) : (
+          <>
+            <Button variant="outline" size="sm" icon="chevronLeft" onClick={back} disabled={busy}>
+              Back to edit
+            </Button>
+            <Button
+              variant="primary"
+              size="sm"
+              icon={busy ? 'loader' : 'plus'}
+              spinning={busy}
+              disabled={busy}
+              onClick={() => void confirm()}
+            >
+              {busy ? pendingLabel : submitLabel}
+            </Button>
+          </>
+        )
+      }
+    >
+      {error && (
+        <p
+          className={saveToExistingProject ? 'form-error' : 'project-confirmation-error'}
+          role="alert"
         >
-            {error && (
-                <p className="form-error" role="alert">
-                    {error}
-                </p>
-            )}
-            <div className="stack">
-                <div className="check-item done">
-                    <span className="check-bullet">✓</span>
-                    <div>
-                        <strong>Ready for confirmation!</strong>
-                        <div className="text-sm text-muted">
-                            {members.length} {members.length === 1 ? 'member' : 'members'} will be
-                            added with the following assignments.
-                        </div>
-                    </div>
-                </div>
-
-                <div className="stack-sm">
-                    {members.map((member) => {
-                        const name =
-                            member.name ?? "Unknown"
-                        return (
-                            <div
-                                key={member.id}
-                                className="participant-row"
-                                style={{
-                                    display: 'flex',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                    gap: '16px',
-                                }}
-                            >
-                                <div>
-                                    <div className="participant-name">
-                                        {usernames[member.id]}
-                                    </div>
-
-                                    <div className="text-sm text-muted">
-                                        @{name}
-                                    </div>
-                                </div>
-
-                                <span className="role-badge">
-                                    {roles[member.id].name}
-                                </span>
-                            </div>
-                        );
-                    })}
-                </div>
+          {!saveToExistingProject && <Icon name="alert" size={16} />}
+          {error}
+        </p>
+      )}
+      {saveToExistingProject ? (
+        <div className="stack">
+          <div className="check-item done">
+            <span className="check-bullet">✓</span>
+            <div>
+              <strong>Ready for confirmation!</strong>
+              <div className="text-sm text-muted">
+                {memberCount} will be added with the following assignments.
+              </div>
             </div>
-        </Modal>
-    );
+          </div>
+          <div className="stack-sm">
+            {members.map((member) => (
+              <div key={member.id} className="participant-row">
+                <div>
+                  <div className="participant-name">{usernames[member.id]}</div>
+                  <div className="text-sm text-muted">@{member.name ?? 'Unknown'}</div>
+                </div>
+                <span className="role-badge">{roles[member.id].name}</span>
+              </div>
+            ))}
+          </div>
+        </div>
+      ) : (
+        <>
+          <div className="project-confirmation-source">
+            <div className="project-confirmation-platform-icon">
+              <Icon name={isTelegram ? 'chat' : 'server'} size={23} />
+            </div>
+            <div>
+              <p>{isTelegram ? 'Telegram group' : 'Discord server'}</p>
+              <h3>{projectName}</h3>
+            </div>
+          </div>
+
+          <section className="project-confirmation-team" aria-labelledby={teamHeadingId}>
+            <div className="project-confirmation-team-heading">
+              <h3 id={teamHeadingId}>Project team</h3>
+              <span>{memberCount}</span>
+            </div>
+            <ul className="project-confirmation-members" role="list">
+              {reviewMembers.map((member) => {
+                const username = usernames[member.id];
+                const role = roles[member.id].name;
+                const manager = isManager(member);
+                return (
+                  <li key={member.id} className="project-confirmation-member">
+                    <span className="project-confirmation-initials" aria-hidden="true">
+                      {initialsFor(member.name || username)}
+                    </span>
+                    <div className="project-confirmation-identity">
+                      <span>{username}</span>
+                      {member.name && <span>@{member.name}</span>}
+                    </div>
+                    <Tag tone={manager ? 'klein' : 'ghost'} className="project-confirmation-role">
+                      {manager && <Icon name="shieldCheck" size={13} />}
+                      {role.charAt(0).toUpperCase() + role.slice(1)}
+                    </Tag>
+                  </li>
+                );
+              })}
+            </ul>
+          </section>
+        </>
+      )}
+    </Modal>
+  );
 }

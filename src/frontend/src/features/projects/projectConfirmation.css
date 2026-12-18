@@ -1,0 +1,178 @@
+.project-confirmation {
+  --confirmation-gutter: clamp(16px, 4vw, 26px);
+  max-height: min(88dvh, 45rem);
+}
+
+.project-confirmation .modal-header,
+.project-confirmation .modal-body,
+.project-confirmation .modal-footer {
+  padding-inline: var(--confirmation-gutter);
+}
+
+.project-confirmation .modal-header {
+  padding-block: 16px;
+}
+
+.project-confirmation .modal-title {
+  font-size: clamp(18px, 4.5vw, 22px);
+  font-weight: 800;
+  letter-spacing: -0.035em;
+  line-height: 1.25;
+}
+
+.project-confirmation .modal-body {
+  gap: 18px;
+  padding-block: 18px 20px;
+}
+
+.project-confirmation-source {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: clamp(12px, 3vw, 18px);
+  padding: clamp(16px, 4vw, 24px);
+  border: 1px solid var(--primary-border);
+  border-radius: var(--radius-md);
+  background: var(--primary-light);
+  color: var(--ink);
+}
+
+.project-confirmation-platform-icon {
+  display: grid;
+  width: clamp(42px, 10vw, 52px);
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--primary-deep);
+  color: var(--on-accent);
+}
+
+.project-confirmation-source p {
+  margin: 0 0 4px;
+  color: var(--primary-deep);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.project-confirmation-source h3 {
+  margin: 0;
+  font-size: clamp(20px, 5vw, 30px);
+  font-weight: 800;
+  letter-spacing: -0.045em;
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+
+.project-confirmation-team-heading {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 0 2px 8px;
+}
+
+.project-confirmation-team-heading h3 {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 800;
+}
+
+.project-confirmation-team-heading > span {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.project-confirmation-members {
+  margin: 0;
+  padding: 0 clamp(10px, 3vw, 14px);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--clay-card);
+  list-style: none;
+}
+
+.project-confirmation-member {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: clamp(8px, 2.5vw, 12px);
+  padding-block: 11px;
+}
+
+.project-confirmation-member + .project-confirmation-member {
+  border-top: 1px solid var(--border-subtle);
+}
+
+.project-confirmation-initials {
+  display: grid;
+  width: 34px;
+  aspect-ratio: 1;
+  place-items: center;
+  border-radius: var(--radius-sm);
+  background: var(--surface2);
+  color: var(--ink-secondary);
+  font-size: 11px;
+  font-weight: 800;
+}
+
+.project-confirmation-identity {
+  display: grid;
+  gap: 2px;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.project-confirmation-identity > :nth-child(2) {
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.project-confirmation-role {
+  padding: 3px 8px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.project-confirmation-role.tag-klein {
+  color: var(--primary-deep);
+}
+
+.project-confirmation-error {
+  display: flex;
+  align-items: baseline;
+  gap: 9px;
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--red-border);
+  border-radius: var(--radius-sm);
+  background: var(--red-light);
+  color: var(--ink);
+  font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.project-confirmation-error svg {
+  flex: 0 0 auto;
+  align-self: flex-start;
+  margin-top: 2px;
+}
+
+.project-confirmation .modal-footer {
+  padding-block: 12px 16px;
+}
+
+@media (max-width: 780px) {
+  .project-confirmation {
+    max-height: 92dvh;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-confirmation,
+  .project-confirmation .spin {
+    animation: none;
+  }
+}

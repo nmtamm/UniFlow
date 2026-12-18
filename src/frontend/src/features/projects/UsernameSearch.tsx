@@ -44,8 +44,12 @@ export function UsernameSearch({
     }, [onValidChange]);
 
     useEffect(() => {
-        onValidChangeRef.current(isValidUsername);
-    }, [isValidUsername]);
+        // Returning from review remounts this field. Keep the parent's selection valid
+        // until there is a result for the current input to check it against.
+        if (usernameQuery.isSuccess && debouncedUsername === value.trim()) {
+            onValidChangeRef.current(isValidUsername);
+        }
+    }, [debouncedUsername, isValidUsername, usernameQuery.isSuccess, value]);
 
     // Close dropdown when clicking outside.
     useEffect(() => {
