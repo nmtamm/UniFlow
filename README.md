@@ -83,17 +83,55 @@ Use the component setup guides above for runtime configuration and database setu
 
 ## Automated Unit Testing Agent
 
-Run backend (`unittest` + `coverage.py`) and frontend (`vitest` + `@vitest/coverage-v8`) unit tests directly on your local machine from a single command (no Docker or `act` required), producing unified Pass/Fail and Statement/Method/Branch coverage reports:
+Run backend (`unittest` + `coverage.py`), Telegram server (`unittest` + `coverage.py`), and frontend (`vitest` + `@vitest/coverage-v8`) unit tests directly on your local machine from a single command (no Docker or `act` required), producing unified Pass/Fail and Statement/Method/Branch coverage reports.
 
-```bash
-# Run AI Summary unit tests + coverage (default)
-python scripts/unit_testing_agent.py --component ai-summary
+### Prerequisites
+- **Backend / Telegram:** Python virtual environment (`.venv` at repo root or `src/backend/.venv`) with `coverage` installed (`pip install coverage`).
+- **Frontend:** Node.js dependencies installed in `src/frontend` (`npm ci` or `npm install` inside `src/frontend`).
 
-# Run Interactive Task Board unit tests + coverage
-python scripts/unit_testing_agent.py --component task-board
+### Running Cross-Platform
 
+#### Windows (PowerShell)
+```powershell
 # Run all Backend, Telegram Server, and Frontend unit tests + coverage
-python scripts/unit_testing_agent.py --all
+.\.venv\Scripts\python.exe scripts/unit_testing_agent.py --all
+
+# Run a specific component suite + coverage
+.\.venv\Scripts\python.exe scripts/unit_testing_agent.py --component performance-review
+
+# Run only backend, telegram, or frontend target without coverage
+.\.venv\Scripts\python.exe scripts/unit_testing_agent.py --component auth-account --target backend --no-coverage
 ```
 
-Reports are written to `reports/unit-tests/` (`unit-test-report.json`, `unit-test-report.md`, `backend-htmlcov/index.html`, and `frontend-coverage/index.html`).
+#### Linux / macOS (bash / zsh)
+```bash
+# Run all Backend, Telegram Server, and Frontend unit tests + coverage
+./.venv/bin/python scripts/unit_testing_agent.py --all
+
+# Run a specific component suite + coverage
+./.venv/bin/python scripts/unit_testing_agent.py --component performance-review
+
+# Run only backend, telegram, or frontend target without coverage
+./.venv/bin/python scripts/unit_testing_agent.py --component auth-account --target backend --no-coverage
+```
+*(You can also run `./scripts/unit_testing_agent.py --all` directly on Linux/macOS if your active Python environment has `coverage` installed.)*
+
+### CLI Options
+- `--all`: Shorthand for `--component all` (runs all Backend unit tests excluding `test_system_review_rework.py`, all Telegram Server tests, and all Frontend unit tests excluding `inbox.live.test.ts`).
+- `--component <name>`: Supported components:
+  - `auth-account`
+  - `add-project`
+  - `ai-summary` (default)
+  - `extract-task`
+  - `task-board`
+  - `performance-review`
+  - `notifications`
+  - `inchat-commands`
+  - `project-settings`
+  - `calendar`
+  - `all`
+- `--target {all,backend,telegram,frontend}`: Run only a specific test target (default: `all`).
+- `--no-coverage`: Skip coverage collection for faster test-only runs.
+- `--report-dir <path>`: Custom output directory (default: `reports/unit-tests/`).
+
+Reports are written to `reports/unit-tests/` (`unit-test-report.json`, `unit-test-report.md`, `backend-htmlcov/index.html`, `telegram-htmlcov/index.html`, and `frontend-coverage/index.html`).
