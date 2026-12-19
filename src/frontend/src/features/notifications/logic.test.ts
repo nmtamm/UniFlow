@@ -37,13 +37,13 @@ describe('visibleInbox', () => {
   it('shows a manager task and feedback cards of the projects in scope', () => {
     const managedProjects = new Set([1]);
     const visible = visibleInbox(items, { memberId: 7, projectIds: [1, 2], managedProjects });
-    expect(visible.map((i) => i.id)).toEqual([11, 12, 13]);
+    expect(visible.map((i) => i.id)).toEqual([11, 12, 13, 15]);
   });
 
-  it('shows a member only task cards', () => {
+  it('shows all task and feedback cards in scope addressed to the member', () => {
     const managedProjects = new Set<number>();
     const visible = visibleInbox(items, { memberId: 7, projectIds: [1, 2], managedProjects });
-    expect(visible.map((i) => i.id)).toEqual([11, 13]);
+    expect(visible.map((i) => i.id)).toEqual([11, 12, 13, 15]);
   });
 
   it('applies the task or feedback filter', () => {

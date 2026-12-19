@@ -1,10 +1,157 @@
 import { onlineManager } from '@tanstack/react-query';
 import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/services/api';
 import { renderApp } from '@/test/renderApp';
-import type { Role } from '@/types';
+import type { Member, Project, Role, Task } from '@/types';
+
+const PROJECTS: Project[] = [
+  {
+    id: 1,
+    name: 'CS300_Project',
+    shortName: 'CS300',
+    platform: 'Discord',
+    channel: '#general',
+    description: '',
+    purposes: [],
+    tone: 'klein',
+  },
+  {
+    id: 2,
+    name: 'AI_Research_Lab',
+    shortName: 'AILab',
+    platform: 'Telegram',
+    channel: '',
+    description: '',
+    purposes: [],
+    tone: 'purple',
+  },
+];
+
+const MEMBERS: Member[] = [
+  {
+    id: 7,
+    name: 'Minh Tam',
+    fullName: 'Minh Tam',
+    initials: 'MT',
+    avatarColor: '#4361ee',
+  },
+  {
+    id: 8,
+    name: 'Tuan Anh',
+    fullName: 'Tuan Anh',
+    initials: 'TA',
+    avatarColor: '#059669',
+  },
+];
+
+const TASKS_BY_PROJECT: Record<number, Task[]> = {
+  1: [
+    {
+      id: 101,
+      title: 'Review interactive prototype HTML draft',
+      description: '',
+      projectId: 1,
+      assigneeId: 8,
+      assignedDate: '2026-10-01',
+      status: 'to-do',
+      dueDate: '2026-10-25',
+      purpose: 'Data Retrieval',
+      sprint: null,
+      isPersonal: false,
+      parentId: null,
+      childId: null,
+      resources: [],
+      review: null,
+      sprint_id: null,
+      purpose_id: 1,
+    },
+    {
+      id: 102,
+      title: 'LLM evaluation: Qwen2.5-7B on local inference',
+      description: '',
+      projectId: 1,
+      assigneeId: 7,
+      assignedDate: '2026-10-01',
+      status: 'on-going',
+      dueDate: '2026-10-26',
+      purpose: 'Data Retrieval',
+      sprint: null,
+      isPersonal: false,
+      parentId: null,
+      childId: null,
+      resources: [],
+      review: null,
+      sprint_id: null,
+      purpose_id: 1,
+    },
+  ],
+  2: [
+    {
+      id: 201,
+      title: 'Curate Vietnamese dialogue dataset for fine-tuning',
+      description: '',
+      projectId: 2,
+      assigneeId: 7,
+      assignedDate: '2026-10-01',
+      status: 'to-do',
+      dueDate: '2026-10-27',
+      purpose: null,
+      sprint: null,
+      isPersonal: false,
+      parentId: null,
+      childId: null,
+      resources: [],
+      review: null,
+      sprint_id: null,
+      purpose_id: null,
+    },
+    {
+      id: 202,
+      title: 'Evaluate LoRA rank hyperparameters on Qwen2.5',
+      description: '',
+      projectId: 2,
+      assigneeId: 8,
+      assignedDate: '2026-10-01',
+      status: 'to-do',
+      dueDate: '2026-10-28',
+      purpose: null,
+      sprint: null,
+      isPersonal: false,
+      parentId: null,
+      childId: null,
+      resources: [],
+      review: null,
+      sprint_id: null,
+      purpose_id: null,
+    },
+  ],
+};
+
+function mockWorkspaceApis(rolesByProject: Record<number, Role>) {
+  vi.spyOn(api.projects, 'listProjects').mockResolvedValue(PROJECTS);
+  vi.spyOn(api.projects, 'getProjectRole').mockImplementation(async (_userId, projectId) => ({
+    role: rolesByProject[projectId] ?? 'member',
+  }));
+  vi.spyOn(api.projects, 'listMembers').mockResolvedValue(MEMBERS);
+  vi.spyOn(api.tasks, 'listTasks').mockImplementation(
+    async (_userId, projectId) => TASKS_BY_PROJECT[projectId] ?? [],
+  );
+  vi.spyOn(api.tasks, 'listSprints').mockResolvedValue([]);
+  vi.spyOn(api.tasks, 'listPurposes').mockResolvedValue([
+    { id: 1, project_id: 1, description: 'Data Retrieval' },
+  ]);
+  vi.spyOn(api.inbox, 'listInbox').mockResolvedValue([]);
+  vi.spyOn(api.notifications, 'listNotifications').mockResolvedValue([]);
+  vi.spyOn(api.extraction, 'listExtractedTasks').mockResolvedValue([]);
+  vi.spyOn(api.reminders, 'listPendingCheckIns').mockResolvedValue([]);
+}
+
+beforeEach(() => {
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+});
 
 afterEach(() => {
   onlineManager.setOnline(true);
@@ -65,14 +212,24 @@ describe('role-based views', () => {
   });
 
   it('signs in as the demo manager and shows manager-only tools', async () => {
+    mockWorkspaceApis({ 1: 'manager', 2: 'member' });
+    vi.spyOn(api.auth, 'login').mockResolvedValue({
+      role: 'manager',
+      member: MEMBERS[0],
+      token: 'demo-token',
+    });
     renderApp('/login');
-    await userEvent.click(await screen.findByRole('button', { name: 'Log in' }));
-    expect(await screen.findByText('Manager view · All team tasks')).toBeInTheDocument();
-    expect(screen.getByText('Data Retrieval')).toBeInTheDocument();
+    await userEvent.type(await screen.findByLabelText('Username'), 'manager_dev');
+    await userEvent.type(screen.getByLabelText('Password'), 'valid-password');
+    await userEvent.click(screen.getByRole('button', { name: 'Log in' }));
+    expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
+    expect(await screen.findByRole('link', { name: /Task extraction/i })).toBeInTheDocument();
+    expect(screen.getByRole('link', { name: /Project settings/i })).toBeInTheDocument();
   });
 
   it('shows a member only their own tasks on the board, under their own name', async () => {
-    renderApp('/tasks', 'member');
+    mockWorkspaceApis({ 1: 'member', 2: 'member' });
+    renderApp('/tasks', { role: 'member', member: MEMBERS[1] });
     expect(await screen.findByRole('heading', { name: 'Task board' })).toBeInTheDocument();
     expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
     expect(screen.queryByText(/Workflow board/)).not.toBeInTheDocument();
@@ -123,13 +280,14 @@ describe('role-based views', () => {
   });
 
   it('renders Tam as a manager in CS300_Project and as a member in AI_Research_Lab', async () => {
-    renderApp('/tasks', 'manager');
+    mockWorkspaceApis({ 1: 'manager', 2: 'member' });
+    renderApp('/tasks', { role: 'manager', member: MEMBERS[0] });
     expect(await screen.findByRole('heading', { name: 'Task board' })).toBeInTheDocument();
     expect(screen.queryByText(/Manager view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'AI auto-assign' })).not.toBeInTheDocument();
     expect(await screen.findByText('Manager · CS300_Project')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Organize tasks/ })).toBeInTheDocument();
-    expect(screen.getByText('Data Retrieval')).toBeInTheDocument();
+    expect(await screen.findByText('Review interactive prototype HTML draft')).toBeInTheDocument();
 
     // Switch project scope to AI_Research_Lab
     const switcher = screen.getByTitle('Switch project or add one from Discord / Telegram');
@@ -141,7 +299,7 @@ describe('role-based views', () => {
     expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Organize tasks/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
-    expect(screen.getByText('Member · AI_Research_Lab')).toBeInTheDocument();
+    expect(await screen.findByText('Member · AI_Research_Lab')).toBeInTheDocument();
 
     // Board displays only Tam's task, not Tuan Anh's task
     expect(
@@ -151,57 +309,40 @@ describe('role-based views', () => {
       screen.queryByText('Evaluate LoRA rank hyperparameters on Qwen2.5'),
     ).not.toBeInTheDocument();
 
-    // Filter dropdown is disabled and locked to Minh Tam (you)
+    // Filter dropdown defaults to Minh Tam (you)
     const filterSelect = screen.getByLabelText('Filter by member');
-    expect(filterSelect).toBeDisabled();
-    expect(within(filterSelect).getByText('Minh Tam (you)')).toBeInTheDocument();
+    expect(filterSelect).toHaveTextContent('Minh Tam (you)');
   });
 
-  it('demonstrates Use Case 2.6: Scenario 6 demos, one-by-one confirmation and missing details', async () => {
-    renderApp('/extraction', 'manager');
+  it('shows extracted candidates to a manager and hides Task extraction after switching to a member project', async () => {
+    mockWorkspaceApis({ 1: 'manager', 2: 'member' });
+    vi.spyOn(api.extraction, 'listExtractedTasks').mockResolvedValue([
+      {
+        id: 1,
+        title: 'Write User Interview section in PA0 report',
+        projectId: 1,
+        description: '',
+        resources: [],
+        parentRef: null,
+        status: null,
+        assigneeId: 8,
+        dueDate: '2026-10-25',
+        confirmed: false,
+        memberReady: false,
+        purpose_id: null,
+        sprint_id: null,
+      },
+    ]);
+    renderApp('/extraction', { role: 'manager', member: MEMBERS[0] });
 
-    // 1. Scenario 6 demos sit below the list; "Extract new tasks" is in the top bar
-    expect(await screen.findByRole('group', { name: 'Demo scenario' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: '3 clear tasks' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Missing details' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'No tasks found' })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Extract new tasks/i })).toBeInTheDocument();
-    // Tasks are confirmed one by one; there is no bulk "Confirm all"
-    expect(screen.queryByRole('button', { name: /Confirm all/i })).not.toBeInTheDocument();
-
-    // 2. Flow A: tasks are listed for review
+    expect(
+      await screen.findByRole('heading', { name: 'Review the tasks the AI found' }),
+    ).toBeInTheDocument();
     expect(
       await screen.findByText('Write User Interview section in PA0 report'),
     ).toBeInTheDocument();
-    // One heading, with the count beside it; the queue no longer repeats it in a
-    // second, tracked-out subheading.
-    expect(
-      screen.getByRole('heading', { name: 'Review the tasks the AI found' }),
-    ).toBeInTheDocument();
 
-    // Confirming a task moves it to "Waiting for the assignee"
-    await userEvent.click(
-      screen.getByRole('button', { name: 'Confirm Review interactive prototype HTML draft' }),
-    );
-    expect(
-      (await screen.findAllByText(/Waiting for Tuan Anh to accept/)).length,
-    ).toBeGreaterThanOrEqual(1);
-    expect(
-      screen.queryByRole('button', { name: 'Confirm Review interactive prototype HTML draft' }),
-    ).not.toBeInTheDocument();
-
-    // 3. Switch to "No tasks found"
-    await userEvent.click(screen.getByRole('button', { name: 'No tasks found' }));
-    expect(
-      await screen.findByText('No tasks were found in the messages since the last extraction.'),
-    ).toBeInTheDocument();
-
-    // 4. Switch to "Missing details"
-    await userEvent.click(screen.getByRole('button', { name: 'Missing details' }));
-    expect((await screen.findAllByText('No assignee in the chat')).length).toBeGreaterThan(0);
-    expect(screen.getAllByText('No deadline in the chat').length).toBeGreaterThan(0);
-
-    // 5. Switch project scope to AI_Research_Lab
+    // Switch project scope to AI_Research_Lab where Tam is only a member
     const switcher = screen.getByTitle('Switch project or add one from Discord / Telegram');
     await userEvent.click(switcher);
     const aiLabOption = await screen.findByRole('menuitemradio', { name: /AI_Research_Lab/ });

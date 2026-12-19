@@ -103,8 +103,7 @@ function renderCheckIn(
   useProjectScopeStore.getState().setScope(1);
 
   let pending = [...reminders];
-  const reviewing = [...toReview];
-  let interval = 1440;
+  let reviewing = [...toReview];
   const response = (data: unknown) => Promise.resolve({ data });
   const get = vi.spyOn(axios, 'get').mockImplementation((url: string, config?: unknown) => {
     const path = new URL(url).pathname;
@@ -125,26 +124,12 @@ function renderCheckIn(
     return Promise.reject(new Error(`Unexpected GET ${url}`));
   });
 
-  const post = vi.spyOn(axios, 'post').mockImplementation((url: string, body) => {
+  const post = vi.spyOn(axios, 'post').mockImplementation((url: string) => {
     const path = new URL(url).pathname;
-    const respondTo = path.match(/^\/api\/(\d+)\/reminders\/(\d+)\/respond$/);
-    if (respondTo) {
-      const taskId = Number(respondTo[2]);
-      const row = pending.find((item) => item.task_id === taskId)!;
-      const answer = (body as { response: 'Yes' | 'No' }).response;
-      if (answer === 'Yes') {
-        // A confirmed task leaves the to-do window.
-        pending = pending.filter((item) => item.task_id !== taskId);
-        return response({
-          reminder: { ...row, task: { ...row.task, status: 'on-going' } },
-          task_status: 'on-going',
-        });
-      }
-      // "No" is recorded for the managers; the next sweep asks again.
-      // pending = pending.map((item) =>
-      //   item.task_id === taskId ? { ...item, attempt: item.attempt + 1 } : item,
-      // );
-      return response({ reminder: row, task_status: row.task.status });
+    if (path === `/api/${memberId}/projects/1/reminders/read`) {
+      pending = [];
+      reviewing = [];
+      return response({ success: true });
     }
     return Promise.reject(new Error(`Unexpected POST ${url}`));
   });
@@ -164,100 +149,68 @@ function renderCheckIn(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, get, post, patch, pendingNow: () => pending, intervalNow: () => interval };
+  return { ...view, get, post, patch, pendingNow: () => pending };
 }
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  useModalsStore.getState().closeModal();
+  vi.restoreAllMocks();
+});
 
 describe('member reminder prompt (UC 2.13)', () => {
-  it('opens by itself for the assignee and names the task and how long it has waited', async () => {
+  it('opens by itself for the assignee and lists the waiting task in the read-only modal', async () => {
     renderCheckIn();
-    expect(await screen.findByText('Task activity check-in')).toBeVisible();
+    expect(await screen.findByText('Your reminders')).toBeVisible();
+    expect(screen.getByText('1 task')).toBeVisible();
+    expect(screen.getByText('First Project')).toBeVisible();
+    expect(screen.getByText('To Do')).toBeVisible();
     expect(screen.getByText('Review interactive prototype HTML draft')).toBeVisible();
-    // The task card carries when it was assigned and where the reminder went.
-    expect(
-      screen.getByText(
-        /Assigned 2 hours ago · no activity since · also sent through UniFlow and Discord/,
-      ),
-    ).toBeVisible();
-    expect(screen.getByText('Are you working on this task?')).toBeVisible();
+    expect(screen.getByText('Walk through the clay-style prototype.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View task' })).toBeVisible();
+    expect(screen.getByText(/1 task \("Review interactive prototype HTML draft"\) awaits your confirmation\./)).toBeVisible();
   });
 
-  it('confirms activity, which promotes the task and reports it', async () => {
-    const { post } = renderCheckIn();
+  it('marks reminders as read and closes the modal when clicking View task', async () => {
+    const { post, pendingNow } = renderCheckIn();
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Yes' }));
+    await user.click(await screen.findByRole('button', { name: 'View task' }));
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/7\/reminders\/104\/respond$/),
-      { response: 'Yes', note: null },
+      expect.stringMatching(/\/api\/7\/projects\/1\/reminders\/read$/),
+      undefined,
       expect.anything(),
     );
-    expect(await screen.findByText(/moved to On going/)).toBeVisible();
-    await waitFor(() => expect(screen.queryByText('Task activity check-in')).toBeNull());
+    await waitFor(() => expect(screen.queryByText('Your reminders')).toBeNull());
+    expect(pendingNow()).toHaveLength(0);
   });
 
-  it('records a blocked member as "No" and keeps the reminder for the next send', async () => {
+  it('shows an error alert if marking reminders as read fails', async () => {
     const { post } = renderCheckIn();
+    post.mockRejectedValueOnce(new Error('Network down'));
     const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'No' }));
-    expect(post).toHaveBeenCalledWith(
-      expect.anything(),
-      { response: 'No', note: null },
-      expect.anything(),
-    );
-    expect(await screen.findByText(/recorded as blocked/)).toBeVisible();
-    // await waitFor(() => expect(pendingNow()[0].attempt).toBe(2));
+    await user.click(await screen.findByRole('button', { name: 'View task' }));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Network down');
+    expect(screen.getByText('Your reminders')).toBeVisible();
   });
 
-  it('is also sent while the task is on-going', async () => {
+  it('is also shown while the task is on-going', async () => {
     renderCheckIn({
       reminders: [
         reminder({
           content: '"Finalize the API contract" is still in progress.',
-          task: { ...reminder().task, status: 'on-going' },
+          task: { ...reminder().task, title: 'Finalize the API contract', status: 'on-going' },
         }),
       ],
     });
-    expect(await screen.findByText('Task activity check-in')).toBeVisible();
-    expect(screen.getByText(/still in progress/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Yes' })).toBeVisible();
+    expect(await screen.findByText('Your reminders')).toBeVisible();
+    expect(screen.getByText('On Going')).toBeVisible();
+    expect(screen.getByText('Finalize the API contract')).toBeVisible();
   });
-
-  it('tells the member when the reminder comes back instead of offering a snooze', async () => {
-    renderCheckIn();
-    expect(await screen.findByText(/comes back/)).toBeVisible();
-    expect(screen.getByText(/in about 1 day/)).toBeVisible();
-    expect(screen.queryByRole('button', { name: /Snooze/ })).toBeNull();
-  });
-
-  // it('marks a re-sent reminder so the member can see it is not the first ask', async () => {
-  //   renderCheckIn({ reminders: [reminder({ attempt: 3 })] });
-  //   expect(await screen.findByText('Reminder 3×')).toBeVisible();
-  //   expect(screen.getByText(/previous one went unanswered/)).toBeVisible();
-  // });
 
   it('stays quiet when no reminder is waiting', async () => {
     renderCheckIn({ reminders: [] });
     expect(await screen.findByText('No tasks are waiting for your check-in.')).toBeVisible();
-    expect(screen.queryByText('Task activity check-in')).toBeNull();
-  });
-
-  it('prompts again after a reload, but not while the app stays loaded', async () => {
-    const first = renderCheckIn();
-    expect(await screen.findByText('Task activity check-in')).toBeVisible();
-
-    // Dismissed, then the person moves around the app: no second interruption.
-    useModalsStore.getState().closeModal();
-    first.unmount();
-    const second = renderCheckIn();
-    expect(await screen.findByText(/awaits your confirmation/)).toBeVisible();
-    expect(screen.queryByText('Task activity check-in')).toBeNull();
-
-    // A reload drops that memory, and the still-unanswered reminder speaks up again.
-    useModalsStore.getState().closeModal();
-    second.unmount();
-    renderCheckIn();
-    expect(await screen.findByText('Task activity check-in')).toBeVisible();
+    expect(screen.queryByText('Your reminders')).toBeNull();
+    expect(screen.getByRole('button', { name: 'No reminders waiting' })).toBeDisabled();
   });
 
   it('counts a waiting reminder on the alerts badge', async () => {
@@ -267,54 +220,22 @@ describe('member reminder prompt (UC 2.13)', () => {
 });
 
 describe('manager review reminder (UC 2.13)', () => {
-  it('reminds the manager about a task waiting for review, with no Yes/No', async () => {
+  it('reminds the manager about a task waiting for review in the read-only modal', async () => {
     renderCheckIn({ role: 'manager', reminders: [], toReview: [reviewReminder()] });
-    const user = userEvent.setup();
-    // A review reminder never interrupts: the manager opens it themselves.
-    expect(screen.queryByText('Task waiting for your review')).toBeNull();
-    expect(await screen.findByText(/has been waiting for your review/)).toBeVisible();
-
-    await user.click(await screen.findByRole('button', { name: 'Open review reminder' }));
-    expect(await screen.findByText('Task waiting for your review')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Review task' })).toBeVisible();
-    expect(screen.queryByRole('button', { name: 'Yes' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'No' })).toBeNull();
+    expect(await screen.findByText('Your reminders')).toBeVisible();
+    expect(screen.getByText('Validate the keyboard flow')).toBeVisible();
+    expect(screen.getByText('In Review')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'View task' })).toBeVisible();
+    expect(screen.getByText(/has been waiting for your review/)).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Open review reminder' })).toBeVisible();
   });
 
-  it('still asks the manager about their own assigned task', async () => {
+  it('includes both assigned tasks and review tasks for a manager', async () => {
     renderCheckIn({ role: 'manager', reminders: [reminder()], toReview: [reviewReminder()] });
-    expect(await screen.findByText('Task activity check-in')).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Yes' })).toBeVisible();
-  });
-
-  it('lets the manager set a minute-accurate cadence, no lower than 30 minutes', async () => {
-    // const { patch, intervalNow } = renderCheckIn({
-    //   role: 'manager',
-    //   reminders: [],
-    //   toReview: [reviewReminder()],
-    // });
-    const user = userEvent.setup();
-    await user.click(await screen.findByRole('button', { name: 'Reminder cadence' }));
-
-    const input = await screen.findByLabelText('Time between two reminders');
-    expect(input).toHaveValue(1440);
-    expect(screen.getByText(/1440 minutes · 1 day \(the default\)/)).toBeVisible();
-
-    await user.clear(input);
-    await user.type(input, '29');
-    expect(await screen.findByText(/between 30 and 43200/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Save cadence' })).toBeDisabled();
-
-    await user.clear(input);
-    await user.type(input, '91');
-    expect(await screen.findByText('91 minutes · 1 hour 31 min')).toBeVisible();
-    await user.click(screen.getByRole('button', { name: 'Save cadence' }));
-    // await waitFor(() => expect(intervalNow()).toBe(91));
-    // expect(patch).toHaveBeenCalledWith(
-    //   expect.stringMatching(/\/api\/7\/projects\/1\/reminder-settings$/),
-    //   { interval_minutes: 91 },
-    //   expect.anything(),
-    // );
+    expect(await screen.findByText('Your reminders')).toBeVisible();
+    expect(screen.getByText('2 tasks')).toBeVisible();
+    expect(screen.getByText('Review interactive prototype HTML draft')).toBeVisible();
+    expect(screen.getByText('Validate the keyboard flow')).toBeVisible();
   });
 
   it('says so when nothing is waiting on the manager at all', async () => {

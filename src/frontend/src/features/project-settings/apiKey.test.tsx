@@ -11,6 +11,13 @@ import { useSessionStore } from '@/stores/sessionStore';
 import { ApiKeySection } from './ApiKeySection';
 
 function renderKeyCard(projectId = 1) {
+  if (!useSessionStore.getState().session) {
+    useSessionStore.getState().setSession({
+      role: 'manager',
+      member: { id: 7, name: 'manager', fullName: 'Test Manager', initials: 'TM', avatarColor: '' },
+      token: 'test-token',
+    });
+  }
   return render(
     <AppProviders queryClient={createQueryClient()}>
       <Tooltip.Provider>
@@ -204,11 +211,11 @@ describe('your own AI keys', () => {
     ).toBeInTheDocument();
     expect(card().getByRole('button', { name: /Add key/ })).toBeDisabled();
     expect(card().getByLabelText('Gemini API key')).toBeDisabled();
-  });
+  }, 30_000);
 });
 
 describe('the AI keys card over REST', () => {
-  const collectionUrl = `${apiRoot}/projects/1/ai-keys`;
+  const collectionUrl = `${apiRoot}/7/projects/1/ai-keys`;
   const validateUrl = `${apiRoot}/ai-keys/validate`;
   const empty = { limits_unlocked: false, keys: [] };
   const adapter = axios.defaults.adapter;

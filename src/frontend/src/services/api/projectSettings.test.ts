@@ -18,8 +18,8 @@ import {
   type ProjectSettingsResponse,
 } from './projectSettings';
 
-const settingsUrl = `${apiRoot}/projects/1/settings`;
-const membersUrl = `${apiRoot}/projects/1/members`;
+const settingsUrl = `${apiRoot}/1/projects/1/settings`;
+const membersUrl = `${apiRoot}/1/projects/1/members`;
 // Only the list route carries the caller's user id, as listSettingsMembers sends it.
 const memberListUrl = `${apiRoot}/7/projects/1/members`;
 const auth = { headers: { Authorization: 'Bearer settings-test-token' } };
@@ -176,7 +176,7 @@ describe('Project settings REST adapter', () => {
     ]);
     expect(get).toHaveBeenCalledWith(`${apiRoot}/1/projects/1/platform-members`, auth);
     expect(post).toHaveBeenCalledWith(
-      `${membersUrl}/batch`,
+      membersUrl,
       { members: [{ username: 'duy', messaging_account_id: '1012' }] },
       auth,
     );
@@ -194,7 +194,7 @@ describe('Project settings REST adapter', () => {
     });
     expect(post).toHaveBeenCalledWith(
       membersUrl,
-      { username: 'duy', messaging_account_id: '1012' },
+      { members: [{ username: 'duy', messaging_account_id: '1012' }] },
       auth,
     );
   });
@@ -251,7 +251,7 @@ describe('Project settings REST adapter', () => {
     vi.spyOn(axios, 'delete').mockResolvedValue({ status: 204, data: '' });
 
     await expect(deleteProject(1, 1)).resolves.toBeUndefined();
-    expect(axios.delete).toHaveBeenCalledWith(`${apiRoot}/projects/1`, auth);
+    expect(axios.delete).toHaveBeenCalledWith(`${apiRoot}/1/projects/1`, auth);
   });
 
   it('shows the server sentence when a project cannot be deleted', async () => {

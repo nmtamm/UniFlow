@@ -8,8 +8,26 @@ import { renderApp } from '@/test/renderApp';
 import type { Session } from '@/types';
 
 describe('account management', () => {
+  beforeEach(() => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: [] });
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
+    vi.unstubAllGlobals();
+  });
+
   it('refuses a wrong password at log in', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn<typeof fetch>().mockResolvedValue(
+        Response.json({ detail: 'Username or password is not correct.' }, { status: 401 }),
+      ),
+    );
     renderApp('/login');
+    await userEvent.type(await screen.findByLabelText('Username'), 'tuananh');
     const password = await screen.findByLabelText('Password');
     await userEvent.clear(password);
     await userEvent.type(password, 'wrong-password');
@@ -18,21 +36,37 @@ describe('account management', () => {
   });
 
   it('renames the account and updates the session', async () => {
+    const updatedMember = {
+      id: 8,
+      name: 'tuananh',
+      fullName: 'Tuan Anh Doan',
+      initials: 'TD',
+      avatarColor: '#3366cc',
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValue(Response.json(updatedMember));
+    vi.stubGlobal('fetch', fetchMock);
     renderApp('/account', 'member');
-    const name = await screen.findByLabelText('Name');
+    const name = await screen.findByLabelText('Full name');
     await userEvent.clear(name);
     await userEvent.type(name, 'Tuan Anh Doan');
     await userEvent.click(screen.getByRole('button', { name: 'Save changes' }));
     expect(await screen.findByText('Profile saved.')).toBeInTheDocument();
-    expect(useSessionStore.getState().session?.member.name).toBe('Tuan Anh Doan');
-    expect(db.members.find((m) => m.id === 8)?.initials).toBe('AD');
+    expect(useSessionStore.getState().session?.member.fullName).toBe('Tuan Anh Doan');
+    expect(useSessionStore.getState().session?.member.initials).toBe('TD');
   });
 
   it('changes the password only with the current one', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        Response.json({ detail: 'Your current password is not correct.' }, { status: 401 }),
+      )
+      .mockResolvedValueOnce(Response.json({ success: true }));
+    vi.stubGlobal('fetch', fetchMock);
     renderApp('/account', 'member');
     await userEvent.type(await screen.findByLabelText('Current password'), 'nope');
-    await userEvent.type(screen.getByLabelText('New password'), 'Fresh-pass-1');
-    await userEvent.type(screen.getByLabelText('Confirm new password'), 'Fresh-pass-1');
+    await userEvent.type(screen.getByLabelText('New password'), 'Fresh-password-15');
+    await userEvent.type(screen.getByLabelText('Confirm new password'), 'Fresh-password-15');
     await userEvent.click(screen.getByRole('button', { name: 'Update password' }));
     expect(await screen.findByRole('alert')).toHaveTextContent('current password is not correct');
 
@@ -41,7 +75,6 @@ describe('account management', () => {
     await userEvent.type(current, 'demo-password');
     await userEvent.click(screen.getByRole('button', { name: 'Update password' }));
     expect(await screen.findByText(/Password changed/)).toBeInTheDocument();
-    expect(db.passwords[8]).toBe('Fresh-pass-1');
   });
 });
 
@@ -59,6 +92,8 @@ describe('account deletion', () => {
   const password = 'test-password';
 
   beforeEach(() => {
+    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
     vi.spyOn(axios, 'get').mockResolvedValue({ data: [] });
   });
 
@@ -93,7 +128,7 @@ describe('account deletion', () => {
     expect(screen.getByText('Your account was deleted.')).toBeInTheDocument();
     expect(useSessionStore.getState().session).toBeNull();
     expect(fetchMock).toHaveBeenCalledExactlyOnceWith(
-      expect.stringMatching(/\/api\/auth\/users\/42$/),
+      expect.stringMatching(/\/api\/users\/42$/),
       expect.objectContaining({ method: 'DELETE', body: JSON.stringify({ password }) }),
     );
   });

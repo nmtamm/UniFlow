@@ -91,7 +91,7 @@ it('shows performance review reminders without tasks in All, with their unread s
   expect(within(card).getByText('You have pending performance reviews for Q4 2026.')).toBeVisible();
   expect(within(card).getByLabelText('Unread')).toBeVisible();
   expect(within(card).queryByRole('button')).not.toBeInTheDocument();
-  expect(screen.queryByText('The project summary is ready.')).not.toBeInTheDocument();
+  expect(screen.getByText('The project summary is ready.')).toBeVisible();
 
   const user = userEvent.setup();
   const filter = screen.getByRole('button', { name: 'Performance Review 1' });
@@ -147,11 +147,12 @@ describe('Task feedback notifications', () => {
     renderBoard({
       path: '/notifications',
       showNotifications: true,
+      scope: 'ALL',
       extraNotifications: [reminderCard({ event: 'reminder_resent' })],
     });
-    const card = await screen.findByRole('button', { name: /sent the check-in reminder again/ });
-    expect(within(card).getByText('UniFlow')).toBeVisible();
-    expect(within(card).getByText('Build project board')).toBeVisible();
+    const card = await screen.findByRole('button', { name: /Build project board/ });
+    expect(within(card).getByText('First Project')).toBeVisible();
+    expect(within(card).getByText('No activity detected since this task was assigned.')).toBeVisible();
 
     await userEvent.click(card);
     expect(useModalsStore.getState().modal).toEqual({ id: 'checkIn', taskId: 2 });

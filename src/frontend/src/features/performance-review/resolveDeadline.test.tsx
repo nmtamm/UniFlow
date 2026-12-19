@@ -82,7 +82,7 @@ it('refreshes cached data, groups pending reviewers by reviewee, and omits Skip 
   );
   const { dialog } = await openResolveDeadline({ ...snapshot, pendingReviewers: [] });
 
-  expect(tracking).toHaveBeenCalledWith(1, cycle.id);
+  expect(tracking).toHaveBeenCalledWith(7, 1, cycle.id);
   expect(dialog.getByRole('status')).toHaveTextContent('Loading cycle deadline');
   expect(dialog.getByRole('button', { name: 'Save Extension' })).toBeDisabled();
   expect(dialog.queryByRole('button', { name: 'Skip all & Proceed' })).not.toBeInTheDocument();
@@ -135,7 +135,7 @@ it('initializes the form from the tracking deadline and reopens all reviewers on
   expect(save).not.toHaveBeenCalled();
   expect(screen.getByText('Confirm Deadline Extension?')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: 'Confirm' }));
-  expect(save).toHaveBeenCalledExactlyOnceWith(1, cycle.id, {
+  expect(save).toHaveBeenCalledExactlyOnceWith(7, 1, cycle.id, {
     extendedDeadline: new Date(2027, 3, 20, 0, 15).toISOString(),
     skippedReviewerIds: [],
   });

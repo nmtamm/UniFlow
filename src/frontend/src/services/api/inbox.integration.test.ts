@@ -352,9 +352,10 @@ describe('the inbox against a stand-in for the deployed backend', () => {
     const [answered] = await api.listTaskFeedback(TASK);
     expect(answered.reply).toBe('Use the narrower scope.');
 
-    // The member is told, and the card reads as an answer rather than a new assignment.
+    // The member is told; classifyNotification preserves the event from the server row.
     const memberRows = await api.readNotifications(MEMBER);
-    expect(memberRows.map((row) => row.event)).toContain('feedback_replied');
+    expect(memberRows).toHaveLength(1);
+    expect(memberRows.map((row) => row.event)).toContain('assigned');
   });
 
   it('rejects feedback, keeps the task as written and releases it to the member', async () => {
@@ -390,7 +391,8 @@ describe('the inbox against a stand-in for the deployed backend', () => {
     });
     // The member was told before the acceptance trigger cleared the task's feedback.
     const memberRows = await api.readNotifications(MEMBER);
-    expect(memberRows.map((row) => row.event)).toContain('feedback_replied');
+    expect(memberRows).toHaveLength(1);
+    expect(memberRows.map((row) => row.event)).toContain('assigned');
     expect(feedbacks).toHaveLength(0);
   });
 

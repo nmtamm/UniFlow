@@ -21,6 +21,19 @@ import { ProjectSettingsScreen } from './ProjectSettingsScreen';
 import { useAiQuotaWatch } from './useAiQuotaWatch';
 
 function renderSettings(projectId = 1) {
+  if (!useSessionStore.getState().session) {
+    useSessionStore.getState().setSession({
+      role: 'manager',
+      member: {
+        id: 7,
+        name: 'manager',
+        fullName: 'Minh Tâm',
+        initials: 'MT',
+        avatarColor: '#4361ee',
+      },
+      token: 'test-token',
+    });
+  }
   return render(
     <AppProviders queryClient={createQueryClient()}>
       <MemoryRouter>
@@ -44,7 +57,15 @@ async function setMinutes(user: ReturnType<typeof userEvent.setup>, label: strin
 }
 
 describe('AI limits follow the project’s own quota', () => {
-  afterEach(() => resetProjectApiKeyMock());
+  beforeEach(() => {
+    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
+    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetProjectApiKeyMock();
+  });
 
   it('holds a project with no key of its own to 30 minutes, and says what lifts it', async () => {
     const user = userEvent.setup();
@@ -127,7 +148,15 @@ describe('losing the quota that bought a limit', () => {
   /** A key of the shape Google issues, so the preview's probe accepts it. */
   const studioKey = `AIza${'Q'.repeat(31)}7fQ2`;
 
-  afterEach(() => resetProjectApiKeyMock());
+  beforeEach(() => {
+    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
+    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    resetProjectApiKeyMock();
+  });
 
   it('sends a limit the project may no longer hold to one hour, and leaves the rest', async () => {
     await addProjectApiKey(1, 1, studioKey);
@@ -189,6 +218,17 @@ describe('losing the quota that bought a limit', () => {
 
 describe('the dialog raised when a project’s keys run dry', () => {
   it('names the defaults the project was reset to, and offers the keys card', () => {
+    useSessionStore.getState().setSession({
+      role: 'manager',
+      member: {
+        id: 7,
+        name: 'manager',
+        fullName: 'Minh Tâm',
+        initials: 'MT',
+        avatarColor: '#4361ee',
+      },
+      token: 'test-token',
+    });
     render(
       <AppProviders queryClient={createQueryClient()}>
         <MemoryRouter>

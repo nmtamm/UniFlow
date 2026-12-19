@@ -2,7 +2,7 @@ import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { createQueryClient } from '@/app/queryClient';
 import { api } from '@/services/api';
@@ -12,6 +12,19 @@ import { renderApp } from '@/test/renderApp';
 import { ProjectSettingsScreen } from './index';
 
 function renderSettings(projectId = 1) {
+  if (!useSessionStore.getState().session) {
+    useSessionStore.getState().setSession({
+      role: 'manager',
+      member: {
+        id: 7,
+        name: 'manager',
+        fullName: 'Minh Tâm',
+        initials: 'MT',
+        avatarColor: '#4361ee',
+      },
+      token: 'test-token',
+    });
+  }
   return render(
     <AppProviders queryClient={createQueryClient()}>
       <MemoryRouter>
@@ -25,6 +38,15 @@ const savebar = () => screen.getByRole('region', { name: 'Unsaved changes' });
 const noSavebar = () => screen.queryByRole('region', { name: 'Unsaved changes' });
 
 describe('project settings screen', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
+    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+  });
+
   it('opens the frontend route directly after the project and manager role load', async () => {
     const list = vi.spyOn(api.projects, 'listProjects').mockResolvedValue([
       {
@@ -193,7 +215,7 @@ describe('project settings screen', () => {
       await user.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
       expect(await screen.findByText('Settings saved.')).toBeInTheDocument();
       expect(patch).toHaveBeenCalledWith(
-        expect.stringMatching(/\/api\/projects\/1\/settings$/),
+        expect.stringMatching(/\/api\/7\/projects\/1\/settings$/),
         savedLimits,
         { headers: { Authorization: 'Bearer project-settings-test' } },
       );

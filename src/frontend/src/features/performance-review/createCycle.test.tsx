@@ -88,7 +88,7 @@ it('opens a fresh cycle form with local dates and submits the edited deadline in
 
   await user.click(dialog.getByRole('button', { name: 'Launch Review Cycle' }));
   await waitFor(() => {
-    expect(create).toHaveBeenCalledExactlyOnceWith(1, {
+    expect(create).toHaveBeenCalledExactlyOnceWith(7, 1, {
       name: 'Performance Review Cycle',
       startDate: '2026-11-06',
       endDate: '2026-12-05',
