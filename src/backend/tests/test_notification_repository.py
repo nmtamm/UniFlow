@@ -1,14 +1,21 @@
+import asyncio
+import json
 import sqlite3
+import threading
 import unittest
 from datetime import datetime
-from unittest.mock import Mock, patch
+from types import SimpleNamespace
+from unittest.mock import AsyncMock, Mock, patch
 
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from app.routers.notification_router import router
+from app.routers.notification_router import event_stream, router
+from app.schemas.project import AutoServiceStatus
+from app.services.notifications import dispatcher, listener
 from app.services.notifications.repository import NotificationRepository
 from app.services.notifications.service import NotificationService
+from app.services.notifications.sse_manager import NotificationSSEManager
 from app.utils.auth_token import create_access_token
 
 
@@ -131,6 +138,321 @@ class NotificationRouteTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json(), {"success": True})
                 backend.mark_notification_read.assert_called_with(7, 1, 10)
+
+    def test_mark_all_notifications_read_and_get_notifications_routes(self):
+        app = FastAPI()
+        app.include_router(router, prefix="/api")
+        service = Mock()
+        service.mark_all_notifications_read = AsyncMock(return_value=True)
+        service.mark_notification_read = AsyncMock(side_effect=RuntimeError("db down"))
+        service.get_notifications = AsyncMock(return_value=[{"id": 1}])
+
+        headers = {"Authorization": f"Bearer {create_access_token(7)}"}
+
+        with patch(
+            "app.routers.notification_router.NotificationService",
+            return_value=service,
+        ):
+            with TestClient(app) as client:
+                ok_all = client.post(
+                    "/api/7/projects/1/notifications/mark-all-read"
+                )
+                self.assertEqual(ok_all.status_code, 200)
+                self.assertTrue(ok_all.json()["success"])
+
+                service.mark_all_notifications_read = AsyncMock(return_value=False)
+                miss_all = client.post(
+                    "/api/7/projects/1/notifications/mark-all-read"
+                )
+                self.assertEqual(miss_all.status_code, 500)
+
+                err_one = client.post(
+                    "/api/7/projects/1/notifications/10/mark-read",
+                    headers=headers,
+                )
+                self.assertEqual(err_one.status_code, 500)
+
+                ok_get = client.get("/api/7/notifications")
+                self.assertEqual(ok_get.status_code, 200)
+                self.assertEqual(ok_get.json()["notifications"], [{"id": 1}])
+
+                service.get_notifications = AsyncMock(return_value=None)
+                none_get = client.get("/api/7/notifications")
+                self.assertEqual(none_get.status_code, 500)
+
+
+class NotificationRepositoryEdgeTests(unittest.TestCase):
+    def test_update_validation_and_empty_updates(self):
+        repo = NotificationRepository(connection_factory=lambda: None)
+        cursor = Mock()
+        with self.assertRaises(ValueError):
+            repo.update_notification_user_records(cursor, 7, 1, {"bad": "x"})
+        self.assertFalse(repo.update_notification_user_records(cursor, 7, 1, {}))
+
+    def test_get_notifications_branches_and_errors(self):
+        repo_no_conn = NotificationRepository(connection_factory=lambda: None)
+        self.assertEqual(repo_no_conn.get_notifications(7, []), [])
+
+        conn = Mock()
+        conn.cursor.return_value.fetchall.return_value = [
+            (
+                11,
+                "Feedback note",
+                datetime(2026, 11, 20, 9, 0),
+                99,
+                5,
+                "feedback",
+                "read",
+                "Task T",
+                None,
+                None,
+                42,
+                "Needs detail",
+            )
+        ]
+        repo = NotificationRepository(connection_factory=lambda: conn)
+        items = repo.get_notifications(7, [])
+        self.assertEqual(len(items), 1)
+        self.assertEqual(items[0].kind, "feedback")
+        self.assertEqual(items[0].feedback_id, 42)
+        self.assertIsNone(items[0].actor_id)
+        self.assertFalse(items[0].unread)
+        conn.close.assert_called_once()
+
+        bad_conn = Mock()
+        bad_conn.cursor.side_effect = RuntimeError("query failed")
+        bad_repo = NotificationRepository(connection_factory=lambda: bad_conn)
+        with self.assertRaises(RuntimeError):
+            bad_repo.get_notifications(7, [])
+        bad_conn.close.assert_called_once()
+
+    def test_mark_all_and_mark_one_and_recipients_error_paths(self):
+        repo_no_conn = NotificationRepository(connection_factory=lambda: None)
+        self.assertIsNone(repo_no_conn.mark_all_notifications_read(7, 1))
+        with self.assertRaises(RuntimeError):
+            repo_no_conn.mark_notification_read(7, 1, 10)
+        self.assertEqual(repo_no_conn.get_notification_recipient_ids(10), [])
+
+        conn_zero = Mock()
+        conn_zero.cursor.return_value.rowcount = 0
+        repo_zero = NotificationRepository(connection_factory=lambda: conn_zero)
+        self.assertFalse(repo_zero.mark_all_notifications_read(7, 1))
+        conn_zero.commit.assert_not_called()
+
+        conn_err = Mock()
+        conn_err.cursor.return_value.execute.side_effect = RuntimeError("boom")
+        repo_err = NotificationRepository(connection_factory=lambda: conn_err)
+        self.assertFalse(repo_err.mark_all_notifications_read(7, 1))
+        conn_err.rollback.assert_called_once()
+
+        with self.assertRaises(RuntimeError):
+            repo_err.mark_notification_read(7, 1, 10)
+        self.assertEqual(conn_err.rollback.call_count, 2)
+
+        with self.assertRaises(RuntimeError):
+            repo_err.get_notification_recipient_ids(10)
+
+        conn_rec = Mock()
+        conn_rec.cursor.return_value.fetchall.return_value = [(7,), (8,)]
+        repo_rec = NotificationRepository(connection_factory=lambda: conn_rec)
+        self.assertEqual(repo_rec.get_notification_recipient_ids(10), [7, 8])
+
+
+class NotificationServiceAndSSETests(unittest.IsolatedAsyncioTestCase):
+    async def test_notification_service_async_methods(self):
+        backend = Mock()
+        backend.get_notifications.return_value = ["n1"]
+        backend.mark_all_notifications_read.return_value = True
+        backend.get_notification_recipient_ids.return_value = [7, 8]
+
+        service = NotificationService(backend=backend)
+        service.database_services = Mock()
+        service.database_services.projects.get_projects.return_value = [{"id": 1}]
+        service.database_services.projects.get_manager_id.return_value = 99
+
+        notes = await service.get_notifications(7)
+        self.assertEqual(notes, ["n1"])
+        backend.get_notifications.assert_called_once_with(
+            7, [{"id": 1, "manager_id": 99}]
+        )
+        self.assertTrue(await service.mark_all_notifications_read(7, 1))
+        self.assertEqual(service.get_notification_recipient_ids(5), [7, 8])
+
+    async def test_sse_manager_connect_publish_disconnect(self):
+        mgr = NotificationSSEManager()
+        q1 = await mgr.connect(7)
+        q2 = await mgr.connect(7)
+        await mgr.publish(7)
+        self.assertEqual(await q1.get(), "notification")
+        self.assertEqual(await q2.get(), "notification")
+        await mgr.disconnect(7, q1)
+        self.assertIn(7, mgr.connections)
+        await mgr.disconnect(7, q2)
+        self.assertNotIn(7, mgr.connections)
+
+    async def test_event_stream_emits_initial_and_queued_events(self):
+        n_mgr = NotificationSSEManager()
+        r_mgr = NotificationSSEManager()
+        t_mgr = NotificationSSEManager()
+
+        class ProjectScopedMgr:
+            def __init__(self):
+                self.queues = []
+
+            async def connect(self, user_id: int, project_id: int):
+                q = asyncio.Queue()
+                self.queues.append(q)
+                return q
+
+            async def disconnect(self, user_id: int, project_id: int, queue):
+                return None
+
+        s_mgr = ProjectScopedMgr()
+        e_mgr = ProjectScopedMgr()
+
+        project = SimpleNamespace(
+            summarization_status="running",
+            extraction_status=AutoServiceStatus.IDLE,
+        )
+        proj_svc = Mock()
+        proj_svc.get_project = AsyncMock(return_value=project)
+
+        real_wait = asyncio.wait
+        wait_calls = 0
+
+        async def fast_wait(tasks, timeout=None, return_when=None):
+            nonlocal wait_calls
+            wait_calls += 1
+            if wait_calls == 6:
+                for t in tasks:
+                    t.cancel()
+                return set(), set(tasks)
+            return await real_wait(tasks, timeout=1.0, return_when=return_when)
+
+        with (
+            patch("app.routers.notification_router.notification_sse_manager", n_mgr),
+            patch("app.routers.notification_router.summary_status_sse_manager", s_mgr),
+            patch("app.routers.notification_router.extraction_status_sse_manager", e_mgr),
+            patch("app.routers.notification_router.reminder_sse_manager", r_mgr),
+            patch("app.routers.notification_router.task_sse_manager", t_mgr),
+            patch("app.routers.notification_router.ProjectService", return_value=proj_svc),
+            patch("app.routers.notification_router.asyncio.wait", side_effect=fast_wait),
+        ):
+            resp = await event_stream(user_id=7, project_id=1)
+            gen = resp.body_iterator
+            chunks = []
+            chunks.append(await gen.__anext__())
+            chunks.append(await gen.__anext__())
+
+            await n_mgr.publish(7)
+            chunks.append(await gen.__anext__())
+            await s_mgr.queues[0].put("done")
+            chunks.append(await gen.__anext__())
+            await e_mgr.queues[0].put("running")
+            chunks.append(await gen.__anext__())
+            await r_mgr.publish(7)
+            chunks.append(await gen.__anext__())
+            await t_mgr.publish(7)
+            chunks.append(await gen.__anext__())
+            chunks.append(await gen.__anext__())  # keep-alive
+            await gen.aclose()
+
+        joined = "".join(chunks)
+        self.assertIn("event: summary_status\ndata: running", joined)
+        self.assertIn("event: extraction_status\ndata: idle", joined)
+        self.assertIn("event: notification", joined)
+        self.assertIn("event: reminder", joined)
+        self.assertIn("event: task", joined)
+        self.assertIn(": keep-alive", joined)
+
+
+class NotificationDispatcherAndListenerTests(unittest.IsolatedAsyncioTestCase):
+    async def test_dispatcher_early_returns_and_full_dispatch(self):
+        await dispatcher.handle_notification_event({})
+
+        notif_svc = Mock()
+        notif_svc.get_notification_recipient_ids.return_value = []
+        with patch("app.services.notifications.dispatcher.NotificationService", return_value=notif_svc):
+            await dispatcher.handle_notification_event({"notification_id": 1})
+
+        notif_svc.get_notification_recipient_ids.return_value = [7]
+        sse_mock = Mock()
+        sse_mock.publish = AsyncMock()
+        with (
+            patch("app.services.notifications.dispatcher.NotificationService", return_value=notif_svc),
+            patch("app.services.notifications.dispatcher.notification_sse_manager", sse_mock),
+        ):
+            await dispatcher.handle_notification_event({"notification_id": 1})
+        sse_mock.publish.assert_awaited_once_with(7)
+
+        proj_svc = Mock()
+        proj_svc.get_project = AsyncMock(return_value=None)
+        with (
+            patch("app.services.notifications.dispatcher.NotificationService", return_value=notif_svc),
+            patch("app.services.notifications.dispatcher.notification_sse_manager", sse_mock),
+            patch("app.services.notifications.dispatcher.ProjectService", return_value=proj_svc),
+        ):
+            await dispatcher.handle_notification_event({"notification_id": 1, "project_id": 2})
+
+        proj_svc.get_project = AsyncMock(
+            return_value=SimpleNamespace(platform="discord", server_id="srv1")
+        )
+        proj_svc.get_project_members = AsyncMock(
+            return_value=[
+                {"user_id": 7, "messaging_account_id": "m7", "username": "u7", "private_channel_id": "p7"},
+                {"user_id": 99, "messaging_account_id": "m99", "username": "u99", "private_channel_id": "p99"},
+            ]
+        )
+        msg_svc = Mock()
+        msg_svc.notify_task_assigned = AsyncMock()
+        with (
+            patch("app.services.notifications.dispatcher.NotificationService", return_value=notif_svc),
+            patch("app.services.notifications.dispatcher.notification_sse_manager", sse_mock),
+            patch("app.services.notifications.dispatcher.ProjectService", return_value=proj_svc),
+            patch("app.services.notifications.dispatcher.MessagingService", return_value=msg_svc),
+        ):
+            await dispatcher.handle_notification_event(
+                {"notification_id": 1, "project_id": 2, "content": "New task"}
+            )
+        msg_svc.notify_task_assigned.assert_awaited_once()
+
+    def test_listener_worker_processes_messages_and_errors(self):
+        stop_event = threading.Event()
+        payload = json.dumps([{"notification_id": 1, "project_id": 2}]).encode("utf-16-le")
+        rows = [
+            None,
+            SimpleNamespace(conversation_handle="h1", message_type_name="//UniFlow/Notification", message_body=payload),
+            SimpleNamespace(conversation_handle="h2", message_type_name="http://schemas.microsoft.com/SQL/ServiceBroker/EndDialog", message_body=b""),
+            SimpleNamespace(conversation_handle="h3", message_type_name="http://schemas.microsoft.com/SQL/ServiceBroker/Error", message_body=b"err"),
+        ]
+        call_idx = 0
+        cursor = Mock()
+
+        def fetchone():
+            nonlocal call_idx
+            if call_idx < len(rows):
+                item = rows[call_idx]
+                call_idx += 1
+                return item
+            stop_event.set()
+            raise RuntimeError("stop loop")
+
+        cursor.fetchone.side_effect = fetchone
+        conn = Mock()
+        conn.cursor.return_value = cursor
+        future = Mock()
+
+        with (
+            patch("app.services.notifications.listener.get_db_connection", return_value=conn),
+            patch("app.services.notifications.listener.handle_notification_event", return_value="coro"),
+            patch("app.services.notifications.listener.asyncio.run_coroutine_threadsafe", return_value=future),
+        ):
+            listener.notification_worker(Mock(), stop_event)
+
+        future.result.assert_called_once()
+        self.assertEqual(conn.commit.call_count, 3)
+        conn.rollback.assert_called_once()
+        conn.close.assert_called_once()
 
 
 if __name__ == "__main__":

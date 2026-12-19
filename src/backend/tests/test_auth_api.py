@@ -266,6 +266,230 @@ class AuthServiceRulesTests(unittest.TestCase):
         )
         self.assertIn("DELETE FROM [User] WHERE [id] = ?", executed_sql)
 
+    def test_auth_router_get_service_execute_and_autocomplete(self):
+        from fastapi import HTTPException
+        from app.routers.auth_router import get_auth_service, execute
+
+        app = FastAPI()
+        app.include_router(router, prefix="/api")
+        mock_service = MagicMock(spec=AuthService)
+        app.dependency_overrides[get_auth_service] = lambda: mock_service
+        client = TestClient(app)
+
+        svc = get_auth_service()
+        self.assertIsInstance(svc, AuthService)
+
+        with self.assertRaises(HTTPException) as http_ctx:
+            execute(lambda: (_ for _ in ()).throw(HTTPException(status_code=418, detail="teapot")))
+        self.assertEqual(http_ctx.exception.status_code, 418)
+
+        with self.assertRaises(HTTPException) as err_ctx:
+            execute(lambda: (_ for _ in ()).throw(RuntimeError("boom")))
+        self.assertEqual(err_ctx.exception.status_code, 500)
+
+        async def _fake_query(q):
+            return ["alice", "alicia"]
+
+        mock_service.query_username = _fake_query
+        resp = client.post("/api/users/autocomplete?query=ali")
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.json(), ["alice", "alicia"])
+
+        async def _fail_query(q):
+            raise AuthError(400, "bad query")
+
+        mock_service.query_username = _fail_query
+        resp_err = client.post("/api/users/autocomplete?query=ali")
+        self.assertEqual(resp_err.status_code, 400)
+
+    def test_auth_repository_methods_and_errors(self):
+        import pyodbc
+        from app.error.auth import AuthRepositoryUnavailable, DuplicateUsernameError
+
+        unavailable_repo = AuthRepository(connection_factory=lambda: None)
+        with self.assertRaises(AuthRepositoryUnavailable):
+            with unavailable_repo.connection():
+                pass
+
+        conn = MagicMock()
+        cursor = conn.cursor.return_value
+        repo = AuthRepository(connection_factory=lambda: conn)
+
+        # update_user_record validation & empty updates
+        with self.assertRaises(ValueError):
+            repo.update_user_record(cursor, 1, {"role": "admin"})
+        self.assertFalse(repo.update_user_record(cursor, 1, {}))
+        cursor.rowcount = 1
+        self.assertTrue(repo.update_user_record(cursor, 1, {"fullname": "Alice"}))
+
+        # create_user success & IntegrityError
+        cursor.fetchone.return_value = (42,)
+        self.assertEqual(repo.create_user("alice", "hash", "Alice"), 42)
+        conn.commit.assert_called()
+
+        cursor.execute.side_effect = pyodbc.IntegrityError("dup")
+        with self.assertRaises(DuplicateUsernameError):
+            repo.create_user("alice", "hash", "Alice")
+        cursor.execute.side_effect = None
+
+        # read/query helpers
+        cursor.fetchone.return_value = (1, "alice")
+        self.assertEqual(repo.get_profile_user(1), (1, "alice"))
+        self.assertEqual(repo.get_username_user("alice"), (1, "alice"))
+        self.assertTrue(repo.username_exists("alice"))
+        self.assertEqual(repo.get_user_password(1), (1, "alice"))
+        self.assertEqual(repo.find_username_exact("alice"), (1, "alice"))
+        self.assertEqual(repo.get_user_by_username("alice"), (1, "alice"))
+
+        cursor.rowcount = 1
+        self.assertTrue(repo.update_user(1, {"fullname": "Alice B"}))
+
+        cursor.fetchall.return_value = [("alice",), ("alicia",)]
+        self.assertEqual(repo.query_username("ali"), ["alice", "alicia"])
+
+        cursor.fetchone.return_value = (7,)
+        self.assertEqual(repo.get_user_id_by_messaging_account(123, "srv-1"), 7)
+        cursor.fetchone.return_value = None
+        self.assertIsNone(repo.get_user_id_by_messaging_account(123, "srv-1"))
+
+        # delete_account branches
+        cursor.rowcount = 0
+        self.assertFalse(repo.delete_account(1))
+        conn.rollback.assert_called()
+
+        cursor.rowcount = 1
+        self.assertTrue(repo.delete_account(1))
+
+        cursor.execute.side_effect = RuntimeError("db error")
+        with self.assertRaises(RuntimeError):
+            repo.delete_account(1)
+        cursor.execute.side_effect = None
+
+    def test_auth_service_edge_cases(self):
+        import asyncio
+        from unittest.mock import patch
+        from app.error.auth import AuthRepositoryUnavailable, DuplicateUsernameError
+        from app.schemas.auth import ChangePasswordRequest, DeleteAccountRequest
+
+        backend = MagicMock()
+        svc = AuthService(backend=backend)
+
+        # _translate_backend_errors -> 503
+        backend.get_login_user.side_effect = AuthRepositoryUnavailable("down")
+        with self.assertRaises(AuthError) as ctx_503:
+            svc.login(LoginRequest(username="alice", password="Password123!"))
+        self.assertEqual(ctx_503.exception.status_code, 503)
+        backend.get_login_user.side_effect = None
+
+        # hash_password / verify_password invalid password -> 400
+        with self.assertRaises(AuthError) as ctx_hash:
+            AuthService.hash_password("")
+        self.assertEqual(ctx_hash.exception.status_code, 400)
+
+        with self.assertRaises(AuthError) as ctx_ver:
+            AuthService.verify_password("", "hash")
+        self.assertEqual(ctx_ver.exception.status_code, 400)
+
+        # malformed bcrypt hash -> False
+        self.assertFalse(AuthService.verify_password("Password123!", "$2b$12$invalid"))
+
+        # generate_avatar_color empty seed
+        self.assertEqual(AuthService.generate_avatar_color(""), AuthService.AVATAR_PALETTE[0])
+
+        # login invalid password format -> 400
+        with self.assertRaises(AuthError) as ctx_login_pw:
+            svc.login(LoginRequest(username="alice", password=""))
+        self.assertEqual(ctx_login_pw.exception.status_code, 400)
+
+        # login with legacy plaintext password upgrades hash
+        legacy_user = MagicMock(id=5, user_name="alice", password="Password123!", fullname="Alice")
+        backend.get_login_user.return_value = legacy_user
+        login_res = svc.login(LoginRequest(username="alice", password="Password123!"))
+        self.assertEqual(login_res.user.id, 5)
+        backend.update_user.assert_called()
+
+        # register duplicate username -> 400
+        backend.username_exists.return_value = False
+        backend.create_user.side_effect = DuplicateUsernameError()
+        with self.assertRaises(AuthError) as ctx_dup:
+            svc.register(
+                RegisterRequest(
+                    username="alice",
+                    password="Password123!",
+                    full_name="Alice",
+                )
+            )
+        self.assertEqual(ctx_dup.exception.status_code, 400)
+        backend.create_user.side_effect = None
+
+        # update_profile 404 & invalid user_id 400
+        backend.get_profile_user.return_value = None
+        with self.assertRaises(AuthError) as ctx_up_404:
+            svc.update_profile("99", UpdateProfileRequest(full_name="Alice Brown"))
+        self.assertEqual(ctx_up_404.exception.status_code, 404)
+
+        with self.assertRaises(AuthError) as ctx_bad_id:
+            AuthService._parse_user_id("not-an-int")
+        self.assertEqual(ctx_bad_id.exception.status_code, 400)
+
+        # check_username_exist empty -> 400
+        with self.assertRaises(AuthError) as ctx_empty_u:
+            svc.check_username_exist("   ")
+        self.assertEqual(ctx_empty_u.exception.status_code, 400)
+
+        # query_username & get_user_by_username 404
+        backend.query_username.return_value = ["alice"]
+        self.assertEqual(asyncio.run(svc.query_username("ali")), ["alice"])
+        backend.get_user_by_username.return_value = None
+        with self.assertRaises(AuthError) as ctx_get_u:
+            svc.get_user_by_username("missing")
+        self.assertEqual(ctx_get_u.exception.status_code, 404)
+
+        # change_password empty current_password & user not found
+        with self.assertRaises(AuthError) as ctx_cp_empty:
+            svc.change_password(
+                ChangePasswordRequest(
+                    user_id=1, current_password="", new_password="NewPassword123!"
+                )
+            )
+        self.assertEqual(ctx_cp_empty.exception.status_code, 400)
+
+        backend.get_user_password.return_value = None
+        with self.assertRaises(AuthError) as ctx_cp_404:
+            svc.change_password(
+                ChangePasswordRequest(
+                    user_id=1,
+                    current_password="OldPassword123!",
+                    new_password="NewPassword123!",
+                )
+            )
+        self.assertEqual(ctx_cp_404.exception.status_code, 404)
+
+        # delete_account edge cases
+        with self.assertRaises(AuthError) as ctx_del_pw:
+            svc.delete_account("1", DeleteAccountRequest(password=""))
+        self.assertEqual(ctx_del_pw.exception.status_code, 400)
+
+        backend.get_user_password.return_value = None
+        with self.assertRaises(AuthError) as ctx_del_401:
+            svc.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
+        self.assertEqual(ctx_del_401.exception.status_code, 401)
+
+        stored_hash = AuthService.hash_password("Pass1234!")
+        backend.get_user_password.return_value = (1, stored_hash)
+        svc.database_services.projects = MagicMock()
+        svc.database_services.projects.get_projects.return_value = []
+        svc.database_services.auth = MagicMock()
+        svc.database_services.auth.delete_account.return_value = False
+        with self.assertRaises(AuthError) as ctx_del_false:
+            svc.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
+        self.assertEqual(ctx_del_false.exception.status_code, 401)
+
+        svc.database_services.auth.delete_account.side_effect = RuntimeError("db fail")
+        with self.assertRaises(AuthError) as ctx_del_500:
+            svc.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
+        self.assertEqual(ctx_del_500.exception.status_code, 500)
+
 
 if __name__ == "__main__":
     unittest.main()

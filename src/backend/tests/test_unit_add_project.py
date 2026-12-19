@@ -240,6 +240,329 @@ class AddProjectRouterUnitTests(unittest.TestCase):
         self.assertTrue(res.json()["success"])
         mock_upd.assert_awaited_once_with("-1001", "-1002")
 
+    def test_remaining_project_router_endpoints_and_error_paths(self):
+        from fastapi import HTTPException
+        from starlette.responses import JSONResponse
+        from app.error.project import ProjectSettingsError
+        from app.routers.project_router import execute_project_settings
+
+        self.assertEqual(execute_project_settings(lambda: {"ok": True}), {"ok": True})
+        err_resp = execute_project_settings(
+            lambda: (_ for _ in ()).throw(ProjectSettingsError(409, "conflict", code="C"))
+        )
+        self.assertEqual(err_resp.status_code, 409)
+        err_500 = execute_project_settings(
+            lambda: (_ for _ in ()).throw(RuntimeError("boom"))
+        )
+        self.assertEqual(err_500.status_code, 500)
+
+        with patch.object(ProjectService, "get_projects", new=AsyncMock(return_value=[{"id": 1}])):
+            self.assertEqual(self.client.get("/api/1/projects").status_code, 200)
+        with patch.object(ProjectService, "get_projects", new=AsyncMock(side_effect=RuntimeError("db"))):
+            self.assertEqual(self.client.get("/api/1/projects").status_code, 500)
+
+        with patch.object(ProjectService, "get_role", new=AsyncMock(return_value="Manager")):
+            self.assertEqual(self.client.get("/api/1/projects/2/role").json(), "Manager")
+        with patch.object(ProjectService, "get_role", new=AsyncMock(side_effect=RuntimeError("db"))):
+            self.assertEqual(self.client.get("/api/1/projects/2/role").status_code, 500)
+
+        with patch.object(ProjectService, "get_project_member_ids", new=AsyncMock(return_value=[1, 2])):
+            self.assertEqual(self.client.get("/api/1/projects/2/member-ids").json(), [1, 2])
+        with patch.object(ProjectService, "get_project_member_ids", new=AsyncMock(side_effect=RuntimeError("db"))):
+            self.assertEqual(self.client.get("/api/1/projects/2/member-ids").status_code, 500)
+
+        with patch.object(ProjectService, "get_project_members", new=AsyncMock(return_value=[{"user_id": 1}])):
+            self.assertEqual(self.client.get("/api/1/projects/2/members").json(), [{"user_id": 1}])
+        with patch.object(ProjectService, "get_project_members", new=AsyncMock(side_effect=RuntimeError("db"))):
+            self.assertEqual(self.client.get("/api/1/projects/2/members").status_code, 500)
+
+        with patch.object(ProjectService, "check_project_existence", new=AsyncMock(side_effect=RuntimeError("db"))):
+            self.assertEqual(
+                self.client.get("/api/1/projects/check-existence", params={"server_id": "s"}).status_code,
+                500,
+            )
+
+        with patch.object(ProjectService, "update_server_id", new=AsyncMock(side_effect=RuntimeError("db"))):
+            self.assertEqual(
+                self.client.post("/api/projects/update-server-id", json={"old_server_id": "a", "new_server_id": "b"}).status_code,
+                500,
+            )
+
+        with patch.object(ProjectService, "get_roles", new=AsyncMock(side_effect=RuntimeError("db"))):
+            self.assertEqual(self.client.get("/api/roles").status_code, 500)
+
+        with patch.object(
+            ProjectService, "get_settings", new=AsyncMock(return_value=JSONResponse(status_code=403, content={"detail": "no"}))
+        ):
+            self.assertEqual(self.client.get("/api/1/projects/2/platform-members").status_code, 403)
+
+        with patch.object(
+            ProjectService, "get_settings", new=AsyncMock(return_value={"platform": "Slack", "server_id": "s"})
+        ):
+            self.assertEqual(self.client.get("/api/1/projects/2/platform-members").status_code, 400)
+
+        with patch.object(
+            ProjectService, "get_settings", new=AsyncMock(return_value={"platform": "Discord", "server_id": "s"})
+        ), patch(
+            "app.routers.project_router.MessagingService"
+        ) as msg_cls:
+            msg_cls.return_value.get_members = AsyncMock(side_effect=HTTPException(status_code=502, detail="bad gw"))
+            self.assertEqual(self.client.get("/api/1/projects/2/platform-members").status_code, 502)
+            msg_cls.return_value.get_members = AsyncMock(side_effect=RuntimeError("crash"))
+            self.assertEqual(self.client.get("/api/1/projects/2/platform-members").status_code, 500)
+
+
+class ProjectServiceAdditionalUnitTests(unittest.IsolatedAsyncioTestCase):
+    async def test_service_delegates_and_llm_call_enabled(self):
+        from datetime import datetime, timedelta, timezone
+        from app.schemas.project import AutoServiceStatus, Project
+
+        backend = MagicMock()
+        svc = ProjectService(backend=backend)
+
+        backend.get_roles.return_value = [{"id": 1, "name": "Manager"}]
+        self.assertEqual(await svc.get_roles(), [{"id": 1, "name": "Manager"}])
+
+        backend.get_project_id.return_value = 5
+        self.assertEqual(await svc.get_project_id("srv"), 5)
+        self.assertTrue(await svc.check_project_existence("srv"))
+        backend.get_project_id.return_value = None
+        self.assertFalse(await svc.check_project_existence("srv"))
+
+        backend.get_projects.return_value = [{"id": 5}]
+        self.assertEqual(await svc.get_projects(1), [{"id": 5}])
+
+        backend.get_role.return_value = "Manager"
+        self.assertEqual(await svc.get_role(1, 5), "Manager")
+        await svc.require_manager(1, 5)
+
+        backend.get_role.return_value = "Member"
+        with self.assertRaises(ProjectError) as ctx_role:
+            await svc.require_manager(1, 5)
+        self.assertEqual(ctx_role.exception.status_code, 403)
+
+        backend.get_project_members.return_value = [{"user_id": 1}, {"user_id": 2}]
+        self.assertEqual(len(await svc.get_project_members(5)), 2)
+        self.assertEqual(await svc.get_project_member_ids(5), [1, 2])
+
+        backend.get_manager_id.return_value = 1
+        self.assertEqual(await svc.get_manager_id(2, 5), 1)
+
+        proj = Project(
+            id=5, name="P", server_id="s", platform="Discord",
+            llm_cooldown_minutes=30,
+        )
+        backend.get_project.return_value = proj
+        self.assertEqual(await svc.get_project(5), proj)
+        self.assertTrue(await svc.llm_call_enabled(5))
+
+        proj_proc = Project(
+            id=5, name="P", server_id="s", platform="Discord",
+            extraction_status=AutoServiceStatus.PROCESSING,
+        )
+        backend.get_project.return_value = proj_proc
+        self.assertFalse(await svc.llm_call_enabled(5))
+
+        recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
+        proj_cool = Project(
+            id=5, name="P", server_id="s", platform="Discord",
+            llm_cooldown_minutes=30, latest_extraction_time=recent,
+        )
+        backend.get_project.return_value = proj_cool
+        self.assertFalse(await svc.llm_call_enabled(5))
+
+        backend.get_project.return_value = None
+        with self.assertRaises(ProjectError) as ctx_404:
+            await svc.llm_call_enabled(5)
+        self.assertEqual(ctx_404.exception.status_code, 404)
+
+        await svc.update_latest_reminder_time("s")
+        await svc.update_project_summarization_status(5, AutoServiceStatus.IDLE)
+        await svc.update_project_extraction_status(5, AutoServiceStatus.COMPLETED)
+        await svc.update_private_channel_id(5, 1, "ch-1")
+        await svc.get_private_channels_ids(5)
+        await svc.get_settings(5, 1)
+        await svc.update_settings(5, 1, {"name": "New"})
+        await svc.add_managed_project_member(5, 1, "u", "m")
+        await svc.add_managed_project_members(5, 1, [])
+        await svc.remove_managed_project_member(5, 1, 2)
+        await svc.delete_managed_project(5, 1)
+        await svc.update_server_id("old", "new")
+        await svc.get_all_projects()
+
+
+class ProjectRepositoryUnitTests(unittest.TestCase):
+    def _make_repo(self):
+        conn = MagicMock()
+        cursor = conn.cursor.return_value
+        conn.cursor.return_value = cursor
+        conn.__enter__ = MagicMock(return_value=conn)
+        conn.__exit__ = MagicMock(return_value=False)
+        cursor.__enter__ = MagicMock(return_value=cursor)
+        cursor.__exit__ = MagicMock(return_value=False)
+        from app.services.projects.repository import ProjectRepository
+        return ProjectRepository(connection_factory=lambda: conn), conn, cursor
+
+    def test_project_repository_crud_and_queries(self):
+        from app.schemas.project import AutoServiceStatus
+
+        repo, conn, cursor = self._make_repo()
+
+        cursor.rowcount = 1
+        self.assertTrue(repo.add_project_member(1, 2, "m-2", 2))
+        cursor.execute.side_effect = RuntimeError("db err")
+        self.assertFalse(repo.add_project_member(1, 2, "m-2", 2))
+        cursor.execute.side_effect = None
+
+        cursor.rowcount = 1
+        cursor.fetchone.return_value = (10,)
+        self.assertEqual(repo.add_project("Alpha", "srv-1", "Discord"), 10)
+        cursor.rowcount = 0
+        self.assertIsNone(repo.add_project("Alpha", "srv-1", "Discord"))
+        cursor.rowcount = 1
+        cursor.fetchone.return_value = None
+        self.assertIsNone(repo.add_project("Alpha", "srv-1", "Discord"))
+        cursor.execute.side_effect = RuntimeError("err")
+        self.assertIsNone(repo.add_project("Alpha", "srv-1", "Discord"))
+        cursor.execute.side_effect = None
+
+        cursor.fetchall.return_value = [(1, "Manager"), (2, "Member")]
+        self.assertEqual(len(repo.get_roles()), 2)
+
+        cursor.fetchone.return_value = (10,)
+        self.assertEqual(repo.get_project_id("srv-1"), 10)
+        cursor.fetchone.return_value = None
+        self.assertIsNone(repo.get_project_id("srv-1"))
+
+        cursor.fetchall.return_value = [(2, "alice", "Alice", "m-2", "pc-2", "Manager")]
+        members = repo.get_project_members(10)
+        self.assertEqual(members[0]["username"], "alice")
+        self.assertEqual(repo.get_private_channel_ids(10), ["pc-2"])
+
+        cursor.fetchall.return_value = [(10, "Alpha", "Discord")]
+        projects = repo.get_projects(2)
+        self.assertEqual(len(projects), 1)
+
+        cursor.fetchone.return_value = ("Manager",)
+        self.assertEqual(repo.get_role(2, 10), "Manager")
+        cursor.fetchone.return_value = None
+        self.assertIsNone(repo.get_role(2, 10))
+
+        # get_managed_projects
+        cursor.fetchall.return_value = [(10, "Alpha", "Discord")]
+        cursor.fetchone.return_value = ("Manager",)
+        self.assertEqual(len(repo.get_managed_projects(2)), 1)
+
+        cursor.fetchone.return_value = (2,)
+        self.assertEqual(repo.get_manager_id(2, 10), 2)
+        cursor.fetchone.return_value = None
+        self.assertIsNone(repo.get_manager_id(2, 10))
+
+        repo.update_latest_extraction_time("srv-1")
+        repo.update_latest_summarization_time("srv-1")
+        repo.update_latest_reminder_time("srv-1")
+
+        cursor.fetchall.return_value = [(10,), (11,)]
+        self.assertEqual(repo.get_unread_project_ids(2), [10, 11])
+        repo.mark_project_reminders_read(2, 10)
+
+        cursor.fetchall.return_value = [
+            (10, "Alpha", "srv-1", "Discord", None, None, 60, 30, 30, None, 1440, "idle", "completed", False, True, 200)
+        ]
+        all_projs = repo.get_all_projects()
+        self.assertEqual(len(all_projs), 1)
+        self.assertEqual(repo.get_project(10).id, 10)
+        self.assertIsNone(repo.get_project(999))
+
+        repo.update_project_summarization_status(10, AutoServiceStatus.COMPLETED)
+        repo.update_project_extraction_status(10, AutoServiceStatus.FAILED)
+        repo.update_private_channel_id(2, 10, "pc-9")
+        repo.update_server_id("srv-1", "srv-2")
+
+        # Exception paths for status/update helpers
+        cursor.execute.side_effect = RuntimeError("db fail")
+        repo.get_roles()
+        repo.get_project_id("srv-1")
+        repo.get_project_members(10)
+        repo.get_role(2, 10)
+        repo.get_manager_id(2, 10)
+        repo.update_latest_extraction_time("srv-1")
+        repo.update_latest_summarization_time("srv-1")
+        repo.update_latest_reminder_time("srv-1")
+        repo.get_unread_project_ids(2)
+        repo.mark_project_reminders_read(2, 10)
+        repo.get_all_projects()
+        repo.update_project_summarization_status(10, AutoServiceStatus.IDLE)
+        repo.update_project_extraction_status(10, AutoServiceStatus.IDLE)
+        repo.update_private_channel_id(2, 10, "pc-9")
+        repo.update_server_id("srv-1", "srv-2")
+        with self.assertRaises(RuntimeError):
+            repo.get_projects(2)
+
+    def test_project_repository_settings_and_record_helpers(self):
+        from app.services.projects.repository import ProjectRepository, ProjectSettingsError
+
+        unavailable = ProjectRepository(connection_factory=lambda: None)
+        with self.assertRaises(ProjectSettingsError) as ctx_unavail:
+            with unavailable.settings_connection():
+                pass
+        self.assertEqual(ctx_unavail.exception.status_code, 503)
+
+        repo, conn, cursor = self._make_repo()
+
+        # update_project_record & update_project_member_record validation
+        with self.assertRaises(ValueError):
+            repo.update_project_record(cursor, {"bad_col": 1}, project_id=1)
+        self.assertFalse(repo.update_project_record(cursor, {}, project_id=1))
+        with self.assertRaises(ValueError):
+            repo.update_project_record(cursor, {"name": "X"})
+        with self.assertRaises(ValueError):
+            repo.update_project_record(cursor, {"name": "X"}, project_id=1, server_id="s")
+
+        with self.assertRaises(ValueError):
+            repo.update_project_member_record(cursor, {"bad_col": 1}, user_id=1, project_id=1)
+        self.assertFalse(repo.update_project_member_record(cursor, {}, user_id=1, project_id=1))
+        with self.assertRaises(ValueError):
+            repo.update_project_member_record(cursor, {"is_read_remind": 1})
+
+        # _read_project_settings & get_settings
+        cursor.fetchone.side_effect = [
+            (1, "Manager"),  # _require_project_manager
+            (1, "Alpha", "Discord", None, 2, False, 30, False, 60, 200, 30, 1440, "srv-1", False, 0),
+        ]
+        settings = repo.get_settings(1, 5)
+        self.assertEqual(settings["name"], "Alpha")
+        self.assertIn("member_count", settings)
+
+        # _require_project_manager 404 & 403
+        cursor.fetchone.side_effect = [None]
+        with self.assertRaises(ProjectSettingsError) as ctx_404:
+            repo._require_project_manager(cursor, 1, 5)
+        self.assertEqual(ctx_404.exception.status_code, 404)
+
+        cursor.fetchone.side_effect = [(1, "Member")]
+        with self.assertRaises(ProjectSettingsError) as ctx_403:
+            repo._require_project_manager(cursor, 1, 5)
+        self.assertEqual(ctx_403.exception.status_code, 403)
+
+        # lock_ai_policy & reset_ai_policy
+        cursor.fetchone.side_effect = [
+            (True, 2),
+            (1, "Alpha", "Discord", None, 2, False, 30, False, 60, 200, 30, 1440, "srv-1", True, 1),
+        ]
+        self.assertEqual(repo.lock_ai_policy(cursor, 1), (True, 2))
+        repo.reset_ai_policy(cursor, 1)
+
+        # update_settings
+        cursor.fetchone.side_effect = [
+            (1, "Manager"),  # _require_project_manager
+            None,  # duplicate name check
+            (1, "Beta", "Discord", None, 2, False, 30, False, 60, 200, 30, 1440, "srv-1", False, 0),  # updated settings
+        ]
+        cursor.rowcount = 1
+        updated = repo.update_settings(1, 5, {"name": "Beta"})
+        self.assertEqual(updated["name"], "Beta")
+
 
 if __name__ == "__main__":
     unittest.main()
