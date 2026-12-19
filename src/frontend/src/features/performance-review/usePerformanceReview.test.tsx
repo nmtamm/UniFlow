@@ -55,6 +55,7 @@ const sampleSnapshot: CycleTrackingSnapshot = {
       defaultPoints: 2,
       selfCalibratedPoints: 2,
       isCalibrated: false,
+      finalRating: null,
       stats: { completion: '100%', onTime: '100%' },
       tasks: [
         {
@@ -77,16 +78,9 @@ const sampleSnapshot: CycleTrackingSnapshot = {
     {
       id: '10',
       name: 'Alice',
-      role: 'member',
-      excluded: false,
-      status: 'normal',
-      tasksCount: 1,
-      hasSubmittedSelf: false,
-      peers: [],
-      peersSubmittedCount: 0,
-      defaultPoints: 2,
-      selfCalibratedPoints: 2,
-      isCalibrated: false,
+      isSelf: true,
+      submitted: false,
+      skipped: false,
       stats: { completion: '100%', onTime: '100%' },
       tasks: [
         {
@@ -100,9 +94,7 @@ const sampleSnapshot: CycleTrackingSnapshot = {
           managerReview: '',
         },
       ],
-      selfReportMarkdown: '',
-      peerReports: [],
-      managerReportMarkdown: '',
+      draftMarkdown: '',
     },
   ],
 };
@@ -158,7 +150,7 @@ describe('usePerformanceReview hooks & mutations', () => {
       status: 'completed',
     });
     vi.spyOn(api.performanceReview, 'generateAiPerformanceReport').mockRejectedValue(
-      new ApiError(409, 'Locked'),
+      new ApiError('409', 409),
     );
     const invalidateSpy = vi.spyOn(client, 'invalidateQueries');
 
@@ -170,7 +162,8 @@ describe('usePerformanceReview hooks & mutations', () => {
       await result.current.sendReminder.mutateAsync({
         projectId: 1,
         cycleId: 'c1',
-        targets: [{ revieweeId: '10', reviewerId: '1', type: 'Peer Review' }],
+        scope: 'reviewer',
+        targets: [{ revieweeId: '10', reviewerId: '1', reviewType: 'peer' }],
       });
       await result.current.saveManagerDraft.mutateAsync({
         revieweeId: '10',
@@ -182,7 +175,12 @@ describe('usePerformanceReview hooks & mutations', () => {
       });
       await result.current.completeCycle.mutateAsync('c1');
       await expect(
-        result.current.generateAiReport.mutateAsync({ kind: 'self', targetUserId: '10' }),
+        result.current.generateAiReport.mutateAsync({
+          kind: 'self',
+          targetUserId: '10',
+          mode: 'generate',
+          draftText: '',
+        }),
       ).rejects.toThrow('409');
     });
 

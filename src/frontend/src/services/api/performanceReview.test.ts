@@ -99,7 +99,8 @@ it('uses the real API when explicitly enabled, including exports', async () => {
   await api.sendPerformanceReviewReminder(1, {
     projectId: 42,
     cycleId: 'cycle-live',
-    targets: [{ revieweeId: '1', reviewerId: '1', type: 'Self-Review' }],
+    scope: 'reviewer',
+    targets: [{ revieweeId: '1', reviewerId: '1', reviewType: 'self' }],
   });
   await api.updateReviewTaskWeight(1, 42, 'cycle-live', '7', {
     taskId: 10,
@@ -122,8 +123,10 @@ it('uses the real API when explicitly enabled, including exports', async () => {
   });
   await api.completePerformanceCycle(1, 42, 'cycle-live');
   await api.generateAiPerformanceReport(1, 42, 'cycle-live', {
-    kind: 'final',
+    kind: 'manager',
     targetUserId: '7',
+    mode: 'generate',
+    draftText: '',
   });
 
   await api.exportFinalPerformanceReport(1, 42, 'cycle-live', '7', 'pdf');
@@ -149,7 +152,8 @@ it('supports preview mode tasks, drafts, weights, reminders, AI report, and cycl
   await api.sendPerformanceReviewReminder(1, {
     projectId: 42,
     cycleId: cycle.id,
-    targets: [{ revieweeId: '-1', reviewerId: '7', type: 'Peer Review' }],
+    scope: 'reviewer',
+    targets: [{ revieweeId: '-1', reviewerId: '7', reviewType: 'peer' }],
   });
   await api.skipPendingPerformanceReviewers(1, 42, cycle.id, []);
   await api.saveManagerReviewDraft(1, 42, cycle.id, '-1', { rating: 3, markdown: 'Draft' });

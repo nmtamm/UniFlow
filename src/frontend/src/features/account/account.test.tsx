@@ -2,7 +2,6 @@ import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from '@/services/mock';
 import { useSessionStore } from '@/stores/sessionStore';
 import { renderApp } from '@/test/renderApp';
 import type { Session } from '@/types';

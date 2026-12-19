@@ -73,22 +73,16 @@ describe('AiSummaryModal', () => {
     const onClose = vi.fn();
     vi.spyOn(api.extraction, 'listSummaries').mockResolvedValue({
       1: {
-        projectId: 1,
         channel: '#dev',
-        platform: 'Discord',
         bufferedMessages: 5,
-        lastSync: '2026-12-19',
         model: 'Gemini 1.5 Flash',
         tokensUsed: 1200,
         text: 'Summary',
       },
     });
     const runSpy = vi.spyOn(api.extraction, 'runSummary').mockResolvedValue({
-      projectId: 1,
       channel: '#dev',
-      platform: 'Discord',
       bufferedMessages: 5,
-      lastSync: '2026-12-19',
       model: 'Qwen2.5-7B',
       tokensUsed: 2172,
       text: 'Done',
@@ -125,11 +119,8 @@ describe('AiSummaryModal', () => {
     const user = userEvent.setup();
     vi.spyOn(api.extraction, 'listSummaries').mockResolvedValue({
       1: {
-        projectId: 1,
         channel: '#dev',
-        platform: 'Discord',
         bufferedMessages: 2,
-        lastSync: '2026-12-19',
         model: 'Gemini 1.5 Flash',
         tokensUsed: 0,
         text: '',
@@ -158,7 +149,7 @@ describe('TaskDivisionModal', () => {
         description: '',
         assigneeId: 7,
         status: 'on-going',
-        dueDate: null,
+        dueDate: '',
         purpose: null,
         sprint: null,
         isPersonal: false,

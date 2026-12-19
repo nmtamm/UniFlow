@@ -10,7 +10,7 @@ _SCRIPTS_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPTS_DIR not in sys.path:
     sys.path.insert(0, _SCRIPTS_DIR)
 
-from unit_testing_agent.cli import main  # noqa: E402
+from unit_testing_agent_pkg.cli import main  # noqa: E402
 
 if __name__ == "__main__":
     raise SystemExit(main())

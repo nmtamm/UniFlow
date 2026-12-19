@@ -86,6 +86,7 @@ const baseSnapshot: CycleTrackingSnapshot = {
       defaultPoints: 0,
       selfCalibratedPoints: 0,
       isCalibrated: false,
+      finalRating: null,
       stats: { completion: '0%', onTime: '0%' },
       tasks: [],
       selfReportMarkdown: '',

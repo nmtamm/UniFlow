@@ -98,7 +98,7 @@ function setupSummaryHookTest(options: { activeProject?: Project | null; project
   const projects = options.projects ?? (activeProject ? [activeProject] : []);
 
   vi.spyOn(projectScope, 'useProjectScope').mockImplementation(() => ({
-    scope: activeProject?.id ?? 'all',
+    scope: activeProject?.id ?? 'ALL',
     setScope: vi.fn(),
     isAll: false,
     activeProject,
@@ -138,7 +138,7 @@ function setupSummaryHookTest(options: { activeProject?: Project | null; project
 it('throws when session user_id is unavailable', () => {
   useSessionStore.getState().setSession(null);
   vi.spyOn(projectScope, 'useProjectScope').mockReturnValue({
-    scope: 'all',
+    scope: 'ALL',
     setScope: vi.fn(),
     isAll: false,
     activeProject: null,

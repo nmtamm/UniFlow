@@ -12,7 +12,11 @@ import { useConfirmAll } from './useExtractionCommands';
 
 const mockOpenModal = vi.fn();
 const mockShowToast = vi.fn();
-const mockRole = { isManager: true, role: 'manager' as const, member: { id: 7, name: 'Manager' } };
+const mockRole: { isManager: boolean; role: 'manager' | 'member'; member: { id: number; name: string } } = {
+  isManager: true,
+  role: 'manager',
+  member: { id: 7, name: 'Manager' },
+};
 const mockScope = {
   scope: '1',
   projectIds: [1],

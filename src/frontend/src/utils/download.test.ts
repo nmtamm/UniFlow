@@ -13,7 +13,7 @@ describe('downloadText', () => {
   ] as const)(
     'creates a blob URL, clicks a temporary anchor, and revokes the URL (%s)',
     (fileName, content, format, expectedType) => {
-      const createObjectURL = vi.fn(() => 'blob:mock-url');
+      const createObjectURL = vi.fn((_blob: Blob | MediaSource) => 'blob:mock-url');
       const revokeObjectURL = vi.fn();
       vi.stubGlobal('URL', { createObjectURL, revokeObjectURL });
 
@@ -23,7 +23,7 @@ describe('downloadText', () => {
       downloadText(fileName, content, format);
 
       expect(createObjectURL).toHaveBeenCalledTimes(1);
-      const blob = createObjectURL.mock.calls[0][0] as Blob;
+      const blob = createObjectURL.mock.calls[0]?.[0] as unknown as Blob;
       expect(blob).toBeInstanceOf(Blob);
       expect(blob.type).toBe(expectedType);
 
