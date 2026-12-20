@@ -2,7 +2,9 @@ name: Build UniFlow
 
 on:
   push:
+    branches: [main]
   pull_request:
+    branches: [main]
   workflow_dispatch:
 
 permissions:
@@ -27,13 +29,6 @@ jobs:
       - run: npm ci
       - name: Build frontend
         run: npm run build
-      - name: Upload frontend build
-        if: ${{ !env.ACT }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: uniflow-frontend
-          path: src/frontend/dist/
-          if-no-files-found: error
 
   service:
     name: Build ${{ matrix.service }} image
@@ -51,18 +46,6 @@ jobs:
           persist-credentials: false
       - name: Build Docker image
         run: docker build --tag "$IMAGE" "src/$SERVICE"
-      - name: Archive Docker image
-        shell: bash
-        run: docker image save "$IMAGE" | gzip > "uniflow-$SERVICE.tar.gz"
-      - name: Upload Docker image
-        if: ${{ !env.ACT }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: uniflow-${{ matrix.service }}
-          path: uniflow-${{ matrix.service }}.tar.gz
-          if-no-files-found: error
-          compression-level: 0
-          retention-days: 7
 
   unit-testing-agent:
     name: Run Unit Testing Agent
