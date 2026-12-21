@@ -13,6 +13,7 @@
     "cypress:extract-task": "cypress run --spec \"tests/extract-task.cy.js\"",
     "cypress:add-project": "cypress run --spec \"tests/add-project.cy.js\"",
     "cypress:ai-summary": "cypress run --spec \"tests/ai-summary.cy.js\"",
+    "cypress:task-board": "cypress run --spec \"tests/task-board.cy.js\"",
     "cypress:performance-review": "cypress run --spec \"tests/performance-review.cy.js\"",
     "cypress:inchat-commands": "cypress run --spec \"tests/inchat-commands.cy.js\""
   },
