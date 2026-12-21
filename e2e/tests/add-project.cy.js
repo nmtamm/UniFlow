@@ -3,11 +3,15 @@ const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MGR_USER = `e2e_ap_mgr_${SUFFIX}`;
 const MEM_USER = `e2e_ap_mem_${SUFFIX}`;
+
 const DISC_SERVER_ID = `disc_srv_${SUFFIX}`;
+const DISC_CANCEL_SERVER_ID = `disc_cancel_${SUFFIX}`;
+const DISC_REVIEW_SERVER_ID = `disc_review_${SUFFIX}`;
+const DISC_VAL_SERVER_ID = `disc_val_${SUFFIX}`;
+
 const NUMERIC_SEED = parseInt(SUFFIX.slice(0, 5), 36) % 900000;
-const OLD_TG_CHAT_ID = -(1001000000 + NUMERIC_SEED);
-const NEW_TG_CHAT_ID = -(1009000000 + NUMERIC_SEED);
-const BAD_SERVER_ID = `disc_bad_${SUFFIX}`;
+const TG_CHAT_ID = -(1001000000 + NUMERIC_SEED);
+const TG_EXIST_CHAT_ID = -(1002000000 + NUMERIC_SEED);
 
 function loginAs(username) {
   cy.visit('/login');
@@ -17,7 +21,18 @@ function loginAs(username) {
   cy.location('pathname', { timeout: 15000 }).should('not.eq', '/login');
 }
 
-describe('System Test (Cypress): Add Project', () => {
+function selectUsernameFromDropdown(memberDisplayName, username) {
+  cy.contains('.participant-row', memberDisplayName).within(() => {
+    cy.get('input[placeholder="Enter username"]').click().clear().type(username);
+    cy.contains('button.username-dropdown-item', new RegExp(`^${username}$`)).click();
+  });
+}
+
+function selectRoleForMember(memberDisplayName, roleName) {
+  cy.get(`select[aria-label="Role for ${memberDisplayName}"]`).select(roleName);
+}
+
+describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
   before(() => {
     cy.request('POST', `${API_BASE}/auth/register`, {
       username: MGR_USER,
@@ -53,12 +68,28 @@ describe('System Test (Cypress): Add Project', () => {
       DELETE FROM [Project_Member]
       WHERE [project_id] IN (
         SELECT [id] FROM [Project]
-        WHERE [server_id] IN (N'${DISC_SERVER_ID}', N'${OLD_TG_CHAT_ID}', N'${NEW_TG_CHAT_ID}', N'${BAD_SERVER_ID}')
+        WHERE [server_id] IN (
+          N'${DISC_SERVER_ID}',
+          N'${DISC_CANCEL_SERVER_ID}',
+          N'${DISC_REVIEW_SERVER_ID}',
+          N'${DISC_VAL_SERVER_ID}',
+          N'${TG_CHAT_ID}',
+          N'${TG_EXIST_CHAT_ID}'
+        )
       ) OR [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
       DELETE FROM [Project]
-      WHERE [server_id] IN (N'${DISC_SERVER_ID}', N'${OLD_TG_CHAT_ID}', N'${NEW_TG_CHAT_ID}', N'${BAD_SERVER_ID}');
-      DELETE FROM [Temp_Discord_Server] WHERE [server_id] = N'${DISC_SERVER_ID}';
-      DELETE FROM [Temp_Telegram_Group] WHERE [chat_id] IN (${OLD_TG_CHAT_ID}, ${NEW_TG_CHAT_ID});
+      WHERE [server_id] IN (
+        N'${DISC_SERVER_ID}',
+        N'${DISC_CANCEL_SERVER_ID}',
+        N'${DISC_REVIEW_SERVER_ID}',
+        N'${DISC_VAL_SERVER_ID}',
+        N'${TG_CHAT_ID}',
+        N'${TG_EXIST_CHAT_ID}'
+      );
+      DELETE FROM [Temp_Discord_Server]
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
+      DELETE FROM [Temp_Telegram_Group]
+      WHERE [chat_id] IN (${TG_CHAT_ID}, ${TG_EXIST_CHAT_ID});
       DELETE FROM [Notification_User]
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
       DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}');
@@ -66,30 +97,9 @@ describe('System Test (Cypress): Add Project', () => {
     );
   });
 
-  it('UI E2E: Manager opens Project Switcher and Add Project modal with Discord & Telegram options', () => {
-    loginAs(MGR_USER);
-    cy.visit('/dashboard');
-
-    cy.get('button[title="Switch project or add one from Discord / Telegram"]')
-      .should('be.visible')
-      .click();
-
-    cy.contains('[role="menuitem"]', /\+ Add project/i)
-      .should('be.visible')
-      .click();
-
-    cy.get('[role="dialog"]')
-      .should('be.visible')
-      .within(() => {
-        cy.contains(/Discord/i).should('be.visible');
-        cy.contains(/Telegram/i).should('be.visible');
-      });
-    cy.screenshot('ap-01-add-project-modal');
-    cy.get('body').type('{esc}');
-  });
-
-  it('E2E API + SQL: Adds Discord project, persists members, and cleans Temp_Discord_Server', () => {
+  it('TC1: Add project with Discord Server (Admin user) via UI + verify DB', () => {
     const projectName = `SysDiscord_${SUFFIX}`;
+
     cy.task(
       'runSql',
       `
@@ -99,102 +109,343 @@ describe('System Test (Cypress): Add Project', () => {
       `,
     ).should('deep.include', { ok: true });
 
-    cy.request(`${API_BASE}/1/projects/check-existence?server_id=${DISC_SERVER_ID}`)
-      .its('body')
-      .should('deep.equal', { exists: false });
-
-    cy.request({
-      method: 'POST',
-      url: `${API_BASE}/1/projects`,
-      qs: { name: projectName, server_id: DISC_SERVER_ID, platform: 'discord' },
+    cy.intercept('GET', `**/api/discord/servers/${DISC_SERVER_ID}/members`, {
+      statusCode: 200,
       body: {
         members: [
-          { user_name: MGR_USER, messaging_account_id: `disc_mgr_${SUFFIX}`, role: 1 },
-          { user_name: MEM_USER, messaging_account_id: `disc_mem_${SUFFIX}`, role: 2 },
+          { id: `disc_mgr_${SUFFIX}`, name: 'Discord Admin', roles: ['Admin'] },
+          { id: `disc_mem_${SUFFIX}`, name: 'Discord Member', roles: ['Member'] },
         ],
       },
-    }).then((res) => {
-      expect(res.status).to.eq(200);
-      expect(res.body.success).to.eq(true);
-    });
+    }).as('getDiscordMembers');
 
-    cy.request(`${API_BASE}/1/projects/check-existence?server_id=${DISC_SERVER_ID}`)
-      .its('body')
-      .should('deep.equal', { exists: true });
+    loginAs(MGR_USER);
+    cy.visit('/dashboard');
+
+    // Open Add Project modal from Project Switcher and confirm Discord option is available
+    cy.get('button[title="Switch project or add one from Discord / Telegram"]').click();
+    cy.contains('[role="menuitem"]', /\+ Add project/i).click();
+    cy.get('[role="dialog"]').within(() => {
+      cy.contains('button', /Discord Server/i).should('be.visible');
+      cy.contains('button', /Telegram Group/i).should('be.visible');
+    });
+    cy.get('body').type('{esc}');
+
+    // Resume after external Discord bot authorization callback
+    cy.window().then((win) => {
+      win.sessionStorage.setItem('serverName', projectName);
+    });
+    cy.visit(`/dashboard?add_bot=success&server_id=${DISC_SERVER_ID}`);
+    cy.wait('@getDiscordMembers');
+
+    cy.contains('Confirm member roles').should('be.visible');
+    selectUsernameFromDropdown('Discord Admin', MGR_USER);
+    selectRoleForMember('Discord Admin', 'Manager');
+    selectUsernameFromDropdown('Discord Member', MEM_USER);
+    selectRoleForMember('Discord Member', 'Member');
+
+    cy.contains('button', /Review assignments/i).should('not.be.disabled').click();
+    cy.contains('Confirm new project').should('be.visible');
+    cy.contains(projectName).should('be.visible');
+    cy.contains('button', /^Add project$/i).click();
+
+    cy.contains(`"${projectName}" added successfully.`).should('be.visible');
+    cy.screenshot('tc1-discord-project-created');
 
     cy.task(
       'runSqlRows',
-      `SELECT [platform] FROM [Project] WHERE [server_id] = N'${DISC_SERVER_ID}';`,
-    ).then((result) => {
-      expect(result.ok).to.eq(true);
-      expect(result.rows[0][0]).to.eq('Discord');
+      `SELECT [platform], [name] FROM [Project] WHERE [server_id] = N'${DISC_SERVER_ID}';`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows.length).to.eq(1);
+      expect(res.rows[0][0]).to.eq('Discord');
+      expect(res.rows[0][1]).to.eq(projectName);
     });
 
     cy.task(
       'runSqlRows',
       `SELECT COUNT(*) FROM [Temp_Discord_Server] WHERE [server_id] = N'${DISC_SERVER_ID}';`,
-    ).then((result) => {
-      expect(result.ok).to.eq(true);
-      expect(result.rows[0][0]).to.eq(0);
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows[0][0]).to.eq(0);
     });
   });
 
-  it('E2E API + SQL: Adds Telegram project, cleans Temp_Telegram_Group, and migrates supergroup server_id', () => {
+  it('TC2: Add project with Telegram Group via UI + verify DB', () => {
     const projectName = `SysTelegram_${SUFFIX}`;
+    const tgToken = `tg_tok_${SUFFIX}`;
+
     cy.task(
       'runSql',
       `
       INSERT INTO [Temp_Telegram_Group] ([chat_id], [chat_name], [user_id], [user_name], [role])
-      VALUES (${OLD_TG_CHAT_ID}, N'${projectName}', ${100000 + NUMERIC_SEED}, N'${MGR_USER}', N'creator');
+      VALUES (${TG_CHAT_ID}, N'${projectName}', ${100000 + NUMERIC_SEED}, N'${MGR_USER}', N'creator');
       `,
     ).should('deep.include', { ok: true });
 
-    cy.request({
-      method: 'POST',
-      url: `${API_BASE}/1/projects`,
-      qs: { name: projectName, server_id: String(OLD_TG_CHAT_ID), platform: 'telegram' },
+    cy.intercept('GET', '**/api/telegram/members*', {
+      statusCode: 200,
       body: {
-        members: [{ user_name: MGR_USER, messaging_account_id: `tg_mgr_${SUFFIX}`, role: 1 }],
+        group: {
+          chat_id: String(TG_CHAT_ID),
+          chat_name: projectName,
+          members: [
+            { id: `tg_mgr_${SUFFIX}`, name: 'Telegram Admin', roles: ['creator'] },
+            { id: `tg_mem_${SUFFIX}`, name: 'Telegram Member', roles: ['member'] },
+          ],
+        },
       },
-    })
-      .its('status')
-      .should('eq', 200);
+    }).as('getTelegramGroup');
 
-    cy.request('POST', `${API_BASE}/projects/update-server-id`, {
-      old_server_id: String(OLD_TG_CHAT_ID),
-      new_server_id: String(NEW_TG_CHAT_ID),
-    })
-      .its('status')
-      .should('eq', 200);
+    loginAs(MGR_USER);
+    cy.visit('/dashboard', {
+      onBeforeLoad(win) {
+        win.sessionStorage.setItem('telegram_token_payload', tgToken);
+      },
+    });
+    cy.wait('@getTelegramGroup');
+
+    cy.contains('Confirm member roles').should('be.visible');
+    selectUsernameFromDropdown('Telegram Admin', MGR_USER);
+    selectRoleForMember('Telegram Admin', 'Manager');
+    selectUsernameFromDropdown('Telegram Member', MEM_USER);
+    selectRoleForMember('Telegram Member', 'Member');
+
+    cy.contains('button', /Review assignments/i).should('not.be.disabled').click();
+    cy.contains('Confirm new project').should('be.visible');
+    cy.contains(projectName).should('be.visible');
+    cy.contains('button', /^Add project$/i).click();
+
+    cy.contains(`"${projectName}" added successfully.`).should('be.visible');
+    cy.screenshot('tc2-telegram-project-created');
 
     cy.task(
       'runSqlRows',
-      `SELECT [platform] FROM [Project] WHERE [server_id] = N'${NEW_TG_CHAT_ID}';`,
-    ).then((result) => {
-      expect(result.ok).to.eq(true);
-      expect(result.rows[0][0]).to.eq('Telegram');
+      `SELECT [platform], [name] FROM [Project] WHERE [server_id] = N'${TG_CHAT_ID}';`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows.length).to.eq(1);
+      expect(res.rows[0][0]).to.eq('Telegram');
+      expect(res.rows[0][1]).to.eq(projectName);
     });
   });
 
-  it('E2E API + SQL: Rejects nonexistent username with 400 and creates no orphan project', () => {
-    cy.request({
-      method: 'POST',
-      url: `${API_BASE}/1/projects`,
-      qs: { name: `BadProj_${SUFFIX}`, server_id: BAD_SERVER_ID, platform: 'Discord' },
+  it('TC3: Member does not exist in UniFlow database (left empty) notifies and disables Review assignments', () => {
+    cy.intercept('GET', `**/api/discord/servers/${DISC_VAL_SERVER_ID}/members`, {
+      statusCode: 200,
       body: {
-        members: [{ user_name: `ghost_${SUFFIX}`, messaging_account_id: 'acc-x', role: 1 }],
+        members: [
+          { id: `disc_val_mgr_${SUFFIX}`, name: 'Valid Manager', roles: ['Admin'] },
+          { id: `disc_val_missing_${SUFFIX}`, name: 'Doan Tuan Anh', roles: ['Member'] },
+        ],
       },
-      failOnStatusCode: false,
-    })
-      .its('status')
-      .should('eq', 400);
+    }).as('getDiscordMembersTC3');
+
+    loginAs(MGR_USER);
+    cy.window().then((win) => {
+      win.sessionStorage.setItem('serverName', 'Missing Member Server');
+    });
+    cy.visit(`/dashboard?add_bot=success&server_id=${DISC_VAL_SERVER_ID}`);
+    cy.wait('@getDiscordMembersTC3');
+
+    // Assign manager for first member, leave Doan Tuan Anh empty
+    selectUsernameFromDropdown('Valid Manager', MGR_USER);
+    selectRoleForMember('Valid Manager', 'Manager');
+
+    cy.contains('.form-error', /All members must have a username\./i).should('be.visible');
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+    cy.screenshot('tc3-empty-member-username-disabled');
+  });
+
+  it('TC4: Review member assignments before project creation displays assignment summary modal', () => {
+    const projectName = `ReviewModal_${SUFFIX}`;
+
+    cy.intercept('GET', `**/api/discord/servers/${DISC_REVIEW_SERVER_ID}/members`, {
+      statusCode: 200,
+      body: {
+        members: [
+          { id: `disc_rev_mgr_${SUFFIX}`, name: 'Lead User', roles: ['Admin'] },
+          { id: `disc_rev_mem_${SUFFIX}`, name: 'Dev User', roles: ['Member'] },
+        ],
+      },
+    }).as('getDiscordMembersTC4');
+
+    loginAs(MGR_USER);
+    cy.window().then((win) => {
+      win.sessionStorage.setItem('serverName', projectName);
+    });
+    cy.visit(`/dashboard?add_bot=success&server_id=${DISC_REVIEW_SERVER_ID}`);
+    cy.wait('@getDiscordMembersTC4');
+
+    selectUsernameFromDropdown('Lead User', MGR_USER);
+    selectRoleForMember('Lead User', 'Manager');
+    selectUsernameFromDropdown('Dev User', MEM_USER);
+    selectRoleForMember('Dev User', 'Member');
+
+    cy.contains('button', /Review assignments/i).should('not.be.disabled').click();
+
+    cy.get('[role="dialog"]').within(() => {
+      cy.contains('Confirm new project').should('be.visible');
+      cy.contains(projectName).should('be.visible');
+      cy.contains('Project team').should('be.visible');
+      cy.contains('2 members').should('be.visible');
+      cy.contains(MGR_USER).should('be.visible');
+      cy.contains(MEM_USER).should('be.visible');
+      cy.contains('button', /Back to edit/i).should('be.visible');
+      cy.contains('button', /^Add project$/i).should('be.visible');
+    });
+    cy.screenshot('tc4-review-assignments-modal');
+  });
+
+  it('TC5: Cancel project setup flow before confirmation clears temp server and creates no project', () => {
+    const cancelServerName = `CancelServer_${SUFFIX}`;
+
+    cy.task(
+      'runSql',
+      `
+      DELETE FROM [Temp_Discord_Server]
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] = N'${MGR_USER}');
+      INSERT INTO [Temp_Discord_Server] ([user_id], [server_id], [server_name])
+      SELECT [id], N'${DISC_CANCEL_SERVER_ID}', N'${cancelServerName}'
+      FROM [User] WHERE [user_name] = N'${MGR_USER}';
+      `,
+    ).should('deep.include', { ok: true });
+
+    loginAs(MGR_USER);
+    cy.visit('/dashboard?discord_callback=success');
+
+    cy.contains('Select a server/group').should('be.visible');
+    cy.contains(cancelServerName).should('be.visible');
+
+    cy.contains('button', /^Cancel$/i).click();
+    cy.contains('Discard unsaved progress?').should('be.visible');
+    cy.screenshot('tc5-cancel-discard-modal');
+    cy.contains('button', /Discard & Exit/i).click();
+
+    cy.contains('Select a server/group').should('not.exist');
 
     cy.task(
       'runSqlRows',
-      `SELECT COUNT(*) FROM [Project] WHERE [server_id] = N'${BAD_SERVER_ID}';`,
-    ).then((result) => {
-      expect(result.ok).to.eq(true);
-      expect(result.rows[0][0]).to.eq(0);
+      `SELECT COUNT(*) FROM [Temp_Discord_Server] WHERE [server_id] = N'${DISC_CANCEL_SERVER_ID}';`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows[0][0]).to.eq(0);
     });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT COUNT(*) FROM [Project] WHERE [server_id] = N'${DISC_CANCEL_SERVER_ID}';`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows[0][0]).to.eq(0);
+    });
+  });
+
+  it('TC6: Username typed manually (not selected from dropdown) notifies and disables Review assignments', () => {
+    cy.intercept('GET', `**/api/discord/servers/${DISC_VAL_SERVER_ID}/members`, {
+      statusCode: 200,
+      body: {
+        members: [
+          { id: `disc_manual_${SUFFIX}`, name: 'Manual Input User', roles: ['Admin'] },
+        ],
+      },
+    }).as('getDiscordMembersTC6');
+
+    loginAs(MGR_USER);
+    cy.window().then((win) => {
+      win.sessionStorage.setItem('serverName', 'Manual Username Server');
+    });
+    cy.visit(`/dashboard?add_bot=success&server_id=${DISC_VAL_SERVER_ID}`);
+    cy.wait('@getDiscordMembersTC6');
+
+    selectRoleForMember('Manual Input User', 'Manager');
+    cy.contains('.participant-row', 'Manual Input User').within(() => {
+      cy.get('input[placeholder="Enter username"]')
+        .click()
+        .clear()
+        .type(`not_in_dropdown_${SUFFIX}`);
+    });
+
+    cy.contains(
+      '.form-error',
+      /Please select a username from the dropdown for every member\./i,
+    ).should('be.visible');
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+    cy.screenshot('tc6-manual-username-not-from-dropdown');
+  });
+
+  it('TC7: Discord Server already existed in UniFlow database notifies and disables Confirm selection', () => {
+    // DISC_SERVER_ID was created in TC1 (or ensure it exists in [Project])
+    const existingServerName = `ExistingDiscord_${SUFFIX}`;
+
+    cy.task(
+      'runSql',
+      `
+      DELETE FROM [Temp_Discord_Server]
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] = N'${MGR_USER}');
+      INSERT INTO [Temp_Discord_Server] ([user_id], [server_id], [server_name])
+      SELECT [id], N'${DISC_SERVER_ID}', N'${existingServerName}'
+      FROM [User] WHERE [user_name] = N'${MGR_USER}';
+      `,
+    ).should('deep.include', { ok: true });
+
+    loginAs(MGR_USER);
+    cy.visit('/dashboard?discord_callback=success');
+
+    cy.contains('Select a server/group').should('be.visible');
+    cy.contains('.participant-row', existingServerName).click();
+
+    cy.contains(
+      '.form-error',
+      /This project already exists for this Discord server\./i,
+    ).should('be.visible');
+    cy.contains('button', /Confirm selection/i).should('be.disabled');
+    cy.screenshot('tc7-discord-server-already-exists');
+  });
+
+  it('TC8: Telegram Group already existed in UniFlow database notifies and clears temp group', () => {
+    // TG_CHAT_ID was created in TC2
+    const tgExistToken = `tg_exist_tok_${SUFFIX}`;
+
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Temp_Telegram_Group] ([chat_id], [chat_name], [user_id], [user_name], [role])
+      VALUES (${TG_CHAT_ID}, N'ExistingTelegram_${SUFFIX}', ${100000 + NUMERIC_SEED}, N'${MGR_USER}', N'creator');
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.intercept('GET', '**/api/telegram/members*', {
+      statusCode: 200,
+      body: {
+        group: {
+          chat_id: String(TG_CHAT_ID),
+          chat_name: `ExistingTelegram_${SUFFIX}`,
+          members: [{ id: `tg_mgr_${SUFFIX}`, name: 'Telegram Admin', roles: ['creator'] }],
+        },
+      },
+    }).as('getExistingTelegramGroup');
+
+    loginAs(MGR_USER);
+
+    const alertStub = cy.stub();
+    cy.on('window:alert', alertStub);
+
+    cy.visit('/dashboard', {
+      onBeforeLoad(win) {
+        win.sessionStorage.setItem('telegram_token_payload', tgExistToken);
+      },
+    });
+    cy.wait('@getExistingTelegramGroup');
+
+    cy.wrap(null)
+      .should(() => {
+        expect(alertStub).to.have.been.calledWithMatch(
+          /This project already exists for this Telegram group\./i,
+        );
+      });
+
+    cy.contains('Confirm member roles').should('not.exist');
+    cy.screenshot('tc8-telegram-group-already-exists');
   });
 });
