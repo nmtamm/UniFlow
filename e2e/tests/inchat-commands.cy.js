@@ -1,20 +1,27 @@
 const API_BASE = 'http://localhost:8000/api';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const USERNAME = `e2e_chat_${SUFFIX}`;
+const EMPTY_USERNAME = `e2e_chat_empty_${SUFFIX}`;
 const SERVER_ID = `999000${SUFFIX}`;
+const EMPTY_SERVER_ID = `999111${SUFFIX}`;
 const MEMBER_CHAT_ID = `888000${SUFFIX}`;
+const EMPTY_MEMBER_CHAT_ID = `888111${SUFFIX}`;
 const OUTSIDER_CHAT_ID = `777000${SUFFIX}`;
 const SEEDED_STATUSES = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'];
 
-describe('System Test (Cypress): In-Chat Command Execution', () => {
+describe('System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)', () => {
   before(() => {
     cy.task(
       'runSql',
       `
       SET NOCOUNT ON;
-      DECLARE @uid INT, @pid INT;
+      DECLARE @uid INT, @uid2 INT, @pid INT, @pid2 INT;
+
       INSERT INTO [User] ([user_name], [password], [fullname]) VALUES (N'${USERNAME}', N'HashedPass123!', N'Chat SysTest User');
       SET @uid = SCOPE_IDENTITY();
+
+      INSERT INTO [User] ([user_name], [password], [fullname]) VALUES (N'${EMPTY_USERNAME}', N'HashedPass123!', N'Chat Empty User');
+      SET @uid2 = SCOPE_IDENTITY();
 
       DECLARE @p TABLE ([id] INT);
       INSERT INTO [Project] ([name], [server_id], [platform])
@@ -22,8 +29,16 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
       VALUES (N'__sys_chat_${SUFFIX}', N'${SERVER_ID}', N'Discord');
       SELECT @pid = [id] FROM @p;
 
+      DECLARE @p2 TABLE ([id] INT);
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      OUTPUT INSERTED.[id] INTO @p2
+      VALUES (N'__sys_chat_empty_${SUFFIX}', N'${EMPTY_SERVER_ID}', N'Telegram');
+      SELECT @pid2 = [id] FROM @p2;
+
       INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      VALUES (@pid, @uid, N'${MEMBER_CHAT_ID}', 2, 1);
+      VALUES
+        (@pid,  @uid,  N'${MEMBER_CHAT_ID}',       2, 1),
+        (@pid2, @uid2, N'${EMPTY_MEMBER_CHAT_ID}', 2, 1);
 
       INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
       VALUES
@@ -45,23 +60,35 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
     cy.task(
       'runSql',
       `
-      DECLARE @pid INT = (SELECT [id] FROM [Project] WHERE [server_id] = N'${SERVER_ID}');
-      IF @pid IS NOT NULL
-      BEGIN
-        DELETE FROM [Notification_User]
-        WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = @pid);
-        DELETE FROM [Notification] WHERE [project_id] = @pid;
-        DELETE FROM [Summary] WHERE [project_id] = @pid;
-        DELETE FROM [Task] WHERE [project_id] = @pid;
-        DELETE FROM [Project_Member] WHERE [project_id] = @pid;
-        DELETE FROM [Project] WHERE [id] = @pid;
-      END
-      DELETE FROM [User] WHERE [user_name] = N'${USERNAME}';
+      DELETE FROM [Notification_User]
+      WHERE [notification_id] IN (
+        SELECT [id] FROM [Notification] WHERE [project_id] IN (
+          SELECT [id] FROM [Project] WHERE [server_id] IN (N'${SERVER_ID}', N'${EMPTY_SERVER_ID}')
+        )
+      );
+      DELETE FROM [Notification]
+      WHERE [project_id] IN (
+        SELECT [id] FROM [Project] WHERE [server_id] IN (N'${SERVER_ID}', N'${EMPTY_SERVER_ID}')
+      );
+      DELETE FROM [Summary]
+      WHERE [project_id] IN (
+        SELECT [id] FROM [Project] WHERE [server_id] IN (N'${SERVER_ID}', N'${EMPTY_SERVER_ID}')
+      );
+      DELETE FROM [Task]
+      WHERE [project_id] IN (
+        SELECT [id] FROM [Project] WHERE [server_id] IN (N'${SERVER_ID}', N'${EMPTY_SERVER_ID}')
+      );
+      DELETE FROM [Project_Member]
+      WHERE [project_id] IN (
+        SELECT [id] FROM [Project] WHERE [server_id] IN (N'${SERVER_ID}', N'${EMPTY_SERVER_ID}')
+      );
+      DELETE FROM [Project] WHERE [server_id] IN (N'${SERVER_ID}', N'${EMPTY_SERVER_ID}');
+      DELETE FROM [User] WHERE [user_name] IN (N'${USERNAME}', N'${EMPTY_USERNAME}');
       `,
     );
   });
 
-  it('E2E: /api/tasks returns all 5 statuses, filters each status accurately, and rejects unlinked user', () => {
+  it('TC1: /tasks command returns all assigned tasks across all 5 statuses for linked project member', () => {
     cy.request({
       url: `${API_BASE}/tasks`,
       qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: SERVER_ID },
@@ -71,7 +98,9 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
         expect(res.body).to.include(`Task-${st}`);
       }
     });
+  });
 
+  it('TC2: Status-filtered task commands (/pending, /todo, /ongoing, /inreview, /done) return only matching status', () => {
     for (const targetStatus of SEEDED_STATUSES) {
       cy.request({
         url: `${API_BASE}/tasks`,
@@ -86,7 +115,9 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
         }
       });
     }
+  });
 
+  it('TC3: /tasks command rejects unlinked outsider with friendly guidance message', () => {
     cy.request({
       url: `${API_BASE}/tasks`,
       qs: { messaging_account_id: OUTSIDER_CHAT_ID, server_id: SERVER_ID },
@@ -98,7 +129,18 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
     });
   });
 
-  it('E2E: /api/summaries returns ordered SQL checkpoints (200) and enforces membership (403) / existence (404)', () => {
+  it('TC4: /tasks command handles member with zero assigned tasks gracefully', () => {
+    cy.request({
+      url: `${API_BASE}/tasks`,
+      qs: { messaging_account_id: EMPTY_MEMBER_CHAT_ID, server_id: EMPTY_SERVER_ID },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.be.a('string');
+      expect(res.body).not.to.include('Task-');
+    });
+  });
+
+  it('TC5: /summaries command returns chronologically ordered SQL checkpoints for linked member', () => {
     cy.request({
       url: `${API_BASE}/summaries`,
       qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: SERVER_ID },
@@ -108,7 +150,9 @@ describe('System Test (Cypress): In-Chat Command Execution', () => {
       expect(res.body[0].summary).to.eq('Checkpoint 1: Kickoff decisions');
       expect(res.body[1].summary).to.eq('Checkpoint 2: API integration complete');
     });
+  });
 
+  it('TC6: /summaries command enforces membership (403 for outsider) and project existence (404 for unknown server)', () => {
     cy.request({
       url: `${API_BASE}/summaries`,
       qs: { messaging_account_id: OUTSIDER_CHAT_ID, server_id: SERVER_ID },
