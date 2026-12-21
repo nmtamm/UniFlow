@@ -10,6 +10,14 @@
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:performance-review`
 
+## PA5 System Test Execution & Coverage Summary (Performance Review)
+
+| Metric / Scope | Total / Statement % | Passed / Method % | Failed / Branch % | Notes / Target (>= 80% Statement) |
+| :--- | :---: | :---: | :---: | :--- |
+| **System Test Execution (Turn 1)** | 7 | 7 | 0 | Cypress E2E (`performance-review.cy.js`) \| 0 Defects Found \| Date Tested: 2026-12-21 |
+| **BE Coverage - Performance Review Scope (`coverage.py` + Python AST)** | 68.31% (763/1117) | 66.67% (66/99) | 39.00% (117/300) | BELOW 80% (Turn 1): `performance_review_router` (85.07%), `repository` (71.43%), `scheduler` (75.86%), `listener` (77.78%), `schemas` (94.15%), `service` (37.55% — AI report & PDF/DOCX binary generators not exercised) |
+| **FE Coverage - Performance Review Scope (`vite-plugin-istanbul` + `nyc`)** | 53.80% (659/1225) | 42.45% (177/417) | 42.88% (548/1278) | BELOW 80% (Turn 1): `PerformanceReviewPage`, `CyclesOverview`, `CreateCycleModal`, `ManagerCalibration`, `MemberWorkspace`, `FinalReport`, `ResolveDeadlineModal`, `usePerformanceReview`, `logic`, `api/performanceReview` (57.72% Lines) |
+
 ## Use cases and scenario count
 
 | Use case | Minimum required scenarios | Automated scenarios | Requirement met? |

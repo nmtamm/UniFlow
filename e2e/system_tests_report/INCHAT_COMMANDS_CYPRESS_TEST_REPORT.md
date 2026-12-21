@@ -10,6 +10,14 @@
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:inchat-commands`
 
+## PA5 System Test Execution & Coverage Summary (In-Chat Command Execution)
+
+| Metric / Scope | Total / Statement % | Passed / Method % | Failed / Branch % | Notes / Target (>= 80% Statement) |
+| :--- | :---: | :---: | :---: | :--- |
+| **System Test Execution (Turn 1)** | 6 | 6 | 0 | Cypress E2E (`inchat-commands.cy.js`) \| 0 Defects Found \| Date Tested: 2026-12-21 |
+| **BE Coverage - In-Chat Command Scope (`coverage.py` + Python AST)** | 27.25% (285/1046) | 21.21% (21/99) | 5.47% (22/402) | BELOW 80% (Turn 1): `task_router`, `summary_router`, `tasks/service`, `tasks/repository`, `summaries/service`, `summaries/repository` (shared modules also house Task Board CRUD, Review/Rework, and Gemini summarize() endpoints outside in-chat scope) |
+| **FE Coverage - In-Chat Command Scope (`vite-plugin-istanbul` + `nyc`)** | N/A | N/A | N/A | No Web FE screen — commands execute inside external Discord and Telegram clients |
+
 > **UI screenshot note:** In-Chat Commands (`/tasks`, `/todo`, `/ongoing`, `/inreview`, `/done`, `/pending`, `/summary`, `/summaries`) are invoked inside external Discord and Telegram client applications and have no dedicated web screen on the UniFlow frontend (`localhost:5173`). Therefore, browser UI screenshots are not applicable; Cypress executes end-to-end against the live backend command APIs and real local SQL Server database.
 
 ## Use cases and scenario count

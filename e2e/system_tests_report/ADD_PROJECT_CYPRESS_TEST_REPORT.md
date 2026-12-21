@@ -10,6 +10,14 @@
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:add-project`
 
+## PA5 System Test Execution & Coverage Summary (Add Project)
+
+| Metric / Scope | Total / Statement % | Passed / Method % | Failed / Branch % | Notes / Target (>= 80% Statement) |
+| :--- | :---: | :---: | :---: | :--- |
+| **System Test Execution (Turn 1)** | 8 | 8 | 0 | Cypress E2E (`add-project.cy.js`) \| 0 Defects Found \| Date Tested: 2026-12-21 |
+| **BE Coverage - Add Project Scope (`coverage.py` + Python AST)** | 45.71% (410/897) | 25.00% (29/116) | 16.67% (35/210) | BELOW 80% (Turn 1): `project_router`, `discord_router`, `telegram_router`, `projects/service`, `projects/repository`, `schemas/project` (files also contain project-settings & live Discord/Telegram OAuth paths outside Add Project UI) |
+| **FE Coverage - Add Project Scope (`vite-plugin-istanbul` + `nyc`)** | 67.14% (427/636) | 70.81% (131/185) | 55.72% (268/481) | BELOW 80% (Turn 1): `AddProjectModal`, `ServerModal`, `DiscordRoleModal`, `TelegramRoleModal`, `RoleReviewModal`, `UsernameSearch`, `DashboardPage`, `api/projects` (69.06% Lines; external OAuth redirects excluded) |
+
 ## Use cases and scenario count
 
 | Use case | Minimum required scenarios | Automated scenarios | Requirement met? |
