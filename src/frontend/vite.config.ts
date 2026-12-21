@@ -1,9 +1,25 @@
 import { fileURLToPath, URL } from 'node:url';
 import react from '@vitejs/plugin-react';
+import istanbul from 'vite-plugin-istanbul';
 import { defineConfig } from 'vitest/config';
 
+const enableCoverage = process.env.VITE_COVERAGE === 'true';
+
 export default defineConfig(({ mode }) => ({
-  plugins: [react()],
+  plugins: [
+    react(),
+    ...(enableCoverage
+      ? [
+          istanbul({
+            include: 'src/*',
+            exclude: ['node_modules', 'src/test/**', '**/*.test.*', '**/*.spec.*'],
+            extension: ['.ts', '.tsx'],
+            requireEnv: false,
+            forceBuildInstrument: false,
+          }),
+        ]
+      : []),
+  ],
   resolve: {
     alias: {
       '@': fileURLToPath(new URL('./src', import.meta.url)),

@@ -92,7 +92,7 @@ module.exports = defineConfig({
   e2e: {
     baseUrl: 'http://localhost:5173',
     specPattern: 'tests/**/*.cy.js',
-    supportFile: false,
+    supportFile: 'support/e2e.js',
     viewportWidth: 1440,
     viewportHeight: 900,
     defaultCommandTimeout: 15_000,
@@ -100,7 +100,8 @@ module.exports = defineConfig({
     responseTimeout: 15_000,
     video: false,
     screenshotOnRunFailure: true,
-    setupNodeEvents(on) {
+    setupNodeEvents(on, config) {
+      require('@cypress/code-coverage/task')(on, config);
       on('task', {
         runSql(query) {
           try {
@@ -122,6 +123,7 @@ module.exports = defineConfig({
           }
         },
       });
+      return config;
     },
   },
 });

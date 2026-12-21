@@ -1,0 +1,385 @@
+const API_BASE = 'http://localhost:8000/api';
+const TEST_PASS = 'E2eTestPass123!';
+const SUFFIX = Math.random().toString(36).slice(2, 8);
+const MGR_USER = `e2e_sum_mgr_${SUFFIX}`;
+const MEM_USER = `e2e_sum_mem_${SUFFIX}`;
+const SERVER_ID = `e2e_sum_srv_${SUFFIX}`;
+const PROJECT_NAME = `Cypress AI Summary ${SUFFIX}`;
+
+function loginAs(username) {
+  cy.visit('/login');
+  cy.get('#login-username').clear().type(username);
+  cy.get('#login-password').clear().type(TEST_PASS, { log: false });
+  cy.contains('button', /^Log in$/).click();
+  cy.location('pathname', { timeout: 15_000 }).should('not.eq', '/login');
+  cy.get('nav, aside, main', { timeout: 15_000 }).should('exist');
+}
+
+function selectProjectInSidebar() {
+  cy.get('body').then(($body) => {
+    if ($body.find(`button:contains("${PROJECT_NAME}")`).length > 0) {
+      cy.contains('button', PROJECT_NAME).click({ force: true });
+    }
+  });
+}
+
+function visitSummaryPage() {
+  cy.visit('/summary');
+  cy.contains('h1', /AI summary/i, { timeout: 15_000 }).should('be.visible');
+  selectProjectInSidebar();
+}
+
+function insertSummaryCheckpoint(projectId, markdown, hoursAgo) {
+  const escaped = markdown.replace(/'/g, "''");
+  cy.task('runSql', `
+    INSERT INTO [Summary] ([checkpoint], [summary], [project_id])
+    VALUES (DATEADD(HOUR, -${hoursAgo}, GETUTCDATE()), N'${escaped}', ${projectId});
+  `).should('deep.include', { ok: true });
+}
+
+describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
+  let mgrId = 0;
+  let memId = 0;
+  let projectId = 0;
+
+  before(() => {
+    cy.request('POST', `${API_BASE}/auth/register`, {
+      username: MGR_USER,
+      password: TEST_PASS,
+      full_name: 'Summary Manager',
+    })
+      .its('body.user.id')
+      .then((id) => {
+        mgrId = id;
+      });
+
+    cy.request('POST', `${API_BASE}/auth/register`, {
+      username: MEM_USER,
+      password: TEST_PASS,
+      full_name: 'Summary Member',
+    })
+      .its('body.user.id')
+      .then((id) => {
+        memId = id;
+      });
+
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Project] (
+        [name], [server_id], [platform],
+        [auto_summary_interval_minutes], [auto_extract_interval_minutes],
+        [llm_cooldown_minutes], [max_messages_per_llm_run],
+        [latest_reminder_time], [reminder_interval_minutes],
+        [auto_summary_enabled], [auto_extract_enabled],
+        [summarization_status], [extraction_status],
+        [ai_limits_unlocked], [ai_key_revision]
+      )
+      VALUES (
+        N'${PROJECT_NAME}', N'${SERVER_ID}', N'Discord',
+        60, 60, 5, 50,
+        GETUTCDATE(), 60,
+        0, 0,
+        N'idle', N'idle',
+        0, 0
+      );
+      `,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+    });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [id] FROM [Project] WHERE [server_id] = N'${SERVER_ID}';`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      projectId = res.rows[0][0];
+
+      cy.task(
+        'runSql',
+        `
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+        VALUES
+          (${projectId}, ${mgrId}, N'tg_mgr_${SUFFIX}', 1, 1),
+          (${projectId}, ${memId}, N'tg_mem_${SUFFIX}', 2, 1);
+        `,
+      ).then((mRes) => {
+        expect(mRes.ok, mRes.error).to.eq(true);
+      });
+    });
+  });
+
+  beforeEach(() => {
+    cy.task(
+      'runSql',
+      `
+      DELETE FROM [Summary] WHERE [project_id] = ${projectId};
+      UPDATE [Project]
+      SET [platform] = N'Discord',
+          [summarization_status] = N'idle',
+          [extraction_status] = N'idle',
+          [latest_summarization_time] = NULL,
+          [llm_cooldown_minutes] = 5
+      WHERE [id] = ${projectId};
+      `,
+    ).should('deep.include', { ok: true });
+  });
+
+  after(() => {
+    if (!projectId) return;
+    cy.task(
+      'runSql',
+      `
+      DELETE FROM [Summary] WHERE [project_id] = ${projectId};
+      DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
+      DELETE FROM [Project] WHERE [id] = ${projectId};
+      DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}');
+      `,
+    ).should('deep.include', { ok: true });
+  });
+
+  it('TC-AS-01: displays empty state when project has no summary checkpoints', () => {
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.contains('No summary has been generated for this project yet.').should('be.visible');
+    cy.contains('button', /^Summarize$/).should('be.enabled');
+    cy.get('.checkpoint-carousel-wrapper').should('not.exist');
+  });
+
+  it('TC-AS-02: loads checkpoints chronologically and auto-selects the latest summary', () => {
+    insertSummaryCheckpoint(projectId, '# Sprint 1 Recap\nOlder checkpoint summary content.', 5);
+    insertSummaryCheckpoint(
+      projectId,
+      '# Sprint 2 Recap\n\nLatest checkpoint **release** summary.\n\n| Item | Status |\n| --- | --- |\n| API | Done |',
+      1,
+    );
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.contains('2 checkpoints').should('be.visible');
+    cy.contains('Latest checkpoint').should('be.visible');
+    cy.get('.summary-markdown table').should('exist');
+    cy.get('.checkpoint-card-item.is-latest').should('contain.text', 'Latest');
+  });
+
+  it('TC-AS-03: switches Rendered/Raw markdown modes and triggers Copy and Download .md', () => {
+    insertSummaryCheckpoint(
+      projectId,
+      '## Architecture Notes\n- FastAPI + React\n- [UniFlow Docs](https://example.com)',
+      1,
+    );
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.get('.summary-markdown a[href="https://example.com"]').should('have.attr', 'target', '_blank');
+
+    cy.contains('button', 'Raw').click();
+    cy.get('pre.summary-raw').should('be.visible').and('contain.text', '## Architecture Notes');
+
+    cy.contains('button', 'Rendered').click();
+    cy.get('.summary-markdown h2').should('contain.text', 'Architecture Notes');
+
+    cy.window().then((win) => {
+      cy.stub(win.navigator.clipboard, 'writeText').resolves();
+    });
+    cy.contains('button', /^Copy$/).click();
+    cy.contains('button', /^Copied$/).should('be.visible');
+
+    cy.contains('button', 'Download .md').click();
+  });
+
+  it('TC-AS-04: navigates checkpoint history via card click, keyboard, and Oldest/Latest quick-jump buttons', () => {
+    for (let i = 1; i <= 8; i++) {
+      insertSummaryCheckpoint(projectId, `# Checkpoint ${i}\nMilestone ${i} achieved.`, 10 - i);
+    }
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.contains('Milestone 8 achieved.').should('be.visible');
+    cy.get('[aria-label="Checkpoint #1"]').focus().type('{enter}');
+    cy.contains('Milestone 1 achieved.').should('be.visible');
+
+    cy.contains('button', /^Latest$/).click({ force: true });
+    cy.contains('Milestone 8 achieved.').should('be.visible');
+
+    cy.contains('button', /^Oldest$/).click({ force: true });
+    cy.contains('Milestone 1 achieved.').should('be.visible');
+  });
+
+  it('TC-AS-05: preserves Latest badge on the latest checkpoint when filtering by search query (Turn 1 Bug Probe)', () => {
+    insertSummaryCheckpoint(projectId, '# Morning Sync\nDiscussed schema migrations.', 4);
+    insertSummaryCheckpoint(projectId, '# Evening Release\nUniqueReleaseKeyword deployed.', 1);
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.get('.checkpoint-search-input').clear().type('UniqueReleaseKeyword');
+    cy.contains('1 of 2').should('be.visible');
+    // Real bug in CheckpointCarousel.tsx:277 -> isLatest uses filtered index instead of original/cp.isLatest
+    cy.get('.checkpoint-card-item').should('have.length', 1);
+    cy.get('.checkpoint-card-item').first().find('.checkpoint-latest-tag').should('contain.text', 'Latest');
+  });
+
+  it('TC-AS-06: triggers summarization from UI button and shows acceptance/completion toast', () => {
+    cy.intercept('POST', `**/api/${mgrId}/projects/${projectId}/summarize`, {
+      statusCode: 200,
+      body: {
+        project_id: projectId,
+        status: 'completed',
+        message: 'Summarization completed successfully.',
+      },
+    }).as('triggerSummarize');
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.contains('button', /^Summarize$/).click();
+    cy.wait('@triggerSummarize').its('response.statusCode').should('eq', 200);
+    cy.contains('Summarization completed successfully.').should('be.visible');
+  });
+
+  it('TC-AS-07: enforces LLM cooldown restriction on live summarize endpoint', () => {
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project]
+      SET [latest_summarization_time] = GETUTCDATE(),
+          [llm_cooldown_minutes] = 60
+      WHERE [id] = ${projectId};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request('POST', `${API_BASE}/${mgrId}/projects/${projectId}/summarize`).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.project_id).to.eq(projectId);
+      expect(res.body.message).to.eq('Summarization skipped due to LLM call restrictions.');
+    });
+  });
+
+  it('TC-AS-08: blocks duplicate run when project summarization_status is already processing', () => {
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project]
+      SET [summarization_status] = N'processing'
+      WHERE [id] = ${projectId};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request('POST', `${API_BASE}/${mgrId}/projects/${projectId}/summarize`).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.status).to.eq('processing');
+      expect(res.body.message).to.eq('Summarization skipped due to LLM call restrictions.');
+    });
+  });
+
+  it('TC-AS-09: displays persistent FailureCallout when summarization API fails (Turn 1 Bug Probe)', () => {
+    insertSummaryCheckpoint(projectId, '# Last Good Summary\nSaved before outage.', 2);
+
+    cy.intercept('POST', `**/api/${mgrId}/projects/${projectId}/summarize`, {
+      statusCode: 503,
+      body: { detail: 'Failed to summarize latest chat' },
+    }).as('failedSummarize');
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.contains('button', /^Summarize$/).click();
+    cy.wait('@failedSummarize').its('response.statusCode').should('eq', 503);
+
+    // Real bug in useSummaryScreen.ts:59,241-248 -> setFailure is never called in onError
+    cy.get('.summary-quota[role="status"]').should('be.visible');
+  });
+
+  it('TC-AS-10: displays Up to date sync indicator and handles empty search + clear button', () => {
+    insertSummaryCheckpoint(projectId, '# Daily Standup\nAll tasks on track.', 1);
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.get('.summary-sync').should('contain.text', 'Up to date');
+
+    cy.get('.checkpoint-search-input').type('NonExistentKeywordXYZ');
+    cy.contains('No matching checkpoints found for "NonExistentKeywordXYZ".').should('be.visible');
+
+    cy.get('button[aria-label="Clear search"]').click();
+    cy.get('.checkpoint-card-item').should('have.length', 1);
+  });
+
+  it('TC-AS-11: allows Member role access to AI Summary and returns 404 for unknown project', () => {
+    insertSummaryCheckpoint(projectId, '# Shared Team Summary\nVisible to both Member and Manager.', 1);
+
+    loginAs(MEM_USER);
+    visitSummaryPage();
+
+    cy.contains('Visible to both Member and Manager.').should('be.visible');
+    cy.contains('button', /^Summarize$/).should('be.enabled');
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${memId}/projects/999999999/summarize`,
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 404);
+  });
+
+  it('TC-AS-12: validates Telegram /api/summaries endpoint for linked member, non-member (403), and unknown server (404)', () => {
+    insertSummaryCheckpoint(projectId, '# Telegram Synced Summary\nCheckpoint #1.', 1);
+
+    cy.request(
+      'GET',
+      `${API_BASE}/summaries?messaging_account_id=tg_mem_${SUFFIX}&server_id=${SERVER_ID}`,
+    ).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.be.an('array').with.length(1);
+      expect(res.body[0].summary).to.include('Telegram Synced Summary');
+      expect(res.body[0].is_latest).to.eq(true);
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries?messaging_account_id=outsider_account&server_id=${SERVER_ID}`,
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 403);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries?messaging_account_id=tg_mem_${SUFFIX}&server_id=unknown_server_${SUFFIX}`,
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 404);
+  });
+
+  it('TC-AS-13: executes live summarization pipeline for a Telegram project (Turn 1 Bug Probe)', () => {
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project]
+      SET [platform] = N'Telegram',
+          [summarization_status] = N'idle',
+          [latest_summarization_time] = NULL,
+          [llm_cooldown_minutes] = 0
+      WHERE [id] = ${projectId};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+      failOnStatusCode: false,
+    }).then((res) => {
+      // Real bug in services/summaries/service.py:133 -> missing await on async get_telegram_messages(),
+      // causing TypeError: object of type 'coroutine' has no len() (500) and leaving status='processing'.
+      expect(res.status).to.eq(200);
+      expect(res.body.status).to.eq('completed');
+    });
+  });
+});
