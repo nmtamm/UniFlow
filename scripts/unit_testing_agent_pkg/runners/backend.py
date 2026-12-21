@@ -10,13 +10,13 @@ from . import execute_python_unittest_suite
 
 
 def _discover_backend_unit_tests() -> list[str]:
-    """Discover backend tests/test_*.py excluding live system tests."""
+    """Discover backend test_unit_*.py files excluding live system tests."""
     tests_dir = BACKEND_DIR / "tests"
     if not tests_dir.is_dir():
         return []
     return [
         f"tests/{p.name}"
-        for p in sorted(tests_dir.glob("test_*.py"))
+        for p in sorted(tests_dir.glob("test_unit_*.py"))
         if p.name not in BACKEND_EXCLUDED_TESTS
     ]
 

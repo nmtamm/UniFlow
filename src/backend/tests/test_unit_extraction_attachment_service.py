@@ -5,7 +5,7 @@ so the browser can open it; the edit path replaces the candidate's whole attachm
 with what the browser sends back — which is that signed URL. Written down as it arrives it
 would swap a permanent key for one that expires in a week and does not fit the column
 (`Temp_Extracted_Task_Resource.url` is `NVARCHAR(255)`), so the service maps it home first.
-`test_extraction_attachments` covers the rules alone; this covers them wired up.
+`test_unit_extraction_attachments` covers the rules alone; this covers them wired up.
 
 Importing the service pulls in the project's integrations, so this module needs ``pyodbc``
 and ``boto3`` installed — Backblaze and the database themselves are faked here and never

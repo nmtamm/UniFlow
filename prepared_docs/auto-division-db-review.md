@@ -68,7 +68,7 @@ Kiểm tra trước khi sửa trên UniFlowDB cho thấy hai trigger của Sprin
 
 ## 5. Kiểm thử
 
-Đã kiểm tra luồng Python với [SQLite trong bộ nhớ](../src/backend/tests/test_proposal_workflow.py) và [test API](../src/backend/tests/test_organize_api.py). Các câu CREATE TABLE trong test chỉ tạo dữ liệu giả, không chạy trên SQL Server. Đã đọc thử Sprint và Purpose trên UniFlowDB và kiểm tra cấu trúc phản hồi. Chưa kiểm thử ghi trên SQL Server. Nhóm database nên xác nhận lại các ca sau trên môi trường thử nghiệm.
+Đã kiểm tra luồng Python với [SQLite trong bộ nhớ](../src/backend/tests/test_unit_proposal_workflow.py) và [test API](../src/backend/tests/test_unit_organize_api.py). Các câu CREATE TABLE trong test chỉ tạo dữ liệu giả, không chạy trên SQL Server. Đã đọc thử Sprint và Purpose trên UniFlowDB và kiểm tra cấu trúc phản hồi. Chưa kiểm thử ghi trên SQL Server. Nhóm database nên xác nhận lại các ca sau trên môi trường thử nghiệm.
 
 1. Đổi hoặc gỡ Sprint khi đang có Purpose và ngược lại. Gỡ cả hai thì không còn dòng tạm rỗng.
 2. Một lần lưu có cả task mới và task đã tồn tại. Không bỏ sót INSERT.
@@ -109,7 +109,7 @@ Khi kiểm thử, tạo một task cá nhân có cả hai đề xuất. Sau khi 
 
 ### Kiểm thử và các điểm cần nhóm database xác nhận
 
-- Đã chạy [test API](../src/backend/tests/test_organize_api.py) và [test workflow](../src/backend/tests/test_proposal_workflow.py) với dữ liệu cô lập. Các trigger SQLite chỉ mô phỏng kết quả nghiệp vụ. Chưa chạy Edit, Remove hoặc Apply trên SQL Server thật.
+- Đã chạy [test API](../src/backend/tests/test_unit_organize_api.py) và [test workflow](../src/backend/tests/test_unit_proposal_workflow.py) với dữ liệu cô lập. Các trigger SQLite chỉ mô phỏng kết quả nghiệp vụ. Chưa chạy Edit, Remove hoặc Apply trên SQL Server thật.
 - Trên SQL Server thử nghiệm, xác nhận ba trigger được bật và chuỗi trigger hoạt động. Xóa nhóm chứa nhiều task, gồm cả task có hai loại đề xuất và task chỉ có một loại. Kiểm tra cả dòng còn lại và dòng phải biến mất bằng truy vấn trực tiếp, vì API lọc bỏ dòng rỗng. Thử cả hai chiều và trường hợp xóa nhóm trống.
 - Thử sửa một trường, sửa nhiều trường, xóa mô tả Sprint và Apply. Kiểm tra trường khác giữ nguyên, nhóm bị xóa không xuất hiện lại và Task chính thức không bị xóa.
 - Repository chưa trả số dòng bị tác động. API đọc lại để xác minh thay đổi. Đề nghị review cách phát hiện UPDATE hoặc DELETE không tác động dòng nào khi có INSTEAD OF trigger, cùng phạm vi transaction nếu lỗi xảy ra giữa nhiều lần ghi.
