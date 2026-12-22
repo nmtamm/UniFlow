@@ -8,14 +8,14 @@
 | --- | ---: | ---: | ---: | ---: | ---: | --- |
 | tests/account-management.cy.js | 42 | 42 | 0 | 0 | 0 | PASS |
 | tests/add-project.cy.js | 8 | 8 | 0 | 0 | 0 | PASS |
-| tests/ai-summary.cy.js | 13 | 7 | 6 | 0 | 0 | FAIL |
-| tests/extract-task.cy.js | 18 | 11 | 3 | 4 | 0 | FAIL |
+| tests/ai-summary.cy.js | 13 | 11 | 2 | 0 | 0 | FAIL |
+| tests/extract-task.cy.js | 18 | 16 | 2 | 0 | 0 | FAIL |
 | tests/inchat-commands.cy.js | 6 | 6 | 0 | 0 | 0 | PASS |
 | tests/manual-task-creation.cy.js | 28 | 24 | 4 | 0 | 0 | FAIL |
 | tests/performance-review.cy.js | 7 | 7 | 0 | 0 | 0 | PASS |
 | tests/proactive-notification.cy.js | 19 | 14 | 5 | 0 | 0 | FAIL |
 | tests/review-rework-management.cy.js | 16 | 10 | 6 | 0 | 0 | FAIL |
-| tests/task-board.cy.js | 29 | 24 | 5 | 0 | 0 | FAIL |
+| tests/task-board.cy.js | 29 | 25 | 4 | 0 | 0 | FAIL |
 
 ## System test coverage
 
