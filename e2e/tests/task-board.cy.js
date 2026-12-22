@@ -255,6 +255,9 @@ describe('System Test (Cypress): Task Board Features', () => {
               cy.contains('button', /^Edit$/).click();
             });
 
+            cy.intercept('PATCH', `**/api/*/projects/${projectId}/tasks/${taskId}`).as('patchTask');
+            cy.intercept('POST', `**/api/*/projects/${projectId}/tasks/${taskId}/resources`).as('addRes');
+
             dialog().within(() => {
               cy.contains('label', 'Purpose').find('select').select(String(purposeId));
               cy.contains('label', 'Sprint').find('select').select(String(sprintId));
@@ -263,6 +266,9 @@ describe('System Test (Cypress): Task Board Features', () => {
               cy.contains('button', 'Save changes').should('be.enabled').click();
             });
 
+            cy.wait('@patchTask').its('response.statusCode').should('eq', 200);
+            cy.wait('@addRes').its('response.statusCode').should('be.oneOf', [200, 201]);
+            cy.contains('Edit task', { timeout: 15_000 }).should('not.exist');
             cy.contains('spec-doc', { timeout: 10_000 }).should('exist');
             queryTaskRow(taskId).should('deep.equal', ['to-do', sprintId, purposeId]);
             cy.task(
@@ -332,6 +338,7 @@ describe('System Test (Cypress): Task Board Features', () => {
               cy.contains('button', 'Save changes').should('be.enabled').click();
             });
 
+            cy.contains('Edit task', { timeout: 15_000 }).should('not.exist');
             cy.contains('new-link', { timeout: 10_000 }).should('exist');
             queryTaskRow(taskId).should('deep.equal', ['to-do', sprintId, purposeId]);
             cy.task(
@@ -372,6 +379,7 @@ describe('System Test (Cypress): Task Board Features', () => {
               cy.contains('button', 'Save changes').should('be.enabled').click();
             });
 
+            cy.contains('Edit task', { timeout: 15_000 }).should('not.exist');
             cy.contains('personal-note', { timeout: 10_000 }).should('exist');
             queryTaskRow(taskId).should('deep.equal', ['to-do', sprintId, purposeId]);
             cy.task(

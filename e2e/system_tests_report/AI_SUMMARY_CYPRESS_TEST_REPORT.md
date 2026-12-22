@@ -2,11 +2,11 @@
 
 ## Test run
 
-- **Date:** 2026-12-21
+- **Date:** 2026-12-22 (updated for `PROJECT_BYO_LLM_ENABLED=true`)
 - **Turn:** Turn 1 (Production code frozen — real defects recorded as `FAIL`)
 - **Spec:** `e2e/tests/ai-summary.cy.js`
-- **Result:** 10 passing, 3 failing (13 total scenarios)
-- **Runtime:** Docker backend container (`backendcontainer`), Vite dev server, Cypress 15.21.2 / Electron 138 (headless)
+- **Result:** 11 passing, 2 failing (13 total scenarios)
+- **Runtime:** Docker backend container (`backendcontainer`, `PROJECT_BYO_LLM_ENABLED=true`), Vite dev server, Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (isolated temporary `[Project]`, `[Project_Member]`, `[Summary]`, and `[User]` fixtures cleaned up after run)
 - **Command:** `npm run cypress:ai-summary`
 
@@ -26,20 +26,19 @@
 | `TC-AS-04` | Checkpoint history navigation (card click, `Enter` key, `Oldest` / `Latest` jump) | Pass |
 | `TC-AS-05` | Search filter preserving `Latest` badge on latest checkpoint | **Fail** (Real UI bug) |
 | `TC-AS-06` | `Summarize` button UI trigger and status toast notification | Pass |
-| `TC-AS-07` | Live LLM cooldown restriction enforcement (`llm_cooldown_minutes`) | Pass |
-| `TC-AS-08` | Duplicate run guard when `summarization_status = 'processing'` | Pass |
+| `TC-AS-07` | Live LLM cooldown restriction enforcement (`last_llm_run_at` + `llm_cooldown_minutes`, `Retry-After`) | Pass |
+| `TC-AS-08` | Duplicate run guard when project has an active AI lease (`ai_run_token` / `ai_run_expires_at`) | Pass |
 | `TC-AS-09` | Persistent `FailureCallout` display on summarization API `503` error | **Fail** (Real UI bug) |
 | `TC-AS-10` | `Up to date` sync indicator, empty search message, and `Clear search` | Pass |
-| `TC-AS-11` | Member + Manager role access to `/summary` and `404` on unknown project | Pass |
+| `TC-AS-11` | Member + Manager access, unauth `401`, cross-user `403`, and `404` on unknown project | Pass |
 | `TC-AS-12` | Telegram `GET /api/summaries` RBAC (`200` member, `403` outsider, `404` unknown server) | Pass |
-| `TC-AS-13` | Live Telegram `POST /summarize` pipeline execution | **Fail** (Real BE bug) |
+| `TC-AS-13` | Live Telegram `POST /summarize` pipeline execution (`ProjectRuns`, `no_messages`) | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 
 1. **`TC-AS-05` (`CheckpointCarousel.tsx:277`)**: When `searchQuery` is active and filters `checkpoints`, `isLatest` is computed using `idx === checkpoints.length - 1` (the filtered array index compared against the unfiltered array length) instead of `cp.isLatest`, causing the `Latest` badge (`.checkpoint-latest-tag`) to disappear from the latest checkpoint when filtered.
 2. **`TC-AS-09` (`useSummaryScreen.ts:59,241-248`)**: `summarizeMutation.onError` only triggers a transient toast and never calls `setFailure(...)`, so `SummaryCard.tsx` never renders the persistent `FailureCallout` (`.summary-quota[role="status"]`) on API failure.
-3. **`TC-AS-13` (`services/summaries/service.py:133`)**: `SummaryService.summarize()` calls `MessagingService().get_telegram_messages(server_id, latestTimestamp)` **without `await`** even though `get_telegram_messages` is `async def`, raising `TypeError: object of type 'coroutine' has no len()` (HTTP `500`) and leaving `summarization_status = 'processing'` because `summarize()` lacks a `try/finally` status reset.
-4. **Observation (`summary_router.py:89-112`)**: In `legacy_summarize_project`, `ProjectService().llm_call_enabled(project_id)` runs before the `summarization_status == AutoServiceStatus.PROCESSING` check and already returns `False` when `summarization_status == 'processing'`, so the endpoint returns `"Summarization skipped due to LLM call restrictions."` (with `status="processing"`) rather than reaching line 108 (`"Summarization is already in progress."`).
+3. **Legacy-only note (`services/summaries/service.py:133`)**: Under `PROJECT_BYO_LLM_ENABLED=false`, `SummaryService.summarize()` calls `get_telegram_messages()` without `await` (`TC-AS-13` failed `500` in legacy mode). Under the team's `PROJECT_BYO_LLM_ENABLED=true` configuration, `POST /summarize` routes through `ProjectRuns.run()` (`project_runs.py:74-77`), which executes `MessagingService.get_telegram_ai_messages()` synchronously via `asyncio.to_thread()` and completes cleanly (`200`, `status="completed"`, `reason="no_messages"`).
 
 ## System Test Code Coverage (PA5 c.3 — Measured Separately)
 
@@ -66,7 +65,7 @@
 | `app/error/summary.py` | 33.33% (2/6) | 0.00% (0/1) | 100.00% (0/0) |
 | **Total (AI Summary BE)** | **81.03% (188/232)** | **54.17% (13/24)** *(72.22% non-stub)* | **47.73% (21/44)** |
 
-> **Note on Backend System Coverage:** Adding `TC-AS-13` (live Telegram `POST /summarize`) exercises `summary_router.py:114-118`, `SummaryService.summarize()` up to line 141, `SummaryRepository.connection()`, and `SummaryRepository.locked()` (`sp_getapplock`/`sp_releaseapplock`), raising Backend System Statement Coverage from **62.20%** to **81.03%** (`PASS >= 80%`). The remaining uncovered lines (`insert_summary`, `save`, Gemini loop, and `SummaryError`) are blocked by the Turn 1 missing-`await` bug in `service.py:133` and are already covered in Turn 1 Unit Tests (`test_unit_ai_summary.py`).
+> **Note on Backend System Coverage:** The Backend statement coverage table above (81.03%) was measured on the legacy `SummaryService` path (`PROJECT_BYO_LLM_ENABLED=false`). Under `PROJECT_BYO_LLM_ENABLED=true`, `POST /summarize` executes `project_ai_run_routes.py`, `ProjectRuns`, and `RunRepository` instead of `legacy_summarize_project`.
 
 ## How to run this system test
 

@@ -2,10 +2,10 @@
 
 ## Test run
 
-- **Date:** 2026-12-21
+- **Date:** 2026-12-22
 - **Turn:** Turn 1 (Production code frozen — real defects recorded as `FAIL`)
 - **Spec:** `e2e/tests/task-board.cy.js`
-- **Result:** 24 passing, 5 failing in live Turn 1 run (`TC-ET-07`, `TC-ET-08`, `TC-PT-08` real backend bugs; `TC-AD-01` apply `422` on live Gemini draft; `TC-PT-06` Pydantic `422` updated to `[400, 409, 422]`) — **29 total scenarios**
+- **Result:** 25 passing, 4 failing in live Turn 1 run (`TC-ET-07`, `TC-ET-08`, `TC-PT-08` real backend bugs; `TC-AD-01` apply `422` on live Gemini draft) — **29 total scenarios**
 - **Runtime:** Docker backend container (`backendcontainer`), Vite dev server (`VITE_COVERAGE=true`), Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (isolated temporary `[Project]`, `[Project_Member]`, `[Sprint]`, `[Purpose]`, `[Task]`, `[Resource]`, `[Feedback]`, and `[User]` fixtures cleaned up after run)
 - **Command:** `npm run cypress:task-board`

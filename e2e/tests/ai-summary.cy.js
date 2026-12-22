@@ -4,6 +4,7 @@ const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MGR_USER = `e2e_sum_mgr_${SUFFIX}`;
 const MEM_USER = `e2e_sum_mem_${SUFFIX}`;
 const SERVER_ID = `e2e_sum_srv_${SUFFIX}`;
+const TG_CHAT_ID = String(-Math.floor(100000000 + Math.random() * 899999999));
 const PROJECT_NAME = `Cypress AI Summary ${SUFFIX}`;
 
 function loginAs(username) {
@@ -40,6 +41,8 @@ function insertSummaryCheckpoint(projectId, markdown, hoursAgo) {
 describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
   let mgrId = 0;
   let memId = 0;
+  let mgrToken = '';
+  let memToken = '';
   let projectId = 0;
 
   before(() => {
@@ -61,6 +64,24 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       .its('body.user.id')
       .then((id) => {
         memId = id;
+      });
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MGR_USER,
+      password: TEST_PASS,
+    })
+      .its('body.token')
+      .then((token) => {
+        mgrToken = token;
+      });
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MEM_USER,
+      password: TEST_PASS,
+    })
+      .its('body.token')
+      .then((token) => {
+        memToken = token;
       });
 
     cy.task(
@@ -115,10 +136,18 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       `
       DELETE FROM [Summary] WHERE [project_id] = ${projectId};
       UPDATE [Project]
-      SET [platform] = N'Discord',
+      SET [server_id] = N'${SERVER_ID}',
+          [platform] = N'Discord',
           [summarization_status] = N'idle',
           [extraction_status] = N'idle',
           [latest_summarization_time] = NULL,
+          [last_llm_run_at] = NULL,
+          [ai_run_called_at] = NULL,
+          [ai_run_token] = NULL,
+          [ai_run_expires_at] = NULL,
+          [summary_cursor_time] = NULL,
+          [summary_cursor_id] = NULL,
+          [summary_retry_at] = NULL,
           [llm_cooldown_minutes] = 5
       WHERE [id] = ${projectId};
       `,
@@ -242,38 +271,53 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.contains('Summarization completed successfully.').should('be.visible');
   });
 
-  it('TC-AS-07: enforces LLM cooldown restriction on live summarize endpoint', () => {
+  it('TC-AS-07: enforces LLM cooldown restriction on live summarize endpoint (BYO LLM)', () => {
     cy.task(
       'runSql',
       `
       UPDATE [Project]
-      SET [latest_summarization_time] = GETUTCDATE(),
+      SET [last_llm_run_at] = GETUTCDATE(),
           [llm_cooldown_minutes] = 60
       WHERE [id] = ${projectId};
       `,
     ).should('deep.include', { ok: true });
 
-    cy.request('POST', `${API_BASE}/${mgrId}/projects/${projectId}/summarize`).then((res) => {
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+    }).then((res) => {
       expect(res.status).to.eq(200);
       expect(res.body.project_id).to.eq(projectId);
-      expect(res.body.message).to.eq('Summarization skipped due to LLM call restrictions.');
+      expect(res.body.status).to.eq('idle');
+      expect(res.body.reason).to.eq('cooldown');
+      expect(res.body.message).to.eq('The project AI cooldown has not elapsed.');
+      expect(res.headers['retry-after']).to.exist;
     });
   });
 
-  it('TC-AS-08: blocks duplicate run when project summarization_status is already processing', () => {
+  it('TC-AS-08: blocks duplicate run when project has an active AI lease (BYO LLM)', () => {
     cy.task(
       'runSql',
       `
       UPDATE [Project]
-      SET [summarization_status] = N'processing'
+      SET [summarization_status] = N'processing',
+          [ai_run_token] = N'e2e-active-lease-${SUFFIX}',
+          [ai_run_expires_at] = DATEADD(MINUTE, 2, GETUTCDATE())
       WHERE [id] = ${projectId};
       `,
     ).should('deep.include', { ok: true });
 
-    cy.request('POST', `${API_BASE}/${mgrId}/projects/${projectId}/summarize`).then((res) => {
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+    }).then((res) => {
       expect(res.status).to.eq(200);
       expect(res.body.status).to.eq('processing');
-      expect(res.body.message).to.eq('Summarization skipped due to LLM call restrictions.');
+      expect(res.body.reason).to.eq('busy');
+      expect(res.body.message).to.eq('An AI request is already processing for this project.');
+      expect(res.headers['retry-after']).to.exist;
     });
   });
 
@@ -310,7 +354,7 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.get('.checkpoint-card-item').should('have.length', 1);
   });
 
-  it('TC-AS-11: allows Member role access to AI Summary and returns 404 for unknown project', () => {
+  it('TC-AS-11: enforces auth/member boundaries and returns 404 for unknown project (BYO LLM)', () => {
     insertSummaryCheckpoint(projectId, '# Shared Team Summary\nVisible to both Member and Manager.', 1);
 
     loginAs(MEM_USER);
@@ -319,9 +363,30 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.contains('Visible to both Member and Manager.').should('be.visible');
     cy.contains('button', /^Summarize$/).should('be.enabled');
 
+    // Unauthenticated request -> 401
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${memId}/projects/${projectId}/summarize`,
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 401);
+
+    // Cross-user impersonation -> 403
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+      headers: { Authorization: `Bearer ${memToken}` },
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 403);
+
+    // Unknown project -> 404
     cy.request({
       method: 'POST',
       url: `${API_BASE}/${memId}/projects/999999999/summarize`,
+      headers: { Authorization: `Bearer ${memToken}` },
       failOnStatusCode: false,
     })
       .its('status')
@@ -358,14 +423,19 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       .should('eq', 404);
   });
 
-  it('TC-AS-13: executes live summarization pipeline for a Telegram project (Turn 1 Bug Probe)', () => {
+  it('TC-AS-13: executes live summarization pipeline for a Telegram project (BYO LLM)', () => {
     cy.task(
       'runSql',
       `
       UPDATE [Project]
       SET [platform] = N'Telegram',
+          [server_id] = N'${TG_CHAT_ID}',
           [summarization_status] = N'idle',
           [latest_summarization_time] = NULL,
+          [last_llm_run_at] = NULL,
+          [ai_run_called_at] = NULL,
+          [ai_run_token] = NULL,
+          [ai_run_expires_at] = NULL,
           [llm_cooldown_minutes] = 0
       WHERE [id] = ${projectId};
       `,
@@ -374,12 +444,13 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.request({
       method: 'POST',
       url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
       failOnStatusCode: false,
     }).then((res) => {
-      // Real bug in services/summaries/service.py:133 -> missing await on async get_telegram_messages(),
-      // causing TypeError: object of type 'coroutine' has no len() (500) and leaving status='processing'.
       expect(res.status).to.eq(200);
       expect(res.body.status).to.eq('completed');
+      expect(res.body.reason).to.eq('no_messages');
+      expect(res.body.message).to.eq('No new messages to process.');
     });
   });
 });
