@@ -45,3 +45,6 @@ reports/
 .coverage.*
 coverage_*.json
 htmlcov_*/
+
+# OS metadata
+.DS_Store

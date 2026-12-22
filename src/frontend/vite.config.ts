@@ -6,16 +6,17 @@ import { defineConfig } from 'vitest/config';
 const enableCoverage = process.env.VITE_COVERAGE === 'true';
 
 export default defineConfig(({ mode }) => ({
+  cacheDir: process.env.VITE_CACHE_DIR || undefined,
   plugins: [
     react(),
     ...(enableCoverage
       ? [
           istanbul({
-            include: 'src/*',
+            include: 'src/**',
             exclude: ['node_modules', 'src/test/**', '**/*.test.*', '**/*.spec.*'],
             extension: ['.ts', '.tsx'],
             requireEnv: false,
-            forceBuildInstrument: false,
+            forceBuildInstrument: enableCoverage,
           }),
         ]
       : []),

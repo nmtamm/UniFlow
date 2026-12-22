@@ -46,6 +46,12 @@ def build_report(specs: list[str], result: dict, exit_code: int, coverage: dict 
     }
 
 
+def _format_metric(item: dict | None) -> str:
+    if not item or item.get("pct") is None:
+        return "N/A"
+    return f"{item['pct']:.2f}% ({item['covered']}/{item['total']})"
+
+
 def write_reports(report: dict, directory: Path) -> None:
     directory.mkdir(parents=True, exist_ok=True)
     json_path = directory / "system-test-report.json"
@@ -77,23 +83,39 @@ def write_reports(report: dict, directory: Path) -> None:
             "",
             "## System test coverage",
             "",
-            "| Target | Statements | Functions | Branches |",
-            "| --- | ---: | ---: | ---: |",
+            "| Target | Scope | Statements | Functions | Branches |",
+            "| --- | --- | ---: | ---: | ---: |",
         ])
         for target in ("frontend", "backend"):
             metrics = coverage.get(target)
             if not metrics:
-                lines.append(f"| {target.title()} | N/A | N/A | N/A |")
+                lines.append(f"| {target.title()} | Overall | N/A | N/A | N/A |")
                 continue
-            def format_metric(name: str) -> str:
-                item = metrics[name]
-                if item["pct"] is None:
-                    return "N/A"
-                return f"{item['pct']:.2f}% ({item['covered']}/{item['total']})"
+            scoped = metrics.get("scoped")
+            if scoped:
+                lines.append(
+                    f"| {target.title()} | Scoped ({scoped['files']} files) | "
+                    f"{_format_metric(scoped['statements'])} | "
+                    f"{_format_metric(scoped['functions'])} | "
+                    f"{_format_metric(scoped['branches'])} |"
+                )
+            overall = metrics.get("overall") or metrics
+            file_count = overall.get("files")
+            overall_label = f"Overall ({file_count} files)" if file_count else "Overall"
             lines.append(
-                f"| {target.title()} | {format_metric('statements')} | "
-                f"{format_metric('functions')} | {format_metric('branches')} |"
+                f"| {target.title()} | {overall_label} | "
+                f"{_format_metric(overall['statements'])} | "
+                f"{_format_metric(overall['functions'])} | "
+                f"{_format_metric(overall['branches'])} |"
             )
+        lines.extend([
+            "",
+            "> **Coverage note (PA5 c.3):** Scoped rows measure only the modules owned by the executed E2E spec(s). "
+            "Overall rows include all loaded/measured app files (including bot runtimes, mock fallbacks, and untested error branches). "
+            "The repository-wide >= 80% Statement/Method/Branch threshold is verified by `scripts/unit_testing_agent.py`. "
+            "In E2E specs, live AI flows call real Gemini, while 503 fault-injection probes (`ai-summary`, `extract-task`, `proactive-notification`) "
+            "and Discord/Telegram member-lookup callbacks (`add-project`) are intentionally stubbed.",
+        ])
         for target in ("frontend", "backend"):
             metrics = coverage.get(target)
             if metrics:

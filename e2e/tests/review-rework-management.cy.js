@@ -3,6 +3,9 @@ const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MANAGER = `rr_mgr_${SUFFIX}`;
 const MEMBER = `rr_mem_${SUFFIX}`;
+const RR_SERVER_ID = `e2e_rr_srv_${SUFFIX}`;
+const RR_PROJECT_NAME = `Cypress Review Rework ${SUFFIX}`;
+let projectId = 0;
 
 function registerAndAttach(username, fullName, roleId) {
   cy.request({
@@ -14,7 +17,7 @@ function registerAndAttach(username, fullName, roleId) {
   cy.task('runSql', `
     INSERT INTO [Project_Member]
       ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-    SELECT 1, u.[id], N'cypress_rr_${username}', ${roleId}, 1
+    SELECT ${projectId}, u.[id], N'cypress_rr_${username}', ${roleId}, 1
     FROM [User] u
     WHERE u.[user_name] = N'${username}';
   `).should('deep.include', { ok: true });
@@ -38,6 +41,19 @@ function openTaskByTitle(title) {
   dialog().should('be.visible');
 }
 
+function openApprovalByDraggingToDone(taskId) {
+  cy.visit('/tasks');
+  cy.get(`[aria-label="Drag handle for task ${taskId}"]`, { timeout: 15_000 })
+    .scrollIntoView()
+    .focus()
+    .trigger('keydown', { keyCode: 32, which: 32, key: ' ', force: true })
+    .wait(120)
+    .trigger('keydown', { keyCode: 39, which: 39, key: 'ArrowRight', force: true })
+    .wait(120)
+    .trigger('keydown', { keyCode: 32, which: 32, key: ' ', force: true });
+  dialog().should('be.visible');
+}
+
 function insertTask(title, status, options = {}) {
   const assignee = options.assignee || MEMBER;
   const parentTaskId = options.parentTaskId || 'NULL';
@@ -52,7 +68,7 @@ function insertTask(title, status, options = {}) {
       N'${status}',
       0,
       u.[id],
-      1,
+      ${projectId},
       ${parentTaskId}
     FROM [User] u
     WHERE u.[user_name] = N'${assignee}';
@@ -90,17 +106,36 @@ function getLoggedInSession() {
 
 describe('Review and Rework management', () => {
   before(() => {
-    registerAndAttach(MANAGER, 'Cypress Review Manager', 1);
-    registerAndAttach(MEMBER, 'Cypress Review Member', 2);
+    cy.task('runSql', `
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'${RR_PROJECT_NAME}', N'${RR_SERVER_ID}', N'Discord');
+    `).should('deep.include', { ok: true });
+
+    cy.task('runSqlRows', `
+      SELECT [id] FROM [Project] WHERE [server_id] = N'${RR_SERVER_ID}';
+    `).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      projectId = res.rows[0][0];
+      registerAndAttach(MANAGER, 'Cypress Review Manager', 1);
+      registerAndAttach(MEMBER, 'Cypress Review Member', 2);
+    });
   });
 
   after(() => {
+    const projectCleanup = projectId
+      ? `
+        DELETE FROM [Feedback]
+        WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = ${projectId});
+        DELETE FROM [Resource]
+        WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = ${projectId});
+        DELETE FROM [Task] WHERE [project_id] = ${projectId};
+        DELETE FROM [Notification] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project] WHERE [id] = ${projectId} AND [server_id] = N'${RR_SERVER_ID}';
+      `
+      : '';
     cy.task('runSql', `
       DELETE FROM [Notification_User]
-      WHERE [user_id] IN (
-        SELECT [id] FROM [User] WHERE [user_name] IN (N'${MANAGER}', N'${MEMBER}')
-      );
-      DELETE FROM [Project_Member]
       WHERE [user_id] IN (
         SELECT [id] FROM [User] WHERE [user_name] IN (N'${MANAGER}', N'${MEMBER}')
       );
@@ -108,8 +143,17 @@ describe('Review and Rework management', () => {
       WHERE [task_id] IN (
         SELECT [id] FROM [Task] WHERE [title] LIKE N'CYPRESS RR:%'
       );
+      DELETE FROM [Resource]
+      WHERE [task_id] IN (
+        SELECT [id] FROM [Task] WHERE [title] LIKE N'CYPRESS RR:%'
+      );
       DELETE FROM [Task]
       WHERE [title] LIKE N'CYPRESS RR:%';
+      ${projectCleanup}
+      DELETE FROM [Project_Member]
+      WHERE [user_id] IN (
+        SELECT [id] FROM [User] WHERE [user_name] IN (N'${MANAGER}', N'${MEMBER}')
+      );
       DELETE FROM [User]
       WHERE [user_name] IN (N'${MANAGER}', N'${MEMBER}');
     `).should('deep.include', { ok: true });
@@ -123,7 +167,6 @@ describe('Review and Rework management', () => {
     cy.intercept('POST', '**/tasks').as('createRework');
 
     dialog().within(() => {
-      cy.contains('button', 'Rework').click();
       cy.get('textarea[aria-label="Review"]')
         .clear()
         .type('Please correct the deliverable and resubmit.');
@@ -143,10 +186,10 @@ describe('Review and Rework management', () => {
 
   it('manager accepts task submission and marks it done', () => {
     const title = 'CYPRESS RR: Manager accepts submission';
-    insertTask(title, 'in-review');
-    loginAs(MANAGER);
-    openTaskByTitle(title);
-    cy.intercept('PATCH', '**/tasks/*/status').as('approveTask');
+    insertTask(title, 'in-review').then((taskId) => {
+      loginAs(MANAGER);
+      openApprovalByDraggingToDone(taskId);
+      cy.intercept('PATCH', '**/tasks/*/status').as('approveTask');
 
     dialog().within(() => {
       cy.get('textarea[aria-label="Review"]')
@@ -154,9 +197,10 @@ describe('Review and Rework management', () => {
         .type('Accepted. The deliverable meets the requirements.');
       cy.contains('button', 'Submit review').should('be.enabled').click();
     });
-    cy.wait('@approveTask').its('response.statusCode').should('be.within', 200, 299);
-    cy.get('[role="dialog"]').should('contain.text', 'Accepted');
-    queryTaskStatus(title).should('eq', 'done');
+      cy.wait('@approveTask').its('response.statusCode').should('be.within', 200, 299);
+      cy.get('[role="dialog"]').should('contain.text', 'Accepted');
+      queryTaskStatus(title).should('eq', 'done');
+    });
   });
 
   it('completion propagates from child task through all parent tasks', () => {
@@ -166,17 +210,17 @@ describe('Review and Rework management', () => {
 
     insertTask(grandTitle, 'rework-requested').then((grandId) => {
       insertTask(parentTitle, 'rework-requested', { parentTaskId: grandId }).then((parentId) => {
-        insertTask(childTitle, 'in-review', { parentTaskId: parentId });
+        insertTask(childTitle, 'in-review', { parentTaskId: parentId }).then((childId) => {
+          loginAs(MANAGER);
+          openApprovalByDraggingToDone(childId);
+          dialog().within(() => {
+            cy.get('textarea[aria-label="Review"]')
+              .clear()
+              .type('Approved after all rework findings were resolved.');
+            cy.contains('button', 'Submit review').should('be.enabled').click();
+          });
+        });
       });
-    });
-
-    loginAs(MANAGER);
-    openTaskByTitle(childTitle);
-    dialog().within(() => {
-      cy.get('textarea[aria-label="Review"]')
-        .clear()
-        .type('Approved after all rework findings were resolved.');
-      cy.contains('button', 'Submit review').should('be.enabled').click();
     });
 
     cy.get('[role="dialog"]').should('contain.text', 'Accepted');
@@ -192,7 +236,6 @@ describe('Review and Rework management', () => {
     openTaskByTitle(title);
 
     dialog().within(() => {
-      cy.contains('button', 'Rework').click();
       cy.get('textarea[aria-label="Review"]').clear();
       cy.contains('button', 'Continue to rework').should('be.disabled');
     });
@@ -200,13 +243,14 @@ describe('Review and Rework management', () => {
 
   it('acceptance review text is required', () => {
     const title = 'CYPRESS RR: Acceptance requires review';
-    insertTask(title, 'in-review');
-    loginAs(MANAGER);
-    openTaskByTitle(title);
+    insertTask(title, 'in-review').then((taskId) => {
+      loginAs(MANAGER);
+      openApprovalByDraggingToDone(taskId);
 
-    dialog().within(() => {
-      cy.get('textarea[aria-label="Review"]').clear();
-      cy.contains('button', 'Submit review').should('be.disabled');
+      dialog().within(() => {
+        cy.get('textarea[aria-label="Review"]').clear();
+        cy.contains('button', 'Submit review').should('be.disabled');
+      });
     });
   });
 
@@ -267,7 +311,7 @@ describe('Review and Rework management', () => {
         N'in-review',
         1,
         u.[id],
-        1
+        ${projectId}
       FROM [User] u
       WHERE u.[user_name] = N'${MEMBER}';
     `).should('deep.include', { ok: true });
@@ -283,7 +327,7 @@ describe('Review and Rework management', () => {
       }).then((login) => {
         cy.request({
           method: 'PATCH',
-          url: `${API_BASE}/${login.body.user.id}/projects/1/tasks/${taskId}/status`,
+          url: `${API_BASE}/${login.body.user.id}/projects/${projectId}/tasks/${taskId}/status`,
           headers: { Authorization: `Bearer ${login.body.token}` },
           body: {
             expected_status: 'in-review',
@@ -303,7 +347,7 @@ describe('Review and Rework management', () => {
       getLoggedInSession().then((session) => {
         cy.request({
           method: 'PATCH',
-          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}/status`,
+          url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks/${taskId}/status`,
           headers: { Authorization: `Bearer ${session.token}` },
           body: {
             expected_status: 'in-review',
@@ -328,7 +372,7 @@ describe('Review and Rework management', () => {
         }).then((memberLogin) => {
           cy.request({
             method: 'PATCH',
-            url: `${API_BASE}/${managerSession.member.id}/projects/1/tasks/${taskId}/status`,
+            url: `${API_BASE}/${managerSession.member.id}/projects/${projectId}/tasks/${taskId}/status`,
             headers: { Authorization: `Bearer ${memberLogin.body.token}` },
             body: {
               expected_status: 'in-review',
@@ -347,7 +391,7 @@ describe('Review and Rework management', () => {
     insertTask(title, 'in-review').then((taskId) => {
       cy.request({
         method: 'PATCH',
-        url: `${API_BASE}/999999999/projects/1/tasks/${taskId}/status`,
+        url: `${API_BASE}/999999999/projects/${projectId}/tasks/${taskId}/status`,
         body: {
           expected_status: 'in-review',
           status: 'done',
@@ -365,7 +409,7 @@ describe('Review and Rework management', () => {
       getLoggedInSession().then((session) => {
         cy.request({
           method: 'PATCH',
-          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}/status`,
+          url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks/${taskId}/status`,
           headers: { Authorization: `Bearer ${session.token}` },
           body: {
             expected_status: 'to-do',
@@ -416,7 +460,7 @@ describe('Review and Rework management', () => {
       getLoggedInSession().then((session) => {
         cy.request({
           method: 'PATCH',
-          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}/status`,
+          url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks/${taskId}/status`,
           headers: { Authorization: `Bearer ${session.token}` },
           body: {
             expected_status: 'in-review',

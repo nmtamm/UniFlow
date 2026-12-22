@@ -3,6 +3,8 @@ const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MGR_USER = `e2e_pr_mgr_${SUFFIX}`;
 const MEM_USER = `e2e_pr_mem_${SUFFIX}`;
+const PR_SERVER_ID = `e2e_pr_srv_${SUFFIX}`;
+const PR_PROJECT_NAME = `Cypress PR ${SUFFIX}`;
 const CYCLE_NAME = `Cypress PR Cycle ${SUFFIX}`;
 const LONG_REVIEW_MD =
   '## Summary\nDelivered all sprint deliverables cleanly on schedule with thorough unit and integration test coverage.';
@@ -16,6 +18,7 @@ function loginAs(username) {
 }
 
 describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
+  let projectId = 0;
   let mgrToken = '';
   let mgrId = 0;
   let memToken = '';
@@ -42,12 +45,28 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
     cy.task(
       'runSql',
       `
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT 1, u.[id], N'e2e_pr_mgr_acc_${SUFFIX}', 1, 1 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT 1, u.[id], N'e2e_pr_mem_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'${PR_PROJECT_NAME}', N'${PR_SERVER_ID}', N'Discord');
       `,
     ).should('deep.include', { ok: true });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [id] FROM [Project] WHERE [server_id] = N'${PR_SERVER_ID}';`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      projectId = res.rows[0][0];
+
+      cy.task(
+        'runSql',
+        `
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+        SELECT ${projectId}, u.[id], N'e2e_pr_mgr_acc_${SUFFIX}', 1, 1 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+        SELECT ${projectId}, u.[id], N'e2e_pr_mem_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+        `,
+      ).should('deep.include', { ok: true });
+    });
 
     cy.request('POST', `${API_BASE}/auth/login`, {
       username: MGR_USER,
@@ -67,8 +86,27 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
   });
 
   after(() => {
+    const projectCleanup = projectId
+      ? `
+        DELETE FROM [Performance_Task_Weight]
+        WHERE [cycle_id] IN (SELECT [id] FROM [Performance_Cycle] WHERE [project_id] = ${projectId});
+        DELETE FROM [Performance_Peer_Assignment]
+        WHERE [cycle_id] IN (SELECT [id] FROM [Performance_Cycle] WHERE [project_id] = ${projectId});
+        DELETE FROM [Performance_Reviewee]
+        WHERE [cycle_id] IN (SELECT [id] FROM [Performance_Cycle] WHERE [project_id] = ${projectId});
+        DELETE FROM [Performance_Cycle_Reminder]
+        WHERE [cycle_id] IN (SELECT [id] FROM [Performance_Cycle] WHERE [project_id] = ${projectId});
+        DELETE FROM [Performance_Cycle] WHERE [project_id] = ${projectId};
+        DELETE FROM [Notification] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project] WHERE [id] = ${projectId} AND [server_id] = N'${PR_SERVER_ID}';
+      `
+      : '';
     const deleteCycleSql = createdCycleId
       ? `
+        DELETE FROM [Performance_Task_Weight] WHERE [cycle_id] = ${createdCycleId};
+        DELETE FROM [Performance_Peer_Assignment] WHERE [cycle_id] = ${createdCycleId};
+        DELETE FROM [Performance_Reviewee] WHERE [cycle_id] = ${createdCycleId};
         DELETE FROM [Performance_Cycle_Reminder] WHERE [cycle_id] = ${createdCycleId};
         DELETE FROM [Performance_Cycle] WHERE [id] = ${createdCycleId};
       `
@@ -80,6 +118,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       DELETE FROM [Performance_Cycle] WHERE [name] = N'${CYCLE_NAME}';
       DELETE FROM [Notification_User]
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
+      ${projectCleanup}
       DELETE FROM [Project_Member]
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
       DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}');
@@ -88,7 +127,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
   });
 
   it('TC1: Manager launches a new Performance Review Cycle via UI modal and persists INT cycle in DB', () => {
-    cy.intercept('POST', `**/api/${mgrId}/projects/1/performance-cycles`).as('createCycle');
+    cy.intercept('POST', `**/api/${mgrId}/projects/${projectId}/performance-cycles`).as('createCycle');
 
     loginAs(MGR_USER);
     cy.visit('/performance-review');
@@ -132,7 +171,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
 
     cy.request({
       method: 'POST',
-      url: `${API_BASE}/${memId}/projects/1/performance-cycles`,
+      url: `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`,
       headers: { Authorization: `Bearer ${memToken}` },
       body: {
         name: `Blocked ${SUFFIX}`,
@@ -161,7 +200,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
   });
 
   it('TC3: Self-review validation rejects short review (422) and accepts valid self-review submission', () => {
-    const memBase = `${API_BASE}/${memId}/projects/1/performance-cycles`;
+    const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
     const memAuth = { Authorization: `Bearer ${memToken}` };
 
     cy.request({
@@ -195,7 +234,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
   });
 
   it('TC4: Manager opens Cycle Tracking & Calibration and transitions cycle to Manager Reviewing', () => {
-    const mgrBase = `${API_BASE}/${mgrId}/projects/1/performance-cycles`;
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
 
     loginAs(MGR_USER);
@@ -228,7 +267,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
   });
 
   it('TC5: Manager publishes calibration reviews for all active reviewees and completes cycle', () => {
-    const mgrBase = `${API_BASE}/${mgrId}/projects/1/performance-cycles`;
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
 
     cy.task(
@@ -268,8 +307,8 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
   });
 
   it('TC6: Final report export enforces RBAC (Member 403, Manager 200 Markdown/DOCX/PDF)', () => {
-    const mgrBase = `${API_BASE}/${mgrId}/projects/1/performance-cycles`;
-    const memBase = `${API_BASE}/${memId}/projects/1/performance-cycles`;
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
+    const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
     const memAuth = { Authorization: `Bearer ${memToken}` };
 

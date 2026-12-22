@@ -135,6 +135,7 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       'runSql',
       `
       DELETE FROM [Summary] WHERE [project_id] = ${projectId};
+      DELETE FROM [Telegram_Message] WHERE [chat_id] = ${TG_CHAT_ID};
       UPDATE [Project]
       SET [server_id] = N'${SERVER_ID}',
           [platform] = N'Discord',
@@ -159,7 +160,10 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.task(
       'runSql',
       `
+      DELETE FROM [Telegram_Message] WHERE [chat_id] = ${TG_CHAT_ID};
       DELETE FROM [Summary] WHERE [project_id] = ${projectId};
+      DELETE FROM [Notification_User] WHERE [user_id] IN (${mgrId}, ${memId});
+      DELETE FROM [Notification] WHERE [project_id] = ${projectId};
       DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
       DELETE FROM [Project] WHERE [id] = ${projectId};
       DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}');
@@ -253,22 +257,54 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.get('.checkpoint-card-item').first().find('.checkpoint-latest-tag').should('contain.text', 'Latest');
   });
 
-  it('TC-AS-06: triggers summarization from UI button and shows acceptance/completion toast', () => {
-    cy.intercept('POST', `**/api/${mgrId}/projects/${projectId}/summarize`, {
-      statusCode: 200,
-      body: {
-        project_id: projectId,
-        status: 'completed',
-        message: 'Summarization completed successfully.',
-      },
-    }).as('triggerSummarize');
+  it('TC-AS-06: triggers live Gemini summarization from UI button and persists new checkpoint', () => {
+    const absChatId = Math.abs(Number(TG_CHAT_ID));
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project]
+      SET [platform] = N'Telegram',
+          [server_id] = N'${TG_CHAT_ID}',
+          [summarization_status] = N'idle',
+          [last_llm_run_at] = NULL,
+          [ai_run_called_at] = NULL,
+          [ai_run_token] = NULL,
+          [ai_run_expires_at] = NULL,
+          [summary_cursor_time] = NULL,
+          [summary_cursor_id] = NULL,
+          [llm_cooldown_minutes] = 0
+      WHERE [id] = ${projectId};
+
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES (
+        ${absChatId},
+        ${TG_CHAT_ID},
+        ${absChatId},
+        N'Sprint sync: Finished FastAPI summary endpoint and React checkpoint UI; next step is deploying Docker image.',
+        CONVERT(NVARCHAR(30), GETUTCDATE(), 127) + N'Z'
+      );
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.intercept('POST', `**/api/${mgrId}/projects/${projectId}/summarize`).as('triggerSummarize');
 
     loginAs(MGR_USER);
     visitSummaryPage();
 
     cy.contains('button', /^Summarize$/).click();
-    cy.wait('@triggerSummarize').its('response.statusCode').should('eq', 200);
-    cy.contains('Summarization completed successfully.').should('be.visible');
+    cy.wait('@triggerSummarize', { responseTimeout: 120_000 }).then(({ response }) => {
+      expect(response.statusCode).to.eq(200);
+      expect(response.body.status).to.eq('completed');
+    });
+    cy.contains('AI request completed successfully.').should('be.visible');
+
+    cy.task(
+      'runSqlRows',
+      `SELECT COUNT(*) FROM [Summary] WHERE [project_id] = ${projectId};`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      expect(res.rows[0][0]).to.be.at.least(1);
+    });
   });
 
   it('TC-AS-07: enforces LLM cooldown restriction on live summarize endpoint (BYO LLM)', () => {

@@ -12,6 +12,7 @@ const DISC_VAL_SERVER_ID = `disc_val_${SUFFIX}`;
 const NUMERIC_SEED = parseInt(SUFFIX.slice(0, 5), 36) % 900000;
 const TG_CHAT_ID = -(1001000000 + NUMERIC_SEED);
 const TG_EXIST_CHAT_ID = -(1002000000 + NUMERIC_SEED);
+const SEED_SERVER_ID = `e2e_ap_seed_${SUFFIX}`;
 
 function loginAs(username) {
   cy.visit('/login');
@@ -53,10 +54,14 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     cy.task(
       'runSql',
       `
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'AddProjSeed_${SUFFIX}', N'${SEED_SERVER_ID}', N'Discord');
       INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT 1, u.[id], N'e2e_ap_acc_${SUFFIX}', 1, 1
-      FROM [User] u
-      WHERE u.[user_name] = N'${MGR_USER}';
+      SELECT p.[id], u.[id], N'e2e_ap_acc_${SUFFIX}', 1, 1
+      FROM [Project] p
+      CROSS JOIN [User] u
+      WHERE p.[server_id] = N'${SEED_SERVER_ID}'
+        AND u.[user_name] = N'${MGR_USER}';
       `,
     ).should('deep.include', { ok: true });
   });
@@ -65,10 +70,26 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     cy.task(
       'runSql',
       `
+      DELETE FROM [Notification_User]
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
+      DELETE FROM [Notification]
+      WHERE [project_id] IN (
+        SELECT [id] FROM [Project]
+        WHERE [server_id] IN (
+          N'${SEED_SERVER_ID}',
+          N'${DISC_SERVER_ID}',
+          N'${DISC_CANCEL_SERVER_ID}',
+          N'${DISC_REVIEW_SERVER_ID}',
+          N'${DISC_VAL_SERVER_ID}',
+          N'${TG_CHAT_ID}',
+          N'${TG_EXIST_CHAT_ID}'
+        )
+      );
       DELETE FROM [Project_Member]
       WHERE [project_id] IN (
         SELECT [id] FROM [Project]
         WHERE [server_id] IN (
+          N'${SEED_SERVER_ID}',
           N'${DISC_SERVER_ID}',
           N'${DISC_CANCEL_SERVER_ID}',
           N'${DISC_REVIEW_SERVER_ID}',
@@ -79,6 +100,7 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       ) OR [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
       DELETE FROM [Project]
       WHERE [server_id] IN (
+        N'${SEED_SERVER_ID}',
         N'${DISC_SERVER_ID}',
         N'${DISC_CANCEL_SERVER_ID}',
         N'${DISC_REVIEW_SERVER_ID}',
@@ -90,8 +112,6 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
       DELETE FROM [Temp_Telegram_Group]
       WHERE [chat_id] IN (${TG_CHAT_ID}, ${TG_EXIST_CHAT_ID});
-      DELETE FROM [Notification_User]
-      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
       DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}');
       `,
     );

@@ -196,7 +196,11 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
       DELETE FROM [Telegram_Message] WHERE [chat_id] = ${CHAT_ID} AND [message_id] = ${CHAT_ID}
         AND [sender_id] = ${MEMBER_CHAT_ID};
       UPDATE [Project] SET [latest_extraction_time] = NULL, [latest_summarization_time] = NULL,
-        [extraction_status] = N'idle', [summarization_status] = N'idle'
+        [extraction_status] = N'idle', [summarization_status] = N'idle',
+        [last_llm_run_at] = NULL,
+        [extract_cursor_time] = NULL, [extract_cursor_id] = NULL, [extract_retry_at] = NULL,
+        [summary_cursor_time] = NULL, [summary_cursor_id] = NULL, [summary_retry_at] = NULL,
+        [ai_run_token] = NULL, [ai_run_expires_at] = NULL, [ai_run_called_at] = NULL
       WHERE [id] = ${projectId};`);
   });
 
@@ -207,7 +211,10 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
         (SELECT [id] FROM [Temp_Extracted_Task] WHERE [project_id] = @project_id);
       DELETE FROM [Temp_Extracted_Task] WHERE [project_id] = @project_id;
       DELETE FROM [Feedback] WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = @project_id);
+      DELETE FROM [Resource] WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = @project_id);
       DELETE FROM [Task] WHERE [project_id] = @project_id;
+      DELETE FROM [Notification_User] WHERE [user_id] IN
+        (${managerId ?? 'NULL'}, ${memberId ?? 'NULL'});
       DELETE FROM [Notification] WHERE [project_id] = @project_id;
       DELETE FROM [Project_Member] WHERE [project_id] = @project_id;
       DELETE FROM [Project] WHERE [id] = @project_id AND [server_id] = N'${CHAT_ID}';
@@ -407,7 +414,7 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
   });
 
   it('TC-ET-14: back-to-back extraction requests are blocked during cooldown', () => {
-    sql(`UPDATE [Project] SET [latest_extraction_time] = GETUTCDATE(),
+    sql(`UPDATE [Project] SET [latest_extraction_time] = GETUTCDATE(), [last_llm_run_at] = GETUTCDATE(),
       [llm_cooldown_minutes] = 30 WHERE [id] = ${projectId};`);
     for (let attempt = 0; attempt < 2; attempt += 1) {
       requestAs(managerToken, { method: 'POST', url: extractionPath(managerId) }).then((response) => {

@@ -4,7 +4,7 @@ const NEW_PASS = 'NewAccountPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 
 const USERS = {
-  login: 'NMTAM',
+  login: `AMLOGIN_${SUFFIX.toUpperCase()}`,
   account: `amacc_${SUFFIX}`,
   reset: `amreset_${SUFFIX}`,
   project: `amproj_${SUFFIX}`,
@@ -12,12 +12,15 @@ const USERS = {
 };
 
 const FULL_NAMES = {
-  login: 'NMTAM Account',
+  login: 'Cypress Login Account',
   account: 'Cypress Account Name',
   reset: 'Cypress Reset Name',
   project: 'Cypress Project User',
   delete: 'Cypress Delete User',
 };
+
+const AM_SERVER_ID = `cypress_am_srv_${SUFFIX}`;
+const AM_PROJECT_NAME = `Cypress Account ${SUFFIX}`;
 
 function register(username, fullName, password = TEST_PASS) {
   cy.request({
@@ -70,37 +73,32 @@ function openDeleteModal() {
 }
 
 describe('Account management', () => {
+  let projectId = 0;
+
   before(() => {
-    cy.request({
-      method: 'POST',
-      url: `${API_BASE}/auth/register`,
-      body: {
-        username: USERS.login,
-        password: TEST_PASS,
-        full_name: FULL_NAMES.login,
-      },
-      failOnStatusCode: false,
-    }).then((response) => {
-      if ([201, 400].includes(response.status)) {
-        cy.request({
-          method: 'POST',
-          url: `${API_BASE}/auth/reset-password`,
-          body: { username: USERS.login, new_password: TEST_PASS },
-          failOnStatusCode: false,
-        }).its('status').should('be.oneOf', [200, 400]);
-      }
-    });
+    register(USERS.login, FULL_NAMES.login);
     register(USERS.account, FULL_NAMES.account);
     register(USERS.reset, FULL_NAMES.reset);
     register(USERS.project, FULL_NAMES.project);
     register(USERS.delete, FULL_NAMES.delete);
 
     cy.task('runSql', `
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT 1, u.[id], N'cypress_am_project_${SUFFIX}', 2, 1
-      FROM [User] u
-      WHERE u.[user_name] = N'${USERS.project}';
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'${AM_PROJECT_NAME}', N'${AM_SERVER_ID}', N'Discord');
     `).should('deep.include', { ok: true });
+
+    cy.task('runSqlRows', `
+      SELECT [id] FROM [Project] WHERE [server_id] = N'${AM_SERVER_ID}';
+    `).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      projectId = res.rows[0][0];
+      cy.task('runSql', `
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+        SELECT ${projectId}, u.[id], N'cypress_am_project_${SUFFIX}', 2, 1
+        FROM [User] u
+        WHERE u.[user_name] = N'${USERS.project}';
+      `).should('deep.include', { ok: true });
+    });
   });
 
   beforeEach(() => {
@@ -133,32 +131,48 @@ describe('Account management', () => {
 
   after(() => {
     const usernames = Object.values(USERS).map((username) => `N'${username}'`).join(', ');
+    const projectCleanup = projectId
+      ? `
+        DELETE FROM [Notification] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project] WHERE [id] = ${projectId} AND [server_id] = N'${AM_SERVER_ID}';
+      `
+      : '';
     cy.task('runSql', `
       DELETE FROM [Notification_User]
       WHERE [user_id] IN (
         SELECT [id] FROM [User]
-        WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%' OR [user_name] LIKE N'am%'
+        WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%_${SUFFIX}'
       );
       DELETE FROM [Project_Member]
       WHERE [user_id] IN (
         SELECT [id] FROM [User]
-        WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%' OR [user_name] LIKE N'am%'
+        WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%_${SUFFIX}'
       );
       DELETE FROM [Feedback]
       WHERE [task_id] IN (
         SELECT [id] FROM [Task]
         WHERE [user_id] IN (
           SELECT [id] FROM [User]
-          WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%' OR [user_name] LIKE N'am%'
+          WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%_${SUFFIX}'
+        )
+      );
+      DELETE FROM [Resource]
+      WHERE [task_id] IN (
+        SELECT [id] FROM [Task]
+        WHERE [user_id] IN (
+          SELECT [id] FROM [User]
+          WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%_${SUFFIX}'
         )
       );
       DELETE FROM [Task]
       WHERE [user_id] IN (
         SELECT [id] FROM [User]
-        WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%' OR [user_name] LIKE N'am%'
+        WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%_${SUFFIX}'
       );
+      ${projectCleanup}
       DELETE FROM [User]
-      WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%' OR [user_name] LIKE N'am%';
+      WHERE [user_name] IN (${usernames}) OR [user_name] LIKE N'cypress_am_%_${SUFFIX}';
     `).should('deep.include', { ok: true });
   });
 
@@ -265,8 +279,8 @@ describe('Account management', () => {
     cy.location('pathname').should('not.eq', '/login');
   });
 
-  it('login with capitalized username NMTAM', () => {
-    loginAs('NMTAM');
+  it('login with capitalized username', () => {
+    loginAs(USERS.login);
     cy.location('pathname').should('not.eq', '/login');
   });
 

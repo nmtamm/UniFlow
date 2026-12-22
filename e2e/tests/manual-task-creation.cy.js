@@ -3,6 +3,9 @@ const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MANAGER = `cypress_mt_mgr_${SUFFIX}`;
 const MEMBER = `cypress_mt_mem_${SUFFIX}`;
+const MT_SERVER_ID = `e2e_mt_srv_${SUFFIX}`;
+const MT_PROJECT_NAME = `Cypress Manual Task ${SUFFIX}`;
+let projectId = 0;
 
 function registerAndAttach(username, fullName, roleId) {
   cy.request({
@@ -13,7 +16,7 @@ function registerAndAttach(username, fullName, roleId) {
 
   cy.task('runSql', `
       INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT 1, u.[id], N'cypress_acc_${username}', ${roleId}, 1
+      SELECT ${projectId}, u.[id], N'cypress_acc_${username}', ${roleId}, 1
       FROM [User] u
       WHERE u.[user_name] = N'${username}';
     `).should('deep.include', { ok: true });
@@ -53,7 +56,7 @@ function insertPendingTask(title, assigneeUsername = MEMBER, personal = false) {
       N'pending-accept',
       ${personal ? 1 : 0},
       u.[id],
-      1
+      ${projectId}
     FROM [User] u
     WHERE u.[user_name] = N'${assigneeUsername}';
   `).should('deep.include', { ok: true });
@@ -96,26 +99,54 @@ function getLoggedInSession() {
 
 describe('Manual task creation (Official and Personal)', () => {
   before(() => {
-    registerAndAttach(MANAGER, 'Cypress Task Manager', 1);
-    registerAndAttach(MEMBER, 'Cypress Task Member', 2);
+    cy.task('runSql', `
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'${MT_PROJECT_NAME}', N'${MT_SERVER_ID}', N'Discord');
+    `).should('deep.include', { ok: true });
+
+    cy.task('runSqlRows', `
+      SELECT [id] FROM [Project] WHERE [server_id] = N'${MT_SERVER_ID}';
+    `).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      projectId = res.rows[0][0];
+      registerAndAttach(MANAGER, 'Cypress Task Manager', 1);
+      registerAndAttach(MEMBER, 'Cypress Task Member', 2);
+    });
   });
 
   after(() => {
-    cy.task('runSql', `
+    const projectCleanup = projectId
+      ? `
         DELETE FROM [Feedback]
-        WHERE [task_id] IN (
-          SELECT [id] FROM [Task] WHERE [title] LIKE N'CYPRESS MT:%'
-        );
+        WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = ${projectId});
+        DELETE FROM [Resource]
+        WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = ${projectId});
+        DELETE FROM [Task] WHERE [project_id] = ${projectId};
+        DELETE FROM [Notification] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
+        DELETE FROM [Project] WHERE [id] = ${projectId} AND [server_id] = N'${MT_SERVER_ID}';
+      `
+      : '';
+    cy.task('runSql', `
         DELETE FROM [Notification_User]
         WHERE [user_id] IN (
           SELECT [id] FROM [User] WHERE [user_name] IN (N'${MANAGER}', N'${MEMBER}')
         );
+        DELETE FROM [Feedback]
+        WHERE [task_id] IN (
+          SELECT [id] FROM [Task] WHERE [title] LIKE N'CYPRESS MT:%'
+        );
+        DELETE FROM [Resource]
+        WHERE [task_id] IN (
+          SELECT [id] FROM [Task] WHERE [title] LIKE N'CYPRESS MT:%'
+        );
+        DELETE FROM [Task]
+        WHERE [title] LIKE N'CYPRESS MT:%';
+        ${projectCleanup}
         DELETE FROM [Project_Member]
         WHERE [user_id] IN (
           SELECT [id] FROM [User] WHERE [user_name] IN (N'${MANAGER}', N'${MEMBER}')
         );
-        DELETE FROM [Task]
-        WHERE [title] LIKE N'CYPRESS MT:%';
         DELETE FROM [User]
         WHERE [user_name] IN (N'${MANAGER}', N'${MEMBER}');
       `).should('deep.include', { ok: true });
@@ -392,7 +423,7 @@ describe('Manual task creation (Official and Personal)', () => {
       const session = JSON.parse(raw);
       cy.request({
         method: 'GET',
-        url: `${API_BASE}/${session.member.id}/projects/1/tasks`,
+        url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks`,
         headers: { Authorization: `Bearer ${session.token}` },
       }).then((memberResponse) => {
         expect(memberResponse.status).to.eq(200);
@@ -409,7 +440,7 @@ describe('Manual task creation (Official and Personal)', () => {
       const session = JSON.parse(raw);
       cy.request({
         method: 'GET',
-        url: `${API_BASE}/${session.member.id}/projects/1/tasks`,
+        url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks`,
         headers: { Authorization: `Bearer ${session.token}` },
       }).then((managerResponse) => {
         expect(managerResponse.status).to.eq(200);
@@ -455,7 +486,7 @@ describe('Manual task creation (Official and Personal)', () => {
         const taskId = result.rows[0][0];
         cy.request({
           method: 'DELETE',
-          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}`,
+          url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks/${taskId}`,
           headers: { Authorization: `Bearer ${session.token}` },
           failOnStatusCode: false,
         }).its('status').should('eq', 403);
@@ -474,7 +505,7 @@ describe('Manual task creation (Official and Personal)', () => {
         N'to-do',
         0,
         u.[id],
-        1
+        ${projectId}
       FROM [User] u
       WHERE u.[user_name] = N'${MEMBER}';
     `).should('deep.include', { ok: true });
@@ -488,7 +519,7 @@ describe('Manual task creation (Official and Personal)', () => {
         const taskId = result.rows[0][0];
         cy.request({
           method: 'DELETE',
-          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}`,
+          url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks/${taskId}`,
           headers: { Authorization: `Bearer ${session.token}` },
           failOnStatusCode: false,
         }).its('status').should('eq', 409);
@@ -501,7 +532,7 @@ describe('Manual task creation (Official and Personal)', () => {
     getLoggedInSession().then((session) => {
       cy.request({
         method: 'DELETE',
-        url: `${API_BASE}/${session.member.id}/projects/1/tasks/999999999`,
+        url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks/999999999`,
         headers: { Authorization: `Bearer ${session.token}` },
         failOnStatusCode: false,
       }).its('status').should('eq', 404);
@@ -517,7 +548,7 @@ describe('Manual task creation (Official and Personal)', () => {
       const taskId = result.rows[0][0];
       cy.request({
         method: 'DELETE',
-        url: `${API_BASE}/999999999/projects/1/tasks/${taskId}`,
+        url: `${API_BASE}/999999999/projects/${projectId}/tasks/${taskId}`,
         failOnStatusCode: false,
       }).its('status').should('eq', 401);
     });
@@ -528,7 +559,7 @@ describe('Manual task creation (Official and Personal)', () => {
     getLoggedInSession().then((session) => {
       cy.request({
         method: 'POST',
-        url: `${API_BASE}/${session.member.id}/projects/1/tasks`,
+        url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks`,
         headers: { Authorization: `Bearer ${session.token}` },
         form: true,
         body: {
@@ -548,7 +579,7 @@ describe('Manual task creation (Official and Personal)', () => {
   it('NFR Security: unauthenticated manual task creation is rejected', () => {
     cy.request({
       method: 'POST',
-      url: `${API_BASE}/999999999/projects/1/tasks`,
+      url: `${API_BASE}/999999999/projects/${projectId}/tasks`,
       form: true,
       body: {
         task: JSON.stringify({
@@ -598,7 +629,7 @@ describe('Manual task creation (Official and Personal)', () => {
     getLoggedInSession().then((session) => {
       cy.request({
         method: 'GET',
-        url: `${API_BASE}/${session.member.id}/projects/1/tasks`,
+        url: `${API_BASE}/${session.member.id}/projects/${projectId}/tasks`,
         headers: { Authorization: `Bearer ${session.token}` },
       }).then((response) => {
         expect(response.status).to.eq(200);

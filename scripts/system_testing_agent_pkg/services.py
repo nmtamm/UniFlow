@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import functools
+import http.server
 import os
 import re
 import shutil
@@ -9,11 +11,13 @@ import socket
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
 import uuid
 from contextlib import contextmanager
+from pathlib import Path
 from typing import Generator
 
 from .config import E2E_DIR, ROOT
@@ -63,6 +67,47 @@ def _wait_http(url: str, alive, description: str, timeout: float = 60, allow_not
     raise ServiceError(f"{description} did not become ready at {url} within {timeout:.0f} seconds.")
 
 
+class _SpaHandler(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, format: str, *args: object) -> None:
+        return
+
+    def translate_path(self, path: str) -> str:
+        resolved = super().translate_path(path)
+        if self.command in ("GET", "HEAD") and not Path(resolved).is_file():
+            clean = path.split("?", 1)[0].split("#", 1)[0]
+            if not clean.startswith("/assets/"):
+                return str(Path(self.directory) / "index.html")
+        return resolved
+
+
+def _build_frontend(
+    node: str,
+    vite: Path,
+    with_coverage: bool,
+    backend_url: str,
+    out_dir: Path,
+    cache_dir: Path,
+) -> None:
+    env = os.environ.copy()
+    env["VITE_CACHE_DIR"] = str(cache_dir)
+    env["VITE_COVERAGE"] = "true" if with_coverage else "false"
+    env["VITE_API_BASE_URL"] = backend_url
+    env["VITE_PERFORMANCE_REVIEW"] = "true"
+    env["VITE_SUMMARY_API"] = "true"
+    env["VITE_PROJECT_SETTINGS_API"] = "true"
+    proc = subprocess.run(
+        [node, str(vite), "build", "--outDir", str(out_dir), "--emptyOutDir"],
+        cwd=FRONTEND_DIR,
+        env=env,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        raise ServiceError(f"Frontend build failed (exit {proc.returncode}):\n{(proc.stdout or '')[-4000:]}")
+
+
 @contextmanager
 def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, None]:
     node = shutil.which("node")
@@ -83,9 +128,9 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
         raise ServiceError("Docker network uniflow-network is unavailable. " + str(exc)) from exc
 
     container = ""
-    frontend = None
-    with tempfile.TemporaryDirectory(prefix="uniflow-service-") as temp_dir, \
-         tempfile.TemporaryFile(mode="w+", encoding="utf-8") as frontend_log:
+    server = None
+    server_thread = None
+    with tempfile.TemporaryDirectory(prefix="uniflow-service-") as temp_dir:
         cidfile = os.path.join(temp_dir, "backend.cid")
         try:
             command = [
@@ -119,6 +164,7 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
                     backend_url + "/",
                     lambda: _docker(["inspect", "--format", "{{.State.Running}}", container]) == "true",
                     "Backend",
+                    timeout=90,
                     allow_not_found=True,
                 )
             except ServiceError as exc:
@@ -131,20 +177,18 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
                     logs = f"Could not read backend logs: {log_error}"
                 raise ServiceError(f"{exc}\nBackend logs:\n{logs[-4000:]}") from exc
 
+            dist_dir = Path(temp_dir) / "dist"
+            cache_dir = Path(temp_dir) / "vite-cache"
+            print("Building instrumented frontend static bundle...", flush=True)
+            _build_frontend(node, vite, with_coverage, backend_url, dist_dir, cache_dir)
+
             frontend_port = _free_port()
             frontend_url = f"http://127.0.0.1:{frontend_port}"
-            env = os.environ.copy()
-            env["VITE_COVERAGE"] = "true" if with_coverage else "false"
-            env["VITE_API_BASE_URL"] = backend_url
-            frontend = subprocess.Popen(
-                [node, str(vite), "--host", "127.0.0.1", "--port", str(frontend_port), "--strictPort"],
-                cwd=FRONTEND_DIR, env=env, stdout=frontend_log, stderr=subprocess.STDOUT,
-            )
-            try:
-                _wait_http(frontend_url + "/", lambda: frontend.poll() is None, "Frontend")
-            except ServiceError as exc:
-                frontend_log.seek(0)
-                raise ServiceError(f"{exc}\nFrontend logs:\n{frontend_log.read()[-4000:]}") from exc
+            handler = functools.partial(_SpaHandler, directory=str(dist_dir))
+            server = http.server.ThreadingHTTPServer(("127.0.0.1", frontend_port), handler)
+            server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+            server_thread.start()
+            _wait_http(frontend_url + "/", lambda: server_thread.is_alive(), "Frontend static server", timeout=15)
             yield {
                 "BACKEND_CONTAINER": container,
                 "UNIFLOW_API_BASE_URL": backend_url + "/api",
@@ -153,6 +197,12 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
         finally:
             original_error = sys.exc_info()[1]
             errors = []
+            if server is not None:
+                try:
+                    server.shutdown()
+                    server.server_close()
+                except OSError as exc:
+                    errors.append(f"Could not stop static frontend server: {exc}")
             if not container and os.path.isfile(cidfile):
                 try:
                     with open(cidfile, encoding="utf-8") as file:
@@ -163,19 +213,6 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
                         errors.append("Docker returned an invalid backend container ID.")
                 except OSError as exc:
                     errors.append(f"Could not read agent backend container ID: {exc}")
-            if frontend is not None and frontend.poll() is None:
-                try:
-                    frontend.terminate()
-                    frontend.wait(timeout=10)
-                except subprocess.TimeoutExpired:
-                    try:
-                        frontend.kill()
-                        frontend.wait()
-                        errors.append("Frontend did not stop gracefully.")
-                    except OSError as exc:
-                        errors.append(f"Could not stop agent frontend: {exc}")
-                except OSError as exc:
-                    errors.append(f"Could not stop agent frontend: {exc}")
             if container:
                 try:
                     _docker(["stop", "--time", "20", container])

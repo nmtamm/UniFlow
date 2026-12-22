@@ -147,7 +147,7 @@ Run Cypress system tests from one command. The agent discovers `*.cy.js` files r
 - Build the Docker image with `docker build -t backend src/backend` from the repository root, and create the `uniflow-network` Docker network as described above. For coverage, the image needs `coverage.py` with `--save-signal` and function-level JSON support.
 - Some tests also require configured live AI or messaging integrations.
 
-**Warning:** Use a disposable test database, not production data. Tests create, change, and delete records: the account-management spec resets the `NMTAM` password and deletes users matching `am%`. Starting another backend also starts its background workers and may connect to configured integrations. Do not run multiple suites concurrently against the same database. Interrupted runs may leave test data behind.
+**Warning:** Use a disposable test database, not production data. Tests create, change, and delete isolated test fixtures during execution. Starting another backend also starts its background workers and may connect to configured integrations. Do not run multiple suites concurrently against the same database. Interrupted runs may leave test data behind.
 
 ### Running cross-platform
 
