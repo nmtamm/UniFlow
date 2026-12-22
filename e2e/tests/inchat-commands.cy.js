@@ -1,4 +1,4 @@
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const USERNAME = `e2e_chat_${SUFFIX}`;
 const EMPTY_USERNAME = `e2e_chat_empty_${SUFFIX}`;

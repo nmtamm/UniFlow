@@ -1,4 +1,4 @@
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
 const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MGR_USER = `e2e_sum_mgr_${SUFFIX}`;

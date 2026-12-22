@@ -112,10 +112,6 @@ npx cypress install
 npm run cypress:extract-task
 ```
 
-Four live-provider cases require explicit opt-in and a test-only AI provider:
-
-```bash
-npx cypress run --spec "tests/extract-task.cy.js" --expose liveExtraction=true
-```
+The command runs all four live-provider cases by default. Configure a test-only AI provider; these cases make live requests and may incur charges.
 
 Run against a disposable SQL Server database. The suite creates and cleans run-specific users, project, tasks, feedback, and extracted-candidate fixtures.

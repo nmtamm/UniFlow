@@ -1,4 +1,4 @@
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
 const PASSWORD = 'E2eTestPass123!';
 const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
 const MEMBER = `pn_mem_${RUN_ID}`;

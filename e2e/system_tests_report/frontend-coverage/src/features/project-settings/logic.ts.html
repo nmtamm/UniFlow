@@ -1,0 +1,1045 @@
+
+<!doctype html>
+<html lang="en">
+
+<head>
+    <title>Code coverage report for src/features/project-settings/logic.ts</title>
+    <meta charset="utf-8" />
+    <link rel="stylesheet" href="../../../prettify.css" />
+    <link rel="stylesheet" href="../../../base.css" />
+    <link rel="shortcut icon" type="image/x-icon" href="../../../favicon.png" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <style type='text/css'>
+        .coverage-summary .sorter {
+            background-image: url(../../../sort-arrow-sprite.png);
+        }
+    </style>
+</head>
+    
+<body>
+<div class='wrapper'>
+    <div class='pad1'>
+        <h1><a href="../../../index.html">All files</a> / <a href="index.html">src/features/project-settings</a> logic.ts</h1>
+        <div class='clearfix'>
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">67.82% </span>
+                <span class="quiet">Statements</span>
+                <span class='fraction'>78/115</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">48.48% </span>
+                <span class="quiet">Branches</span>
+                <span class='fraction'>32/66</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">73.68% </span>
+                <span class="quiet">Functions</span>
+                <span class='fraction'>14/19</span>
+            </div>
+        
+            
+            <div class='fl pad1y space-right2'>
+                <span class="strong">75% </span>
+                <span class="quiet">Lines</span>
+                <span class='fraction'>69/92</span>
+            </div>
+        
+            
+        </div>
+        <p class="quiet">
+            Press <em>n</em> or <em>j</em> to go to the next uncovered block, <em>b</em>, <em>p</em> or <em>k</em> for the previous block.
+        </p>
+        <template id="filterTemplate">
+            <div class="quiet">
+                Filter:
+                <input type="search" id="fileSearch">
+            </div>
+        </template>
+    </div>
+    <div class='status-line medium'></div>
+    <pre><table class="coverage">
+<tr><td class="line-count quiet"><a name='L1'></a><a href='#L1'>1</a>
+<a name='L2'></a><a href='#L2'>2</a>
+<a name='L3'></a><a href='#L3'>3</a>
+<a name='L4'></a><a href='#L4'>4</a>
+<a name='L5'></a><a href='#L5'>5</a>
+<a name='L6'></a><a href='#L6'>6</a>
+<a name='L7'></a><a href='#L7'>7</a>
+<a name='L8'></a><a href='#L8'>8</a>
+<a name='L9'></a><a href='#L9'>9</a>
+<a name='L10'></a><a href='#L10'>10</a>
+<a name='L11'></a><a href='#L11'>11</a>
+<a name='L12'></a><a href='#L12'>12</a>
+<a name='L13'></a><a href='#L13'>13</a>
+<a name='L14'></a><a href='#L14'>14</a>
+<a name='L15'></a><a href='#L15'>15</a>
+<a name='L16'></a><a href='#L16'>16</a>
+<a name='L17'></a><a href='#L17'>17</a>
+<a name='L18'></a><a href='#L18'>18</a>
+<a name='L19'></a><a href='#L19'>19</a>
+<a name='L20'></a><a href='#L20'>20</a>
+<a name='L21'></a><a href='#L21'>21</a>
+<a name='L22'></a><a href='#L22'>22</a>
+<a name='L23'></a><a href='#L23'>23</a>
+<a name='L24'></a><a href='#L24'>24</a>
+<a name='L25'></a><a href='#L25'>25</a>
+<a name='L26'></a><a href='#L26'>26</a>
+<a name='L27'></a><a href='#L27'>27</a>
+<a name='L28'></a><a href='#L28'>28</a>
+<a name='L29'></a><a href='#L29'>29</a>
+<a name='L30'></a><a href='#L30'>30</a>
+<a name='L31'></a><a href='#L31'>31</a>
+<a name='L32'></a><a href='#L32'>32</a>
+<a name='L33'></a><a href='#L33'>33</a>
+<a name='L34'></a><a href='#L34'>34</a>
+<a name='L35'></a><a href='#L35'>35</a>
+<a name='L36'></a><a href='#L36'>36</a>
+<a name='L37'></a><a href='#L37'>37</a>
+<a name='L38'></a><a href='#L38'>38</a>
+<a name='L39'></a><a href='#L39'>39</a>
+<a name='L40'></a><a href='#L40'>40</a>
+<a name='L41'></a><a href='#L41'>41</a>
+<a name='L42'></a><a href='#L42'>42</a>
+<a name='L43'></a><a href='#L43'>43</a>
+<a name='L44'></a><a href='#L44'>44</a>
+<a name='L45'></a><a href='#L45'>45</a>
+<a name='L46'></a><a href='#L46'>46</a>
+<a name='L47'></a><a href='#L47'>47</a>
+<a name='L48'></a><a href='#L48'>48</a>
+<a name='L49'></a><a href='#L49'>49</a>
+<a name='L50'></a><a href='#L50'>50</a>
+<a name='L51'></a><a href='#L51'>51</a>
+<a name='L52'></a><a href='#L52'>52</a>
+<a name='L53'></a><a href='#L53'>53</a>
+<a name='L54'></a><a href='#L54'>54</a>
+<a name='L55'></a><a href='#L55'>55</a>
+<a name='L56'></a><a href='#L56'>56</a>
+<a name='L57'></a><a href='#L57'>57</a>
+<a name='L58'></a><a href='#L58'>58</a>
+<a name='L59'></a><a href='#L59'>59</a>
+<a name='L60'></a><a href='#L60'>60</a>
+<a name='L61'></a><a href='#L61'>61</a>
+<a name='L62'></a><a href='#L62'>62</a>
+<a name='L63'></a><a href='#L63'>63</a>
+<a name='L64'></a><a href='#L64'>64</a>
+<a name='L65'></a><a href='#L65'>65</a>
+<a name='L66'></a><a href='#L66'>66</a>
+<a name='L67'></a><a href='#L67'>67</a>
+<a name='L68'></a><a href='#L68'>68</a>
+<a name='L69'></a><a href='#L69'>69</a>
+<a name='L70'></a><a href='#L70'>70</a>
+<a name='L71'></a><a href='#L71'>71</a>
+<a name='L72'></a><a href='#L72'>72</a>
+<a name='L73'></a><a href='#L73'>73</a>
+<a name='L74'></a><a href='#L74'>74</a>
+<a name='L75'></a><a href='#L75'>75</a>
+<a name='L76'></a><a href='#L76'>76</a>
+<a name='L77'></a><a href='#L77'>77</a>
+<a name='L78'></a><a href='#L78'>78</a>
+<a name='L79'></a><a href='#L79'>79</a>
+<a name='L80'></a><a href='#L80'>80</a>
+<a name='L81'></a><a href='#L81'>81</a>
+<a name='L82'></a><a href='#L82'>82</a>
+<a name='L83'></a><a href='#L83'>83</a>
+<a name='L84'></a><a href='#L84'>84</a>
+<a name='L85'></a><a href='#L85'>85</a>
+<a name='L86'></a><a href='#L86'>86</a>
+<a name='L87'></a><a href='#L87'>87</a>
+<a name='L88'></a><a href='#L88'>88</a>
+<a name='L89'></a><a href='#L89'>89</a>
+<a name='L90'></a><a href='#L90'>90</a>
+<a name='L91'></a><a href='#L91'>91</a>
+<a name='L92'></a><a href='#L92'>92</a>
+<a name='L93'></a><a href='#L93'>93</a>
+<a name='L94'></a><a href='#L94'>94</a>
+<a name='L95'></a><a href='#L95'>95</a>
+<a name='L96'></a><a href='#L96'>96</a>
+<a name='L97'></a><a href='#L97'>97</a>
+<a name='L98'></a><a href='#L98'>98</a>
+<a name='L99'></a><a href='#L99'>99</a>
+<a name='L100'></a><a href='#L100'>100</a>
+<a name='L101'></a><a href='#L101'>101</a>
+<a name='L102'></a><a href='#L102'>102</a>
+<a name='L103'></a><a href='#L103'>103</a>
+<a name='L104'></a><a href='#L104'>104</a>
+<a name='L105'></a><a href='#L105'>105</a>
+<a name='L106'></a><a href='#L106'>106</a>
+<a name='L107'></a><a href='#L107'>107</a>
+<a name='L108'></a><a href='#L108'>108</a>
+<a name='L109'></a><a href='#L109'>109</a>
+<a name='L110'></a><a href='#L110'>110</a>
+<a name='L111'></a><a href='#L111'>111</a>
+<a name='L112'></a><a href='#L112'>112</a>
+<a name='L113'></a><a href='#L113'>113</a>
+<a name='L114'></a><a href='#L114'>114</a>
+<a name='L115'></a><a href='#L115'>115</a>
+<a name='L116'></a><a href='#L116'>116</a>
+<a name='L117'></a><a href='#L117'>117</a>
+<a name='L118'></a><a href='#L118'>118</a>
+<a name='L119'></a><a href='#L119'>119</a>
+<a name='L120'></a><a href='#L120'>120</a>
+<a name='L121'></a><a href='#L121'>121</a>
+<a name='L122'></a><a href='#L122'>122</a>
+<a name='L123'></a><a href='#L123'>123</a>
+<a name='L124'></a><a href='#L124'>124</a>
+<a name='L125'></a><a href='#L125'>125</a>
+<a name='L126'></a><a href='#L126'>126</a>
+<a name='L127'></a><a href='#L127'>127</a>
+<a name='L128'></a><a href='#L128'>128</a>
+<a name='L129'></a><a href='#L129'>129</a>
+<a name='L130'></a><a href='#L130'>130</a>
+<a name='L131'></a><a href='#L131'>131</a>
+<a name='L132'></a><a href='#L132'>132</a>
+<a name='L133'></a><a href='#L133'>133</a>
+<a name='L134'></a><a href='#L134'>134</a>
+<a name='L135'></a><a href='#L135'>135</a>
+<a name='L136'></a><a href='#L136'>136</a>
+<a name='L137'></a><a href='#L137'>137</a>
+<a name='L138'></a><a href='#L138'>138</a>
+<a name='L139'></a><a href='#L139'>139</a>
+<a name='L140'></a><a href='#L140'>140</a>
+<a name='L141'></a><a href='#L141'>141</a>
+<a name='L142'></a><a href='#L142'>142</a>
+<a name='L143'></a><a href='#L143'>143</a>
+<a name='L144'></a><a href='#L144'>144</a>
+<a name='L145'></a><a href='#L145'>145</a>
+<a name='L146'></a><a href='#L146'>146</a>
+<a name='L147'></a><a href='#L147'>147</a>
+<a name='L148'></a><a href='#L148'>148</a>
+<a name='L149'></a><a href='#L149'>149</a>
+<a name='L150'></a><a href='#L150'>150</a>
+<a name='L151'></a><a href='#L151'>151</a>
+<a name='L152'></a><a href='#L152'>152</a>
+<a name='L153'></a><a href='#L153'>153</a>
+<a name='L154'></a><a href='#L154'>154</a>
+<a name='L155'></a><a href='#L155'>155</a>
+<a name='L156'></a><a href='#L156'>156</a>
+<a name='L157'></a><a href='#L157'>157</a>
+<a name='L158'></a><a href='#L158'>158</a>
+<a name='L159'></a><a href='#L159'>159</a>
+<a name='L160'></a><a href='#L160'>160</a>
+<a name='L161'></a><a href='#L161'>161</a>
+<a name='L162'></a><a href='#L162'>162</a>
+<a name='L163'></a><a href='#L163'>163</a>
+<a name='L164'></a><a href='#L164'>164</a>
+<a name='L165'></a><a href='#L165'>165</a>
+<a name='L166'></a><a href='#L166'>166</a>
+<a name='L167'></a><a href='#L167'>167</a>
+<a name='L168'></a><a href='#L168'>168</a>
+<a name='L169'></a><a href='#L169'>169</a>
+<a name='L170'></a><a href='#L170'>170</a>
+<a name='L171'></a><a href='#L171'>171</a>
+<a name='L172'></a><a href='#L172'>172</a>
+<a name='L173'></a><a href='#L173'>173</a>
+<a name='L174'></a><a href='#L174'>174</a>
+<a name='L175'></a><a href='#L175'>175</a>
+<a name='L176'></a><a href='#L176'>176</a>
+<a name='L177'></a><a href='#L177'>177</a>
+<a name='L178'></a><a href='#L178'>178</a>
+<a name='L179'></a><a href='#L179'>179</a>
+<a name='L180'></a><a href='#L180'>180</a>
+<a name='L181'></a><a href='#L181'>181</a>
+<a name='L182'></a><a href='#L182'>182</a>
+<a name='L183'></a><a href='#L183'>183</a>
+<a name='L184'></a><a href='#L184'>184</a>
+<a name='L185'></a><a href='#L185'>185</a>
+<a name='L186'></a><a href='#L186'>186</a>
+<a name='L187'></a><a href='#L187'>187</a>
+<a name='L188'></a><a href='#L188'>188</a>
+<a name='L189'></a><a href='#L189'>189</a>
+<a name='L190'></a><a href='#L190'>190</a>
+<a name='L191'></a><a href='#L191'>191</a>
+<a name='L192'></a><a href='#L192'>192</a>
+<a name='L193'></a><a href='#L193'>193</a>
+<a name='L194'></a><a href='#L194'>194</a>
+<a name='L195'></a><a href='#L195'>195</a>
+<a name='L196'></a><a href='#L196'>196</a>
+<a name='L197'></a><a href='#L197'>197</a>
+<a name='L198'></a><a href='#L198'>198</a>
+<a name='L199'></a><a href='#L199'>199</a>
+<a name='L200'></a><a href='#L200'>200</a>
+<a name='L201'></a><a href='#L201'>201</a>
+<a name='L202'></a><a href='#L202'>202</a>
+<a name='L203'></a><a href='#L203'>203</a>
+<a name='L204'></a><a href='#L204'>204</a>
+<a name='L205'></a><a href='#L205'>205</a>
+<a name='L206'></a><a href='#L206'>206</a>
+<a name='L207'></a><a href='#L207'>207</a>
+<a name='L208'></a><a href='#L208'>208</a>
+<a name='L209'></a><a href='#L209'>209</a>
+<a name='L210'></a><a href='#L210'>210</a>
+<a name='L211'></a><a href='#L211'>211</a>
+<a name='L212'></a><a href='#L212'>212</a>
+<a name='L213'></a><a href='#L213'>213</a>
+<a name='L214'></a><a href='#L214'>214</a>
+<a name='L215'></a><a href='#L215'>215</a>
+<a name='L216'></a><a href='#L216'>216</a>
+<a name='L217'></a><a href='#L217'>217</a>
+<a name='L218'></a><a href='#L218'>218</a>
+<a name='L219'></a><a href='#L219'>219</a>
+<a name='L220'></a><a href='#L220'>220</a>
+<a name='L221'></a><a href='#L221'>221</a>
+<a name='L222'></a><a href='#L222'>222</a>
+<a name='L223'></a><a href='#L223'>223</a>
+<a name='L224'></a><a href='#L224'>224</a>
+<a name='L225'></a><a href='#L225'>225</a>
+<a name='L226'></a><a href='#L226'>226</a>
+<a name='L227'></a><a href='#L227'>227</a>
+<a name='L228'></a><a href='#L228'>228</a>
+<a name='L229'></a><a href='#L229'>229</a>
+<a name='L230'></a><a href='#L230'>230</a>
+<a name='L231'></a><a href='#L231'>231</a>
+<a name='L232'></a><a href='#L232'>232</a>
+<a name='L233'></a><a href='#L233'>233</a>
+<a name='L234'></a><a href='#L234'>234</a>
+<a name='L235'></a><a href='#L235'>235</a>
+<a name='L236'></a><a href='#L236'>236</a>
+<a name='L237'></a><a href='#L237'>237</a>
+<a name='L238'></a><a href='#L238'>238</a>
+<a name='L239'></a><a href='#L239'>239</a>
+<a name='L240'></a><a href='#L240'>240</a>
+<a name='L241'></a><a href='#L241'>241</a>
+<a name='L242'></a><a href='#L242'>242</a>
+<a name='L243'></a><a href='#L243'>243</a>
+<a name='L244'></a><a href='#L244'>244</a>
+<a name='L245'></a><a href='#L245'>245</a>
+<a name='L246'></a><a href='#L246'>246</a>
+<a name='L247'></a><a href='#L247'>247</a>
+<a name='L248'></a><a href='#L248'>248</a>
+<a name='L249'></a><a href='#L249'>249</a>
+<a name='L250'></a><a href='#L250'>250</a>
+<a name='L251'></a><a href='#L251'>251</a>
+<a name='L252'></a><a href='#L252'>252</a>
+<a name='L253'></a><a href='#L253'>253</a>
+<a name='L254'></a><a href='#L254'>254</a>
+<a name='L255'></a><a href='#L255'>255</a>
+<a name='L256'></a><a href='#L256'>256</a>
+<a name='L257'></a><a href='#L257'>257</a>
+<a name='L258'></a><a href='#L258'>258</a>
+<a name='L259'></a><a href='#L259'>259</a>
+<a name='L260'></a><a href='#L260'>260</a>
+<a name='L261'></a><a href='#L261'>261</a>
+<a name='L262'></a><a href='#L262'>262</a>
+<a name='L263'></a><a href='#L263'>263</a>
+<a name='L264'></a><a href='#L264'>264</a>
+<a name='L265'></a><a href='#L265'>265</a>
+<a name='L266'></a><a href='#L266'>266</a>
+<a name='L267'></a><a href='#L267'>267</a>
+<a name='L268'></a><a href='#L268'>268</a>
+<a name='L269'></a><a href='#L269'>269</a>
+<a name='L270'></a><a href='#L270'>270</a>
+<a name='L271'></a><a href='#L271'>271</a>
+<a name='L272'></a><a href='#L272'>272</a>
+<a name='L273'></a><a href='#L273'>273</a>
+<a name='L274'></a><a href='#L274'>274</a>
+<a name='L275'></a><a href='#L275'>275</a>
+<a name='L276'></a><a href='#L276'>276</a>
+<a name='L277'></a><a href='#L277'>277</a>
+<a name='L278'></a><a href='#L278'>278</a>
+<a name='L279'></a><a href='#L279'>279</a>
+<a name='L280'></a><a href='#L280'>280</a>
+<a name='L281'></a><a href='#L281'>281</a>
+<a name='L282'></a><a href='#L282'>282</a>
+<a name='L283'></a><a href='#L283'>283</a>
+<a name='L284'></a><a href='#L284'>284</a>
+<a name='L285'></a><a href='#L285'>285</a>
+<a name='L286'></a><a href='#L286'>286</a>
+<a name='L287'></a><a href='#L287'>287</a>
+<a name='L288'></a><a href='#L288'>288</a>
+<a name='L289'></a><a href='#L289'>289</a>
+<a name='L290'></a><a href='#L290'>290</a>
+<a name='L291'></a><a href='#L291'>291</a>
+<a name='L292'></a><a href='#L292'>292</a>
+<a name='L293'></a><a href='#L293'>293</a>
+<a name='L294'></a><a href='#L294'>294</a>
+<a name='L295'></a><a href='#L295'>295</a>
+<a name='L296'></a><a href='#L296'>296</a>
+<a name='L297'></a><a href='#L297'>297</a>
+<a name='L298'></a><a href='#L298'>298</a>
+<a name='L299'></a><a href='#L299'>299</a>
+<a name='L300'></a><a href='#L300'>300</a>
+<a name='L301'></a><a href='#L301'>301</a>
+<a name='L302'></a><a href='#L302'>302</a>
+<a name='L303'></a><a href='#L303'>303</a>
+<a name='L304'></a><a href='#L304'>304</a>
+<a name='L305'></a><a href='#L305'>305</a>
+<a name='L306'></a><a href='#L306'>306</a>
+<a name='L307'></a><a href='#L307'>307</a>
+<a name='L308'></a><a href='#L308'>308</a>
+<a name='L309'></a><a href='#L309'>309</a>
+<a name='L310'></a><a href='#L310'>310</a>
+<a name='L311'></a><a href='#L311'>311</a>
+<a name='L312'></a><a href='#L312'>312</a>
+<a name='L313'></a><a href='#L313'>313</a>
+<a name='L314'></a><a href='#L314'>314</a>
+<a name='L315'></a><a href='#L315'>315</a>
+<a name='L316'></a><a href='#L316'>316</a>
+<a name='L317'></a><a href='#L317'>317</a>
+<a name='L318'></a><a href='#L318'>318</a>
+<a name='L319'></a><a href='#L319'>319</a>
+<a name='L320'></a><a href='#L320'>320</a>
+<a name='L321'></a><a href='#L321'>321</a></td><td class="line-coverage quiet"><span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">92x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">3x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">209x</span>
+<span class="cline-any cline-yes">207x</span>
+<span class="cline-any cline-yes">161x</span>
+<span class="cline-any cline-yes">161x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">121x</span>
+<span class="cline-any cline-yes">121x</span>
+<span class="cline-any cline-yes">121x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">92x</span>
+<span class="cline-any cline-yes">6x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">86x</span>
+<span class="cline-any cline-yes">86x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">69x</span>
+<span class="cline-any cline-yes">69x</span>
+<span class="cline-any cline-yes">69x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">23x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">24x</span>
+<span class="cline-any cline-yes">24x</span>
+<span class="cline-any cline-yes">192x</span>
+<span class="cline-any cline-yes">192x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">24x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">270x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-yes">20x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">10x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">51x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">10x</span>
+<span class="cline-any cline-no">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-yes">10x</span>
+<span class="cline-any cline-neutral">&nbsp;</span>
+<span class="cline-any cline-neutral">&nbsp;</span></td><td class="text"><pre class="prettyprint lang-js">// Pure rules behind the project settings screen: the bounds from
+// prepared_docs/api-contract/project-settings-api-contract.md, the duration control's
+// minute/unit conversion, and the sentences each automation card uses to describe itself.
+import type { ProjectApiKeys, ProjectSettingsDraft } from '@/types';
+&nbsp;
+export const PROJECT_NAME_MAX = 60;
+&nbsp;
+/** Task suggestions and chat summaries share the same minimum interval. */
+export const MIN_AUTOMATION_INTERVAL_MINUTES = 30;
+export const MIN_LLM_COOLDOWN_MINUTES = 30;
+export const MIN_REMINDER_INTERVAL_MINUTES = 30;
+&nbsp;
+/**
+ * The floor once the project pays for its own AI: a minute, the smallest interval that
+ * still means something. The 30-minute floors above exist to protect UniFlow's shared
+ * quota, so a project running on a key of its own is not held to them.
+ *
+ * Reminders keep their 30-minute floor in both states: they nudge people and call no
+ * model, so no key buys the right to nag every minute.
+ */
+export const MIN_UNLOCKED_INTERVAL_MINUTES = 1;
+&nbsp;
+/**
+ * Where an AI limit lands when the project loses the quota that bought it: one hour.
+ * Applied to any of the three AI limits the project may no longer hold, and stated in
+ * the dialog the manager sees, so the number they read is the number that was written.
+ * Kept in step with the contract, not with this file alone.
+ */
+export const AI_LIMIT_RESET_MINUTES = 60;
+&nbsp;
+/** The floor the three AI intervals answer to, given whether a key has quota left. */
+export function automationFloor(limitsUnlocked: boolean): number {
+  return limitsUnlocked ? <span class="branch-0 cbranch-no" title="branch not covered" >MIN_UNLOCKED_INTERVAL_MINUTES : M</span>IN_AUTOMATION_INTERVAL_MINUTES;
+}
+&nbsp;
+export const MAX_MESSAGES_PER_LLM_RUN = 200;
+/** One day, the cadence a project starts reminders on. */
+export const DEFAULT_REMINDER_INTERVAL_MINUTES = 1440;
+/** Largest value SQL Server stores in an `int` column. */
+export const MAX_INTERVAL_MINUTES = 2_147_483_647;
+&nbsp;
+export type DurationUnit = 'minutes' | 'hours' | 'days';
+&nbsp;
+const MINUTES_PER: Record&lt;DurationUnit, number&gt; = { minutes: 1, hours: 60, days: 1440 };
+&nbsp;
+export interface Duration {
+  value: number;
+  unit: DurationUnit;
+}
+&nbsp;
+/** Minutes for a value the person typed against a unit. */
+export function toMinutes({ value, unit }: Duration): number {
+  return value * MINUTES_PER[unit];
+}
+&nbsp;
+/**
+ * The largest unit that states these minutes without a remainder, so 1440 reads as
+ * "1 day" and 45 stays "45 minutes".
+ */
+export function splitDuration(minutes: number): Duration {
+  if (!Number.isFinite(minutes)) return { value: 0, unit: 'minutes' };
+  if (minutes &gt; 0 &amp;&amp; minutes % 1440 === 0) return { value: minutes / 1440, unit: 'days' };
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (minutes &gt; 0 &amp;&amp; minutes % 60 === 0) <span class="cstat-no" title="statement not covered" >return { value: minutes / 60, unit: 'hours' };</span>
+  return { value: minutes, unit: 'minutes' };
+}
+&nbsp;
+/** "45 minutes", "6 hours", "1 day" — the phrase the automation sentences read with. */
+export function formatDuration(minutes: number): string {
+  const { value, unit } = splitDuration(minutes);
+  const noun = value === 1 ? <span class="branch-0 cbranch-no" title="branch not covered" >unit.slice(0, -1) : u</span>nit;
+  return `${value} ${noun}`;
+}
+&nbsp;
+function intervalProblem(minutes: number, floor: number, noun: string): string | null {
+  if (!Number.isInteger(minutes) || minutes &lt; floor) {
+    return `${noun} must be at least ${formatDuration(floor)}.`;
+  }
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (minutes &gt; MAX_INTERVAL_MINUTES) <span class="cstat-no" title="statement not covered" >return `${noun} is too large to store.`;</span>
+  return null;
+}
+&nbsp;
+/**
+ * The same rule for one of the three AI intervals. When the floor is the shared-quota
+ * one, the sentence says how to be rid of it — the limit is UniFlow's, not the number's,
+ * and someone typing 5 minutes deserves to learn that a key of their own buys it.
+ */
+function aiIntervalProblem(minutes: number, limitsUnlocked: boolean, noun: string): string | null {
+  const floor = automationFloor(limitsUnlocked);
+  const problem = intervalProblem(minutes, floor, noun);
+  if (!problem || <span class="branch-1 cbranch-no" title="branch not covered" >limitsUnlocked || <span class="branch-2 cbranch-no" title="branch not covered" >!</span>Number.isInteger(minutes) || <span class="branch-3 cbranch-no" title="branch not covered" >m</span>inutes &lt; 1) r</span>eturn problem;
+<span class="cstat-no" title="statement not covered" >  return `${noun} must be at least ${formatDuration(</span>
+    MIN_AUTOMATION_INTERVAL_MINUTES,
+  )} while this project runs on UniFlow's shared AI quota. Add your own AI key to go lower.`;
+}
+&nbsp;
+export type EditableProjectSettings = ProjectSettingsDraft;
+type ProjectSettingsField = keyof EditableProjectSettings;
+export type ProjectSettingsErrors = Partial&lt;Record&lt;ProjectSettingsField, string&gt;&gt;;
+&nbsp;
+export interface ProjectSettingsLimits {
+  /**
+   * Whether the project may currently set its AI intervals below the shared-quota
+   * floors — true while one of its own keys still has quota. Read it from the keys
+   * collection (`ProjectApiKeys.limitsUnlocked`), never derive it here.
+   */
+  limitsUnlocked: boolean;
+}
+&nbsp;
+/**
+ * Locked unless told otherwise. A caller that has not yet read the project's keys must
+ * not get the loose floors by accident: too strict for a moment is a fixable
+ * annoyance, while too loose writes a value the server will refuse or the database
+ * will clamp.
+ */
+const LOCKED: ProjectSettingsLimits = { limitsUnlocked: false };
+&nbsp;
+/**
+ * `cooldown ≤ interval` for one automation, checked only while that automation is on.
+ * A cooldown longer than the interval would silently swallow runs: the schedule would
+ * come due and the cooldown would refuse it. Off automations are left alone — their
+ * interval is stored but idle, and nothing is swallowed.
+ */
+function cooldownCeiling(draft: EditableProjectSettings): { minutes: number; card: string } | null {
+  const active: { minutes: number; card: string }[] = [];
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (draft.autoExtractEnabled &amp;&amp; <span class="branch-1 cbranch-no" title="branch not covered" >Number.isInteger(draft.extractIntervalMinutes)) {</span>
+<span class="cstat-no" title="statement not covered" >    active.push({ minutes: draft.extractIntervalMinutes, card: 'Task suggestions' });</span>
+  }
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (draft.autoSummaryEnabled &amp;&amp; <span class="branch-1 cbranch-no" title="branch not covered" >Number.isInteger(draft.summaryIntervalMinutes)) {</span>
+<span class="cstat-no" title="statement not covered" >    active.push({ minutes: draft.summaryIntervalMinutes, card: 'Chat summaries' });</span>
+  }
+  // The tighter of the two is the one to name: fixing it fixes both.
+  return active.sort(<span class="fstat-no" title="function not covered" >(a</span>, b) =&gt; <span class="cstat-no" title="statement not covered" >a.minutes - b.minutes)</span>[0] ?? null;
+}
+&nbsp;
+/** Every broken rule in the draft, keyed by field. An empty object means it can be saved. */
+export function validateProjectSettings(
+  draft: EditableProjectSettings,
+  limits: ProjectSettingsLimits = <span class="branch-0 cbranch-no" title="branch not covered" >LOCKED,</span>
+): ProjectSettingsErrors {
+  const errors: ProjectSettingsErrors = {};
+  const { limitsUnlocked } = limits;
+&nbsp;
+  const name = draft.name.trim();
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (!name) <span class="cstat-no" title="statement not covered" >errors.name = <span class="missing-if-branch" title="if path not taken" >I</span>'Enter a project name.';</span>
+  else if (name.length &gt; PROJECT_NAME_MAX) {
+<span class="cstat-no" title="statement not covered" >    errors.name = `Use ${PROJECT_NAME_MAX} characters or fewer.`;</span>
+  }
+&nbsp;
+  const extract = aiIntervalProblem(
+    draft.extractIntervalMinutes,
+    limitsUnlocked,
+    'Extraction runs',
+  );
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (extract) <span class="cstat-no" title="statement not covered" >errors.extractIntervalMinutes = extract;</span>
+&nbsp;
+  const summary = aiIntervalProblem(draft.summaryIntervalMinutes, limitsUnlocked, 'Summaries');
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (summary) <span class="cstat-no" title="statement not covered" >errors.summaryIntervalMinutes = summary;</span>
+&nbsp;
+  // Reminders send no AI request, so their floor does not move with the project's quota.
+  const reminder = intervalProblem(
+    draft.reminderIntervalMinutes,
+    MIN_REMINDER_INTERVAL_MINUTES,
+    'Reminders',
+  );
+  if (reminder) errors.reminderIntervalMinutes = reminder;
+&nbsp;
+  const cooldown = aiIntervalProblem(draft.llmCooldownMinutes, limitsUnlocked, 'LLM cooldown');
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (cooldown) <span class="cstat-no" title="statement not covered" >errors.llmCooldownMinutes = cooldown;</span>
+  else {
+    const ceiling = cooldownCeiling(draft);
+    <span class="missing-if-branch" title="if path not taken" >I</span>if (ceiling &amp;&amp; <span class="branch-1 cbranch-no" title="branch not covered" >draft.llmCooldownMinutes &gt; ceiling.minutes) {</span>
+      // One error, one place to fix it: the two interval fields stay unmarked.
+<span class="cstat-no" title="statement not covered" >      errors.llmCooldownMinutes = `LLM cooldown cannot be longer than ${</span>
+        ceiling.card
+      }, which runs every ${formatDuration(ceiling.minutes)}.`;
+    }
+  }
+&nbsp;
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (!Number.isInteger(draft.maxMessagesPerRun) || draft.maxMessagesPerRun &lt; 1) {
+<span class="cstat-no" title="statement not covered" >    errors.maxMessagesPerRun = 'Enter at least 1 message.';</span>
+  <span class="missing-if-branch" title="if path not taken" >I</span>} else if (draft.maxMessagesPerRun &gt; MAX_MESSAGES_PER_LLM_RUN) {
+    // Capped in both states: a key of your own buys a faster schedule, not a bigger run.
+<span class="cstat-no" title="statement not covered" >    errors.maxMessagesPerRun = `Enter ${MAX_MESSAGES_PER_LLM_RUN} messages or fewer.`;</span>
+  }
+&nbsp;
+  return errors;
+}
+&nbsp;
+/** Only the fields that changed, so a save sends a minimal PATCH. */
+export function changedFields(
+  saved: EditableProjectSettings,
+  draft: EditableProjectSettings,
+): Partial&lt;EditableProjectSettings&gt; {
+  const patch: Partial&lt;EditableProjectSettings&gt; = {};
+  for (const key of Object.keys(draft) as ProjectSettingsField[]) {
+    const next = key === 'name' ? draft.name.trim() : draft[key];
+    if (next !== saved[key]) Object.assign(patch, { [key]: next });
+  }
+  return patch;
+}
+&nbsp;
+/**
+ * Whether the username typed into the team card is worth sending.
+ * Accounts are named with word characters, dots and dashes.
+ */
+export function <span class="fstat-no" title="function not covered" >isAddableUsername(v</span>alue: string): boolean {
+<span class="cstat-no" title="statement not covered" >  return /^[\w.-]{2,40}$/.test(value.trim());</span>
+}
+&nbsp;
+/** The width of `Project_Api_Key.api_key`, so the field stops where the column does. */
+export const API_KEY_MAX = 500;
+&nbsp;
+/** The rotation width the backend already runs for `GEMINI_API_KEY_1…_10`. */
+export const PROJECT_API_KEY_MAX = 10;
+&nbsp;
+/**
+ * What a provider key may be made of. Google's keys are URL-safe base64 with dots, and
+ * the client has no business being stricter than that: the only authority on whether a
+ * key is a real Google AI Studio key is Google, which the browser cannot ask (CORS, and
+ * a browser-side probe would leak the key into page context). So the rules here only
+ * catch what is unsendable — an empty field, a paste broken across lines, something far
+ * too short to be a key — and the server's probe decides the rest.
+ */
+const API_KEY_BODY = /^[A-Za-z0-9._-]+$/;
+&nbsp;
+/** Shorter than this is a truncated paste, not a key. The shortest Google key is 39. */
+export const API_KEY_MIN = 20;
+&nbsp;
+/**
+ * The prefixes Google AI Studio has issued keys under: the classic `AIza` key, 39
+ * characters in all, and the newer `AQ.` auth key, which is longer and has no fixed
+ * width. Used for a **hint only**. An earlier version of this card required
+ * `^AIza[A-Za-z0-9_-]{35}$` and so refused every `AQ.` key — a valid key the person
+ * had just copied from Google. Never block on a provider's key format again: it is
+ * the provider's to change, and it changed.
+ */
+export const AI_STUDIO_KEY_PREFIXES = ['AIza', 'AQ.'] as const;
+&nbsp;
+/** Whether this is one of the shapes Google is known to issue. */
+export function <span class="fstat-no" title="function not covered" >looksLikeAiStudioKey(v</span>alue: string): boolean {
+  const key = <span class="cstat-no" title="statement not covered" >normalizeApiKey(value);</span>
+<span class="cstat-no" title="statement not covered" >  <span class="missing-if-branch" title="if path not taken" >I</span>if (key.startsWith('AIza')) <span class="cstat-no" title="statement not covered" >return key.length === 39;</span></span>
+<span class="cstat-no" title="statement not covered" >  return key.startsWith('AQ.') &amp;&amp; key.length &gt; API_KEY_MIN;</span>
+}
+&nbsp;
+/**
+ * The key inside what was pasted. Keys get copied with surrounding whitespace, wrapping
+ * quotes, or the `GEMINI_API_KEY=` of the .env line they sat on; all three are
+ * unambiguous, so they are stripped rather than complained about.
+ */
+export function normalizeApiKey(value: string): string {
+  let key = value.trim();
+  key = key.replace(/^[A-Za-z_][A-Za-z0-9_]*\s*=\s*/, '');
+  const quoted = /^(['"`])(.*)\1$/.exec(key);
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (quoted) <span class="cstat-no" title="statement not covered" >key = quoted[2].trim();</span>
+  return key;
+}
+&nbsp;
+/**
+ * Why this pasted key cannot be sent at all, or null when it can. Whether the key
+ * *works* is not decided here — `POST /api/ai-keys/validate` asks Google that.
+ */
+export function apiKeyProblem(value: string): string | null {
+  const key = normalizeApiKey(value);
+  if (!key) return 'Paste the key from Google AI Studio.';
+<span class="cstat-no" title="statement not covered" >  <span class="missing-if-branch" title="if path not taken" >I</span>if (/\s/.test(key)) <span class="cstat-no" title="statement not covered" >return 'A key has no spaces. Paste it again without line breaks.';</span></span>
+<span class="cstat-no" title="statement not covered" >  <span class="missing-if-branch" title="if path not taken" >I</span>if (key.length &gt; API_KEY_MAX) <span class="cstat-no" title="statement not covered" >return `A key is ${API_KEY_MAX} characters or fewer.`;</span></span>
+<span class="cstat-no" title="statement not covered" >  <span class="missing-if-branch" title="if path not taken" >I</span>if (key.length &lt; API_KEY_MIN) {</span>
+<span class="cstat-no" title="statement not covered" >    return `That is only ${key.length} characters, so part of the key is missing. Copy the whole key.`;</span>
+  }
+<span class="cstat-no" title="statement not covered" >  <span class="missing-if-branch" title="if path not taken" >I</span>if (!API_KEY_BODY.test(key)) {</span>
+<span class="cstat-no" title="statement not covered" >    return 'A key uses only letters, digits, dots, hyphens and underscores.';</span>
+  }
+<span class="cstat-no" title="statement not covered" >  return null;</span>
+}
+&nbsp;
+/**
+ * A remark to show beside a sendable key that matches neither shape Google issues —
+ * a warning, not a refusal, because Google may issue a shape this client has never
+ * heard of. Null when there is nothing to say.
+ */
+export function apiKeyNotice(value: string): string | null {
+  if (apiKeyProblem(value) || <span class="branch-1 cbranch-no" title="branch not covered" >looksLikeAiStudioKey(value)) r</span>eturn null;
+<span class="cstat-no" title="statement not covered" >  return 'This does not look like a Google AI Studio key (those start with AIza or AQ.). UniFlow will check it with Google when you add it.';</span>
+}
+&nbsp;
+/** One reading of a project's keys, as the quota watch compares them. */
+export interface KeysSnapshot {
+  limitsUnlocked: boolean;
+  /** `Project_Api_Key.id` of every key the project held, in any order. */
+  keyIds: number[];
+}
+&nbsp;
+/**
+ * Whether this reading is the moment the project's own quota ran out — the one event
+ * the manager has to be told about, because the server resets the project's AI limits
+ * with it.
+ *
+ * Deliberately narrow. It is **not** news when:
+ * - there is nothing to compare against yet (first reading, or the manager just
+ *   switched project): the limits may have been locked all along;
+ * - the limits were already locked;
+ * - the key list changed, which means a key was added or removed — a removal has its
+ *   own consequence that the keys card already states, and is not a surprise;
+ * - the project holds no keys at all, which is simply a project on shared quota.
+ */
+export function quotaRanOut(previous: KeysSnapshot | null, current: KeysSnapshot): boolean {
+  if (!previous || <span class="branch-1 cbranch-no" title="branch not covered" >current.limitsUnlocked || <span class="branch-2 cbranch-no" title="branch not covered" >!</span>previous.limitsUnlocked) r</span>eturn false;
+<span class="cstat-no" title="statement not covered" >  <span class="missing-if-branch" title="if path not taken" >I</span>if (!current.keyIds.length) <span class="cstat-no" title="statement not covered" >return false;</span></span>
+  const same = <span class="cstat-no" title="statement not covered" ><span class="fstat-no" title="function not covered" >(i</span>ds: number[]) =&gt; <span class="cstat-no" title="statement not covered" >[...ids].sort(<span class="fstat-no" title="function not covered" >(a</span>, b) =&gt; <span class="cstat-no" title="statement not covered" >a - b)</span>.join(',');</span></span>
+<span class="cstat-no" title="statement not covered" >  return same(previous.keyIds) === same(current.keyIds);</span>
+}
+&nbsp;
+/** Why no further key can be added, or null when one can. */
+export function addKeyBlocked(collection: ProjectApiKeys): string | null {
+  <span class="missing-if-branch" title="if path not taken" >I</span>if (collection.keys.length &gt;= PROJECT_API_KEY_MAX) {
+<span class="cstat-no" title="statement not covered" >    return `A project uses at most ${PROJECT_API_KEY_MAX} keys. Remove one to add another.`;</span>
+  }
+  return null;
+}
+&nbsp;</pre></td></tr></table></pre>
+
+                <div class='push'></div><!-- for sticky footer -->
+            </div><!-- /wrapper -->
+            <div class='footer quiet pad2 space-top1 center small'>
+                Code coverage generated by
+                <a href="https://istanbul.js.org/" target="_blank" rel="noopener noreferrer">istanbul</a>
+                at 2026-12-22T09:44:21.004Z
+            </div>
+        <script src="../../../prettify.js"></script>
+        <script>
+            window.onload = function () {
+                prettyPrint();
+            };
+        </script>
+        <script src="../../../sorter.js"></script>
+        <script src="../../../block-navigation.js"></script>
+    </body>
+</html>
+    
