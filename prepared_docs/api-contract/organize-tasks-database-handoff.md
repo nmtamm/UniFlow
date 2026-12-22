@@ -34,4 +34,4 @@ Bản nháp đề xuất được lưu trực tiếp trong SQL Server qua bảng
 
 - Các route trước đây dùng kho RAM (`pending.py` / `pending_repository.py` và trạng thái `not_persisted`) đã được thay thế bằng `OrganizationService` và `OrganizationRepository` dùng SQL trực tiếp.
 - Các route trong `organize_router.py` dùng prefix `/api/{user_id}/projects/{project_id}/...` và kiểm tra quyền quản lý qua `OrganizationService.require_manager(user_id, project_id)`.
-- Bộ test tương ứng nằm tại [`tests/test_organize_api.py`](../../src/backend/tests/test_organize_api.py) và [`tests/test_organization_repository.py`](../../src/backend/tests/test_organization_repository.py).
+- Bộ test tương ứng nằm tại [`tests/test_unit_organize_api.py`](../../src/backend/tests/test_unit_organize_api.py) và [`tests/test_unit_organization_repository.py`](../../src/backend/tests/test_unit_organization_repository.py).

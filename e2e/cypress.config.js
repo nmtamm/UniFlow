@@ -109,8 +109,11 @@ connection.close()
 
 module.exports = defineConfig({
   allowCypressEnv: false,
+  expose: {
+    apiBaseUrl: process.env.UNIFLOW_API_BASE_URL || 'http://localhost:8000/api',
+  },
   e2e: {
-    baseUrl: 'http://localhost:5173',
+    baseUrl: process.env.UNIFLOW_FRONTEND_BASE_URL || 'http://localhost:5173',
     specPattern: 'tests/**/*.cy.js',
     supportFile: 'support/e2e.js',
     viewportWidth: 1440,

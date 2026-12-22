@@ -172,7 +172,7 @@ during rollback.
 Use an isolated database with a project-owned-key project and a shared-key
 project. The existing Python regression tests use fake persistence and provider
 responses. Check the database behaviors below against SQL Server.
-[Backend regression tests](../../src/backend/tests/test_project_byo_llm.py)
+[Backend regression tests](../../src/backend/tests/test_unit_project_byo_llm.py)
 
 | Check | Expected result |
 | --- | --- |

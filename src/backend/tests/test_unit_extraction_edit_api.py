@@ -5,7 +5,7 @@ task creation does — the candidate as a JSON ``task`` part plus any number of 
 parts — while still accepting a plain JSON body for a save with no file. Both paths are
 driven here, along with what happens when storage refuses the upload.
 
-Like ``test_auth_api``, importing the router pulls in the project's integrations, so this
+Like ``test_unit_auth_api``, importing the router pulls in the project's integrations, so this
 module needs ``pyodbc``, ``discord.py``, ``google-genai`` and ``python-multipart``
 installed, and ``GEMINI_API_KEY_1`` … ``_10`` set in ``src/backend/.env``. Failures from a
 bare environment are the environment, not the change.

@@ -1,289 +1,333 @@
-const API_BASE = 'http://localhost:8000/api';
-const TEST_PASS = 'E2eTestPass123!';
-const SUFFIX = Math.random().toString(36).slice(2, 8);
-const MEMBER = `pn_mem_${SUFFIX}`;
-const MANAGER = `pn_mgr_${SUFFIX}`;
+const API_BASE = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
+const PASSWORD = 'E2eTestPass123!';
+const RUN_ID = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+const MEMBER = `pn_mem_${RUN_ID}`;
+const MANAGER = `pn_mgr_${RUN_ID}`;
+const SERVER_ID = `cypress_pn_${RUN_ID}`;
+const PROJECT_NAME = `Cypress reminders ${RUN_ID}`;
 
-function registerAndAttach(username, fullName, roleId) {
-  cy.request({
-    method: 'POST',
-    url: `${API_BASE}/auth/register`,
-    body: { username, password: TEST_PASS, full_name: fullName },
-  }).its('status').should('eq', 201);
+describe('System Test: Proactive Notification (UC 2.19)', () => {
+  let projectId;
+  let memberId;
+  let managerId;
+  let memberToken;
+  let managerToken;
+  let initialInterval;
 
-  cy.task('runSql', `
-    INSERT INTO [Project_Member]
-      ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-    SELECT 1, u.[id], N'cypress_pn_${username}', ${roleId}, 1
-    FROM [User] u
-    WHERE u.[user_name] = N'${username}';
-  `).should('deep.include', { ok: true });
-}
+  function sql(query) {
+    return cy.task('runSql', query).then((result) => {
+      expect(result.ok, result.error).to.eq(true);
+    });
+  }
 
-function loginAs(username) {
-  cy.visit('/login');
-  cy.get('#login-username').clear().type(username);
-  cy.get('#login-password').clear().type(TEST_PASS);
-  cy.contains('button', 'Log in').click();
-  cy.location('pathname').should('not.eq', '/login');
-}
+  function register(username) {
+    return cy.request('POST', `${API_BASE}/auth/register`, {
+      username, password: PASSWORD, full_name: 'Cypress Reminder Tester',
+    }).then((response) => {
+      expect(response.status).to.eq(201);
+      return response.body.user.id;
+    });
+  }
 
-function insertTask(title, status, assigneeUsername, personal = false) {
-  cy.task('runSql', `
-    INSERT INTO [Task]
-      ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
-    SELECT
-      N'${title}',
-      N'Cypress proactive-notification system-test task.',
-      DATEADD(DAY, 7, GETUTCDATE()),
-      N'${status}',
-      ${personal ? 1 : 0},
-      u.[id],
-      1
-    FROM [User] u
-    WHERE u.[user_name] = N'${assigneeUsername}';
-  `).should('deep.include', { ok: true });
-}
+  function tokenFor(username) {
+    return cy.request({
+      method: 'POST',
+      url: `${API_BASE}/auth/login`,
+      body: { username, password: PASSWORD },
+      log: false,
+    }).then((response) => response.body.token);
+  }
 
-function setUnread(username, unread) {
-  cy.task('runSql', `
-    UPDATE [Project_Member]
-    SET [is_read_remind] = ${unread ? 0 : 1}
-    WHERE [project_id] = 1
-      AND [user_id] = (SELECT [id] FROM [User] WHERE [user_name] = N'${username}');
-  `).should('deep.include', { ok: true });
-}
+  function requestAs(token, options) {
+    return cy.request({
+      ...options,
+      headers: { Authorization: `Bearer ${token}` },
+      failOnStatusCode: false,
+      log: false,
+    });
+  }
 
-function getMemberId(username) {
-  return cy.task('runSqlRows', `
-    SELECT [id] FROM [User] WHERE [user_name] = N'${username}';
-  `).then((result) => result.rows[0][0]);
-}
+  function reminders(userId, token, scope = 'self') {
+    return requestAs(token, {
+      method: 'GET',
+      url: `${API_BASE}/${userId}/reminders`,
+      qs: { project_id: projectId, scope },
+    });
+  }
 
-describe('Proactive notification', () => {
+  function settings(userId, token, method = 'GET', body) {
+    return requestAs(token, {
+      method,
+      url: `${API_BASE}/${userId}/projects/${projectId}/settings`,
+      ...(body ? { body } : {}),
+    });
+  }
+
+  function task(title, status, owner = () => memberId, personal = false) {
+    return sql(`
+      INSERT INTO [Task] ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
+      VALUES (N'${title}', N'Reminder system test', DATEADD(DAY, 7, GETUTCDATE()),
+              N'${status}', ${personal ? 1 : 0}, ${owner()}, ${projectId});
+    `);
+  }
+
+  function setRead(userId, read) {
+    return sql(`UPDATE [Project_Member] SET [is_read_remind] = ${read ? 1 : 0}
+      WHERE [project_id] = ${projectId} AND [user_id] = ${userId};`);
+  }
+
+  function loginAs(username) {
+    cy.visit('/login');
+    cy.get('#login-username').clear().type(username);
+    cy.get('#login-password').clear().type(PASSWORD, { log: false });
+    cy.contains('button', /^Log in$/).click();
+    cy.location('pathname').should('not.eq', '/login');
+  }
+
+  function openReminder() {
+    loginAs(MEMBER);
+    cy.contains('[role="dialog"]', 'Your reminders', { timeout: 20000 }).should('be.visible');
+  }
+
   before(() => {
-    registerAndAttach(MEMBER, 'Cypress Notification Member', 2);
-    registerAndAttach(MANAGER, 'Cypress Notification Manager', 1);
+    register(MEMBER).then((id) => { memberId = id; });
+    register(MANAGER).then((id) => { managerId = id; });
+    tokenFor(MEMBER).then((token) => { memberToken = token; });
+    tokenFor(MANAGER).then((token) => { managerToken = token; });
+    sql(`INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'${PROJECT_NAME}', N'${SERVER_ID}', N'Discord');`);
+    cy.task('runSqlRows', `SELECT [id], [reminder_interval_minutes] FROM [Project] WHERE [server_id] = N'${SERVER_ID}';`)
+      .then((result) => {
+        expect(result.ok, result.error).to.eq(true);
+        expect(result.rows).to.have.length(1);
+        projectId = result.rows[0][0];
+        initialInterval = result.rows[0][1];
+        return sql(`INSERT INTO [Project_Member]
+          ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+          VALUES (${projectId}, ${memberId}, N'pn_mem_${RUN_ID}',
+                    (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'member'), 1),
+                 (${projectId}, ${managerId}, N'pn_mgr_${RUN_ID}',
+                    (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'manager'), 1);`);
+      });
+  });
+
+  beforeEach(() => {
+    sql(`DELETE FROM [Task] WHERE [project_id] = ${projectId};
+      UPDATE [Project_Member] SET [is_read_remind] = 1 WHERE [project_id] = ${projectId};
+      UPDATE [Project] SET [reminder_interval_minutes] = 1440 WHERE [id] = ${projectId};`);
   });
 
   after(() => {
-    cy.task('runSql', `
-      DELETE FROM [Notification_User]
-      WHERE [user_id] IN (
-        SELECT [id] FROM [User] WHERE [user_name] IN (N'${MEMBER}', N'${MANAGER}')
-      );
-      DELETE FROM [Project_Member]
-      WHERE [user_id] IN (
-        SELECT [id] FROM [User] WHERE [user_name] IN (N'${MEMBER}', N'${MANAGER}')
-      );
-      DELETE FROM [Feedback]
-      WHERE [task_id] IN (
-        SELECT [id] FROM [Task] WHERE [title] LIKE N'CYPRESS PN:%'
-      );
-      DELETE FROM [Task]
-      WHERE [title] LIKE N'CYPRESS PN:%';
-      DELETE FROM [User]
-      WHERE [user_name] IN (N'${MEMBER}', N'${MANAGER}');
-    `).should('deep.include', { ok: true });
+    // Only delete IDs obtained after successful fixture creation.
+    sql(`
+      DECLARE @project_id INT = ${projectId ?? 'NULL'};
+      DELETE FROM [Feedback] WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = @project_id);
+      DELETE FROM [Task] WHERE [project_id] = @project_id;
+      DELETE FROM [Notification_User] WHERE [user_id] IN
+        (${memberId ?? 'NULL'}, ${managerId ?? 'NULL'});
+      DELETE FROM [Notification] WHERE [project_id] = @project_id;
+      DELETE FROM [Project_Member] WHERE [project_id] = @project_id;
+      DELETE FROM [Project] WHERE [id] = @project_id AND [server_id] = N'${SERVER_ID}';
+      DELETE FROM [User] WHERE ([id] = ${memberId ?? 'NULL'} AND [user_name] = N'${MEMBER}')
+        OR ([id] = ${managerId ?? 'NULL'} AND [user_name] = N'${MANAGER}');
+    `);
   });
 
-  it('triggers automated reminder for a pending-assignment task', () => {
-    insertTask('CYPRESS PN: Pending assignment reminder', 'pending-accept', MEMBER);
-    setUnread(MEMBER, true);
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        expect(response.status).to.eq(200);
-        expect(response.body.some((item) =>
-          item.task.title === 'CYPRESS PN: Pending assignment reminder',
-        )).to.eq(true);
+  it('TC-PN-01: defaults a new project to one day', () => {
+    expect(initialInterval).to.eq(1440);
+    settings(managerId, managerToken).then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body.reminder_interval_minutes).to.eq(1440);
+    });
+  });
+
+  it('TC-PN-02: manager saves the minimum interval and it persists', () => {
+    settings(managerId, managerToken, 'PATCH', { reminder_interval_minutes: 30 })
+      .its('status').should('eq', 200);
+    settings(managerId, managerToken).its('body.reminder_interval_minutes').should('eq', 30);
+  });
+
+  it('TC-PN-03: manager can save a whole-minute interval above the minimum', () => {
+    settings(managerId, managerToken, 'PATCH', { reminder_interval_minutes: 31 })
+      .its('status').should('eq', 200);
+    settings(managerId, managerToken).its('body.reminder_interval_minutes').should('eq', 31);
+  });
+
+  it('TC-PN-04: rejects invalid reminder intervals without changing the saved value', () => {
+    [29, 0, -1, 30.5, '30', null].forEach((value) => {
+      settings(managerId, managerToken, 'PATCH', { reminder_interval_minutes: value })
+        .its('status').should('eq', 422);
+    });
+    settings(managerId, managerToken).its('body.reminder_interval_minutes').should('eq', 1440);
+  });
+
+  it('TC-PN-05: member cannot change manager settings', () => {
+    settings(memberId, memberToken, 'PATCH', { reminder_interval_minutes: 30 })
+      .its('status').should('eq', 403);
+    settings(managerId, managerToken).its('body.reminder_interval_minutes').should('eq', 1440);
+  });
+
+  it('TC-PN-06: member cannot impersonate the manager to change cadence', () => {
+    settings(managerId, memberToken, 'PATCH', { reminder_interval_minutes: 31 })
+      .its('status').should('be.oneOf', [401, 403]);
+    settings(managerId, managerToken).its('body.reminder_interval_minutes').should('eq', 1440);
+  });
+
+  it('TC-PN-07: member receives assigned pending, to-do, and ongoing tasks', () => {
+    task('Pending acceptance', 'pending-accept');
+    task('To do', 'to-do');
+    task('Ongoing', 'on-going');
+    setRead(memberId, false);
+    reminders(memberId, memberToken).then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body.map((item) => item.task.title)).to.have.members([
+        'Pending acceptance', 'To do', 'Ongoing',
+      ]);
+      response.body.forEach((item) => {
+        expect(item.audience).to.eq('member');
+        expect(item.content).to.be.a('string').and.not.be.empty;
       });
     });
   });
 
-  it('triggers automated reminder for to-do and on-going tasks', () => {
-    insertTask('CYPRESS PN: To-do reminder', 'to-do', MEMBER);
-    insertTask('CYPRESS PN: On-going reminder', 'on-going', MEMBER);
-    setUnread(MEMBER, true);
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        const titles = response.body.map((item) => item.task.title);
-        expect(titles).to.include('CYPRESS PN: To-do reminder');
-        expect(titles).to.include('CYPRESS PN: On-going reminder');
-      });
+  it('TC-PN-08: member does not receive another member’s or a personal task', () => {
+    task('Owned task', 'to-do');
+    task('Other user task', 'to-do', () => managerId);
+    task('Personal task', 'to-do', () => memberId, true);
+    setRead(memberId, false);
+    reminders(memberId, memberToken).then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body.map((item) => item.task.title)).to.deep.eq(['Owned task']);
     });
   });
 
-  it('triggers manager reminder for an in-review task', () => {
-    insertTask('CYPRESS PN: Manager review reminder', 'in-review', MEMBER);
-    setUnread(MANAGER, true);
-    getMemberId(MANAGER).then((managerId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${managerId}/reminders`,
-        qs: { project_id: 1, scope: 'team' },
-      }).then((response) => {
-        expect(response.status).to.eq(200);
-        expect(response.body.some((item) =>
-          item.audience === 'manager'
-          && item.task.title === 'CYPRESS PN: Manager review reminder',
-        )).to.eq(true);
-      });
+  it('TC-PN-09: member excludes in-review and completed tasks', () => {
+    task('Review task', 'in-review');
+    task('Completed task', 'done');
+    setRead(memberId, false);
+    reminders(memberId, memberToken).its('body').should('deep.eq', []);
+  });
+
+  it('TC-PN-10: member is reminded about rework not yet in review or done', () => {
+    task('Rework task', 'rework-requested');
+    setRead(memberId, false);
+    reminders(memberId, memberToken).then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body.map((item) => item.task.title)).to.include('Rework task');
     });
   });
 
-  it('member reminder excludes tasks assigned to other users', () => {
-    insertTask('CYPRESS PN: Member owned reminder', 'to-do', MEMBER);
-    insertTask('CYPRESS PN: Other member reminder', 'to-do', MANAGER);
-    setUnread(MEMBER, true);
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        const titles = response.body.map((item) => item.task.title);
-        expect(titles).to.include('CYPRESS PN: Member owned reminder');
-        expect(titles).not.to.include('CYPRESS PN: Other member reminder');
-      });
+  it('TC-PN-11: manager receives team review tasks but not other team statuses', () => {
+    task('Waiting for review', 'in-review');
+    task('Still to do', 'to-do');
+    task('Already complete', 'done');
+    setRead(managerId, false);
+    reminders(managerId, managerToken, 'team').then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body.map((item) => item.task.title)).to.deep.eq(['Waiting for review']);
+      expect(response.body[0].audience).to.eq('manager');
     });
   });
 
-  it('member reminder excludes in-review, rework-requested, and completed tasks', () => {
-    insertTask('CYPRESS PN: Excluded in-review', 'in-review', MEMBER);
-    insertTask('CYPRESS PN: Excluded rework', 'rework-requested', MEMBER);
-    insertTask('CYPRESS PN: Excluded completed', 'done', MEMBER);
-    setUnread(MEMBER, true);
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        const titles = response.body.map((item) => item.task.title);
-        expect(titles).not.to.include('CYPRESS PN: Excluded in-review');
-        expect(titles).not.to.include('CYPRESS PN: Excluded rework');
-        expect(titles).not.to.include('CYPRESS PN: Excluded completed');
-      });
+  it('TC-PN-12: member cannot request manager team reminders', () => {
+    setRead(memberId, false);
+    reminders(memberId, memberToken, 'team').its('status').should('eq', 403);
+  });
+
+  it('TC-PN-13: another user cannot read a member’s reminders by changing the path', () => {
+    task('Private member reminder', 'to-do');
+    setRead(memberId, false);
+    reminders(memberId, managerToken).its('status').should('be.oneOf', [401, 403]);
+  });
+
+  it('TC-PN-14: malformed scope and missing project are rejected', () => {
+    reminders(memberId, memberToken, 'invalid').its('status').should('eq', 422);
+    requestAs(memberToken, { method: 'GET', url: `${API_BASE}/${memberId}/reminders` })
+      .its('status').should('eq', 422);
+  });
+
+  it('TC-PN-15: opening the task from the reminder marks it read', () => {
+    task('Read reminder task', 'to-do');
+    setRead(memberId, false);
+    cy.intercept('POST', `**/api/${memberId}/projects/${projectId}/reminders/read`).as('markRead');
+    openReminder();
+    cy.contains('[role="dialog"]', 'Your reminders').within(() => {
+      cy.contains('Read reminder task').should('be.visible');
+      cy.contains('button', 'View task').click();
+    });
+    cy.wait('@markRead').its('response.statusCode').should('eq', 204);
+    reminders(memberId, memberToken).its('body').should('deep.eq', []);
+  });
+
+  it('TC-PN-16: a failed mark-read displays an error and retry succeeds', () => {
+    task('Retry reminder', 'to-do');
+    setRead(memberId, false);
+    cy.intercept({
+      method: 'POST',
+      url: `**/api/${memberId}/projects/${projectId}/reminders/read`,
+      times: 1,
+    }, {
+      statusCode: 503,
+      body: { detail: 'Temporary reminder failure' },
+    }).as('readFailure');
+    openReminder();
+    cy.contains('[role="dialog"]', 'Your reminders').within(() => {
+      cy.contains('button', 'View task').click();
+      cy.get('[role="alert"]').should('be.visible');
+    });
+    cy.wait('@readFailure');
+    reminders(memberId, memberToken).its('body').should('have.length', 1);
+    cy.intercept('POST', `**/api/${memberId}/projects/${projectId}/reminders/read`).as('retryRead');
+    cy.contains('[role="dialog"]', 'Your reminders').contains('button', 'View task').click();
+    cy.wait('@retryRead').its('response.statusCode').should('eq', 204);
+    cy.contains('[role="dialog"]', 'Your reminders').should('not.exist');
+    reminders(memberId, memberToken).its('body').should('deep.eq', []);
+  });
+
+  it('TC-PN-17: updating the project reminder timestamp resets both read flags', () => {
+    task('Recurring reminder', 'to-do');
+    setRead(memberId, true);
+    setRead(managerId, true);
+    reminders(memberId, memberToken).its('body').should('deep.eq', []);
+    sql(`UPDATE [Project] SET [latest_reminder_time] = DATEADD(SECOND, 1, [latest_reminder_time])
+      WHERE [id] = ${projectId};`);
+    reminders(memberId, memberToken).its('body').should('have.length', 1);
+    cy.task('runSqlRows', `SELECT [is_read_remind] FROM [Project_Member]
+      WHERE [project_id] = ${projectId} ORDER BY [user_id];`).then((result) => {
+      expect(result.ok, result.error).to.eq(true);
+      expect(result.rows).to.deep.eq([[false], [false]]);
     });
   });
 
-  it('manager reminder excludes non-in-review tasks', () => {
-    insertTask('CYPRESS PN: Manager excludes todo', 'to-do', MEMBER);
-    insertTask('CYPRESS PN: Manager excludes done', 'done', MEMBER);
-    insertTask('CYPRESS PN: Manager included in-review', 'in-review', MEMBER);
-    setUnread(MANAGER, true);
-    getMemberId(MANAGER).then((managerId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${managerId}/reminders`,
-        qs: { project_id: 1, scope: 'team' },
-      }).then((response) => {
-        const titles = response.body.map((item) => item.task.title);
-        expect(titles).to.include('CYPRESS PN: Manager included in-review');
-        expect(titles).not.to.include('CYPRESS PN: Manager excludes todo');
-        expect(titles).not.to.include('CYPRESS PN: Manager excludes done');
-      });
+  it('TC-PN-18: reminder action remains visible and keyboard operable on mobile viewport', () => {
+    cy.viewport(375, 812);
+    task('Mobile reminder', 'to-do');
+    setRead(memberId, false);
+    cy.intercept('POST', `**/api/${memberId}/projects/${projectId}/reminders/read`).as('mobileRead');
+    openReminder();
+    cy.contains('[role="dialog"]', 'Your reminders').within(() => {
+      cy.contains('Mobile reminder').should('be.visible');
+      cy.contains('button', 'View task').should('be.visible').focus()
+        .should('have.focus');
     });
+    cy.press(Cypress.Keyboard.Keys.ENTER);
+    cy.wait('@mobileRead').its('response.statusCode').should('eq', 204);
+    reminders(memberId, memberToken).its('body').should('deep.eq', []);
   });
 
-  it('completed task never produces a reminder', () => {
-    insertTask('CYPRESS PN: Completed no reminder', 'done', MEMBER);
-    setUnread(MEMBER, true);
-    setUnread(MANAGER, true);
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        expect(response.body.some((item) =>
-          item.task.title === 'CYPRESS PN: Completed no reminder',
-        )).to.eq(false);
-      });
+  it('TC-PN-28: manager changes reminder cadence in project settings', () => {
+    loginAs(MANAGER);
+    cy.intercept('PATCH', `**/api/${managerId}/projects/${projectId}/settings`).as('saveSettings');
+    cy.visit('/project-settings');
+    cy.get('#reminder-interval').scrollIntoView().should('be.visible');
+    cy.get('[aria-label="Unit for check for inactive tasks every"]').click();
+    cy.get('[role="option"]').contains('minutes').click();
+    cy.get('#reminder-interval').clear().type('31');
+    cy.contains('button', 'Save changes').should('be.enabled').click();
+    cy.wait('@saveSettings').then(({ request, response }) => {
+      expect(request.body.reminder_interval_minutes).to.eq(31);
+      expect(response.statusCode).to.eq(200);
     });
-  });
-
-  it('user confirms reminder read and project reminders stop appearing', () => {
-    insertTask('CYPRESS PN: Confirm read reminder', 'to-do', MEMBER);
-    setUnread(MEMBER, true);
-    loginAs(MEMBER);
-
-    cy.visit('/dashboard');
-    cy.get('[role="dialog"]:visible')
-      .filter(':contains("Your reminders")')
-      .should('be.visible');
-    cy.contains('CYPRESS PN: Confirm read reminder').should('exist');
-    cy.contains('button', 'View task').click();
-
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        expect(response.body).to.deep.eq([]);
-      });
-    });
-  });
-
-  it('team reminder scope rejects a non-manager', () => {
-    setUnread(MEMBER, true);
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'team' },
-        failOnStatusCode: false,
-      }).then((response) => {
-        expect(response.status).to.eq(403);
-        expect(response.body.detail).to.contain('managers');
-      });
-    });
-  });
-
-  it('project reminder reset can trigger reminders again', () => {
-    insertTask('CYPRESS PN: Trigger reset reminder', 'to-do', MEMBER);
-    setUnread(MEMBER, false);
-    cy.task('runSql', `
-      UPDATE [Project]
-      SET [latest_reminder_time] = GETUTCDATE()
-      WHERE [id] = 1;
-    `).should('deep.include', { ok: true });
-
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        expect(response.body.some((item) =>
-          item.task.title === 'CYPRESS PN: Trigger reset reminder',
-        )).to.eq(true);
-      });
-    });
-  });
-
-  it('personal task does not produce a project reminder', () => {
-    insertTask('CYPRESS PN: Personal no reminder', 'to-do', MEMBER, true);
-    setUnread(MEMBER, true);
-    getMemberId(MEMBER).then((memberId) => {
-      cy.request({
-        method: 'GET',
-        url: `${API_BASE}/${memberId}/reminders`,
-        qs: { project_id: 1, scope: 'self' },
-      }).then((response) => {
-        expect(response.body.some((item) =>
-          item.task.title === 'CYPRESS PN: Personal no reminder',
-        )).to.eq(false);
-      });
-    });
+    settings(managerId, managerToken).its('body.reminder_interval_minutes').should('eq', 31);
   });
 });

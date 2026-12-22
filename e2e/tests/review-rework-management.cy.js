@@ -1,4 +1,4 @@
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
 const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MANAGER = `rr_mgr_${SUFFIX}`;
@@ -77,6 +77,14 @@ function queryTaskStatus(title) {
   `).then((result) => {
     expect(result.ok).to.eq(true);
     return result.rows[0]?.[0];
+  });
+}
+
+function getLoggedInSession() {
+  return cy.window().then((win) => {
+    const raw = win.sessionStorage.getItem('uniflow.session');
+    expect(raw).to.exist;
+    return JSON.parse(raw);
   });
 }
 
@@ -244,6 +252,182 @@ describe('Review and Rework management', () => {
       cy.get('textarea[aria-label="Review"]').should('not.exist');
       cy.contains('button', 'Submit review').should('not.exist');
       cy.contains('button', 'Rework').should('not.exist');
+    });
+  });
+
+  it('personal task member can review their own in-review work', () => {
+    const title = 'CYPRESS RR: Personal member self-review';
+    cy.task('runSql', `
+      INSERT INTO [Task]
+        ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
+      SELECT
+        N'${title}',
+        N'Member personal work submitted for self-review.',
+        DATEADD(DAY, 7, GETUTCDATE()),
+        N'in-review',
+        1,
+        u.[id],
+        1
+      FROM [User] u
+      WHERE u.[user_name] = N'${MEMBER}';
+    `).should('deep.include', { ok: true });
+
+    cy.task('runSqlRows', `
+      SELECT [id] FROM [Task] WHERE [title] = N'${title}';
+    `).then((result) => {
+      const taskId = result.rows[0][0];
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/auth/login`,
+        body: { username: MEMBER, password: TEST_PASS },
+      }).then((login) => {
+        cy.request({
+          method: 'PATCH',
+          url: `${API_BASE}/${login.body.user.id}/projects/1/tasks/${taskId}/status`,
+          headers: { Authorization: `Bearer ${login.body.token}` },
+          body: {
+            expected_status: 'in-review',
+            status: 'done',
+            review: 'Personal deliverable complete and self-reviewed.',
+          },
+        }).its('status').should('eq', 200);
+      });
+    });
+    queryTaskStatus(title).should('eq', 'done');
+  });
+
+  it('NFR Security: member cannot approve through the status API', () => {
+    const title = 'CYPRESS RR: API member approval denied';
+    insertTask(title, 'in-review').then((taskId) => {
+      loginAs(MEMBER);
+      getLoggedInSession().then((session) => {
+        cy.request({
+          method: 'PATCH',
+          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}/status`,
+          headers: { Authorization: `Bearer ${session.token}` },
+          body: {
+            expected_status: 'in-review',
+            status: 'done',
+            review: 'Unauthorized member approval.',
+          },
+          failOnStatusCode: false,
+        }).its('status').should('eq', 403);
+      });
+    });
+  });
+
+  it('NFR Security: cross-account review request is rejected', () => {
+    const title = 'CYPRESS RR: API cross-account denied';
+    insertTask(title, 'in-review').then((taskId) => {
+      loginAs(MANAGER);
+      getLoggedInSession().then((managerSession) => {
+        cy.request({
+          method: 'POST',
+          url: `${API_BASE}/auth/login`,
+          body: { username: MEMBER, password: TEST_PASS },
+        }).then((memberLogin) => {
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${managerSession.member.id}/projects/1/tasks/${taskId}/status`,
+            headers: { Authorization: `Bearer ${memberLogin.body.token}` },
+            body: {
+              expected_status: 'in-review',
+              status: 'done',
+              review: 'Cross-account attempt.',
+            },
+            failOnStatusCode: false,
+          }).its('status').should('eq', 403);
+        });
+      });
+    });
+  });
+
+  it('NFR Security: unauthenticated status update is rejected', () => {
+    const title = 'CYPRESS RR: API unauthenticated denied';
+    insertTask(title, 'in-review').then((taskId) => {
+      cy.request({
+        method: 'PATCH',
+        url: `${API_BASE}/999999999/projects/1/tasks/${taskId}/status`,
+        body: {
+          expected_status: 'in-review',
+          status: 'done',
+          review: 'Unauthenticated attempt.',
+        },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 401);
+    });
+  });
+
+  it('NFR Reliability: optimistic-lock mismatch preserves the original status', () => {
+    const title = 'CYPRESS RR: Optimistic lock mismatch';
+    insertTask(title, 'in-review').then((taskId) => {
+      loginAs(MANAGER);
+      getLoggedInSession().then((session) => {
+        cy.request({
+          method: 'PATCH',
+          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}/status`,
+          headers: { Authorization: `Bearer ${session.token}` },
+          body: {
+            expected_status: 'to-do',
+            status: 'done',
+            review: 'Stale expected status must not change the task.',
+          },
+          failOnStatusCode: false,
+        }).its('status').should('be.within', 409, 409);
+      });
+      queryTaskStatus(title).should('eq', 'in-review');
+    });
+  });
+
+  it('NFR Usability: review controls support keyboard focus', () => {
+    const title = 'CYPRESS RR: Keyboard review';
+    insertTask(title, 'in-review');
+    loginAs(MANAGER);
+    openTaskByTitle(title);
+    dialog().within(() => {
+      cy.get('textarea[aria-label="Review"]')
+        .focus()
+        .type('Keyboard review text.');
+      cy.get('textarea[aria-label="Review"]').should('be.focused');
+    });
+  });
+
+  it('NFR Compatibility: review dialog renders at desktop and mobile widths', () => {
+    const title = 'CYPRESS RR: Responsive review';
+    insertTask(title, 'in-review');
+    loginAs(MANAGER);
+    [1440, 375].forEach((width) => {
+      cy.viewport(width, 812);
+      openTaskByTitle(title);
+      dialog().within(() => {
+        cy.get('textarea[aria-label="Review"]').scrollIntoView().should('be.visible');
+      });
+      cy.document().then((doc) => {
+        expect(doc.documentElement.scrollWidth).to.be.at.most(width);
+      });
+      cy.get('body').type('{esc}');
+    });
+  });
+
+  it('NFR Performance: review status API stays below 500 ms', () => {
+    const title = 'CYPRESS RR: API latency review';
+    insertTask(title, 'in-review').then((taskId) => {
+      loginAs(MANAGER);
+      getLoggedInSession().then((session) => {
+        cy.request({
+          method: 'PATCH',
+          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}/status`,
+          headers: { Authorization: `Bearer ${session.token}` },
+          body: {
+            expected_status: 'in-review',
+            status: 'done',
+            review: 'Latency review completed.',
+          },
+        }).then((response) => {
+          expect(response.status).to.eq(200);
+          expect(response.duration).to.be.lessThan(500);
+        });
+      });
     });
   });
 });

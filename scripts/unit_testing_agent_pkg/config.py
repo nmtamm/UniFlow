@@ -34,12 +34,12 @@ FRONTEND_ALL_COV_EXCLUDES = [
 COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     "auth-account": {
         "be_tests": [
-            "tests/test_auth_api.py",
-            "tests/test_account_management.py",
-            "tests/test_full_name.py",
-            "tests/test_password_policy.py",
-            "tests/test_registration_limits.py",
-            "tests/test_registration_username.py",
+            "tests/test_unit_auth_api.py",
+            "tests/test_unit_account_management.py",
+            "tests/test_unit_full_name.py",
+            "tests/test_unit_password_policy.py",
+            "tests/test_unit_registration_limits.py",
+            "tests/test_unit_registration_username.py",
             "tests/test_unit_auth_account.py",
         ],
         "be_cov_include": [
@@ -88,7 +88,7 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     },
     "ai-summary": {
         "be_tests": [
-            "tests/test_summary_api.py",
+            "tests/test_unit_summary_api.py",
             "tests/test_unit_ai_summary.py",
         ],
         "be_cov_include": [
@@ -117,13 +117,13 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     },
     "extract-task": {
         "be_tests": [
-            "tests/test_extraction_attachments.py",
-            "tests/test_extraction_attachment_service.py",
-            "tests/test_extraction_auto_service.py",
-            "tests/test_extraction_edit_api.py",
-            "tests/test_extraction_repository.py",
-            "tests/test_extraction_workflow_api.py",
-            "tests/test_backblaze_backend.py",
+            "tests/test_unit_extraction_attachments.py",
+            "tests/test_unit_extraction_attachment_service.py",
+            "tests/test_unit_extraction_auto_service.py",
+            "tests/test_unit_extraction_edit_api.py",
+            "tests/test_unit_extraction_repository.py",
+            "tests/test_unit_extraction_workflow_api.py",
+            "tests/test_unit_backblaze_backend.py",
             "tests/test_unit_extraction.py",
         ],
         "be_cov_include": [
@@ -150,13 +150,13 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     },
     "task-board": {
         "be_tests": [
-            "tests/test_manual_task_api.py",
-            "tests/test_manual_task_resources.py",
-            "tests/test_organize_api.py",
-            "tests/test_organization_repository.py",
-            "tests/test_proposal_workflow.py",
-            "tests/test_task_review_api.py",
-            "tests/test_review_rework_management.py",
+            "tests/test_unit_manual_task_api.py",
+            "tests/test_unit_manual_task_resources.py",
+            "tests/test_unit_organize_api.py",
+            "tests/test_unit_organization_repository.py",
+            "tests/test_unit_proposal_workflow.py",
+            "tests/test_unit_task_review_api.py",
+            "tests/test_unit_review_rework_management.py",
             "tests/test_unit_review_rework.py",
             "tests/test_unit_task_board.py",
         ],
@@ -194,8 +194,8 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     },
     "performance-review": {
         "be_tests": [
-            "tests/test_feedback_repository.py",
-            "tests/test_performance_review_api.py",
+            "tests/test_unit_feedback_repository.py",
+            "tests/test_unit_performance_review_api.py",
             "tests/test_unit_performance_review.py",
         ],
         "be_cov_include": [
@@ -224,11 +224,11 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     },
     "notifications": {
         "be_tests": [
-            "tests/test_notification_repository.py",
-            "tests/test_proactive_notification.py",
-            "tests/test_reminder_api.py",
-            "tests/test_reminder_demo.py",
-            "tests/test_reminder_service.py",
+            "tests/test_unit_notification_repository.py",
+            "tests/test_unit_proactive_notification.py",
+            "tests/test_unit_reminder_api.py",
+            "tests/test_unit_reminder_demo.py",
+            "tests/test_unit_reminder_service.py",
         ],
         "be_cov_include": [
             "app/routers/notification_router.py",
@@ -260,8 +260,8 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     "inchat-commands": {
         "be_tests": [
             "tests/test_unit_inchat_commands.py",
-            "tests/test_messaging_repository.py",
-            "tests/test_messaging_service.py",
+            "tests/test_unit_messaging_repository.py",
+            "tests/test_unit_messaging_service.py",
         ],
         "be_cov_include": [
             "app/routers/discord_router.py",
@@ -275,8 +275,8 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
     },
     "project-settings": {
         "be_tests": [
-            "tests/test_project_settings_api.py",
-            "tests/test_project_byo_llm.py",
+            "tests/test_unit_project_settings_api.py",
+            "tests/test_unit_project_byo_llm.py",
             "tests/test_unit_project_settings.py",
         ],
         "be_cov_include": [

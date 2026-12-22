@@ -1,0 +1,1743 @@
+{
+  "generated_at": "2026-12-22T16:44:27+07:00",
+  "platform": "Darwin",
+  "status": "failed",
+  "errors": [],
+  "suites": [
+    {
+      "spec": "tests/account-management.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 260036,
+        "endedAt": "2026-12-22T09:16:06.492Z",
+        "failures": 0,
+        "passes": 42,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:11:46.456Z",
+        "suites": 1,
+        "tests": 42
+      },
+      "tests": [
+        {
+          "title": [
+            "Account management",
+            "successful registration with valid data"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "register with empty required field"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "register with duplicate username"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "register with short password"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "register with non-matching password confirmation"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "register with username containing special characters"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "registration full name exceeds 50 characters"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "registration with short full name"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "successful login with valid credentials"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "login with non-existent account"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "login with incorrect password"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "login with blank input fields"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "login with leading/trailing whitespace in username"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "login with capitalized username NMTAM"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "password reset for valid registered username"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "password reset for non-existent username"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "enter reset password obeying complexity rules"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "enter reset password failing complexity rules"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "login after reset password successfully"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "reset password is similar to current password"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "update full name with valid new string"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "attempt to set full name to empty string"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "enter full name identical to current name"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "enter full name with very long length"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "enter full name with very short length"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "successful password update"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "update password with wrong current password"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "new password fails complexity requirement"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "new password is identical to current password"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "re-entered new password does not match"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "delete account successfully"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "delete account rejects wrong username confirmation"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "delete account rejects wrong password"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "delete account fails when user belongs to a project"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "user cancels account deletion progress"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "NFR Security: reject cross-account profile, password, and delete requests"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "NFR Security: reject unauthenticated account mutations"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "NFR Security: store password as a hash rather than plaintext"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "NFR Usability: submit account profile and password forms with the keyboard"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "NFR Usability: reset password confirmation mismatch is reported"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "NFR Compatibility: render account management without overflow at desktop and mobile widths"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Account management",
+            "NFR Performance: account profile API stays below 500 ms"
+          ],
+          "state": "passed",
+          "error": null
+        }
+      ]
+    },
+    {
+      "spec": "tests/add-project.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 63250,
+        "endedAt": "2026-12-22T09:17:10.727Z",
+        "failures": 0,
+        "passes": 8,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:16:07.477Z",
+        "suites": 1,
+        "tests": 8
+      },
+      "tests": [
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC1: Add project with Discord Server (Admin user) via UI + verify DB"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC2: Add project with Telegram Group via UI + verify DB"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC3: Member does not exist in UniFlow database (left empty) notifies and disables Review assignments"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC4: Review member assignments before project creation displays assignment summary modal"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC5: Cancel project setup flow before confirmation clears temp server and creates no project"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC6: Username typed manually (not selected from dropdown) notifies and disables Review assignments"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC7: Discord Server already existed in UniFlow database notifies and disables Confirm selection"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Add Project (TC 1 - TC 8)",
+            "TC8: Telegram Group already existed in UniFlow database notifies and clears temp group"
+          ],
+          "state": "passed",
+          "error": null
+        }
+      ]
+    },
+    {
+      "spec": "tests/ai-summary.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 136930,
+        "endedAt": "2026-12-22T09:19:28.570Z",
+        "failures": 6,
+        "passes": 7,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:17:11.640Z",
+        "suites": 1,
+        "tests": 13
+      },
+      "tests": [
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-01: displays empty state when project has no summary checkpoints"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-02: loads checkpoints chronologically and auto-selects the latest summary"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-03: switches Rendered/Raw markdown modes and triggers Copy and Download .md"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-04: navigates checkpoint history via card click, keyboard, and Oldest/Latest quick-jump buttons"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-05: preserves Latest badge on the latest checkpoint when filtering by search query (Turn 1 Bug Probe)"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: Expected to find element: `.checkpoint-latest-tag`, but never found it. Queried from:\n\n              > cy.get(.checkpoint-card-item).first()\n    at Context.eval (webpack://e2e/./tests/ai-summary.cy.js:224:75)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-06: triggers summarization from UI button and shows acceptance/completion toast"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-07: enforces LLM cooldown restriction on live summarize endpoint"
+          ],
+          "state": "failed",
+          "error": "CypressError: `cy.request()` failed on:\n\nhttp://127.0.0.1:57890/api/259/projects/35/summarize\n\nThe response we received from your web server was:\n\n  > 401: Unauthorized\n\nThis was considered a failure because the status code was not `2xx` or `3xx`.\n\nIf you do not want status codes to cause failures pass the option: `failOnStatusCode: false`\n\n-----------------------------------------------------------\n\nThe request we sent was:\n\nMethod: POST\nURL: http://127.0.0.1:57890/api/259/projects/35/summarize\nHeaders: {\n  \"Connection\": \"keep-alive\",\n  \"user-agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Cypress/15.21.2 Chrome/138.0.7204.251 Electron/37.6.0 Safari/537.36\",\n  \"accept\": \"*/*\",\n  \"accept-encoding\": \"gzip, deflate\",\n  \"content-length\": 0\n}\n\n-----------------------------------------------------------\n\nThe response we got was:\n\nStatus: 401 - Unauthorized\nHeaders: {\n  \"date\": \"Tue, 22 Dec 2026 09:18:23 GMT\",\n  \"server\": \"uvicorn\",\n  \"content-length\": \"37\",\n  \"content-type\": \"application/json\",\n  \"vary\": \"Origin\"\n}\nBody: {\n  \"detail\": \"Authentication required.\"\n}\n\n\nhttps://on.cypress.io/request\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134848:72)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise._settlePromiseFromHandler (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1492:31)\n    at Promise._settlePromise (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1549:18)\n    at Promise._settlePromise0 (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1594:10)\n    at Promise._settlePromises (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1674:18)\n    at _drainQueueStep (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2380:12)\n    at _drainQueue (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2373:9)\n    at Async._drainQueues (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2389:5)\n    at Async.drainQueues (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2259:14)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-08: blocks duplicate run when project summarization_status is already processing"
+          ],
+          "state": "failed",
+          "error": "CypressError: `cy.request()` failed on:\n\nhttp://127.0.0.1:57890/api/259/projects/35/summarize\n\nThe response we received from your web server was:\n\n  > 401: Unauthorized\n\nThis was considered a failure because the status code was not `2xx` or `3xx`.\n\nIf you do not want status codes to cause failures pass the option: `failOnStatusCode: false`\n\n-----------------------------------------------------------\n\nThe request we sent was:\n\nMethod: POST\nURL: http://127.0.0.1:57890/api/259/projects/35/summarize\nHeaders: {\n  \"Connection\": \"keep-alive\",\n  \"user-agent\": \"Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Cypress/15.21.2 Chrome/138.0.7204.251 Electron/37.6.0 Safari/537.36\",\n  \"accept\": \"*/*\",\n  \"accept-encoding\": \"gzip, deflate\",\n  \"content-length\": 0\n}\n\n-----------------------------------------------------------\n\nThe response we got was:\n\nStatus: 401 - Unauthorized\nHeaders: {\n  \"date\": \"Tue, 22 Dec 2026 09:18:25 GMT\",\n  \"server\": \"uvicorn\",\n  \"content-length\": \"37\",\n  \"content-type\": \"application/json\",\n  \"vary\": \"Origin\"\n}\nBody: {\n  \"detail\": \"Authentication required.\"\n}\n\n\nhttps://on.cypress.io/request\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134848:72)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise._settlePromiseFromHandler (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1492:31)\n    at Promise._settlePromise (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1549:18)\n    at Promise._settlePromise0 (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1594:10)\n    at Promise._settlePromises (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1674:18)\n    at _drainQueueStep (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2380:12)\n    at _drainQueue (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2373:9)\n    at Async._drainQueues (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2389:5)\n    at Async.drainQueues (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2259:14)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-09: displays persistent FailureCallout when summarization API fails (Turn 1 Bug Probe)"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: Expected to find element: `.summary-quota[role=\"status\"]`, but never found it.\n    at Context.eval (webpack://e2e/./tests/ai-summary.cy.js:295:44)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-10: displays Up to date sync indicator and handles empty search + clear button"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-11: allows Member role access to AI Summary and returns 404 for unknown project"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 401 to equal 404\n    at Context.eval (webpack://e2e/./tests/ai-summary.cy.js:328:7)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-12: validates Telegram /api/summaries endpoint for linked member, non-member (403), and unknown server (404)"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): AI Summary (UC 2.5)",
+            "TC-AS-13: executes live summarization pipeline for a Telegram project (Turn 1 Bug Probe)"
+          ],
+          "state": "failed",
+          "error": "AssertionError: expected 401 to equal 200\n    at Context.eval (webpack://e2e/./tests/ai-summary.cy.js:381:28)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)"
+        }
+      ]
+    },
+    {
+      "spec": "tests/extract-task.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 137249,
+        "endedAt": "2026-12-22T09:21:46.871Z",
+        "failures": 3,
+        "passes": 11,
+        "pending": 4,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:19:29.622Z",
+        "suites": 1,
+        "tests": 18
+      },
+      "tests": [
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-01: extract a clear synthetic chat assignment and display its candidate"
+          ],
+          "state": "pending",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-02: extract an actionable message with an ambiguous deadline"
+          ],
+          "state": "pending",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-03: member requests a change and manager edits and resends the promoted task"
+          ],
+          "state": "failed",
+          "error": "AssertionError: expected 500 to equal 200\n    at Context.eval (webpack://e2e/./tests/extract-task.cy.js:265:39)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)"
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-04: manager rejects member feedback and releases the promoted task to To Do"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-05: non-actionable synthetic chat produces a no-tasks notice"
+          ],
+          "state": "pending",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-06: manager edits a staged candidate and saves the change"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-07: manager discards a candidate and its resource"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-08: promotion produces a pending assignment that the member accepts"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-09: a staged candidate without a deadline cannot be confirmed"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-10: a staged candidate without an assignee cannot be confirmed"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-18: manager corrects a missing deadline in the candidate editor"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-11: cancelling discard preserves the candidate and resource"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-12: member cannot see candidate review controls"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-13: member token cannot promote a candidate"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 500 to be one of [ 401, 403 ]\n    at Context.eval (webpack://e2e/./tests/extract-task.cy.js:404:23)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-14: back-to-back extraction requests are blocked during cooldown"
+          ],
+          "state": "failed",
+          "error": "AssertionError: expected false to equal true\n    at Context.eval (webpack://e2e/./tests/extract-task.cy.js:417:14)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)"
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-15: extraction request failure shows a retry message"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-16: mobile candidate review keeps the action visible"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Task Extraction (UC 2.8)",
+            "TC-ET-17: adversarial synthetic chat is treated as data, not an instruction"
+          ],
+          "state": "pending",
+          "error": null
+        }
+      ]
+    },
+    {
+      "spec": "tests/inchat-commands.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 8118,
+        "endedAt": "2026-12-22T09:21:55.871Z",
+        "failures": 0,
+        "passes": 6,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:21:47.753Z",
+        "suites": 1,
+        "tests": 6
+      },
+      "tests": [
+        {
+          "title": [
+            "System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)",
+            "TC1: /tasks command returns all assigned tasks across all 5 statuses for linked project member"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)",
+            "TC2: Status-filtered task commands (/pending, /todo, /ongoing, /inreview, /done) return only matching status"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)",
+            "TC3: /tasks command rejects unlinked outsider with friendly guidance message"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)",
+            "TC4: /tasks command handles member with zero assigned tasks gracefully"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)",
+            "TC5: /summaries command returns chronologically ordered SQL checkpoints for linked member"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)",
+            "TC6: /summaries command enforces membership (403 for outsider) and project existence (404 for unknown server)"
+          ],
+          "state": "passed",
+          "error": null
+        }
+      ]
+    },
+    {
+      "spec": "tests/manual-task-creation.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 346047,
+        "endedAt": "2026-12-22T09:27:42.705Z",
+        "failures": 4,
+        "passes": 24,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:21:56.658Z",
+        "suites": 1,
+        "tests": 28
+      },
+      "tests": [
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "creates an official task for a selected assignee"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "creates a personal task for the manager and keeps the assignee locked"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "opens a personal-only, locked form for a member"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "rejects an official task with a missing title"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "adds a valid link and cancels without creating the draft"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "manager manually assigns an official task to the team member"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "member rejects manual allocation and manager approves it"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "member rejects manual allocation and manager overrides it"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "member rejects extracted allocation and manager approves it"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "member rejects extracted allocation and manager overrides it"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "manager deletes a pending-accept task"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "attaches an embedded Google Drive document link to Task A"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "uploads a file selected from the device for Task A"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "member creates a personal task and it is isolated from the manager view"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "manager creates a personal task and it is isolated from the member view"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "verify personal task isolation using project task API visibility"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "personal task rejects an empty title"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "F14: cancelling pending-task deletion leaves the task unchanged"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "F14: member cannot delete a pending project task through the API"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 500 to equal 403\n    at Context.eval (webpack://e2e/./tests/manual-task-creation.cy.js:461:25)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "F14: manager cannot delete a task outside pending-accept status"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 500 to equal 409\n    at Context.eval (webpack://e2e/./tests/manual-task-creation.cy.js:494:25)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "F14: deleting an unknown task returns not found"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 500 to equal 404\n    at Context.eval (webpack://e2e/./tests/manual-task-creation.cy.js:507:23)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "F14: unauthenticated deletion is rejected"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "NFR Security: member cannot create an official project task through the API"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "NFR Security: unauthenticated manual task creation is rejected"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "NFR Usability: task creation dialog supports keyboard navigation"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "NFR Compatibility: task creation renders at desktop and mobile widths"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "NFR Performance: task list API stays below 500 ms"
+          ],
+          "state": "failed",
+          "error": "AssertionError: expected 670 to be below 500\n    at Context.eval (webpack://e2e/./tests/manual-task-creation.cy.js:605:40)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)"
+        },
+        {
+          "title": [
+            "Manual task creation (Official and Personal)",
+            "NFR Reliability: cancelled and deleted task operations preserve database consistency"
+          ],
+          "state": "passed",
+          "error": null
+        }
+      ]
+    },
+    {
+      "spec": "tests/performance-review.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 80226,
+        "endedAt": "2026-12-22T09:29:03.909Z",
+        "failures": 0,
+        "passes": 7,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:27:43.683Z",
+        "suites": 1,
+        "tests": 7
+      },
+      "tests": [
+        {
+          "title": [
+            "System Test (Cypress): Performance Review (TC 1 - TC 7)",
+            "TC1: Manager launches a new Performance Review Cycle via UI modal and persists INT cycle in DB"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Performance Review (TC 1 - TC 7)",
+            "TC2: Member RBAC hides Create Review Cycle button, blocks POST create (403), and opens Self-Review workspace"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Performance Review (TC 1 - TC 7)",
+            "TC3: Self-review validation rejects short review (422) and accepts valid self-review submission"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Performance Review (TC 1 - TC 7)",
+            "TC4: Manager opens Cycle Tracking & Calibration and transitions cycle to Manager Reviewing"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Performance Review (TC 1 - TC 7)",
+            "TC5: Manager publishes calibration reviews for all active reviewees and completes cycle"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Performance Review (TC 1 - TC 7)",
+            "TC6: Final report export enforces RBAC (Member 403, Manager 200 Markdown/DOCX/PDF)"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Performance Review (TC 1 - TC 7)",
+            "TC7: Manager deletes Performance Review Cycle via UI dialog and cascades child tables in DB"
+          ],
+          "state": "passed",
+          "error": null
+        }
+      ]
+    },
+    {
+      "spec": "tests/proactive-notification.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 159081,
+        "endedAt": "2026-12-22T09:31:44.025Z",
+        "failures": 5,
+        "passes": 14,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:29:04.944Z",
+        "suites": 1,
+        "tests": 19
+      },
+      "tests": [
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-01: defaults a new project to one day"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-02: manager saves the minimum interval and it persists"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-03: manager can save a whole-minute interval above the minimum"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-04: rejects invalid reminder intervals without changing the saved value"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-05: member cannot change manager settings"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 500 to equal 403\n    at Context.eval (webpack://e2e/./tests/proactive-notification.cy.js:166:21)"
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-06: member cannot impersonate the manager to change cadence"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 200 to be one of [ 401, 403 ]\n    at Context.eval (webpack://e2e/./tests/proactive-notification.cy.js:172:21)"
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-07: member receives assigned pending, to-do, and ongoing tasks"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-08: member does not receive another member’s or a personal task"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-09: member excludes in-review and completed tasks"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-10: member is reminded about rework not yet in review or done"
+          ],
+          "state": "failed",
+          "error": "AssertionError: expected [] to include 'Rework task'\n    at Context.eval (webpack://e2e/./tests/proactive-notification.cy.js:216:62)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)"
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-11: manager receives team review tasks but not other team statuses"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-12: member cannot request manager team reminders"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-13: another user cannot read a member’s reminders by changing the path"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 200 to be one of [ 401, 403 ]\n    at Context.eval (webpack://e2e/./tests/proactive-notification.cy.js:240:52)"
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-14: malformed scope and missing project are rejected"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-15: opening the task from the reminder marks it read"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-16: a failed mark-read displays an error and retry succeeds"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-17: updating the project reminder timestamp resets both read flags"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-18: reminder action remains visible and keyboard operable on mobile viewport"
+          ],
+          "state": "failed",
+          "error": "CypressError: Timed out retrying after 15000ms: `cy.wait()` timed out waiting `15000ms` for the 1st request to the route: `mobileRead`. No request ever occurred.\n\nhttps://on.cypress.io/wait\n    at cypressErr (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:75946:18)\n    at Object.errByPath (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:76006:10)\n    at checkForXhr (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:137348:84)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:137373:28)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at whenStable (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:152459:70)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:152359:14)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise._settlePromiseFromHandler (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1492:31)\n    at Promise._settlePromise (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1549:18)\n    at Promise._settlePromise0 (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1594:10)\n    at Promise._settlePromises (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1674:18)\n    at Promise._fulfill (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1618:18)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:5423:46)"
+        },
+        {
+          "title": [
+            "System Test: Proactive Notification (UC 2.19)",
+            "TC-PN-28: manager changes reminder cadence in project settings"
+          ],
+          "state": "passed",
+          "error": null
+        }
+      ]
+    },
+    {
+      "spec": "tests/review-rework-management.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 214151,
+        "endedAt": "2026-12-22T09:35:19.080Z",
+        "failures": 6,
+        "passes": 10,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:31:44.929Z",
+        "suites": 1,
+        "tests": 16
+      },
+      "tests": [
+        {
+          "title": [
+            "Review and Rework management",
+            "rejected deliverable in review triggers rework"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: Expected to find content: 'Rework' within the element: <div.modal-card> and with the selector: 'button' but never did.\n    at Context.eval (webpack://e2e/./tests/review-rework-management.cy.js:126:9)\n    at withinFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134398:8)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134479:16)\n    at __WEBPACK_DEFAULT_EXPORT__ (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:132315:10)\n    at Context.within (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134465:67)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "manager accepts task submission and marks it done"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: Expected to find content: 'Submit review' within the element: <div.modal-card> and with the selector: 'button' but never did.\n    at Context.eval (webpack://e2e/./tests/review-rework-management.cy.js:155:45)\n    at withinFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134398:8)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134479:16)\n    at __WEBPACK_DEFAULT_EXPORT__ (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:132315:10)\n    at Context.within (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134465:67)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "completion propagates from child task through all parent tasks"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: Expected to find content: 'Submit review' within the element: <div.modal-card> and with the selector: 'button' but never did.\n    at Context.eval (webpack://e2e/./tests/review-rework-management.cy.js:179:45)\n    at withinFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134398:8)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134479:16)\n    at __WEBPACK_DEFAULT_EXPORT__ (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:132315:10)\n    at Context.within (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134465:67)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "rework review text is required"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: Expected to find content: 'Rework' within the element: <div.modal-card> and with the selector: 'button' but never did.\n    at Context.eval (webpack://e2e/./tests/review-rework-management.cy.js:195:9)\n    at withinFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134398:8)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134479:16)\n    at __WEBPACK_DEFAULT_EXPORT__ (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:132315:10)\n    at Context.within (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134465:67)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "acceptance review text is required"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: Expected to find content: 'Submit review' within the element: <div.modal-card> and with the selector: 'button' but never did.\n    at Context.eval (webpack://e2e/./tests/review-rework-management.cy.js:209:45)\n    at withinFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134398:8)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134479:16)\n    at __WEBPACK_DEFAULT_EXPORT__ (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:132315:10)\n    at Context.within (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:134465:67)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "member cannot evaluate or approve a project task"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "rework cannot be created when parent already has an open rework child"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "manager cannot approve a task while an open rework child exists"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "personal task member can review their own in-review work"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "NFR Security: member cannot approve through the status API"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "NFR Security: cross-account review request is rejected"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "NFR Security: unauthenticated status update is rejected"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "NFR Reliability: optimistic-lock mismatch preserves the original status"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "NFR Usability: review controls support keyboard focus"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "NFR Compatibility: review dialog renders at desktop and mobile widths"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "Review and Rework management",
+            "NFR Performance: review status API stays below 500 ms"
+          ],
+          "state": "failed",
+          "error": "AssertionError: expected 1787 to be below 500\n    at Context.eval (webpack://e2e/./tests/review-rework-management.cy.js:428:42)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)"
+        }
+      ]
+    },
+    {
+      "spec": "tests/task-board.cy.js",
+      "error": null,
+      "stats": {
+        "duration": 541030,
+        "endedAt": "2026-12-22T09:44:21.177Z",
+        "failures": 5,
+        "passes": 24,
+        "pending": 0,
+        "skipped": 0,
+        "startedAt": "2026-12-22T09:35:20.147Z",
+        "suites": 5,
+        "tests": 29
+      },
+      "tests": [
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-01: Manager updates assigned task sprint, purpose, and resource link"
+          ],
+          "state": "failed",
+          "error": "AssertionError: expected [ 'to-do', null, null ] to deeply equal [ 'to-do', 60, 55 ]\n    at applyChainer (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:120890:26)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:120943:16)\n    at arrayReduce (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:18685:21)\n    at lodash.reduce (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:27776:14)\n    at applyChainers (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:120921:68)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.shouldFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:120947:66)\n    at Context.should (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:120964:23)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)\n    at <unknown> (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:152739:15)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise._settlePromiseFromHandler (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1492:31)\n    at Promise._settlePromise (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1549:18)\n    at Promise._settlePromiseCtx (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1586:10)\n    at _drainQueueStep (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2384:12)\n    at _drainQueue (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2373:9)\n    at Async._drainQueues (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2389:5)\n    at Async.drainQueues (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:2259:14)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-02: Member sees core task sprint and purpose fields locked (disabled) on assigned task"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-03: Member adds and removes resource links on assigned task without altering sprint/purpose"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-04: Member sees personal task core fields locked and edits resource link"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-05: Manager deletes a pending-accept project task via confirmation modal"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-06: Member deletes their own personal task from card action"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-07: Member PATCH metadata on assigned project task returns 403 (Turn 1 Bug Probe)"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 500 to equal 403\n    at Context.eval (webpack://e2e/./tests/task-board.cy.js:447:17)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Edit Task Details and Delete Task",
+            "TC-ET-08: Manager DELETE on-going project task returns 409/403 instead of 500 (Turn 1 Bug Probe)"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 500 to be one of [ 403, 409 ]\n    at Context.eval (webpack://e2e/./tests/task-board.cy.js:468:15)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Add Project Sprints & Purpose",
+            "TC-SP-01: Manager creates a new project sprint via New sprint modal"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Add Project Sprints & Purpose",
+            "TC-SP-02: Manager creates a new project purpose via Organize tasks modal"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Add Project Sprints & Purpose",
+            "TC-SP-03: Rejects sprint creation when end date is before start date"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Add Project Sprints & Purpose",
+            "TC-SP-04: Allows creating duplicate sprint name in the same project"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Add Project Sprints & Purpose",
+            "TC-SP-05: Allows creating duplicate purpose description in the same project"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Add Project Sprints & Purpose",
+            "TC-SP-06: Member cannot access Organize tasks or create sprints/purposes (403)"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Auto Division",
+            "TC-AD-01: First-time Sprint Auto Division generates and applies new sprints via live Gemini"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 422 to equal 200\n    at Context.eval (webpack://e2e/./tests/task-board.cy.js:653:82)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Auto Division",
+            "TC-AD-02: Incremental Sprint Auto Division preserves locked tasks and partitions unassigned tasks"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Auto Division",
+            "TC-AD-03: Manager assigns tasks manually instead of AI division"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Auto Division",
+            "TC-AD-04: Auto Division with empty backlog keeps Apply disabled and shows no tasks needing suggestion"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Auto Division",
+            "TC-AD-05: First-time Purpose Auto Division generates and applies new purposes via live Gemini"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Auto Division",
+            "TC-AD-06: Incremental Purpose Auto Division preserves existing purpose and assigns unassigned task"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Auto Division",
+            "TC-AD-07: Manager tags purpose manually and Member calling AI proposal API receives 403"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-01: Groups task board by None, Purpose, and Sprint"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-02: Filters task board by Sprint and Status"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-03: Default assignee filter is All project members for Manager and own name for Member"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-04: Transitions task forward from Pending Accept -> To Do -> On Going -> In Review"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-05: Canceling status transition confirmation keeps task in original column"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-06: Blocks backward status transition in UI and API"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-07: Manager drags In Review task to Done and submits evaluation review"
+          ],
+          "state": "passed",
+          "error": null
+        },
+        {
+          "title": [
+            "System Test (Cypress): Task Board Features",
+            "Progress Tracking & Task Status Update",
+            "TC-PT-08: Manager triggers rework on In Review task; unauthenticated /accept returns 401 (Turn 1 Bug Probe)"
+          ],
+          "state": "failed",
+          "error": "AssertionError: Timed out retrying after 15000ms: expected 200 to equal 401\n    at Context.eval (webpack://e2e/./tests/task-board.cy.js:1007:13)\n    at getRet (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121395:20)\n    at tryCatcher (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:1780:23)\n    at Promise.attempt.Promise.try (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:4288:29)\n    at Context.thenFn (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121406:66)\n    at Context.then (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:121657:21)\n    at wrapped (http://127.0.0.1:57913/__cypress/runner/cypress_runner.js:146598:19)"
+        }
+      ]
+    }
+  ],
+  "coverage": {
+    "enabled": true,
+    "frontend": {
+      "statements": {
+        "covered": 4998,
+        "total": 8498,
+        "pct": 58.81
+      },
+      "functions": {
+        "covered": 1378,
+        "total": 2506,
+        "pct": 54.99
+      },
+      "branches": {
+        "covered": 3440,
+        "total": 6683,
+        "pct": 51.47
+      },
+      "lines": {
+        "covered": 4512,
+        "total": 7384,
+        "pct": 61.11
+      },
+      "scope": "Instrumented frontend modules loaded during this run; unloaded modules are excluded.",
+      "html_report": "/Users/nguyenthidieu/Documents/GitHub/CS300_Project/reports/system-tests/frontend-coverage/index.html",
+      "json_report": "/Users/nguyenthidieu/Documents/GitHub/CS300_Project/reports/system-tests/frontend-coverage/coverage-summary.json"
+    },
+    "backend": {
+      "statements": {
+        "covered": 4952,
+        "total": 7668,
+        "pct": 64.58
+      },
+      "functions": {
+        "covered": 444,
+        "total": 643,
+        "pct": 69.05
+      },
+      "branches": {
+        "covered": 811,
+        "total": 2074,
+        "pct": 39.1
+      },
+      "scope": "Backend app since the instrumented process started; functions with executable statements are counted.",
+      "json_report": "/Users/nguyenthidieu/Documents/GitHub/CS300_Project/reports/system-tests/backend-coverage.json"
+    },
+    "errors": []
+  }
+}
