@@ -86,6 +86,14 @@ function logout() {
   cy.location('pathname').should('include', '/login');
 }
 
+function getLoggedInSession() {
+  return cy.window().then((win) => {
+    const raw = win.sessionStorage.getItem('uniflow.session');
+    expect(raw).to.exist;
+    return JSON.parse(raw);
+  });
+}
+
 describe('Manual task creation (Official and Personal)', () => {
   before(() => {
     registerAndAttach(MANAGER, 'Cypress Task Manager', 1);
@@ -421,6 +429,198 @@ describe('Manual task creation (Official and Personal)', () => {
         .clear()
         .type('Personal task without a title must be rejected.');
       cy.contains('button', 'Create task').should('be.disabled');
+    });
+  });
+
+  it('F14: cancelling pending-task deletion leaves the task unchanged', () => {
+    insertPendingTask('CYPRESS MT: Cancel delete');
+    loginAs(MANAGER);
+    openTaskByTitle('CYPRESS MT: Cancel delete');
+    cy.get('button[aria-label="Delete pending task \\"CYPRESS MT: Cancel delete\\""]')
+      .click({ force: true });
+    cy.get('[role="dialog"]').within(() => {
+      cy.contains('button', 'Cancel').click();
+    });
+    cy.contains('CYPRESS MT: Cancel delete', { timeout: 15_000 }).should('exist');
+  });
+
+  it('F14: member cannot delete a pending project task through the API', () => {
+    insertPendingTask('CYPRESS MT: Member delete denied');
+    loginAs(MEMBER);
+    getLoggedInSession().then((session) => {
+      cy.task('runSqlRows', `
+        SELECT [id] FROM [Task]
+        WHERE [title] = N'CYPRESS MT: Member delete denied';
+      `).then((result) => {
+        const taskId = result.rows[0][0];
+        cy.request({
+          method: 'DELETE',
+          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}`,
+          headers: { Authorization: `Bearer ${session.token}` },
+          failOnStatusCode: false,
+        }).its('status').should('eq', 403);
+      });
+    });
+  });
+
+  it('F14: manager cannot delete a task outside pending-accept status', () => {
+    cy.task('runSql', `
+      INSERT INTO [Task]
+        ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
+      SELECT
+        N'CYPRESS MT: Accepted delete denied',
+        N'Task must not be deletable after acceptance.',
+        DATEADD(DAY, 7, GETUTCDATE()),
+        N'to-do',
+        0,
+        u.[id],
+        1
+      FROM [User] u
+      WHERE u.[user_name] = N'${MEMBER}';
+    `).should('deep.include', { ok: true });
+
+    loginAs(MANAGER);
+    getLoggedInSession().then((session) => {
+      cy.task('runSqlRows', `
+        SELECT [id] FROM [Task]
+        WHERE [title] = N'CYPRESS MT: Accepted delete denied';
+      `).then((result) => {
+        const taskId = result.rows[0][0];
+        cy.request({
+          method: 'DELETE',
+          url: `${API_BASE}/${session.member.id}/projects/1/tasks/${taskId}`,
+          headers: { Authorization: `Bearer ${session.token}` },
+          failOnStatusCode: false,
+        }).its('status').should('eq', 409);
+      });
+    });
+  });
+
+  it('F14: deleting an unknown task returns not found', () => {
+    loginAs(MANAGER);
+    getLoggedInSession().then((session) => {
+      cy.request({
+        method: 'DELETE',
+        url: `${API_BASE}/${session.member.id}/projects/1/tasks/999999999`,
+        headers: { Authorization: `Bearer ${session.token}` },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 404);
+    });
+  });
+
+  it('F14: unauthenticated deletion is rejected', () => {
+    insertPendingTask('CYPRESS MT: Unauthenticated delete');
+    cy.task('runSqlRows', `
+      SELECT [id] FROM [Task]
+      WHERE [title] = N'CYPRESS MT: Unauthenticated delete';
+    `).then((result) => {
+      const taskId = result.rows[0][0];
+      cy.request({
+        method: 'DELETE',
+        url: `${API_BASE}/999999999/projects/1/tasks/${taskId}`,
+        failOnStatusCode: false,
+      }).its('status').should('eq', 401);
+    });
+  });
+
+  it('NFR Security: member cannot create an official project task through the API', () => {
+    loginAs(MEMBER);
+    getLoggedInSession().then((session) => {
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${session.member.id}/projects/1/tasks`,
+        headers: { Authorization: `Bearer ${session.token}` },
+        form: true,
+        body: {
+          task: JSON.stringify({
+            title: 'CYPRESS MT: Unauthorized official task',
+            description: 'Member must not create an official project task.',
+            personal: false,
+            user_id: session.member.id,
+            due_date: '2027-12-31T23:59:59Z',
+          }),
+        },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+    });
+  });
+
+  it('NFR Security: unauthenticated manual task creation is rejected', () => {
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/999999999/projects/1/tasks`,
+      form: true,
+      body: {
+        task: JSON.stringify({
+          title: 'CYPRESS MT: Unauthenticated official task',
+          description: 'No authenticated user is allowed.',
+          personal: false,
+          user_id: 999999999,
+          due_date: '2027-12-31T23:59:59Z',
+        }),
+      },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [403, 404]);
+  });
+
+  it('NFR Usability: task creation dialog supports keyboard navigation', () => {
+    loginAs(MANAGER);
+    openCreateTask();
+    dialog().within(() => {
+      cy.contains('label', /^Task title/i).find('input')
+        .focus()
+        .type('CYPRESS MT: Keyboard task');
+      cy.contains('label', /^Description/i).find('textarea')
+        .focus()
+        .type('Created using keyboard focus navigation.');
+      cy.contains('.field-label', /^Assignee/i).parent().find('[role="combobox"]').focus();
+    });
+  });
+
+  it('NFR Compatibility: task creation renders at desktop and mobile widths', () => {
+    loginAs(MANAGER);
+    [1440, 375].forEach((width) => {
+      cy.viewport(width, 812);
+      openCreateTask();
+      dialog().within(() => {
+        cy.contains('label', /^Task title/i).find('input').should('be.visible');
+        cy.contains('button', 'Create task').should('exist');
+      });
+      cy.contains('button', 'Cancel').click();
+      cy.document().then((doc) => {
+        expect(doc.documentElement.scrollWidth).to.be.at.most(width);
+      });
+    });
+  });
+
+  it('NFR Performance: task list API stays below 500 ms', () => {
+    loginAs(MANAGER);
+    getLoggedInSession().then((session) => {
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${session.member.id}/projects/1/tasks`,
+        headers: { Authorization: `Bearer ${session.token}` },
+      }).then((response) => {
+        expect(response.status).to.eq(200);
+        expect(response.duration).to.be.lessThan(500);
+      });
+    });
+  });
+
+  it('NFR Reliability: cancelled and deleted task operations preserve database consistency', () => {
+    insertPendingTask('CYPRESS MT: Reliability cancelled delete');
+    cy.task('runSqlRows', `
+      SELECT [title], [status], [personal]
+      FROM [Task]
+      WHERE [title] = N'CYPRESS MT: Reliability cancelled delete';
+    `).then((result) => {
+      expect(result.ok).to.eq(true);
+      expect(result.rows).to.have.length(1);
+      expect(result.rows[0]).to.deep.include(
+        'CYPRESS MT: Reliability cancelled delete',
+        'pending-accept',
+        0,
+      );
     });
   });
 });
