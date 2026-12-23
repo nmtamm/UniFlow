@@ -3,9 +3,11 @@ const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 const MGR_USER = `e2e_pr_mgr_${SUFFIX}`;
 const MEM_USER = `e2e_pr_mem_${SUFFIX}`;
+const MEM2_USER = `e2e_pr_mem2_${SUFFIX}`;
 const PR_SERVER_ID = `e2e_pr_srv_${SUFFIX}`;
 const PR_PROJECT_NAME = `Cypress PR ${SUFFIX}`;
 const CYCLE_NAME = `Cypress PR Cycle ${SUFFIX}`;
+const CYCLE_NAME_2 = `Cypress PR Extended ${SUFFIX}`;
 const LONG_REVIEW_MD =
   '## Summary\nDelivered all sprint deliverables cleanly on schedule with thorough unit and integration test coverage.';
 
@@ -23,7 +25,10 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
   let mgrId = 0;
   let memToken = '';
   let memId = 0;
+  let mem2Token = '';
+  let mem2Id = 0;
   let createdCycleId = 0;
+  let createdCycle2Id = 0;
 
   before(() => {
     cy.request('POST', `${API_BASE}/auth/register`, {
@@ -38,6 +43,14 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       username: MEM_USER,
       password: TEST_PASS,
       full_name: 'Review Member',
+    })
+      .its('status')
+      .should('be.oneOf', [200, 201]);
+
+    cy.request('POST', `${API_BASE}/auth/register`, {
+      username: MEM2_USER,
+      password: TEST_PASS,
+      full_name: 'Review Peer Member',
     })
       .its('status')
       .should('be.oneOf', [200, 201]);
@@ -64,6 +77,8 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
         SELECT ${projectId}, u.[id], N'e2e_pr_mgr_acc_${SUFFIX}', 1, 1 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
         INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
         SELECT ${projectId}, u.[id], N'e2e_pr_mem_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+        SELECT ${projectId}, u.[id], N'e2e_pr_mem2_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM2_USER}';
         `,
       ).should('deep.include', { ok: true });
     });
@@ -83,6 +98,14 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       memToken = res.body.token;
       memId = res.body.user.id;
     });
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MEM2_USER,
+      password: TEST_PASS,
+    }).then((res) => {
+      mem2Token = res.body.token;
+      mem2Id = res.body.user.id;
+    });
   });
 
   after(() => {
@@ -97,6 +120,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
         DELETE FROM [Performance_Cycle_Reminder]
         WHERE [cycle_id] IN (SELECT [id] FROM [Performance_Cycle] WHERE [project_id] = ${projectId});
         DELETE FROM [Performance_Cycle] WHERE [project_id] = ${projectId};
+        DELETE FROM [Task] WHERE [project_id] = ${projectId};
         DELETE FROM [Notification] WHERE [project_id] = ${projectId};
         DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
         DELETE FROM [Project] WHERE [id] = ${projectId} AND [server_id] = N'${PR_SERVER_ID}';
@@ -115,13 +139,13 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       'runSql',
       `
       ${deleteCycleSql}
-      DELETE FROM [Performance_Cycle] WHERE [name] = N'${CYCLE_NAME}';
+      DELETE FROM [Performance_Cycle] WHERE [name] IN (N'${CYCLE_NAME}', N'${CYCLE_NAME_2}');
       DELETE FROM [Notification_User]
-      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${MEM2_USER}'));
       ${projectCleanup}
       DELETE FROM [Project_Member]
-      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}'));
-      DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}');
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${MEM2_USER}'));
+      DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${MEM2_USER}');
       `,
     );
   });
@@ -360,6 +384,222 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       expect(res.ok).to.eq(true);
       expect(res.rows[0]).to.deep.equal([0, 0, 0]);
       createdCycleId = 0;
+    });
+  });
+
+  it('TC8: Extended Lifecycle — Task weights, Peer review, Reminders, ResolveDeadline, Manager draft, AI report & PDF/DOCX export', () => {
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
+    const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
+    const mem2Base = `${API_BASE}/${mem2Id}/projects/${projectId}/performance-cycles`;
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+    const memAuth = { Authorization: `Bearer ${memToken}` };
+    const mem2Auth = { Authorization: `Bearer ${mem2Token}` };
+
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Task] ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
+      VALUES (N'Completed PR Evidence Task', N'Seeded completed task inside cycle window', DATEADD(DAY, -2, GETUTCDATE()), N'done', 0, ${memId}, ${projectId});
+      `,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+    });
+
+    cy.intercept('POST', `**/api/${mgrId}/projects/${projectId}/performance-cycles`).as('createCycle2');
+
+    // 1. Manager creates Cycle 2 via UI modal (toggle metric + Exclude/Include member)
+    loginAs(MGR_USER);
+    cy.visit('/performance-review');
+    cy.contains('button', /Create Review Cycle/i).should('be.visible').click();
+    cy.get('[role="dialog"]')
+      .should('be.visible')
+      .within(() => {
+        cy.get('input[type="text"]').first().clear().type(CYCLE_NAME_2);
+        cy.get('.metric-toggle-btn').first().click().click();
+        cy.contains('button', /^Exclude$/i).first().click();
+        cy.contains('button', /^Include$/i).first().click();
+        cy.contains('button', /Launch Review Cycle/i).should('not.be.disabled').click();
+      });
+
+    cy.wait('@createCycle2').then(({ response }) => {
+      expect(response.statusCode).to.eq(201);
+      createdCycle2Id = Number(response.body.id);
+    });
+
+    // 2. Member opens Screen 3: task chip, weight pill, Preview/Write tabs, draft save, submit & Edit Review
+    loginAs(MEM_USER);
+    cy.visit('/performance-review');
+    cy.contains('article', CYCLE_NAME_2).within(() => {
+      cy.contains('button', /^Review$/i).click();
+    });
+
+    cy.contains('button.ws-task-chip', 'Completed PR Evidence Task', { timeout: 10000 }).click();
+    cy.intercept('PATCH', `**/weights`).as('updateSelfWeight');
+    cy.contains('button.weight-pill', /Heavy/i).click();
+    cy.wait('@updateSelfWeight').its('response.statusCode').should('eq', 200);
+
+    cy.get('textarea').first().should('be.visible').clear().type(LONG_REVIEW_MD);
+    cy.contains('button', /^Preview$/i).click();
+    cy.contains('button', /^Write$/i).click();
+    cy.contains('button', /Submit Self-Review|Submit Review/i).click();
+    cy.contains(/Submitted/i, { timeout: 10000 }).should('be.visible');
+
+    // Trigger Edit Review mode and AI draft endpoint
+    cy.contains('button', /Edit Review/i).click();
+    cy.then(() => {
+      cy.request({
+        method: 'POST',
+        url: `${memBase}/${createdCycle2Id}/ai/report`,
+        headers: memAuth,
+        body: { targetUserId: String(memId), kind: 'self', mode: 'generate', draftText: '' },
+        failOnStatusCode: false,
+      })
+        .its('status')
+        .should('be.oneOf', [200, 503]);
+    });
+
+    // 3. Peer member submits peer review via API
+    cy.then(() => {
+      cy.request({
+        method: 'PUT',
+        url: `${mem2Base}/${createdCycle2Id}/reviews/peer`,
+        headers: mem2Auth,
+        body: {
+          targetUserId: String(memId),
+          kind: 'peer',
+          markdown: LONG_REVIEW_MD,
+          submit: true,
+        },
+      })
+        .its('status')
+        .should('eq', 200);
+    });
+
+    // 4. Manager Screen 4: Send Reminder, ResolveDeadlineModal, skip-pending, weight, draft, AI, publish, complete & PDF/DOCX export
+    loginAs(MGR_USER);
+    cy.visit('/performance-review');
+    cy.contains('article', CYCLE_NAME_2).within(() => {
+      cy.contains('button', /^(Track|Review)$/i).click();
+    });
+    cy.contains(/Cycle Tracking & Calibration/i).should('be.visible');
+
+    cy.then(() => {
+      // Send reminder
+      cy.request({
+        method: 'POST',
+        url: `${mgrBase}/${createdCycle2Id}/reminders`,
+        headers: mgrAuth,
+        body: {
+          scope: 'all',
+          targets: [{ revieweeId: String(mem2Id), reviewerId: String(mem2Id), reviewType: 'self' }],
+        },
+      })
+        .its('status')
+        .should('eq', 200);
+
+      // Extend deadline via PATCH /deadline
+      const extendedDeadline = new Date(Date.now() + 5 * 86400_000)
+        .toISOString()
+        .replace(/\.\d+Z$/, 'Z');
+      cy.request({
+        method: 'PATCH',
+        url: `${mgrBase}/${createdCycle2Id}/deadline`,
+        headers: mgrAuth,
+        body: { extendedDeadline, skippedReviewerIds: [] },
+      }).then((res) => {
+        expect(res.status).to.eq(200);
+        expect(res.body.status).to.eq('peer_reviewing');
+      });
+
+      // Transition to manager_reviewing
+      cy.request({
+        method: 'POST',
+        url: `${mgrBase}/${createdCycle2Id}/skip-pending`,
+        headers: mgrAuth,
+        body: { reviewerIds: [] },
+      })
+        .its('status')
+        .should('be.oneOf', [200, 409]);
+    });
+
+    // Reload Screen 4 in manager_reviewing state, calibrate weight & type manager draft
+    cy.visit('/performance-review');
+    cy.contains('article', CYCLE_NAME_2).within(() => {
+      cy.contains('button', /^(Track|Review)$/i).click();
+    });
+    cy.contains('button.ws-task-chip', 'Completed PR Evidence Task', { timeout: 10000 }).click();
+    cy.intercept('PATCH', `**/weights`).as('updateMgrWeight');
+    cy.contains('button.weight-pill', /Normal/i).click();
+    cy.wait('@updateMgrWeight').its('response.statusCode').should('eq', 200);
+
+    cy.intercept('PUT', `**/draft`).as('saveMgrDraft');
+    cy.get('textarea').last().should('be.visible').clear().type(LONG_REVIEW_MD);
+    cy.wait('@saveMgrDraft', { timeout: 10000 }).its('response.statusCode').should('eq', 200);
+
+    cy.then(() => {
+      // Manager AI report
+      cy.request({
+        method: 'POST',
+        url: `${mgrBase}/${createdCycle2Id}/ai/report`,
+        headers: mgrAuth,
+        body: { targetUserId: String(memId), kind: 'manager', mode: 'polish', draftText: LONG_REVIEW_MD },
+        failOnStatusCode: false,
+      })
+        .its('status')
+        .should('be.oneOf', [200, 503]);
+
+      // Publish all active reviewees & complete cycle
+      cy.task(
+        'runSqlRows',
+        `SELECT [user_id] FROM [Performance_Reviewee] WHERE [cycle_id] = ${createdCycle2Id} AND [excluded] = 0;`,
+      ).then((res) => {
+        expect(res.ok).to.eq(true);
+        res.rows.forEach(([uid]) => {
+          cy.request({
+            method: 'POST',
+            url: `${mgrBase}/${createdCycle2Id}/reviewees/${uid}/publish`,
+            headers: mgrAuth,
+            body: { rating: 5, markdown: LONG_REVIEW_MD },
+          })
+            .its('status')
+            .should('eq', 200);
+        });
+      });
+
+      cy.request({
+        method: 'POST',
+        url: `${mgrBase}/${createdCycle2Id}/complete`,
+        headers: mgrAuth,
+      })
+        .its('status')
+        .should('eq', 200);
+
+      // Export PDF & DOCX
+      cy.request({
+        url: `${mgrBase}/${createdCycle2Id}/reviewees/${memId}/export?format=pdf`,
+        headers: mgrAuth,
+        encoding: 'binary',
+      })
+        .its('status')
+        .should('eq', 200);
+
+      cy.request({
+        url: `${mgrBase}/${createdCycle2Id}/reviewees/${memId}/export?format=docx`,
+        headers: mgrAuth,
+        encoding: 'binary',
+      })
+        .its('status')
+        .should('eq', 200);
+
+      // Delete Cycle 2
+      cy.request({
+        method: 'DELETE',
+        url: `${mgrBase}/${createdCycle2Id}`,
+        headers: mgrAuth,
+      })
+        .its('status')
+        .should('be.oneOf', [200, 204]);
+      createdCycle2Id = 0;
     });
   });
 });

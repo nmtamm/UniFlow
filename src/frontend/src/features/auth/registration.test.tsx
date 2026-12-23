@@ -1,3 +1,4 @@
+import { avatarColorFor } from '@/utils/account';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
@@ -11,7 +12,6 @@ const user = {
   name: 'Alice',
   fullName: 'Alice Bob',
   initials: 'AB',
-  avatarColor: '#4361EE',
 };
 const password = '  café password  ';
 
@@ -159,7 +159,7 @@ describe('registration flow', () => {
       }),
     );
     expect(useSessionStore.getState().session).toMatchObject({
-      member: user,
+      member: { ...user, avatarColor: avatarColorFor(user.name) },
       token: 'signed-session',
     });
   });

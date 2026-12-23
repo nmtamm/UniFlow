@@ -175,6 +175,9 @@ describe('Review and Rework management', () => {
 
     cy.get('[role="dialog"]:visible').should('contain.text', 'Create a rework task');
     dialog().within(() => {
+      cy.contains('button', 'Create task').should('be.disabled');
+      cy.contains('label', 'Task title').find('input').should('have.value', '')
+        .type('Correct spacing and validation');
       cy.get('textarea').filter(':visible').last()
         .clear()
         .type('Address spacing and add the missing validation section.');

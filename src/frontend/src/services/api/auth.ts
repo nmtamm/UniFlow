@@ -2,6 +2,7 @@ import axios from 'axios';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { Member, Role, Session } from '@/types';
 import {
+  avatarColorFor,
   normalizeFullName,
   normalizePassword,
   validatePassword,
@@ -40,7 +41,7 @@ export async function login(input: LoginInput): Promise<Session> {
   });
 
   return {
-    member: data.user,
+    member: { ...data.user, avatarColor: avatarColorFor(data.user.name) },
     ...(data.token ? { token: data.token } : {}),
     role: 'member',
   };
@@ -65,7 +66,7 @@ export async function register(input: RegisterInput): Promise<Session> {
   });
 
   return {
-    member: data.user,
+    member: { ...data.user, avatarColor: avatarColorFor(data.user.name) },
     ...(data.token ? { token: data.token } : {}),
     role: 'member',
   };
@@ -128,14 +129,14 @@ export async function getAccount(userId: number): Promise<Account> {
 export async function updateProfile(input: UpdateProfileInput): Promise<Member> {
   const fullNameError = validateFullName(input.full_name);
   if (fullNameError) throw new ApiError(fullNameError, 400);
-  const updatedMember = await request<Member>(`/api/users/${input.id}`, {
+  const updatedMember = await request<Omit<Member, 'avatarColor'>>(`/api/users/${input.id}`, {
     method: 'PUT',
     body: JSON.stringify({
       full_name: normalizeFullName(input.full_name),
     }),
   });
 
-  return updatedMember;
+  return { ...updatedMember, avatarColor: avatarColorFor(updatedMember.name) };
 }
 
 /** Change password for logged in user */

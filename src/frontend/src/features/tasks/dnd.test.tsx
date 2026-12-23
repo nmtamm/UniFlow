@@ -36,9 +36,24 @@ describe('Interactive Task Board', () => {
     ).toBeVisible();
   });
 
+  it('shows only metadata that the board and sprint group do not already provide', async () => {
+    renderBoard();
+    const card = (await screen.findByText('Build project board')).closest('article')!;
+    expect(within(card).queryByText('#2')).not.toBeInTheDocument();
+    expect(within(card).getByText('Sprint 1')).toBeVisible();
+    expect(card).not.toHaveTextContent('First Project');
+    expect(card).not.toHaveTextContent('Deliver the assigned work.');
+    expect(screen.getByText('Uncategorized task').closest('article')).not.toHaveTextContent('No due date');
+    await userEvent.click(screen.getByRole('button', { name: 'Sprint' }));
+    const grouped = screen.getByText('Build project board').closest('article')!;
+    expect(grouped).not.toHaveTextContent('Sprint 1');
+    expect(within(grouped).queryByText('#2')).not.toBeInTheDocument();
+  });
+
   it('uses per-project permissions and refreshes when scope changes', async () => {
     renderBoard({ scope: 'ALL' });
-    expect(await screen.findByText('My review in second project')).toBeInTheDocument();
+    const secondCard = (await screen.findByText('My review in second project')).closest('article')!;
+    expect(secondCard).toHaveTextContent('Second Project');
     expect(screen.getByLabelText('Filter by member')).toHaveTextContent('All project members');
     expect(screen.getByText('Peer task in second project')).toBeInTheDocument();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
@@ -197,7 +212,7 @@ describe('Interactive Task Board', () => {
             screen
               .getByRole('region', { name: 'In Review column' })
               .querySelector('[data-rfd-droppable-id]'),
-          ).toHaveClass('outline-dashed'),
+          ).toHaveClass('bg-primary/[0.08]'),
         );
         fireEvent.mouseUp(window, { clientX: 690, clientY: 100, button: 0 });
         fireEvent(
@@ -211,6 +226,14 @@ describe('Interactive Task Board', () => {
       expect(patch).not.toHaveBeenCalled();
       await userEvent.click(within(dialog).getByRole('button', { name: 'Move to In Review' }));
       expect(await screen.findByText('Moved "Connect APIs" to In Review.')).toBeVisible();
+      expect(patch).toHaveBeenCalledExactlyOnceWith(
+        expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/3\/status$/),
+        { expected_status: 'on-going', status: 'in-review' },
+        expect.anything(),
+      );
+      expect(
+        within(screen.getByRole('region', { name: 'In Review column' })).getByText('Connect APIs'),
+      ).toBeVisible();
     } finally {
       rectangles.mockRestore();
       width.mockRestore();
@@ -263,8 +286,8 @@ describe('Interactive Task Board', () => {
     expect(screen.queryByRole('button', { name: 'Time' })).toBeNull();
     await userEvent.click(screen.getByRole('button', { name: 'Sprint' }));
 
-    const first = screen.getByRole('region', { name: 'Sprint 1 · First Project' });
-    const second = screen.getByRole('region', { name: 'Sprint 1 · Second Project' });
+    const first = screen.getByRole('region', { name: 'Sprint 1 (First Project)' });
+    const second = screen.getByRole('region', { name: 'Sprint 1 (Second Project)' });
     expect(within(first).getByText('Build project board')).toBeVisible();
     expect(within(second).getByText('My review in second project')).toBeVisible();
     expect(within(second).queryByText('Private in second project')).toBeNull();
@@ -273,7 +296,7 @@ describe('Interactive Task Board', () => {
     ).toBeVisible();
 
     await userEvent.click(screen.getByLabelText('Filter by sprint'));
-    await userEvent.click(await screen.findByRole('option', { name: 'Sprint 1 · Second Project' }));
+    await userEvent.click(await screen.findByRole('option', { name: 'Sprint 1 (Second Project)' }));
     await userEvent.click(screen.getByLabelText('Filter by member'));
     await userEvent.click(await screen.findByRole('option', { name: 'Alex (you)' }));
     await userEvent.click(screen.getByLabelText('Filter by status'));
@@ -350,7 +373,7 @@ describe('Interactive Task Board', () => {
     expect(within(myPending).queryByRole('button', { name: 'Accept task' })).toBeNull();
     expect(within(myPending).getByTitle('Drag to move card')).toBeInTheDocument();
     expect(within(peerPending).queryByRole('button', { name: 'Accept task' })).not.toBeInTheDocument();
-    expect(within(peerPending).getByText('Waiting for acceptance')).toBeVisible();
+    expect(within(peerPending).queryByText('Waiting for acceptance')).not.toBeInTheDocument();
     expect(within(peerPending).queryByTitle('Drag to move card')).not.toBeInTheDocument();
 
     dropTask(1, 'pending-accept', 'to-do');
@@ -436,7 +459,7 @@ describe('Interactive Task Board', () => {
     expect(await screen.findByText('Moved "Build project board" to On Going.')).toBeVisible();
   });
 
-  it('lets managers delete a pending official task from the card and hides delete for non-managers', async () => {
+  it('keeps deletion in details for managed pending tasks', async () => {
     const { del } = renderBoard({ scope: 'ALL' });
     const managedPending = (await screen.findByText('Device rollout')).closest('article')!;
     const nonManagedPending = screen.getByText('Awaiting acceptance').closest('article')!;
@@ -445,9 +468,10 @@ describe('Interactive Task Board', () => {
       within(nonManagedPending).queryByRole('button', { name: /delete pending task/i }),
     ).not.toBeInTheDocument();
 
-    await userEvent.click(
-      within(managedPending).getByRole('button', { name: 'Delete pending task "Device rollout"' }),
-    );
+    expect(within(managedPending).queryByRole('button', { name: /delete/i })).toBeNull();
+    await userEvent.click(managedPending);
+    const detail = await screen.findByRole('dialog', { name: 'Device rollout' });
+    await userEvent.click(await within(detail).findByRole('button', { name: 'Delete task' }));
     const confirmDialog = await screen.findByRole('dialog', { name: 'Delete pending task?' });
     await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete task' }));
 
@@ -459,7 +483,7 @@ describe('Interactive Task Board', () => {
     await waitFor(() => expect(screen.queryByText('Device rollout')).not.toBeInTheDocument());
   });
 
-  it('lets owners delete their personal task in any status from the board card', async () => {
+  it('lets owners delete their personal task in any status through details', async () => {
     const { del } = renderBoard({
       extraTasks: [
         {
@@ -481,11 +505,12 @@ describe('Interactive Task Board', () => {
       ],
     });
     const personalCard = (await screen.findByText('Personal retro notes')).closest('article')!;
-    await userEvent.click(
-      within(personalCard).getByRole('button', {
-        name: 'Delete personal task "Personal retro notes"',
-      }),
-    );
+    expect(within(personalCard).queryByText('#98')).not.toBeInTheDocument();
+    expect(within(personalCard).getByText('Personal')).toBeVisible();
+    expect(within(personalCard).queryByRole('button', { name: /delete/i })).toBeNull();
+    await userEvent.click(personalCard);
+    const detail = await screen.findByRole('dialog', { name: 'Personal retro notes' });
+    await userEvent.click(await within(detail).findByRole('button', { name: 'Delete task' }));
     const confirmDialog = await screen.findByRole('dialog', { name: 'Delete personal task?' });
     await userEvent.click(within(confirmDialog).getByRole('button', { name: 'Delete task' }));
 

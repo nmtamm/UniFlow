@@ -95,6 +95,9 @@ export function formatFileSize(bytes: number): string {
  * and the UUID prefix added during upload), while leaving regular web links untouched.
  */
 export function formatResourceLabel(url: string): { label: string; isFile: boolean } {
+  // Until the resources request resolves, a task can carry the raw upload key.
+  const upload = /^tasks\/[0-9a-f]{32}_(.+)$/i.exec(url);
+  if (upload) return { label: upload[1], isFile: true };
   try {
     const parsed = new URL(url);
     const segments = parsed.pathname.split('/').filter(Boolean);

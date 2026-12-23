@@ -112,7 +112,9 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
   });
 
   beforeEach(() => {
-    sql(`DELETE FROM [Task] WHERE [project_id] = ${projectId};
+    sql(`DELETE FROM [Notification_User] WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${projectId});
+      DELETE FROM [Notification] WHERE [project_id] = ${projectId};
+      DELETE FROM [Task] WHERE [project_id] = ${projectId};
       UPDATE [Project_Member] SET [is_read_remind] = 1 WHERE [project_id] = ${projectId};
       UPDATE [Project] SET [reminder_interval_minutes] = 1440 WHERE [id] = ${projectId};`);
   });
@@ -329,5 +331,34 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
       expect(response.statusCode).to.eq(200);
     });
     settings(managerId, managerToken).its('body.reminder_interval_minutes').should('eq', 31);
+  });
+
+  it('TC-PN-20: notifications inbox lists notifications, filters tabs, and marks all as read', () => {
+    task('Inbox Linked Task', 'to-do');
+    sql(`
+      DECLARE @tid INT = (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'Inbox Linked Task');
+      INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+      VALUES (N'Cypress Task Notification', GETUTCDATE(), ${projectId}, @tid, N'assigned'),
+             (N'Cypress Summary Notification', GETUTCDATE(), ${projectId}, NULL, N'summary_created');
+      INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+      SELECT [id], ${memberId}, N'unread' FROM [Notification] WHERE [project_id] = ${projectId};
+    `);
+
+    loginAs(MEMBER);
+    cy.visit('/notifications');
+    cy.contains('h1', /Notifications/i, { timeout: 15000 }).should('be.visible');
+    cy.contains('Inbox Linked Task', { timeout: 15000 }).should('be.visible');
+    cy.contains('button', /Tasks/i).click();
+    cy.contains('button', /^All/i).click();
+
+    cy.contains('button', /Mark all as read/i).should('be.enabled').click();
+    cy.contains('button', /Mark all as read/i, { timeout: 10000 }).should('be.disabled');
+    cy.task(
+      'runSqlRows',
+      `SELECT COUNT(*) FROM [Notification_User] WHERE [user_id] = ${memberId} AND [status] = N'unread';`,
+    ).then((result) => {
+      expect(result.ok, result.error).to.eq(true);
+      expect(result.rows[0][0]).to.eq(0);
+    });
   });
 });

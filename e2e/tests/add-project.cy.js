@@ -468,4 +468,118 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     cy.contains('Confirm member roles').should('not.exist');
     cy.screenshot('tc8-telegram-group-already-exists');
   });
+
+  it('TC9: Managed project settings, member add/remove, and project deletion via API', () => {
+    const extraUser = `e2e_ap_extra_${SUFFIX}`;
+    const tempServerId = `e2e_ap_mgmt_${SUFFIX}`;
+    let mgrId = 0;
+    let mgrToken = '';
+    let extraId = 0;
+    let managedProjectId = 0;
+
+    cy.request('POST', `${API_BASE}/auth/register`, {
+      username: extraUser,
+      password: TEST_PASS,
+      full_name: 'Extra Managed Member',
+    })
+      .its('status')
+      .should('be.oneOf', [200, 201]);
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MGR_USER,
+      password: TEST_PASS,
+    }).then((res) => {
+      mgrToken = res.body.token;
+      mgrId = res.body.user.id;
+    });
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: extraUser,
+      password: TEST_PASS,
+    }).then((res) => {
+      extraId = res.body.user.id;
+    });
+
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'ManagedProj_${SUFFIX}', N'${tempServerId}', N'Discord');
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+      SELECT p.[id], u.[id], N'e2e_ap_mgmt_mgr_${SUFFIX}', 1, 1
+      FROM [Project] p
+      CROSS JOIN [User] u
+      WHERE p.[server_id] = N'${tempServerId}' AND u.[user_name] = N'${MGR_USER}';
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [id] FROM [Project] WHERE [server_id] = N'${tempServerId}';`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      managedProjectId = res.rows[0][0];
+      const auth = { Authorization: `Bearer ${mgrToken}` };
+
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${mgrId}/projects`,
+        headers: auth,
+      })
+        .its('status')
+        .should('eq', 200);
+
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${mgrId}/projects/${managedProjectId}/settings`,
+        headers: auth,
+      })
+        .its('status')
+        .should('eq', 200);
+
+      cy.request({
+        method: 'PATCH',
+        url: `${API_BASE}/${mgrId}/projects/${managedProjectId}/settings`,
+        headers: auth,
+        body: { name: `ManagedProjUpdated_${SUFFIX}` },
+      })
+        .its('status')
+        .should('eq', 200);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/${managedProjectId}/members`,
+        headers: auth,
+        body: {
+          members: [{ username: extraUser, messaging_account_id: `e2e_ap_extra_acc_${SUFFIX}` }],
+        },
+      })
+        .its('status')
+        .should('eq', 201);
+
+      cy.request({
+        method: 'DELETE',
+        url: `${API_BASE}/${mgrId}/projects/${managedProjectId}/members/${extraId}`,
+        headers: auth,
+      })
+        .its('status')
+        .should('eq', 204);
+
+      cy.request({
+        method: 'DELETE',
+        url: `${API_BASE}/${mgrId}/projects/${managedProjectId}`,
+        headers: auth,
+      })
+        .its('status')
+        .should('eq', 204);
+
+      cy.task(
+        'runSql',
+        `
+        DELETE FROM [Project_Member] WHERE [user_id] = ${extraId};
+        DELETE FROM [User] WHERE [id] = ${extraId};
+        `,
+      ).should('deep.include', { ok: true });
+    });
+  });
 });

@@ -1,5 +1,4 @@
 import { useEffect, useRef, useState } from 'react';
-import { useProjectScope } from '@/hooks/useProjectScope';
 import type { UpdateTaskMetadataInput } from '@/services/api';
 import { taskEditEnabled } from '@/services/api/tasks';
 import type { Task } from '@/types';
@@ -78,7 +77,8 @@ export function useTaskEditDraft(
     managerOfProject: project?.role === 'manager',
   });
   const { canPlan, canEditLinks } = access;
-  const { scope } = useProjectScope(userId);
+  // Read-only viewers also need signed URLs when the board supplies storage keys.
+  const needsFileUrls = task.resources?.some((link) => link.startsWith('tasks/'));
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(task));
   const [link, setLink] = useState('');
@@ -90,10 +90,10 @@ export function useTaskEditDraft(
   const { data: resources, isLoading: loadingLinks } = useTaskResources(
     task.id,
     userId,
-    canEditLinks,
-    Number(scope),
+    canEditLinks || Boolean(needsFileUrls),
+    task.projectId,
   );
-  const save = useSaveTaskEdits(task, userId, Number(scope));
+  const save = useSaveTaskEdits(task, userId, task.projectId);
 
   useEffect(() => {
     if (editing) firstField.current?.focus();
@@ -105,8 +105,7 @@ export function useTaskEditDraft(
   // not reachable at all, fall back to the urls the task record already carries rather than
   // show the task as having no links. `resources === undefined` is the test for "no answer
   // yet"; an answered empty list is a real answer and means the task has none.
-  const readOnlyLinks =
-    canEditLinks && resources ? resources.map(({ link }) => link) : (task.resources ?? []);
+  const readOnlyLinks = resources?.map(({ link }) => link) ?? task.resources ?? [];
 
   // Only the fields that actually moved: a PATCH should not restate what it is not changing.
   const planPatch: UpdateTaskMetadataInput = {};

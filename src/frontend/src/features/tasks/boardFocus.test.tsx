@@ -53,7 +53,7 @@ describe('Opening one status on its own', () => {
     const open = await columns();
     expect(open).toHaveLength(1);
     expect(open[0]).toHaveAccessibleName('Done column');
-    expect(within(open[0]).getByText('No tasks in Done')).toBeVisible();
+    expect(within(open[0]).getByText('No tasks')).toBeVisible();
   });
 
   it('opens one column inside every group, with a single way back out', async () => {

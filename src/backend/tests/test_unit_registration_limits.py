@@ -20,7 +20,7 @@ class RegistrationLimitTests(unittest.TestCase):
         self.app.state.registration_limiter = RegistrationLimiter(clock=lambda: self.now)
         self.service = MagicMock(spec=AuthService)
         self.service.register.return_value = RegisterResponse(user=MemberResponse(
-            id=1, name='Alice', fullName='Alice Bob', initials='AB', avatarColor='#4361EE',
+            id=1, name='Alice', fullName='Alice Bob', initials='AB',
         ), token='token')
         self.app.dependency_overrides[get_auth_service] = lambda: self.service
         self.client = TestClient(self.app, client=('192.0.2.1', 5000))

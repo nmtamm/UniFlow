@@ -1,3 +1,4 @@
+import { avatarColorFor } from '@/utils/account';
 import { create } from 'zustand';
 import type { Session } from '@/types';
 import { useModalsStore } from './modalsStore';
@@ -16,7 +17,7 @@ export function readStoredSession(): Session | null {
     if (!parsed || !parsed.role || !parsed.member || typeof parsed.member.name !== 'string') {
       return null;
     }
-    return parsed;
+    return import.meta.env.MODE === 'prototype' ? parsed : { ...parsed, member: { ...parsed.member, avatarColor: avatarColorFor(parsed.member.name) } };
   } catch {
     return null;
   }

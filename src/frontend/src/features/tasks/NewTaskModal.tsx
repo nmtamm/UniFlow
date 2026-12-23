@@ -91,9 +91,7 @@ export function NewTaskModal({
   const canCreateSetup = sprintManagementEnabled();
 
   // Shared title and description across Personal / Official / Rework modes
-  const [title, setTitle] = useState(
-    reworkFrom ? `Rework task from task ${reworkFrom.title}` : '',
-  );
+  const [title, setTitle] = useState('');
   const [description, setDescription] = useState(
     () => (reworkFrom && useModalsStore.getState().reworkReviews[reworkFrom.id]) ?? '',
   );
@@ -441,9 +439,7 @@ export function NewTaskModal({
                   type="text"
                   value={title}
                   maxLength={100}
-                  placeholder={
-                    'e.g. Compile SAD'
-                  }
+                  placeholder={isReworkMode ? 'e.g. Fix mobile layout' : 'e.g. Compile SAD'}
                   required
                   onChange={(event) => setTitle(event.target.value)}
                 />

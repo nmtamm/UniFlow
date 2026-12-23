@@ -37,7 +37,6 @@ class AuthApiTests(unittest.TestCase):
             name="testuser",
             fullName="Test User",
             initials="TU",
-            avatarColor="#4361EE",
         )
         self.mock_service.login.return_value = LoginResponse(user=user_info)
 
@@ -49,6 +48,7 @@ class AuthApiTests(unittest.TestCase):
         data = response.json()
         self.assertEqual(data["user"]["name"], "testuser")
         self.assertEqual(data["user"]["fullName"], "Test User")
+        self.assertNotIn("avatarColor", data["user"])
 
     def test_login_unauthorized(self):
         self.mock_service.login.side_effect = AuthError(401, "Account does not exist.")
@@ -65,7 +65,6 @@ class AuthApiTests(unittest.TestCase):
             name="newuser",
             fullName="New User",
             initials="NU",
-            avatarColor="#3A0CA3",
         )
         self.mock_service.register.return_value = RegisterResponse(user=user_info)
 
@@ -86,7 +85,6 @@ class AuthApiTests(unittest.TestCase):
             name="testuser",
             fullName="Updated Name",
             initials="UN",
-            avatarColor="#4361EE",
         )
         self.mock_service.update_profile.return_value = user_info
 
@@ -136,11 +134,6 @@ class AuthHelpersTests(unittest.TestCase):
         self.assertEqual(AuthService.get_initials("Tam"), "T")
         self.assertEqual(AuthService.get_initials(""), "?")
 
-    def test_avatar_color(self):
-        color1 = AuthService.generate_avatar_color("user1")
-        color2 = AuthService.generate_avatar_color("user1")
-        self.assertEqual(color1, color2)
-        self.assertTrue(color1.startswith("#"))
 
 
 class AuthServiceRulesTests(unittest.TestCase):
@@ -393,8 +386,6 @@ class AuthServiceRulesTests(unittest.TestCase):
         # malformed bcrypt hash -> False
         self.assertFalse(AuthService.verify_password("Password123!", "$2b$12$invalid"))
 
-        # generate_avatar_color empty seed
-        self.assertEqual(AuthService.generate_avatar_color(""), AuthService.AVATAR_PALETTE[0])
 
         # login invalid password format -> 400
         with self.assertRaises(AuthError) as ctx_login_pw:

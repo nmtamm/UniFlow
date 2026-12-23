@@ -39,6 +39,6 @@ export interface DeleteAccountInput {
 
 /** Direct payload from backend for auth operations */
 export interface AuthBackendResponse {
-  user: Member;
+  user: Omit<Member, 'avatarColor'>;
   token?: string;
 }

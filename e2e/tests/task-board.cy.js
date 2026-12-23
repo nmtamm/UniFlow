@@ -414,19 +414,20 @@ describe('System Test (Cypress): Task Board Features', () => {
       });
     });
 
-    it('TC-ET-06: Member deletes their own personal task from card action', () => {
+    it('TC-ET-06: Member deletes their own personal task from task details', () => {
       insertTask(projectId, memId, 'TB_ET06: Delete Personal', 'to-do', {
         personal: true,
       }).then((taskId) => {
         loginAs(MEM_USER);
         visitTaskBoard();
 
-        cy.get(`button[aria-label='Delete personal task "TB_ET06: Delete Personal"']`, {
-          timeout: 15_000,
-        })
+        cy.contains('h3', 'TB_ET06: Delete Personal', { timeout: 15_000 })
           .scrollIntoView()
           .click({ force: true });
         dialog().within(() => {
+          cy.contains('button', 'Delete task').click();
+        });
+        cy.contains('[role="dialog"]:visible', 'Delete personal task?').within(() => {
           cy.contains('button', 'Delete task').click();
         });
 
@@ -998,6 +999,7 @@ describe('System Test (Cypress): Task Board Features', () => {
 
           cy.intercept('POST', '**/tasks').as('createRework');
           dialog().within(() => {
+            cy.contains('label', 'Task title').find('input').type('Add validation tests');
             cy.get('textarea').filter(':visible').last().type('Add validation tests and re-upload.');
             cy.contains('button', 'Create task').should('be.enabled').click();
           });
@@ -1015,6 +1017,82 @@ describe('System Test (Cypress): Task Board Features', () => {
             .should('eq', 401);
         });
       });
+    });
+
+    it('TC-AD-08: Save, update, delete proposed sprint/purpose & apply sprint/purpose proposals', () => {
+      cy.request('POST', `${API_BASE}/auth/login`, {
+        username: MGR_USER,
+        password: TEST_PASS,
+      })
+        .its('body.token')
+        .then((mgrToken) => {
+          insertSprint(projectId, 'Proposed Sprint Keep', '2026-12-20', '2026-12-27', 1).then((keepSprintId) => {
+        insertSprint(projectId, 'Proposed Sprint Drop', '2026-12-28', '2027-01-04', 1).then((dropSprintId) => {
+          insertPurpose(projectId, 'Proposed Purpose Keep', 1).then((keepPurposeId) => {
+            insertPurpose(projectId, 'Proposed Purpose Drop', 1).then((dropPurposeId) => {
+              insertTask(projectId, memId, 'TB_AD08: Proposal Save Task', 'to-do').then((taskId) => {
+                cy.request({
+                  method: 'PUT',
+                  url: `${API_BASE}/${mgrId}/projects/${projectId}/sprint-proposals`,
+                  headers: { Authorization: `Bearer ${mgrToken}` },
+                  body: {
+                    assignments: [{ task_id: taskId, sprint_id: keepSprintId }],
+                    sprints: [
+                      {
+                        id: keepSprintId,
+                        name: 'Proposed Sprint Updated',
+                        description: 'Updated description',
+                        start_date: '2026-12-21',
+                        end_date: '2026-12-28',
+                      },
+                    ],
+                    removed_sprint_ids: [dropSprintId],
+                  },
+                })
+                  .its('status')
+                  .should('eq', 200);
+
+                cy.request({
+                  method: 'PUT',
+                  url: `${API_BASE}/${mgrId}/projects/${projectId}/purpose-proposals`,
+                  headers: { Authorization: `Bearer ${mgrToken}` },
+                  body: {
+                    assignments: [{ task_id: taskId, purpose_id: keepPurposeId }],
+                    purposes: [{ id: keepPurposeId, description: 'Proposed Purpose Updated' }],
+                    removed_purpose_ids: [dropPurposeId],
+                  },
+                })
+                  .its('status')
+                  .should('eq', 200);
+
+                cy.request({
+                  method: 'POST',
+                  url: `${API_BASE}/${mgrId}/projects/${projectId}/sprint-proposals/current/apply`,
+                  headers: { Authorization: `Bearer ${mgrToken}` },
+                  body: {},
+                })
+                  .its('status')
+                  .should('eq', 200);
+
+                cy.request({
+                  method: 'POST',
+                  url: `${API_BASE}/${mgrId}/projects/${projectId}/purpose-proposals/current/apply`,
+                  headers: { Authorization: `Bearer ${mgrToken}` },
+                  body: {},
+                })
+                  .its('status')
+                  .should('eq', 200);
+
+                queryTaskRow(taskId).then((row) => {
+                  expect(row[1]).to.eq(keepSprintId);
+                  expect(row[2]).to.eq(keepPurposeId);
+                });
+              });
+            });
+          });
+        });
+      });
+        });
     });
   });
 });

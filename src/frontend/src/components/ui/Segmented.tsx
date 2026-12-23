@@ -3,6 +3,7 @@ interface SegmentedProps<T extends string> {
   value: T;
   onChange: (value: T) => void;
   label: string;
+  className?: string;
 }
 
 /** A small pill group where one option is active. */
@@ -11,9 +12,10 @@ export function Segmented<T extends string>({
   value,
   onChange,
   label,
+  className,
 }: SegmentedProps<T>) {
   return (
-    <div className="segmented" role="group" aria-label={label}>
+    <div className={className ? `segmented ${className}` : 'segmented'} role="group" aria-label={label}>
       {options.map((option) => (
         <button
           key={option.value}

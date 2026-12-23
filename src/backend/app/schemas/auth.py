@@ -9,7 +9,6 @@ class MemberResponse(BaseModel):
     name: str
     fullName: str
     initials: str
-    avatarColor: str
 
 
 class LoginRequest(BaseModel):

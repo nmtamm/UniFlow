@@ -118,7 +118,6 @@ describe('Task board details', () => {
       'https://s3.us-east-005.backblazeb2.com/uniflow-bucket/tasks/a1b2c3d4e5f678901234567890abcdef_architecture%20spec.pdf?X-Amz-Algorithm=AWS4-HMAC-SHA256&X-Amz-Signature=123456';
     const webUrl = 'https://docs.example.com/guide';
     renderBoard({
-      path: '/tasks?taskId=99&projectId=1',
       extraTasks: [
         {
           id: 99,
@@ -138,6 +137,10 @@ describe('Task board details', () => {
         },
       ],
     });
+    const card = (await screen.findByText('Review S3 attachment')).closest('article')!;
+    expect(card).toHaveTextContent('2 resources');
+    expect(within(card).queryByRole('link')).toBeNull();
+    await userEvent.click(within(card).getByText('2 resources'));
     const dialog = await screen.findByRole('dialog');
     const fileLink = await within(dialog).findByRole('link', { name: 'architecture spec.pdf' });
     expect(fileLink).toHaveAttribute('href', attachmentUrl);

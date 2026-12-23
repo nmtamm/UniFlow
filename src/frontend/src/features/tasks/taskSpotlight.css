@@ -1,100 +1,14 @@
-/* Spotlight: three rings expand out of a card to mark the tasks someone arrived on the board to
-   see, then the board goes back to normal.
-   Only box-shadow moves. The card's own border keeps carrying its rework (red) and personal
-   (purple) meaning, and the card itself never shifts, so a spotlit card still reads as a card
-   that can be dragged rather than one that is being dragged. */
-
-/* Selector is element + class so it outranks the card's own single-class Tailwind shadow. */
+/* Mark linked tasks without painting over adjacent cards. */
 article.task-spotlight {
-  animation: task-spotlight 3.5s ease-out 1 both;
+  animation: task-spotlight 3.5s ease-out both;
 }
 
 @keyframes task-spotlight {
-  /* Beat 1 */
-  0% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 0 var(--spotlight-ring),
-      var(--shadow-card-sm);
-  }
-  28% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 11px var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
-  }
-  /* Pull the spent ring back to the border while it is still invisible, ready for the next beat. */
-  30% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 0 var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
-  }
-  /* Beat 2 */
-  30.01% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 0 var(--spotlight-ring),
-      var(--shadow-card-sm);
-  }
-  58% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 11px var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
-  }
-  60% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 0 var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
-  }
-  /* Beat 3 */
-  60.01% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 0 var(--spotlight-ring),
-      var(--shadow-card-sm);
-  }
-  86% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 11px var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
-  }
-  88% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      0 0 0 0 var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
-  }
-  /* Land on the card's resting shadow, so dropping the class is seamless. */
-  100% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-gone),
-      0 0 0 0 var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
-  }
-}
-
-/* No beats and no expansion: the ring just holds for the same window, then fades. Colour change
-   alone, no movement. */
-@media (prefers-reduced-motion: reduce) {
-  article.task-spotlight {
-    animation: task-spotlight-still 3.5s linear 1 both;
-  }
-}
-
-@keyframes task-spotlight-still {
   0%,
-  85% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-hold),
-      var(--shadow-card-sm);
+  80% {
+    box-shadow: inset 0 0 0 2px var(--spotlight-ring-hold), var(--shadow-card-sm);
   }
   100% {
-    box-shadow:
-      0 0 0 2.5px var(--spotlight-ring-gone),
-      var(--shadow-card-sm);
+    box-shadow: inset 0 0 0 2px var(--spotlight-ring-gone), var(--shadow-card-sm);
   }
 }

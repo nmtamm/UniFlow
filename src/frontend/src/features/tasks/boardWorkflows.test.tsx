@@ -84,7 +84,16 @@ describe('Request rework', () => {
       const form = modal('Create a rework task');
       expect(form.getByText('Rework')).toBeVisible();
       expect(form.getByLabelText('Parent task details')).toHaveTextContent('Parent #4');
-      expect(form.getByLabelText(/^Task title/)).toHaveValue('Rework task from task Review prototype');
+      const titleField = form.getByLabelText(/^Task title/);
+      expect(titleField).toHaveValue('');
+      expect(titleField).toHaveAttribute('placeholder', 'e.g. Fix mobile layout');
+      const create = form.getByRole('button', { name: 'Create task' });
+      expect(create).toBeDisabled();
+      await user.type(titleField, '   ');
+      expect(create).toBeDisabled();
+      await user.clear(titleField);
+      await user.type(titleField, 'Fix mobile layout');
+      expect(create).toBeEnabled();
       // Rework picks its parent; the reviewed task is the default.
       const parentField = form.getByLabelText(/^Parent Task/);
       expect(parentField).toBeEnabled();
@@ -92,7 +101,6 @@ describe('Request rework', () => {
       expect(form.getByLabelText('Personal task')).not.toBeChecked();
       expect(form.getByLabelText('Personal task')).toBeDisabled();
 
-      const create = form.getByRole('button', { name: 'Create task' });
       expect(form.getByLabelText(/^Description/)).toHaveValue('Needs mobile layout.');
       await user.clear(form.getByLabelText(/^Description/));
       expect(create).toBeDisabled();
@@ -108,11 +116,12 @@ describe('Request rework', () => {
       expect(within(parentDialog).queryByRole('textbox', { name: 'Review' })).not.toBeInTheDocument();
       await user.keyboard('{Escape}');
 
-      const childCard = await card('Rework task from task Review prototype');
-      expect(childCard).toHaveTextContent('Rework · Parent 4');
+      const childCard = await card('Fix mobile layout');
+      expect(childCard).not.toHaveTextContent('Rework · Parent 4');
+      expect(screen.queryByRole('article', { name: 'Review prototype. Open details' })).toBeNull();
       expect(
         within(screen.getByRole('region', { name: 'To Do column' })).getByText(
-          'Rework task from task Review prototype',
+          'Fix mobile layout',
         ),
       ).toBeVisible();
       expect(post).toHaveBeenCalledWith(
@@ -122,7 +131,7 @@ describe('Request rework', () => {
       );
       expect(JSON.parse(String((post.mock.calls[0][1] as FormData).get('task')))).toEqual(
         expect.objectContaining({
-          title: 'Rework task from task Review prototype',
+          title: 'Fix mobile layout',
           description: 'Add mobile coverage',
           parent_task_id: 4,
           personal: false,
@@ -142,7 +151,7 @@ describe('Request rework', () => {
         name: 'Drag handle for task 22',
       });
       dropTask(22, 'in-review', 'done');
-      const childDetail = modal('Rework task from task Review prototype');
+      const childDetail = modal('Fix mobile layout');
       await user.type(childDetail.getByRole('textbox', { name: 'Review' }), 'Child verified.');
       await user.click(childDetail.getByRole('button', { name: 'Submit review' }));
 
@@ -201,6 +210,7 @@ describe('Request rework', () => {
     const form = modal('Create a rework task');
     const description = form.getByLabelText(/^Description/);
     const create = form.getByRole('button', { name: 'Create task' });
+    await user.type(form.getByLabelText(/^Task title/), 'Fix spacing');
     await user.clear(description);
     await user.type(description, 'Keep this feedback');
     await user.click(create);
@@ -1172,4 +1182,23 @@ it('can remove the only proposed purpose and leave its tasks unassigned', async 
     { expected_proposal: { proposal_id: 'first-purpose', revision: 1 }, removed_purpose_ids: [42], purposes: [], assignments: [] },
     auth,
   );
+});
+it('shakes for a forbidden drag without opening details', async () => {
+  renderBoard();
+  const blocked = await card('Device rollout');
+  const animate = vi.fn(() => ({} as Animation));
+  blocked.animate = animate;
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  const pointer = (type: string, x: number) => fireEvent(blocked, Object.assign(new Event(type, { bubbles: true }), { pointerId: 1, pointerType: 'mouse', isPrimary: true, button: 0, clientX: x, clientY: 0 }));
+  pointer('pointerdown', 0);
+  pointer('pointermove', 4);
+  expect(animate).not.toHaveBeenCalled();
+  pointer('pointermove', 12);
+  expect(animate).toHaveBeenCalledTimes(1);
+  pointer('pointerup', 12);
+  fireEvent.click(blocked);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(blocked);
+  expect(await screen.findByRole('dialog', { name: 'Device rollout' })).toBeInTheDocument();
+  vi.unstubAllGlobals();
 });

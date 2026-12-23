@@ -144,25 +144,15 @@ export function validateNewPassword(password: unknown): string | null {
   return validatePassword(password, true);
 }
 
-export const AVATAR_PALETTE = [
-  '#4361EE',
-  '#3A0CA3',
-  '#7209B7',
-  '#F72585',
-  '#4CC9F0',
-  '#2EC4B6',
-  '#E71D36',
-  '#FF9F1C',
-] as const;
+export const AVATAR_PALETTE = Array.from({ length: 360 }, (_, hue) => "#" + [0, 8, 4].map((n) => { const k = (n + hue / 30) % 12; return Math.round(255 * (0.28 - 0.196 * Math.max(-1, Math.min(k - 3, 9 - k, 1)))).toString(16).padStart(2, "0"); }).join(""));
 
 /** Matches backend `generate_avatar_color(username)` so profile and board avatars use the same color. */
 export function avatarColorFor(seed: string): string {
   if (!seed) return AVATAR_PALETTE[0];
-  let sum = 0;
-  for (const char of seed) {
-    sum += char.codePointAt(0) ?? 0;
-  }
-  return AVATAR_PALETTE[sum % AVATAR_PALETTE.length];
+  const hash = Array.from(seed).reduce((value, char) => Math.imul(value ^ (char.codePointAt(0) ?? 0), 16777619), 2166136261);
+  const mixed1 = Math.imul(hash ^ (hash >>> 16), 0x85ebca6b);
+  const mixed2 = Math.imul(mixed1 ^ (mixed1 >>> 13), 0xc2b2ae35);
+  return AVATAR_PALETTE[((mixed2 ^ (mixed2 >>> 16)) >>> 0) % AVATAR_PALETTE.length];
 }
 
 /** "Hoang Duc Hung Phat" -> "HP", "Tran Trung Hau" -> "TH": first and last word initials. */

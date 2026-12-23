@@ -9,8 +9,7 @@ All endpoints are mounted under `/api`.
   "id": 1024,
   "name": "minhtam_lead",
   "fullName": "Phan Minh Tam",
-  "initials": "PT",
-  "avatarColor": "#4361EE"
+  "initials": "PT"
 }
 ```
 
@@ -36,8 +35,7 @@ Success (`200`):
     "id": 1024,
     "name": "minhtam_lead",
     "fullName": "Phan Minh Tam",
-    "initials": "PT",
-    "avatarColor": "#4361EE"
+    "initials": "PT"
   },
   "token": "<access-token>"
 }

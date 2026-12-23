@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Icon, Segmented, Select, Tag } from '@/components/ui';
+import { Button, Icon, Segmented, Select } from '@/components/ui';
 import { Topbar } from '@/components/layout';
 import { sprintManagementEnabled } from '@/services/api/tasks';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
@@ -153,7 +153,9 @@ export function TaskBoardView() {
     .map(([id, name]) => ({
       id,
       label: [...sprints].some(([otherId, otherName]) => otherId !== id && otherName === name)
-        ? `${name} · ${sprintProjects.get(id) ?? id}`
+        ? isAll
+          ? `${name} (${sprintProjects.get(id) ?? id})`
+          : `${name} #${id}`
         : name,
     }));
   const savedFilters = useTaskBoardStore((state) => state.filters);
@@ -206,16 +208,17 @@ export function TaskBoardView() {
     });
   };
 
-  const displayTasks = tasks.map((task) =>
-    optimistic[task.id] ? { ...task, status: optimistic[task.id] } : task,
-  );
   const detailTask = completionTask ?? selectedTask;
   const detailTaskId = detailTask?.id ?? taskId;
   const detailProjectId = detailTask?.projectId ?? projectId;
   const detailProject = boardProjects.find(({ project }) => project.id === detailTask?.projectId);
-  const visible = filterBoardTasks(displayTasks, viewer, filters);
+  // A parent awaiting rework is still reachable by its details link, but has no board column.
+  const boardTasks = accessible
+    .filter((task) => task.status !== 'rework-requested')
+    .map((task) => (optimistic[task.id] ? { ...task, status: optimistic[task.id] } : task));
+  const visible = filterBoardTasks(boardTasks, viewer, filters);
   const visibleIds = new Set(visible.map((task) => task.id));
-  const spotlightFound = spotlight ? accessible.filter((task) => spotlight.ids.has(task.id)) : [];
+  const spotlightFound = spotlight ? boardTasks.filter((task) => spotlight.ids.has(task.id)) : [];
   const spotlightHidden = spotlightFound.filter((task) => !visibleIds.has(task.id)).length;
   const spotlightNote = !spotlight
     ? null
@@ -241,7 +244,8 @@ export function TaskBoardView() {
     projects: boardProjects,
     onMove: requestMove,
     onOpen: updateTaskParams,
-    onDelete: requestDelete,
+    showProject: isAll,
+    showSprint: groupBy !== 'sprint',
     optimistic,
     spotlight: spotlight?.ids,
     focus,
@@ -309,6 +313,7 @@ export function TaskBoardView() {
             </span>
             <Select
               size="sm"
+              contentClassName="task-board-select-content"
               ariaLabel="Filter by member"
               value={String(assigneeFilter)}
               disabled={isLoading}
@@ -331,6 +336,7 @@ export function TaskBoardView() {
             />
             <Select
               size="sm"
+              contentClassName="task-board-select-content"
               ariaLabel="Filter by status"
               value={filters.status}
               onValueChange={(value) =>
@@ -346,6 +352,7 @@ export function TaskBoardView() {
             />
             <Select
               size="sm"
+              contentClassName="task-board-select-content"
               ariaLabel="Filter by sprint"
               value={filters.sprint}
               onValueChange={(value) => setFilters((f) => ({ ...f, sprint: value }))}
@@ -399,6 +406,7 @@ export function TaskBoardView() {
                 value={groupBy}
                 onChange={setGroupBy}
                 label="Group tasks by"
+                className="task-group-by"
               />
             </div>
           </div>
@@ -427,7 +435,7 @@ export function TaskBoardView() {
         )}
         {!isLoading && !hasError && visible.length === 0 && (
           <p role="status" className="mb-3 text-sm text-muted">
-            {accessible.length ? 'No tasks match these filters.' : 'No tasks in this view yet.'}
+            {boardTasks.length ? 'No tasks match these filters.' : 'No tasks in this view yet.'}
           </p>
         )}
         {spotlight && (
@@ -471,14 +479,11 @@ export function TaskBoardView() {
                     className="bg-white/65 rounded-xl p-3 md:p-3.5 border border-border mb-3 shadow-card-sm"
                     aria-label={group.name}
                   >
-                    <div className="task-board-group-heading flex items-center justify-between mb-2.5 pb-2 border-b border-border/80 gap-2 flex-wrap">
-                      <div className="text-[13px] font-bold text-ink flex items-center gap-2">
-                        <Tag tone="klein">{groupBy === 'sprint' ? 'Sprint' : 'Purpose'}</Tag>
-                        <span className="min-w-0 break-words font-sans">{group.name}</span>
-                      </div>
-                      <Tag tone="ink">
+                    <div className="task-board-group-heading mb-3 flex flex-wrap items-baseline gap-2">
+                      <span className="min-w-0 break-words text-[14px] font-semibold">{group.name}</span>
+                      <span className="text-xs tabular-nums text-ink-secondary">
                         {group.tasks.length} {group.tasks.length === 1 ? 'task' : 'tasks'}
-                      </Tag>
+                      </span>
                     </div>
                     <KanbanColumns tasks={group.tasks} {...boardProps} isSwimlane />
                   </section>

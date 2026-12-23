@@ -1,3 +1,4 @@
+import { avatarColorFor } from '@/utils/account';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { RegisterInput } from './dto/auth.dto';
 import { register, updateProfile, login, resetPassword, changePassword } from './auth';
@@ -85,14 +86,18 @@ describe('full-name validation at the API boundary', () => {
       name: 'alice',
       fullName: 'Nguyễn Chánh Chương',
       initials: 'NC',
-      avatarColor: '#4361EE',
     };
     vi.mocked(request).mockResolvedValueOnce({ user }).mockResolvedValueOnce(user);
-    await register({ username: 'alice', password: 'long-password123', full_name });
-    await updateProfile({ id: 1, full_name });
+    const registered = await register({ username: 'alice', password: 'long-password123', full_name });
+    expect(registered.member).toEqual({ ...user, avatarColor: avatarColorFor(user.name) });
+    const updated = await updateProfile({ id: 1, full_name });
+    expect(updated).toEqual({ ...user, avatarColor: avatarColorFor(user.name) });
     for (const call of vi.mocked(request).mock.calls) {
       expect(JSON.parse(call[1]!.body as string).full_name).toBe('Nguyễn Chánh Chương');
     }
+    vi.mocked(request).mockResolvedValueOnce({ user });
+    const loggedIn = await login({ username: 'alice', password: 'long-password123' });
+    expect(loggedIn.member).toEqual({ ...user, avatarColor: avatarColorFor(user.name) });
   });
 });
 

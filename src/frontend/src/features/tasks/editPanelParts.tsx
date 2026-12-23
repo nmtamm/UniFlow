@@ -85,10 +85,10 @@ export function TaskLinkList({
         return (
           <li key={row.key} className={ROWS}>
             <a
-              href={row.link}
+              href={row.link.startsWith('tasks/') ? undefined : row.link}
               target="_blank"
               rel="noopener noreferrer"
-              title={row.link}
+              title={isFile ? label : row.link}
               className={cn(
                 'inline-flex min-w-0 items-center gap-1.5 break-all text-[13px] hover:underline',
                 row.marked ? 'text-muted2 line-through' : 'text-primary',

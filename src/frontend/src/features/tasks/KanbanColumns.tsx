@@ -1,3 +1,8 @@
+import giraffeEmpty from '@/assets/mascots/giraffe-cutout.png';
+import elephantEmpty from '@/assets/mascots/elephant-cutout.png';
+import monkeyEmpty from '@/assets/mascots/monkey-cutout.png';
+import lionEmpty from '@/assets/mascots/lion-cutout.png';
+import { ToriEmptyState } from './ToriEmptyState';
 import { useState } from 'react';
 import {
   DragDropContext,
@@ -6,7 +11,6 @@ import {
   type DragStart,
   type DropResult,
 } from '@hello-pangea/dnd';
-import { Icon, type IconName } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import type { Task, TaskStatus } from '@/types';
 import { cn } from '@/utils/cn';
@@ -16,21 +20,14 @@ import { getTaskDropTarget, type BoardViewer, type TaskDropTarget } from './logi
 import type { BoardProject } from './useBoard';
 
 type ColumnStatus = (typeof KANBAN_STATUSES)[number];
+const EMPTY_MASCOTS: Record<Exclude<ColumnStatus, 'on-going'>, string> = { 'pending-accept': giraffeEmpty, 'to-do': elephantEmpty, 'in-review': monkeyEmpty, done: lionEmpty };
 
-const STATUS_HEAD_COLORS: Record<ColumnStatus, string> = {
-  'pending-accept': 'text-amber',
-  'to-do': 'text-ink-secondary',
-  'on-going': 'text-primary',
-  'in-review': 'text-amber',
-  done: 'text-green',
-};
-
-const STATUS_ICONS: Record<ColumnStatus, IconName> = {
-  'pending-accept': 'clock',
-  'to-do': 'circleDashed',
-  'on-going': 'clock',
-  'in-review': 'eye',
-  done: 'checkCircle2',
+const COLUMN_LABEL: Record<ColumnStatus, string> = {
+  'pending-accept': 'Pending',
+  'to-do': 'To do',
+  'on-going': 'Ongoing',
+  'in-review': 'In review',
+  done: 'Done',
 };
 
 export function KanbanColumns({
@@ -41,7 +38,8 @@ export function KanbanColumns({
   viewer,
   onMove,
   onOpen,
-  onDelete,
+  showProject,
+  showSprint,
   optimistic,
   spotlight,
   focus,
@@ -53,7 +51,8 @@ export function KanbanColumns({
   viewer: BoardViewer;
   onMove: (task: Task, target: TaskDropTarget) => void;
   onOpen: (task: Task) => void;
-  onDelete?: (task: Task) => void;
+  showProject: boolean;
+  showSprint: boolean;
   optimistic: Record<number, TaskStatus>;
   /** Task ids to mark on arrival; see useTaskSpotlight. */
   spotlight?: ReadonlySet<number>;
@@ -108,40 +107,25 @@ export function KanbanColumns({
           return (
             <section
               key={status}
+              data-status={status}
               className={cn(
-                'flex flex-col bg-kanban rounded-[14px] p-2.5 md:p-3 border border-border transition-all',
-                // A column that owns the whole board sizes to its cards; a 420px floor would
-                // leave a tall empty box under one card.
+                'task-lane flex flex-col rounded-[16px] p-2 md:p-3 border border-border transition-colors',
+                // Size lanes to their contents while keeping an empty drop target.
                 focus
                   ? 'task-focus-column min-h-[160px]'
                   : isSwimlane
                     ? 'min-h-[100px]'
-                    : 'min-h-[420px] max-md:min-h-0',
-                isDropTarget && 'border-primary ring-1 ring-primary/40',
+                    : 'min-h-[160px] max-md:min-h-0',
+                isDropTarget && 'border-primary outline-2 -outline-offset-2 outline-primary/40',
               )}
               aria-label={`${label} column`}
             >
-              <div
-                className={cn(
-                  'flex items-center justify-between mb-2.5 px-1 font-sans text-ink-secondary',
-                  // An 11px all-caps eyebrow suits a narrow column. Over a full-width one it
-                  // reads as a stray caption, so the label becomes a heading instead.
-                  focus
-                    ? 'text-[13px] font-bold'
-                    : 'text-[11px] font-extrabold uppercase tracking-wider',
-                  STATUS_HEAD_COLORS[status],
+              <div className="mb-3 flex flex-wrap items-center gap-2 px-1">
+                <h2 className="text-[14px] font-semibold text-ink">{COLUMN_LABEL[status]}</h2>
+                <span className="task-lane-count text-[13px] font-semibold tabular-nums">{column.length}</span>
+                {isDropTarget && (
+                  <span className="ms-auto text-xs font-medium text-primary">Drop here</span>
                 )}
-              >
-                <div className="flex items-center gap-1.5">
-                  <Icon name={STATUS_ICONS[status]} size={focus ? 15 : 13} className="shrink-0" />
-                  <span>{label}</span>
-                  {isDropTarget && (
-                    <span className="normal-case tracking-normal text-primary">Drop here</span>
-                  )}
-                </div>
-                <span className="bg-clay-card text-ink-secondary font-mono text-[10px] font-bold px-1.5 py-0.5 rounded-full border border-border tabular-nums shadow-card-sm">
-                  {column.length}
-                </span>
               </div>
               <Droppable
                 droppableId={status}
@@ -160,19 +144,20 @@ export function KanbanColumns({
                         : 'flex flex-col',
                       focus ? 'min-h-0' : isSwimlane ? 'min-h-[48px]' : 'min-h-[120px]',
                       snapshot.isDraggingOver &&
-                        'bg-primary/[0.08] outline-dashed outline-2 outline-primary/45 -outline-offset-2',
+                        'bg-primary/[0.08]',
                     )}
                   >
                     {column.length === 0 && !snapshot.isDraggingOver ? (
                       <div
                         className={cn(
-                          'text-center text-muted2 font-mono',
+                          'text-center text-ink-secondary text-xs',
                           // One cell of the card grid would strand it on the left.
                           focus && 'col-span-full',
-                          isSwimlane ? 'py-2 px-1 text-[10.5px]' : 'py-4 px-2 text-[11px]',
+                          isSwimlane ? 'py-2 px-1' : 'py-4 px-2',
                         )}
                       >
-                        No tasks in {label}
+                        No tasks
+                        {!isSwimlane && (status === 'on-going' ? <ToriEmptyState /> : <img src={EMPTY_MASCOTS[status]} alt="" aria-hidden="true" draggable={false} loading="lazy" className="pointer-events-none mx-auto mt-4 w-28 aspect-[345/311] max-w-full object-contain select-none" />)}
                       </div>
                     ) : (
                       column.map((task, index) => {
@@ -192,14 +177,14 @@ export function KanbanColumns({
                             {(provided, snapshot) => (
                               <TaskCard
                                 task={task}
-                                allTasks={allTasks}
                                 project={project}
-                                viewer={viewer}
+                                showProject={showProject}
+                                showSprint={showSprint}
                                 busy={busy}
                                 onOpen={() => onOpen(task)}
-                                onDelete={onDelete}
                                 provided={provided}
                                 isDragging={snapshot.isDragging}
+                                dragForbidden={!busy && !focus && !canDrag && task.assigneeId !== viewer.memberId && task.status !== 'done'}
                                 isSpotlit={spotlight?.has(task.id)}
                               />
                             )}

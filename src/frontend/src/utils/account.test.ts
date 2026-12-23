@@ -176,8 +176,9 @@ describe('initialsFor', () => {
 describe('avatarColorFor', () => {
   it('hashes the seed into AVATAR_PALETTE identically to backend generate_avatar_color', () => {
     expect(avatarColorFor('')).toBe(AVATAR_PALETTE[0]);
-    // sum("dtanh") = 100+116+97+110+104 = 527; 527 % 8 = 7 -> #FF9F1C
-    expect(avatarColorFor('dtanh')).toBe('#FF9F1C');
-    expect(avatarColorFor('manager')).toBe(avatarColorFor('manager'));
+    expect(avatarColorFor('dtanh')).toBe('#441579');
+    expect(avatarColorFor('manager')).toBe('#497915');
+    expect(avatarColorFor('hdhphat')).toBe('#157965');
+    expect(avatarColorFor('user1')).toBe('#153879');
   });
 });

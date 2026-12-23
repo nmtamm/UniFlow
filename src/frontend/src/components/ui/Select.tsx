@@ -28,6 +28,7 @@ export interface SelectProps {
   /** Id of a hint element describing the field, e.g. why it is locked. */
   ariaDescribedBy?: string;
   className?: string;
+  contentClassName?: string;
   footerAction?: SelectFooterAction;
 }
 
@@ -42,6 +43,7 @@ export function Select({
   required,
   size = 'md',
   ariaLabel,
+  contentClassName,
   ariaLabelledBy,
   ariaDescribedBy,
   className,
@@ -75,7 +77,7 @@ export function Select({
 
       <SelectPrimitive.Portal>
         <SelectPrimitive.Content
-          className="ui-select-content"
+          className={cn('ui-select-content', contentClassName)}
           position="popper"
           sideOffset={6}
           align="start"

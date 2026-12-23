@@ -483,7 +483,7 @@
   border-radius: 8px;
   font-size: 12px;
   line-height: 1.45;
-  box-shadow: 0 6px 16px rgba(0, 0, 0, 0.3);
+  box-shadow: var(--shadow-subtle);
   z-index: 2200;
   pointer-events: none;
   transition: opacity 0.2s ease, visibility 0.2s ease;

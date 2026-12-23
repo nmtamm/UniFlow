@@ -68,16 +68,6 @@ class AuthBackend(Protocol):
 class AuthService:
     """Authentication use cases and policy, delegated to an auth backend."""
 
-    AVATAR_PALETTE = [
-        "#4361EE",
-        "#3A0CA3",
-        "#7209B7",
-        "#F72585",
-        "#4CC9F0",
-        "#2EC4B6",
-        "#E71D36",
-        "#FF9F1C",
-    ]
 
     def __init__(self, backend: Optional[AuthBackend] = None):
         self.database_services = DatabaseServices()
@@ -122,14 +112,6 @@ class AuthService:
                 return False
         return plain_password == normalize_password(hashed_or_plain)
 
-    @classmethod
-    def generate_avatar_color(cls, seed: str) -> str:
-        """Return a deterministic avatar color for a username."""
-        if not seed:
-            return cls.AVATAR_PALETTE[0]
-        index = sum(ord(char) for char in seed) % len(cls.AVATAR_PALETTE)
-        return cls.AVATAR_PALETTE[index]
-
     @staticmethod
     def get_initials(name: str) -> str:
         """Create initials from the first and last words in a display name."""
@@ -151,7 +133,6 @@ class AuthService:
             name=username,
             fullName=display_name,
             initials=cls.get_initials(display_name),
-            avatarColor=cls.generate_avatar_color(username),
         )
 
     def login(self, data: LoginRequest) -> LoginResponse:
