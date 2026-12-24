@@ -1,6 +1,5 @@
 import { Topbar } from '@/components/layout';
 import { DashboardCalendar } from '@/features/calendar';
-import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useEffect, useState, useRef } from 'react';
 import { ServerModal } from '@/features/projects/ServerModal';
@@ -11,12 +10,11 @@ import type { SocialAccount } from '@/types';
 import { checkProjectExistence, clearTempTelegramGroups } from '@/services/api/projects';
 
 export function DashboardPage() {
-  const { isManager, member } = useRole();
+  const { member } = useRole();
   const user_id = member.id;
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { label } = useProjectScope(user_id);
   const [showDiscordServerModal, setShowDiscordServerModal] = useState(false);
   const [showTelegramRoleModal, setShowTelegramRoleModal] = useState(false);
   const [discordServer, setDiscordServer] = useState<{
@@ -49,8 +47,8 @@ export function DashboardPage() {
         {},
         '',
         window.location.pathname +
-        (params.toString() ? `?${params.toString()}` : '') +
-        window.location.hash
+          (params.toString() ? `?${params.toString()}` : '') +
+          window.location.hash,
       );
     }
   }, []);
@@ -62,14 +60,9 @@ export function DashboardPage() {
       // Remove the marker to prevent reopening on refresh
       url.searchParams.delete('discord_callback');
 
-      window.history.replaceState(
-        {},
-        '',
-        url.pathname + url.search + url.hash
-      );
+      window.history.replaceState({}, '', url.pathname + url.search + url.hash);
     }
   }, []);
-
 
   const isFetchingTelegram = useRef(false);
 
@@ -96,7 +89,9 @@ export function DashboardPage() {
         // Clear temporary Telegram groups for the user
         await clearTempTelegramGroups(String(group.chat_id));
 
-        alert('This project already exists for this Telegram group. Contact your manager if you need to make changes.');
+        alert(
+          'This project already exists for this Telegram group. Contact your manager if you need to make changes.',
+        );
         console.log('Project already exists for this Telegram group.');
 
         return;
@@ -112,7 +107,6 @@ export function DashboardPage() {
 
       // Remove payload only after successful retrieval
       sessionStorage.removeItem('telegram_token_payload');
-
     } catch (error) {
       console.error('Error fetching Telegram group:', error);
     } finally {
@@ -143,26 +137,23 @@ export function DashboardPage() {
 
   return (
     <>
-      {
-        discordServer && (
-          <DiscordRoleModal
-            serverId={discordServer.id}
-            serverName={discordServer.name || 'Unknown Server'}
-            platform={"discord"}
-            onClose={() => setDiscordServer(null)}
-            onConfirm={() => {}}
-          />
-        )}
-      {
-        showDiscordServerModal && (
-          <ServerModal
-            onClose={() => setShowDiscordServerModal(false)}
-            onSelect={() => {
-              setShowDiscordServerModal(false);
-            }}
-          />
-        )
-      }
+      {discordServer && (
+        <DiscordRoleModal
+          serverId={discordServer.id}
+          serverName={discordServer.name || 'Unknown Server'}
+          platform={'discord'}
+          onClose={() => setDiscordServer(null)}
+          onConfirm={() => {}}
+        />
+      )}
+      {showDiscordServerModal && (
+        <ServerModal
+          onClose={() => setShowDiscordServerModal(false)}
+          onSelect={() => {
+            setShowDiscordServerModal(false);
+          }}
+        />
+      )}
       {showTelegramRoleModal && (
         <TelegramRoleModal
           serverId={telegramGroupData?.id || ''}
@@ -170,26 +161,11 @@ export function DashboardPage() {
           members={telegramGroupData?.members || []}
           platform="telegram"
           onClose={() => setShowTelegramRoleModal(false)}
-            onConfirm={() => {}}
+          onConfirm={() => {}}
         />
       )}
       <div className="page">
-        <Topbar
-          title="Dashboard"
-          subtitle={`Scope: ${label}`}
-          badge={
-            isManager
-              ? { text: 'Manager view · All team tasks', tone: 'klein' }
-              : { text: `Member view · My schedule (${member.name})`, tone: 'green' }
-          }
-          actions={
-            <>
-              {/* {isManager && <FetchMessagesButton />}
-              {isManager && <AiSummaryButton />}
-              <AlertsButton /> */}
-            </>
-          }
-        />
+        <Topbar title="Dashboard" />
         <div className="page-body">
           <DashboardCalendar />
         </div>

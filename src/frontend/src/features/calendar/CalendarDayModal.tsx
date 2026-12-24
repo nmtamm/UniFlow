@@ -2,12 +2,12 @@ import { useNavigate } from 'react-router-dom';
 import { Modal } from '@/components/modals';
 import { Avatar, Button, EmptyState, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
+import { useSession } from '@/hooks/useSession';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
+import { dayKey, formatDue, formatLong, today } from '@/utils/date';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE, taskBoardSpotlightHref } from '@/utils/task';
-import { dayKey, formatDue, formatLong, formatShort, today } from '@/utils/date';
-import { useSession } from "@/hooks/useSession";
 
 interface CalendarDayModalProps {
   date: string;
@@ -27,6 +27,16 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
   const navigate = useNavigate();
   const open = tasks.filter((t) => t.status !== 'done').length;
 
+  const openTaskBoard = () => {
+    onClose();
+    navigate(
+      taskBoardSpotlightHref(
+        tasks.map((task) => task.id),
+        'calendar',
+      ),
+    );
+  };
+
   return (
     <Modal
       open
@@ -43,27 +53,26 @@ export function CalendarDayModal({ date, tasks, onClose }: CalendarDayModalProps
       footer={
         <>
           <Button onClick={onClose}>Close</Button>
-          <Button
-            variant="dark"
-            onClick={() => {
-              onClose();
-              navigate(
-                taskBoardSpotlightHref(
-                  tasks.map((task) => task.id),
-                  'calendar',
-                ),
-              );
-            }}
-          >
-            Open task board
-          </Button>
+          {tasks.length > 0 && (
+            <Button variant="dark" onClick={openTaskBoard}>
+              Open task board
+            </Button>
+          )}
         </>
       }
     >
       {tasks.length === 0 && (
-        <EmptyState title={`No tasks scheduled on ${formatShort(date)}`}>
-          Open the task board to view and manage tasks for this sprint.
-        </EmptyState>
+        <EmptyState
+          mascot="tori"
+          size="lg"
+          title="Nothing scheduled"
+          description="You have no tasks due on this day."
+          action={
+            <Button variant="primary" onClick={openTaskBoard}>
+              Open task board
+            </Button>
+          }
+        />
       )}
       {tasks.map((task) => {
         const isOngoing = task.status === 'on-going';

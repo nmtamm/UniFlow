@@ -1,11 +1,16 @@
+import elephantCutoutImg from './elephant-cutout.png';
 import elephantImg from './elephant.png';
 import elephantVideo from './elephant.mp4';
+import giraffeCutoutImg from './giraffe-cutout.png';
 import giraffeImg from './giraffe.png';
 import giraffeVideo from './giraffe.mp4';
+import lionCutoutImg from './lion-cutout.png';
 import lionImg from './lion.png';
 import lionVideo from './lion.mp4';
+import monkeyCutoutImg from './monkey-cutout.png';
 import monkeyImg from './monkey.png';
 import monkeyVideo from './monkey.mp4';
+import turtleCutoutImg from './turtle-cutout.png';
 import turtleImg from './turtle.png';
 import turtleVideo from './turtle.mp4';
 import uniflowLogoImg from './uniflow-logo.png';
@@ -13,6 +18,8 @@ import uniflowLogoImg from './uniflow-logo.png';
 export const UNIFLOW_LOGO_SRC = uniflowLogoImg;
 
 export type MascotId = 'elephant' | 'giraffe' | 'lion' | 'monkey' | 'turtle';
+export type MascotName = 'elli' | 'gigi' | 'leo' | 'momo' | 'tori';
+export type MascotKey = MascotId | MascotName;
 
 export interface MascotInfo {
   id: MascotId;
@@ -21,6 +28,7 @@ export interface MascotInfo {
   accent: string;
   tintBg: string;
   image: string;
+  cutout: string;
   video: string;
   alt: string;
   isPrimary?: boolean;
@@ -34,6 +42,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     accent: '#4361ee',
     tintBg: '#e8eefc',
     image: elephantImg,
+    cutout: elephantCutoutImg,
     video: elephantVideo,
     alt: 'UniFlow 3D clay elephant mascot',
     isPrimary: true,
@@ -45,6 +54,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     accent: '#f59e0b',
     tintBg: '#fef6e4',
     image: giraffeImg,
+    cutout: giraffeCutoutImg,
     video: giraffeVideo,
     alt: 'UniFlow 3D clay giraffe mascot',
   },
@@ -55,6 +65,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     accent: '#f43f5e',
     tintBg: '#ffeef2',
     image: lionImg,
+    cutout: lionCutoutImg,
     video: lionVideo,
     alt: 'UniFlow 3D clay lion cub mascot',
   },
@@ -65,6 +76,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     accent: '#7c3aed',
     tintBg: '#f3ecff',
     image: monkeyImg,
+    cutout: monkeyCutoutImg,
     video: monkeyVideo,
     alt: 'UniFlow 3D clay monkey mascot',
   },
@@ -75,6 +87,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     accent: '#10b981',
     tintBg: '#e8fbf3',
     image: turtleImg,
+    cutout: turtleCutoutImg,
     video: turtleVideo,
     alt: 'UniFlow 3D clay turtle mascot',
   },
@@ -87,3 +100,18 @@ export const MASCOT_BY_ID: Record<MascotId, MascotInfo> = {
   monkey: MASCOTS[3],
   turtle: MASCOTS[4],
 };
+
+export const MASCOT_BY_NAME: Record<MascotName, MascotInfo> = {
+  elli: MASCOTS[0],
+  gigi: MASCOTS[1],
+  leo: MASCOTS[2],
+  momo: MASCOTS[3],
+  tori: MASCOTS[4],
+};
+
+export function resolveMascot(key: MascotKey): MascotInfo {
+  if (key in MASCOT_BY_NAME) {
+    return MASCOT_BY_NAME[key as MascotName];
+  }
+  return MASCOT_BY_ID[key as MascotId];
+}

@@ -30,11 +30,4 @@ export function PullQuote({ children }: { children: ReactNode }) {
   );
 }
 
-export function EmptyState({ title, children }: { title?: string; children?: ReactNode }) {
-  return (
-    <div className="empty-state">
-      {title && <strong>{title}</strong>}
-      {children}
-    </div>
-  );
-}
+export { EmptyState, type EmptyStateProps } from './EmptyState';

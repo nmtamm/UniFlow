@@ -12,6 +12,8 @@ afterEach(() => {
 });
 
 it('defaults to feature preview and preserves minutes, project isolation and review state without network calls', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date('2026-12-19T10:00:00+07:00'));
   vi.stubEnv('VITE_PERFORMANCE_REVIEW', '');
   const fetch = vi.fn();
   vi.stubGlobal('fetch', fetch);
@@ -58,8 +60,13 @@ it('defaults to feature preview and preserves minutes, project isolation and rev
   );
   const validFinalReport =
     '# Final Performance Report — Strong delivery and reliable cross-team collaboration.';
-  await api.publishFinalPerformanceReview(1, 42, cycle.id, '-1', { rating: 4, markdown: validFinalReport });
-  expect((await api.getPerformanceCycleTracking(1, 42, cycle.id)).cycle.status).toBe('peer_reviewing');
+  await api.publishFinalPerformanceReview(1, 42, cycle.id, '-1', {
+    rating: 4,
+    markdown: validFinalReport,
+  });
+  expect((await api.getPerformanceCycleTracking(1, 42, cycle.id)).cycle.status).toBe(
+    'peer_reviewing',
+  );
   await api.skipPendingPerformanceReviewers(1, 42, cycle.id, []);
   expect((await api.completePerformanceCycle(1, 42, cycle.id)).status).toBe('completed');
   expect((await api.getPerformanceCycleTracking(1, 42, cycle.id)).cycle.status).toBe('completed');

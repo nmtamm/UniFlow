@@ -69,8 +69,9 @@
 .checkin-task {
   background: var(--clay-card);
   padding: 14px 18px;
-  border-radius: 18px;
-  box-shadow: var(--shadow-card-sm);
+  border-radius: 16px;
+  border: 1px solid var(--border);
+  box-shadow: var(--shadow-subtle);
 }
 
 .checkin-task-title {
@@ -118,42 +119,53 @@
 
 /* Notifications screen */
 .inbox-card.panel {
-  padding: 18px 22px 22px;
+  padding: 20px 22px 24px;
+  box-shadow: var(--shadow-subtle);
 }
 
 .inbox-toolbar {
-  margin-bottom: 6px;
+  margin-bottom: 12px;
 }
 
 .inbox-tabs {
-  display: flex;
+  display: inline-flex;
   flex-wrap: wrap;
-  gap: 8px;
+  align-items: center;
+  gap: 2px;
+  padding: 3px;
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  box-shadow: var(--shadow-inset);
 }
 
 .inbox-tab {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
-  padding: 7px 12px;
+  gap: 6px;
+  padding: 6px 12px;
   font-family: var(--sans);
-  font-size: 13px;
+  font-size: 12.5px;
   font-weight: 600;
-  color: var(--ink-secondary);
-  background: var(--clay-card);
-  border: 1px solid var(--border);
+  color: var(--muted);
+  background: transparent;
+  border: none;
   border-radius: 999px;
   cursor: pointer;
+  transition:
+    color 0.15s ease,
+    background 0.15s ease,
+    box-shadow 0.15s ease;
 }
 
 .inbox-tab:hover {
-  border-color: var(--primary-border-strong);
+  color: var(--ink);
 }
 
 .inbox-tab-count {
-  min-width: 20px;
+  min-width: 19px;
   padding: 1px 6px;
-  font-size: 11.5px;
+  font-size: 11px;
   font-weight: 700;
   text-align: center;
   border-radius: 999px;
@@ -162,39 +174,30 @@
 }
 
 .inbox-tab[aria-pressed='true'] {
-  color: var(--on-accent);
-  background: var(--ink);
-  border-color: var(--ink);
-}
-
-.inbox-tab.is-task[aria-pressed='true'] {
-  background: var(--primary);
-  border-color: var(--primary);
-}
-
-.inbox-tab.is-feedback[aria-pressed='true'] {
-  background: var(--amber-ink);
-  border-color: var(--amber-ink);
-}
-
-.inbox-tab.is-summary[aria-pressed='true'] {
-  background: var(--primary-deep);
-  border-color: var(--primary-deep);
+  color: var(--primary);
+  background: var(--clay-card);
+  box-shadow: var(--shadow-pill);
 }
 
 .inbox-tab[aria-pressed='true'] .inbox-tab-count {
-  background: var(--on-accent-soft);
-  color: var(--on-accent);
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.inbox-empty-state {
+  margin-top: 12px;
 }
 
 .inbox-day {
-  margin-top: 16px;
+  margin-top: 18px;
 }
 
 .inbox-day-title {
   margin: 0 0 8px;
-  font-size: 13px;
+  font-size: 11.5px;
   font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
   color: var(--muted);
 }
 
@@ -210,15 +213,18 @@
 .inbox-item {
   display: flex;
   align-items: flex-start;
-  gap: 14px;
+  gap: 12px;
   width: 100%;
-  padding: 14px 16px;
+  padding: 13px 15px;
   text-align: left;
   font-family: var(--sans);
   background: var(--clay-card);
-  border: 1px solid var(--border2);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
-  transition: border-color 0.15s ease;
+  transition:
+    border-color 0.15s ease,
+    box-shadow 0.15s ease,
+    background 0.15s ease;
 }
 
 button.inbox-item {
@@ -227,17 +233,18 @@ button.inbox-item {
 
 button.inbox-item:hover {
   border-color: var(--primary-border-strong);
+  box-shadow: var(--shadow-subtle);
 }
 
 .inbox-item.is-unread {
-  background: var(--unread-bg);
+  background: var(--primary-tint);
   border-color: var(--primary-border);
 }
 
 .inbox-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: 12px;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -249,39 +256,27 @@ button.inbox-item:hover {
   color: var(--primary);
 }
 
-.inbox-icon.is-resent {
-  background: var(--green-light);
-  color: var(--green);
-}
-
+.inbox-icon.is-resent,
 .inbox-icon.is-completed {
   background: var(--green-light);
   color: var(--green);
 }
 
-.inbox-icon.is-rejected {
+.inbox-icon.is-rejected,
+.inbox-icon.is-reminder-resent {
   background: var(--red-light);
   color: var(--red);
 }
 
-.inbox-icon.is-feedback {
+.inbox-icon.is-feedback,
+.inbox-icon.is-reminder {
   background: var(--amber-light);
   color: var(--amber-ink);
 }
 
 .inbox-icon.is-summary {
-  background: var(--amber-light);
-  color: var(--amber-ink);
-}
-
-.inbox-icon.is-reminder {
-  background: var(--amber-light);
-  color: var(--amber);
-}
-
-.inbox-icon.is-reminder-resent {
-  background: var(--red-light);
-  color: var(--red);
+  background: #f4effa;
+  color: #6b4499;
 }
 
 .inbox-main {
@@ -350,7 +345,6 @@ button.inbox-item:hover {
 }
 
 @media (max-width: 560px) {
-
   .inbox-card.panel {
     padding: 16px;
   }

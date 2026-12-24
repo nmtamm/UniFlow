@@ -17,24 +17,22 @@ export function NotificationList() {
   const items = all.filter((item) => filter === 'all' || item.kind === filter);
 
   const count = (kind: InboxItem['kind']) => all.filter((item) => item.kind === kind).length;
-  const tabs: Array<{ value: InboxFilter; label: string; icon: IconName; count: number }> = [
-    { value: 'all', label: 'All', icon: 'bell', count: all.length },
-    { value: 'task', label: 'Tasks', icon: 'fileText', count: count('task') },
+  const tabs: Array<{ value: InboxFilter; label: string; count: number }> = [
+    { value: 'all', label: 'All', count: all.length },
+    { value: 'task', label: 'Tasks', count: count('task') },
     {
       value: 'performance_review',
       label: 'Performance Review',
-      icon: 'review',
       count: count('performance_review'),
     },
     ...(managesAny
       ? [
-        {
-          value: 'feedback' as const,
-          label: 'Feedback',
-          icon: 'chat' as IconName,
-          count: count('feedback'),
-        },
-      ]
+          {
+            value: 'feedback' as const,
+            label: 'Feedback',
+            count: count('feedback'),
+          },
+        ]
       : []),
   ];
 
@@ -51,7 +49,6 @@ export function NotificationList() {
               aria-label={`${tab.label} ${tab.count}`}
               onClick={() => setFilter(tab.value)}
             >
-              <Icon name={tab.icon} size={15} />
               <span>{tab.label}</span>
               <span className="inbox-tab-count">{tab.count}</span>
             </button>
@@ -60,7 +57,12 @@ export function NotificationList() {
       </div>
 
       {!isLoading && items.length === 0 && (
-        <EmptyState title="You're all caught up">
+        <EmptyState
+          mascot={filter === 'all' ? 'tori' : 'leo'}
+          size="lg"
+          title="You're all caught up"
+          className="inbox-empty-state"
+        >
           {filter === 'performance_review'
             ? 'No performance review reminders right now.'
             : filter === 'feedback'
@@ -104,11 +106,15 @@ const TASK_EVENT: Record<
     text: 'sent the check-in reminder again',
   },
   reply: {
-    icon: 'reply', tone: 'is-feedback', text: 'replied to your feedback'
+    icon: 'reply',
+    tone: 'is-feedback',
+    text: 'replied to your feedback',
   },
   summary_created: {
-    icon: 'lightbulb', tone: 'is-summary', text: 'created a summary for the project'
-  }
+    icon: 'lightbulb',
+    tone: 'is-summary',
+    text: 'created a summary for the project',
+  },
 };
 
 /** Reminder cards open the check-in prompt instead of the task board. */
@@ -166,12 +172,14 @@ function InboxCard({ item }: { item: InboxEntry }) {
         {...(!isPerformanceReview && { type: 'button' as const, onClick: open })}
       >
         <span className={cn('inbox-icon', look.tone)} aria-hidden="true">
-          <Icon name={look.icon} size={18} />
+          <Icon name={look.icon} size={16} />
         </span>
         <span className="inbox-main">
-          <span className="inbox-headline">
-            {isFeedback && item.reason && <Tag tone="amber">{REASON_LABEL[item.reason]}</Tag>}
-          </span>
+          {isFeedback && item.reason && (
+            <span className="inbox-headline">
+              <Tag tone="amber">{REASON_LABEL[item.reason]}</Tag>
+            </span>
+          )}
           <span className="inbox-task">{title}</span>
           {detail && <span className="inbox-detail">{detail}</span>}
           {(due || isAll) && (

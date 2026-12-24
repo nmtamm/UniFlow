@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Button, Icon, Tag } from '@/components/ui';
+import { Button, EmptyState, Icon, Tag } from '@/components/ui';
 import type { SummaryCheckpointItem } from '@/types';
 import { cn } from '@/utils/cn';
+import { filterCheckpoints, formatCheckpointDate } from './checkpointFilter';
 
 interface CheckpointCarouselProps {
   checkpoints: SummaryCheckpointItem[];
@@ -10,26 +11,6 @@ interface CheckpointCarouselProps {
   searchQuery: string;
   onSearchChange: (query: string) => void;
   isLoading?: boolean;
-}
-
-function formatCheckpointDate(isoString: string): { dateStr: string; timeStr: string } {
-  try {
-    const d = new Date(isoString);
-    if (isNaN(d.getTime())) return { dateStr: isoString, timeStr: '' };
-    const dateStr = d.toLocaleDateString('en-US', {
-      month: 'short',
-      day: 'numeric',
-      year: 'numeric',
-    });
-    const timeStr = d.toLocaleTimeString('en-US', {
-      hour: '2-digit',
-      minute: '2-digit',
-      hour12: false,
-    });
-    return { dateStr, timeStr };
-  } catch {
-    return { dateStr: isoString, timeStr: '' };
-  }
 }
 
 function getPreviewSnippet(markdown: string): string {
@@ -69,18 +50,12 @@ export function CheckpointCarousel({
   const [scrollLeftState, setScrollLeftState] = useState(0);
 
   // Filter checkpoints by search query
-  const filteredCheckpoints = useMemo(() => {
-    if (!searchQuery.trim()) return checkpoints;
-    const q = searchQuery.toLowerCase().trim();
-    return checkpoints.filter((cp) => {
-      const { dateStr, timeStr } = formatCheckpointDate(cp.checkpoint);
-      return (
-        cp.summary.toLowerCase().includes(q) ||
-        dateStr.toLowerCase().includes(q) ||
-        timeStr.toLowerCase().includes(q)
-      );
-    });
-  }, [checkpoints, searchQuery]);
+  const filteredCheckpoints = useMemo(
+    () => filterCheckpoints(checkpoints, searchQuery),
+    [checkpoints, searchQuery],
+  );
+
+  const latestCheckpointId = checkpoints[checkpoints.length - 1]?.id ?? null;
 
   // Update scroll boundaries indicator
   const updateScrollButtons = () => {
@@ -120,13 +95,8 @@ export function CheckpointCarousel({
     const el = containerRef.current;
     if (!el) return;
     const distance = 260; // card width + gap
-    const targetLeft =
-      direction === 'left' ? el.scrollLeft - distance : el.scrollLeft + distance;
-    safeScrollTo(
-      el,
-      Math.max(0, Math.min(el.scrollWidth - el.clientWidth, targetLeft)),
-      true,
-    );
+    const targetLeft = direction === 'left' ? el.scrollLeft - distance : el.scrollLeft + distance;
+    safeScrollTo(el, Math.max(0, Math.min(el.scrollWidth - el.clientWidth, targetLeft)), true);
   };
 
   // Quick jump actions
@@ -173,11 +143,7 @@ export function CheckpointCarousel({
   };
 
   return (
-    <div
-      className="checkpoint-carousel-wrapper"
-      role="region"
-      aria-label="Historical checkpoints"
-    >
+    <div className="checkpoint-carousel-wrapper" role="region" aria-label="Historical checkpoints">
       {/* Search and Quick Jump Toolbar */}
       <div className="checkpoint-toolbar">
         <div className="checkpoint-search-box">
@@ -252,10 +218,7 @@ export function CheckpointCarousel({
         {/* Scrollable Track */}
         <div
           ref={containerRef}
-          className={cn(
-            'checkpoint-cards-track',
-            isDragging && 'is-dragging',
-          )}
+          className={cn('checkpoint-cards-track', isDragging && 'is-dragging')}
           onMouseDown={handleMouseDown}
           onMouseMove={handleMouseMove}
           onMouseUp={handleMouseUpOrLeave}
@@ -267,14 +230,22 @@ export function CheckpointCarousel({
               <span>Loading checkpoints...</span>
             </div>
           ) : filteredCheckpoints.length === 0 ? (
-            <div className="checkpoint-empty-note">
-              <Icon name="search" size={16} />
-              <span>No matching checkpoints found for "{searchQuery}".</span>
-            </div>
+            <EmptyState
+              mascot="gigi"
+              size="sm"
+              tone="pastel"
+              className="checkpoint-empty-state"
+              description={`No matching checkpoints found for "${searchQuery}".`}
+              action={
+                <Button size="xs" variant="ghost" onClick={() => onSearchChange('')}>
+                  Show all checkpoints
+                </Button>
+              }
+            />
           ) : (
             filteredCheckpoints.map((cp, idx) => {
               const isSelected = cp.id === selectedId;
-              const isLatest = idx === checkpoints.length - 1;
+              const isLatest = Boolean(cp.isLatest) || cp.id === latestCheckpointId;
               const { dateStr, timeStr } = formatCheckpointDate(cp.checkpoint);
               const preview = getPreviewSnippet(cp.summary);
 

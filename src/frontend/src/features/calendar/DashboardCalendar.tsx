@@ -1,12 +1,11 @@
 import { useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
-import { Button, Icon, Panel, Tag } from '@/components/ui';
+import { Button, Icon, Panel } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import type { TaskStatus } from '@/types';
 import { cn } from '@/utils/cn';
 import { dayKey, formatShort, monthGrid, monthName, parseDate, today } from '@/utils/date';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE, TASK_STATUSES } from '@/utils/task';
+import { TASK_STATUS_LABEL } from '@/utils/task';
 import { CalendarDayModal } from './CalendarDayModal';
 import { nearestDueDate, tasksByDay } from './logic';
 import { useCalendarTasks } from './useCalendarTasks';
@@ -24,6 +23,23 @@ const STATUS_CHIP: Record<TaskStatus, string> = {
   done: 'done',
 };
 
+/** Highest-priority status on a day, used to tint the day cell like its Kanban column. */
+const STATUS_PRIORITY: readonly TaskStatus[] = [
+  'on-going',
+  'rework-requested',
+  'in-review',
+  'pending-accept',
+  'to-do',
+  'done',
+];
+
+function dominantStatus(dayTasks: ReadonlyArray<{ status: TaskStatus }>): TaskStatus | undefined {
+  for (const status of STATUS_PRIORITY) {
+    if (dayTasks.some((task) => task.status === status)) return status;
+  }
+  return undefined;
+}
+
 /** 'YYYY-MM' for the month on screen, to pick out the tasks due inside it. */
 function monthPrefix({ year, month }: { year: number; month: number }): string {
   return `${year}-${String(month + 1).padStart(2, '0')}`;
@@ -31,13 +47,12 @@ function monthPrefix({ year, month }: { year: number; month: number }): string {
 
 /** Month calendar of task deadlines. */
 export function DashboardCalendar() {
-  const { isManager, member } = useRole();
+  const { member } = useRole();
   const user_id = member.id;
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
   const { isAll, projects } = useProjectScope(user_id);
-  const navigate = useNavigate();
   const { tasks, isLoading } = useCalendarTasks();
   const now = today();
   const [month, setMonth] = useState(() => {
@@ -52,10 +67,6 @@ export function DashboardCalendar() {
     () => tasks.filter((task) => dayKey(task.dueDate).startsWith(monthPrefix(month))),
     [tasks, month],
   );
-  const counts = TASK_STATUSES.map((status) => ({
-    status,
-    count: monthTasks.filter((task) => task.status === status).length,
-  })).filter(({ count }) => count > 0);
   const nextDue = monthTasks.length === 0 ? nearestDueDate(tasks, now) : undefined;
 
   const shiftMonth = (delta: number) =>
@@ -83,58 +94,29 @@ export function DashboardCalendar() {
   return (
     <Panel className="calendar-panel">
       <div className="calendar-header">
-        <div className="calendar-overview">
-          <div className="calendar-heading">
-            <div className="calendar-icon">
-              <Icon name="calendar" size={18} />
-            </div>
-            <div>
-              <div className="calendar-month-controls">
-                <button
-                  type="button"
-                  className="month-nav"
-                  aria-label="Previous month"
-                  onClick={() => shiftMonth(-1)}
-                >
-                  <Icon name="chevronLeft" size={14} />
-                </button>
-                <h2 className="calendar-month">
-                  {monthName(month.month)} {month.year}
-                </h2>
-                <button
-                  type="button"
-                  className="month-nav"
-                  aria-label="Next month"
-                  onClick={() => shiftMonth(1)}
-                >
-                  <Icon name="chevronRight" size={14} />
-                </button>
-              </div>
-              <div className="calendar-sub">
-                {isManager
-                  ? 'Team schedule. Select a date to see its tasks.'
-                  : `Personal & assigned schedule — showing only tasks for ${member.name}`}
-              </div>
-            </div>
-          </div>
-          <div className="calendar-legend">
-            {counts.map(({ status, count }) => (
-              <Tag key={status} tone={TASK_STATUS_TONE[status]} dot style={{ fontSize: 11 }}>
-                {TASK_STATUS_LABEL[status]} ({count})
-              </Tag>
-            ))}
-            {isAll && (
-              <Tag tone="purple" className="calendar-scope" style={{ fontSize: 11 }}>
-                Unified: {projects.map((p) => p.name).join(' + ')}
-              </Tag>
-            )}
-          </div>
+        <div className="calendar-month-controls">
+          <button
+            type="button"
+            className="month-nav"
+            aria-label="Previous month"
+            onClick={() => shiftMonth(-1)}
+          >
+            <Icon name="chevronLeft" size={14} />
+          </button>
+          <h2 className="calendar-month">
+            {monthName(month.month)} {month.year}
+          </h2>
+          <button
+            type="button"
+            className="month-nav"
+            aria-label="Next month"
+            onClick={() => shiftMonth(1)}
+          >
+            <Icon name="chevronRight" size={14} />
+          </button>
         </div>
         <div className="calendar-actions">
-          <Button onClick={() => openDay(now)}>Today ({formatShort(now)})</Button>
-          <Button variant="dark" onClick={() => navigate('/tasks')}>
-            Open task board
-          </Button>
+          <Button onClick={() => openDay(now)}>Today</Button>
         </div>
       </div>
 
@@ -150,13 +132,17 @@ export function DashboardCalendar() {
         {cells.map((cell) => {
           const dayTasks = cell.inMonth ? (byDate.get(cell.date) ?? []) : [];
           const isToday = cell.date === now;
+          const hasTasks = dayTasks.length > 0;
+          const statusTint = hasTasks ? dominantStatus(dayTasks) : undefined;
           return (
             <button
               key={cell.date}
               type="button"
+              data-status={statusTint}
               className={cn(
                 'cal-cell',
                 !cell.inMonth && 'faded',
+                cell.inMonth && (hasTasks ? 'has-tasks' : 'is-empty'),
                 isToday && 'today',
                 selected === cell.date && 'selected',
               )}
@@ -168,16 +154,6 @@ export function DashboardCalendar() {
                 {!cell.inMonth && (
                   <span className="cal-out-month">
                     {monthName(parseDate(cell.date).getMonth()).slice(0, 3)}
-                  </span>
-                )}
-                {isToday && (
-                  <Tag tone="klein" style={{ fontSize: 9, padding: '1px 7px' }}>
-                    Today
-                  </Tag>
-                )}
-                {dayTasks.length > 0 && (
-                  <span className="cal-count">
-                    {dayTasks.length} {dayTasks.length === 1 ? 'task' : 'tasks'}
                   </span>
                 )}
               </div>
@@ -192,7 +168,6 @@ export function DashboardCalendar() {
                     )}
                     title={`${TASK_STATUS_LABEL[task.status]} · due ${formatShort(dayKey(task.dueDate))}`}
                   >
-                    <span className="cal-ev-dot" />
                     <span>
                       {isAll ? `[${shortName(task.projectId)}] ` : ''}
                       {task.title}
@@ -200,7 +175,7 @@ export function DashboardCalendar() {
                   </div>
                 ))}
                 {dayTasks.length > MAX_CHIPS && (
-                  <div className="cal-more">+{dayTasks.length - MAX_CHIPS} more, click to view</div>
+                  <div className="cal-more">+{dayTasks.length - MAX_CHIPS} more</div>
                 )}
               </div>
             </button>

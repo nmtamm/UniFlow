@@ -27,7 +27,7 @@ describe('Dashboard calendar', () => {
     expect(within(await cell(22, '0 tasks')).queryByText('Connect APIs')).not.toBeInTheDocument();
   });
 
-  it('counts the month by status instead of lumping everything into To-do', async () => {
+  it('tints each day by its dominant status and shows exact status inside the day modal', async () => {
     renderCalendar({
       rows: [
         row(1, 'Connect APIs', thisMonth(21), { status: 'on-going' }),
@@ -37,13 +37,12 @@ describe('Dashboard calendar', () => {
       ],
     });
 
-    expect(await screen.findByText('On Going (1)')).toBeVisible();
-    expect(screen.getByText('In Review (1)')).toBeVisible();
-    expect(screen.getByText('Done (1)')).toBeVisible();
-    expect(screen.getByText('Rework requested (1)')).toBeVisible();
-    expect(screen.queryByText(/^To Do \(/)).not.toBeInTheDocument();
+    const day21 = await cell(21, '2 tasks');
+    expect(day21).toHaveAttribute('data-status', 'on-going');
+    expect(await cell(22, '1 task')).toHaveAttribute('data-status', 'in-review');
+    expect(await cell(23, '1 task')).toHaveAttribute('data-status', 'done');
 
-    await userEvent.click(await cell(21, '2 tasks'));
+    await userEvent.click(day21);
     expect(within(await screen.findByRole('dialog')).getByText('Rework requested')).toBeVisible();
   });
 
@@ -97,5 +96,16 @@ describe('Dashboard calendar', () => {
 
     await cell(21, '1 task');
     expect(screen.queryByText('Someday idea')).not.toBeInTheDocument();
+  });
+
+  it('shows Tori mascot and empty state when clicking a day with no tasks', async () => {
+    renderCalendar({ rows: [row(1, 'Connect APIs', thisMonth(21))] });
+
+    await userEvent.click(await cell(22, '0 tasks'));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).getByText('Nothing scheduled')).toBeVisible();
+    expect(within(dialog).getByText('You have no tasks due on this day.')).toBeVisible();
+    expect(dialog.querySelector('img[data-mascot="tori"]')).not.toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Open task board' })).toBeVisible();
   });
 });

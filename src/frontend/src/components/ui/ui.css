@@ -311,14 +311,17 @@
   color: var(--primary);
 }
 
-/* Segmented control (role switcher style) */
+/* Segmented control (unified with Task Board standard) */
 .segmented {
   display: inline-flex;
   align-items: center;
   background: var(--clay-bg);
+  border: 1px solid var(--border);
   padding: 2.5px;
   border-radius: 10px;
-  box-shadow: var(--shadow-inset);
+  box-shadow:
+    inset 1px 1px 3px rgba(42, 56, 89, 0.04),
+    inset -1px -1px 3px rgba(255, 255, 255, 0.55);
   gap: 2px;
 }
 .segmented-btn {
@@ -328,14 +331,25 @@
   border-radius: var(--radius-sm);
   font-size: 12px;
   font-weight: 600;
-  color: var(--muted);
+  color: var(--ink-secondary);
   cursor: pointer;
   transition: all 0.15s ease;
+}
+.segmented-btn[aria-pressed='false']:hover {
+  background: rgba(67, 97, 238, 0.1);
+  color: var(--ink);
 }
 .segmented-btn[aria-pressed='true'] {
   background: var(--clay-card);
   color: var(--primary);
   box-shadow: var(--shadow-pill);
+}
+.segmented-btn[aria-pressed='true']:hover {
+  background: var(--primary-tint);
+}
+.segmented-btn:focus-visible {
+  outline: 2px solid var(--primary-deep);
+  outline-offset: -2px;
 }
 
 /* Step tabs */
@@ -451,6 +465,34 @@ label.check-item {
   margin-top: 2px;
 }
 
+.ui-mascot {
+  display: block;
+  object-fit: contain;
+  user-select: none;
+  pointer-events: none;
+  flex-shrink: 0;
+}
+.ui-mascot--sm {
+  width: 56px;
+  height: 56px;
+}
+.ui-mascot--md {
+  width: 80px;
+  height: 80px;
+}
+.ui-mascot--lg {
+  width: 104px;
+  height: 104px;
+}
+.ui-mascot--xl {
+  width: 160px;
+  height: 160px;
+}
+.ui-mascot--fill {
+  width: 100%;
+  height: 100%;
+}
+
 .empty-state {
   padding: 24px 20px;
   text-align: center;
@@ -460,11 +502,39 @@ label.check-item {
   border-radius: 10px;
   border: 1px dashed var(--border);
 }
-.empty-state strong {
+.empty-state--pastel {
+  background: var(--clay-surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+}
+.empty-state--with-mascot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 28px 20px;
+}
+.empty-state-mascot {
+  margin-bottom: 6px;
+}
+.empty-state strong,
+.empty-state-title {
   display: block;
   font-size: 14px;
   color: var(--ink);
   margin-bottom: 4px;
+}
+.empty-state--with-mascot .empty-state-title {
+  margin-bottom: 0;
+}
+.empty-state-description {
+  margin: 0;
+  max-width: 36ch;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.empty-state-action {
+  margin-top: 10px;
 }
 
 /* Toasts */

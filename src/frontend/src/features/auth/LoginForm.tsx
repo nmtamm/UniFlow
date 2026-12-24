@@ -60,20 +60,21 @@ export function LoginForm() {
         />
       </div>
       <div className="row-between" style={{ fontSize: 12 }}>
-        <button
-          type="button"
-          className="auth-link"
-          onClick={() => setForgotOpen(true)}
-        >
+        <button type="button" className="auth-link" onClick={() => setForgotOpen(true)}>
           Forgot password?
         </button>
       </div>
-      <Button type="button" variant="outline" size="md" block onClick={() => navigate('/register')}>
-        Don't have an account? Sign up
-      </Button>
-      <Button type="submit" variant="green" size="md" block disabled={signIn.isPending}>
+      <Button type="submit" variant="primary" size="md" block disabled={signIn.isPending}>
         {signIn.isPending ? 'Logging in…' : 'Log in'}
       </Button>
+      <button
+        type="button"
+        className="auth-switch-btn"
+        onClick={() => navigate('/register')}
+        disabled={signIn.isPending}
+      >
+        Don't have an account? Sign up
+      </button>
 
       <CheckUsernameModal open={forgotOpen} onClose={() => setForgotOpen(false)} />
     </form>

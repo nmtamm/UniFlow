@@ -108,7 +108,7 @@ export function ChangePasswordForm() {
           )}
         </div>
         <div className="account-actions">
-          <Button type="submit" variant="dark" disabled={!ready || change.isPending}>
+          <Button type="submit" variant="primary" disabled={!ready || change.isPending}>
             {change.isPending ? 'Updating…' : 'Update password'}
           </Button>
         </div>

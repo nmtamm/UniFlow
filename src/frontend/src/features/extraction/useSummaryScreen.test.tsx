@@ -43,8 +43,9 @@ it('loads the latest checkpoint, lets users select older summaries, and resets s
     member: { id: 7, name: 'Manager', fullName: 'Manager', initials: 'M', avatarColor: '#4361ee' },
   });
   const queryClient = createQueryClient();
-  const checkpoints = vi.spyOn(api.summary, 'getProjectCheckpoints').mockImplementation(
-    async (_userId, projectId) => [
+  const checkpoints = vi
+    .spyOn(api.summary, 'getProjectCheckpoints')
+    .mockImplementation(async (_userId, projectId) => [
       {
         id: projectId * 10,
         projectId,
@@ -59,8 +60,7 @@ it('loads the latest checkpoint, lets users select older summaries, and resets s
         checkpoint: '2026-10-21T07:30:00Z',
         isLatest: true,
       },
-    ],
-  );
+    ]);
   const { result, rerender } = renderHook(useSummaryScreen, {
     wrapper: ({ children }: { children: ReactNode }) => (
       <QueryClientProvider client={queryClient}>{children}</QueryClientProvider>
@@ -80,10 +80,15 @@ it('loads the latest checkpoint, lets users select older summaries, and resets s
   await waitFor(() => expect(result.current.selectedCheckpointId).toBe(21));
   expect(result.current.markdown).toBe('Latest summary for project 2');
   expect(result.current.searchQuery).toBe('');
-  expect(checkpoints.mock.calls).toEqual([[7, 1], [7, 2]]);
+  expect(checkpoints.mock.calls).toEqual([
+    [7, 1],
+    [7, 2],
+  ]);
 });
 
-function setupSummaryHookTest(options: { activeProject?: Project | null; projects?: Project[] } = {}) {
+function setupSummaryHookTest(
+  options: { activeProject?: Project | null; projects?: Project[] } = {},
+) {
   const defaultProject: Project = {
     id: 1,
     name: 'Project 1',
@@ -209,7 +214,7 @@ it('triggers summarize mutation, shows info toast, and blocks duplicate calls wh
   expect(triggerSpy).toHaveBeenCalledTimes(1);
 });
 
-it('shows warn toast when triggerSummarize rejects', async () => {
+it('maps rejected triggerSummarize errors to failure state without duplicating a warn toast', async () => {
   vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
   vi.spyOn(api.summary, 'triggerSummarize').mockRejectedValue(new Error('Rate limit exceeded'));
   const { result, showToast } = setupSummaryHookTest();
@@ -219,18 +224,42 @@ it('shows warn toast when triggerSummarize rejects', async () => {
     result.current.summarize();
   });
 
-  await waitFor(() => expect(showToast).toHaveBeenCalledWith('Rate limit exceeded', 'warn'));
+  await waitFor(() =>
+    expect(result.current.failure).toEqual({
+      kind: 'unknown',
+      message: 'Rate limit exceeded',
+    }),
+  );
+  expect(showToast).not.toHaveBeenCalled();
 });
 
 it('invalidates checkpoints, selects newest checkpoint, and shows success toast on SSE processing -> completed', async () => {
   const getCheckpoints = vi
     .spyOn(api.summary, 'getProjectCheckpoints')
     .mockResolvedValueOnce([
-      { id: 10, projectId: 1, summary: 'First', checkpoint: '2026-10-20T07:30:00Z', isLatest: true },
+      {
+        id: 10,
+        projectId: 1,
+        summary: 'First',
+        checkpoint: '2026-10-20T07:30:00Z',
+        isLatest: true,
+      },
     ])
     .mockResolvedValueOnce([
-      { id: 10, projectId: 1, summary: 'First', checkpoint: '2026-10-20T07:30:00Z', isLatest: false },
-      { id: 11, projectId: 1, summary: 'Newest', checkpoint: '2026-10-21T07:30:00Z', isLatest: true },
+      {
+        id: 10,
+        projectId: 1,
+        summary: 'First',
+        checkpoint: '2026-10-20T07:30:00Z',
+        isLatest: false,
+      },
+      {
+        id: 11,
+        projectId: 1,
+        summary: 'Newest',
+        checkpoint: '2026-10-21T07:30:00Z',
+        isLatest: true,
+      },
     ]);
 
   const { result, queryClient, showToast } = setupSummaryHookTest();

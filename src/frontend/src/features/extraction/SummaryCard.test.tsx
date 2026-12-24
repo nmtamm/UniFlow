@@ -138,7 +138,9 @@ describe('SummaryCard', () => {
   });
 
   it('renders active summarization indicator and aria-busy when summarizing', () => {
-    const { container } = render(<SummaryCard screen={createMockScreen({ summaryStatus: 'processing' })} />);
+    const { container } = render(
+      <SummaryCard screen={createMockScreen({ summaryStatus: 'processing' })} />,
+    );
     expect(screen.getByText('Summarizing new messages…')).toBeInTheDocument();
     expect(container.querySelector('.summary-card')).toHaveAttribute('aria-busy', 'true');
   });
@@ -162,14 +164,14 @@ describe('SummaryCard', () => {
   });
 
   it('invites a first run when the project has no summary yet and hides document actions', () => {
-    render(
-      <SummaryCard screen={createMockScreen({ markdown: null, hasSummary: false })} />,
-    );
+    render(<SummaryCard screen={createMockScreen({ markdown: null, hasSummary: false })} />);
 
     expect(
       screen.getByText(/No summary has been generated for this project yet/i),
     ).toBeInTheDocument();
-    expect(screen.queryByRole('toolbar', { name: 'Markdown document actions' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('toolbar', { name: 'Markdown document actions' }),
+    ).not.toBeInTheDocument();
   });
 
   it('shows a loading state while the stored summary is read', () => {
@@ -178,9 +180,7 @@ describe('SummaryCard', () => {
   });
 
   it('omits the timestamp before the first summary exists', () => {
-    const { container } = render(
-      <SummaryCard screen={createMockScreen({ latestTime: '' })} />,
-    );
+    const { container } = render(<SummaryCard screen={createMockScreen({ latestTime: '' })} />);
     expect(container.querySelector('.summary-meta-time')).toBeNull();
   });
 
@@ -196,9 +196,7 @@ describe('SummaryCard', () => {
   it('blocks while summarizing', async () => {
     const summarize = vi.fn();
     render(
-      <SummarizeButton
-        screen={createMockScreen({ summaryStatus: 'processing', summarize })}
-      />,
+      <SummarizeButton screen={createMockScreen({ summaryStatus: 'processing', summarize })} />,
     );
 
     const button = screen.getByRole('button', { name: 'Summarizing…' });
@@ -209,7 +207,9 @@ describe('SummaryCard', () => {
 
   it('displays Generation failed status when summaryStatus is failed', () => {
     render(<SummaryCard screen={createMockScreen({ summaryStatus: 'failed' })} />);
-    expect(screen.getByText('Generation failed', { selector: '.summary-sync-state' })).toBeInTheDocument();
+    expect(
+      screen.getByText('Generation failed', { selector: '.summary-sync-state' }),
+    ).toBeInTheDocument();
   });
 
   it('keeps Copy button label when clipboard write fails', async () => {
@@ -259,7 +259,9 @@ describe('SummaryCard', () => {
       configurable: true,
       writable: true,
     });
-    const clickSpy = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => undefined);
+    const clickSpy = vi
+      .spyOn(HTMLAnchorElement.prototype, 'click')
+      .mockImplementation(() => undefined);
     const appendSpy = vi.spyOn(document.body, 'appendChild');
 
     render(
@@ -271,8 +273,44 @@ describe('SummaryCard', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Download .md' }));
-    const anchor = appendSpy.mock.calls.find(([node]) => node instanceof HTMLAnchorElement)?.[0] as HTMLAnchorElement | undefined;
+    const anchor = appendSpy.mock.calls.find(([node]) => node instanceof HTMLAnchorElement)?.[0] as
+      HTMLAnchorElement | undefined;
     expect(anchor?.download).toBe('my-project-v2-summary.md');
     expect(clickSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it('hides the unrelated document when checkpoint search matches zero checkpoints', async () => {
+    const user = userEvent.setup();
+    const setSearchQuery = vi.fn();
+
+    render(
+      <SummaryCard
+        screen={createMockScreen({
+          checkpoints: [
+            {
+              id: 1,
+              projectId: 1,
+              checkpoint: '2026-10-21T14:30:00Z',
+              summary: SAMPLE_MARKDOWN,
+              isLatest: true,
+            },
+          ],
+          selectedCheckpointId: 1,
+          searchQuery: 'nonexistent-topic',
+          setSearchQuery,
+        })}
+      />,
+    );
+
+    expect(
+      screen.getByText('No matching checkpoints found for "nonexistent-topic".'),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole('article', { name: 'AI summary document' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole('toolbar', { name: 'Markdown document actions' }),
+    ).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Show all checkpoints' }));
+    expect(setSearchQuery).toHaveBeenCalledWith('');
   });
 });

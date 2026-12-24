@@ -30,7 +30,9 @@ export {
   DropdownMenuSeparator,
   DropdownMenuGroup,
 } from './dropdown-menu';
-export { EmptyState, Panel, PullQuote } from './Panel';
+export { EmptyState, type EmptyStateProps } from './EmptyState';
+export { Mascot, type MascotProps, type MascotSize } from './Mascot';
+export { Panel, PullQuote } from './Panel';
 export { PasswordInput, PasswordStrengthMeter } from './PasswordInput';
 export { RichText } from './RichText';
 export { Segmented } from './Segmented';

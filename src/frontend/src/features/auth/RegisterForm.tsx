@@ -190,19 +190,17 @@ export function RegisterForm() {
         />
         <RegistrationHint id="reg-retype-password-hint" guidance={guidance('confirmation')} />
       </div>
-      <Button
+      <Button type="submit" variant="primary" size="md" block disabled={register.isPending}>
+        {register.isPending ? 'Registering…' : 'Register'}
+      </Button>
+      <button
         type="button"
-        variant="outline"
-        size="md"
-        block
+        className="auth-switch-btn"
         onClick={() => navigate('/login')}
         disabled={register.isPending}
       >
         Already have an account? Sign in.
-      </Button>
-      <Button type="submit" variant="dark" size="md" block disabled={register.isPending}>
-        {register.isPending ? 'Registering…' : 'Register'}
-      </Button>
+      </button>
     </form>
   );
 }

@@ -32,7 +32,12 @@ export function DeleteAccountPanel() {
             : 'Permanently remove your UniFlow account. This cannot be undone.'}
         </p>
       </div>
-      <Button variant="red" icon="trash" onClick={() => setOpen(true)}>
+      <Button
+        variant="ghost"
+        icon="trash"
+        className="account-danger-trigger"
+        onClick={() => setOpen(true)}
+      >
         Delete account
       </Button>
       {open && (

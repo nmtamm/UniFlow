@@ -285,7 +285,7 @@ describe('role-based views', () => {
     expect(await screen.findByRole('heading', { name: 'Task board' })).toBeInTheDocument();
     expect(screen.queryByText(/Manager view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'AI auto-assign' })).not.toBeInTheDocument();
-    expect(await screen.findByText('Manager · CS300_Project')).toBeInTheDocument();
+    expect(await screen.findByText('Manager')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Organize tasks/ })).toBeInTheDocument();
     expect(await screen.findByText('Review interactive prototype HTML draft')).toBeInTheDocument();
 
@@ -299,7 +299,7 @@ describe('role-based views', () => {
     expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Organize tasks/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
-    expect(await screen.findByText('Member · AI_Research_Lab')).toBeInTheDocument();
+    expect(await screen.findByText('Member')).toBeInTheDocument();
 
     // Board displays only Tam's task, not Tuan Anh's task
     expect(

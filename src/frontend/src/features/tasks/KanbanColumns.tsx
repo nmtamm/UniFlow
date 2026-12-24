@@ -1,8 +1,3 @@
-import giraffeEmpty from '@/assets/mascots/giraffe-cutout.png';
-import elephantEmpty from '@/assets/mascots/elephant-cutout.png';
-import monkeyEmpty from '@/assets/mascots/monkey-cutout.png';
-import lionEmpty from '@/assets/mascots/lion-cutout.png';
-import { ToriEmptyState } from './ToriEmptyState';
 import { useState } from 'react';
 import {
   DragDropContext,
@@ -15,12 +10,26 @@ import { useToast } from '@/hooks/useToast';
 import type { Task, TaskStatus } from '@/types';
 import { cn } from '@/utils/cn';
 import { KANBAN_STATUSES, TASK_STATUS_LABEL } from '@/utils/task';
+import { KanbanEmptyState } from './KanbanEmptyState';
 import { TaskCard } from './TaskCard';
 import { getTaskDropTarget, type BoardViewer, type TaskDropTarget } from './logic';
 import type { BoardProject } from './useBoard';
 
 type ColumnStatus = (typeof KANBAN_STATUSES)[number];
-const EMPTY_MASCOTS: Record<Exclude<ColumnStatus, 'on-going'>, string> = { 'pending-accept': giraffeEmpty, 'to-do': elephantEmpty, 'in-review': monkeyEmpty, done: lionEmpty };
+
+const DEFAULT_LAYOUT = {
+  lane: 'min-h-[160px] max-md:min-h-0',
+  dropZone: 'min-h-[120px]',
+  emptyState: 'py-4 px-2',
+  mascot: 'mt-4 w-28',
+};
+
+const GROUPED_LAYOUT = {
+  lane: 'min-h-[100px]',
+  dropZone: 'min-h-[48px]',
+  emptyState: 'py-2 px-1',
+  mascot: 'mt-2 w-20',
+};
 
 const COLUMN_LABEL: Record<ColumnStatus, string> = {
   'pending-accept': 'Pending',
@@ -63,6 +72,7 @@ export function KanbanColumns({
   focus?: ColumnStatus;
 }) {
   const showToast = useToast();
+  const layout = isSwimlane ? GROUPED_LAYOUT : DEFAULT_LAYOUT;
   const [dropTarget, setDropTarget] = useState<TaskStatus>();
   const getDragTask = (id: string, source: string) =>
     tasks.find((task) => String(task.id) === id && task.status === source && !optimistic[task.id]);
@@ -110,12 +120,7 @@ export function KanbanColumns({
               data-status={status}
               className={cn(
                 'task-lane flex flex-col rounded-[16px] p-2 md:p-3 border border-border transition-colors',
-                // Size lanes to their contents while keeping an empty drop target.
-                focus
-                  ? 'task-focus-column min-h-[160px]'
-                  : isSwimlane
-                    ? 'min-h-[100px]'
-                    : 'min-h-[160px] max-md:min-h-0',
+                focus ? 'task-focus-column min-h-[160px]' : layout.lane,
                 isDropTarget && 'border-primary outline-2 -outline-offset-2 outline-primary/40',
               )}
               aria-label={`${label} column`}
@@ -142,23 +147,16 @@ export function KanbanColumns({
                       focus
                         ? 'grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4 items-start'
                         : 'flex flex-col',
-                      focus ? 'min-h-0' : isSwimlane ? 'min-h-[48px]' : 'min-h-[120px]',
-                      snapshot.isDraggingOver &&
-                        'bg-primary/[0.08]',
+                      focus ? 'min-h-0' : layout.dropZone,
+                      snapshot.isDraggingOver && 'bg-primary/[0.08]',
                     )}
                   >
                     {column.length === 0 && !snapshot.isDraggingOver ? (
-                      <div
-                        className={cn(
-                          'text-center text-ink-secondary text-xs',
-                          // One cell of the card grid would strand it on the left.
-                          focus && 'col-span-full',
-                          isSwimlane ? 'py-2 px-1' : 'py-4 px-2',
-                        )}
-                      >
-                        No tasks
-                        {!isSwimlane && (status === 'on-going' ? <ToriEmptyState /> : <img src={EMPTY_MASCOTS[status]} alt="" aria-hidden="true" draggable={false} loading="lazy" className="pointer-events-none mx-auto mt-4 w-28 aspect-[345/311] max-w-full object-contain select-none" />)}
-                      </div>
+                      <KanbanEmptyState
+                        status={status}
+                        className={cn(focus && 'col-span-full', layout.emptyState)}
+                        mascotClassName={layout.mascot}
+                      />
                     ) : (
                       column.map((task, index) => {
                         const project = projects.find(

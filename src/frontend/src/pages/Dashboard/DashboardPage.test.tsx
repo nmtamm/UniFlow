@@ -101,7 +101,13 @@ import { DashboardPage } from './DashboardPage';
 
 beforeEach(() => {
   mockRole.isManager = true;
-  mockRole.member = { id: 7, name: 'Alex', fullName: 'Alex Nguyen', initials: 'AN', avatarColor: '' };
+  mockRole.member = {
+    id: 7,
+    name: 'Alex',
+    fullName: 'Alex Nguyen',
+    initials: 'AN',
+    avatarColor: '',
+  };
   sessionStorage.clear();
   window.history.replaceState({}, '', '/dashboard');
   telegramGroupMock.mockReset();
@@ -119,14 +125,16 @@ describe('DashboardPage', () => {
     expect(() => render(<DashboardPage />)).toThrow('User ID is not available in session');
   });
 
-  it('renders manager and member badges with calendar', () => {
+  it('renders a minimal dashboard topbar with calendar for both manager and member roles', () => {
     const { rerender } = render(<DashboardPage />);
-    expect(screen.getByText('Manager view · All team tasks')).toBeVisible();
+    expect(screen.getByRole('heading', { name: 'Dashboard' })).toBeVisible();
     expect(screen.getByTestId('calendar')).toBeVisible();
+    expect(screen.queryByText(/Manager view/i)).not.toBeInTheDocument();
 
     mockRole.isManager = false;
     rerender(<DashboardPage />);
-    expect(screen.getByText('Member view · My schedule (Alex)')).toBeVisible();
+    expect(screen.getByTestId('calendar')).toBeVisible();
+    expect(screen.queryByText(/Member view/i)).not.toBeInTheDocument();
   });
 
   it('opens DiscordRoleModal from add_bot query params and cleans URL', async () => {

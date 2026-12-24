@@ -20,10 +20,13 @@
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 4px;
-  padding: 4px;
+  padding: 3px;
   border: 1px solid var(--border);
   border-radius: 12px;
   background: var(--clay-bg);
+  box-shadow:
+    inset 1px 1px 3px rgba(42, 56, 89, 0.04),
+    inset -1px -1px 3px rgba(255, 255, 255, 0.55);
 }
 
 .task-creation-mode button {
@@ -35,18 +38,24 @@
   min-height: 34px;
   padding: 4px 6px;
   border: 1px solid transparent;
-  border-radius: 8px;
+  border-radius: 9px;
   color: var(--ink-secondary);
   font-size: 12px;
   font-weight: 600;
   line-height: 1.35;
+  transition: all 0.15s ease;
+}
+
+.task-creation-mode button[aria-pressed='false']:enabled:hover {
+  background: rgba(67, 97, 238, 0.08);
+  color: var(--ink);
 }
 
 .task-creation-mode button[aria-pressed='true'] {
   color: var(--primary);
   background: var(--clay-card);
   border-color: var(--border);
-  box-shadow: var(--shadow-card-sm);
+  box-shadow: var(--shadow-pill);
 }
 
 .task-creation-mode button.personal[aria-pressed='true'] {
@@ -113,7 +122,9 @@
   background: var(--clay-card);
   border: 1px solid var(--border);
   border-radius: 14px;
-  box-shadow: var(--shadow-card-sm);
+  box-shadow:
+    inset 0 1px 2px rgba(255, 255, 255, 0.9),
+    inset 0 -1px 2px rgba(146, 165, 201, 0.22);
 }
 
 .task-creation-grid {
@@ -221,23 +232,25 @@
   width: 28px;
   height: 28px;
   border-radius: 8px;
-  border: 1px solid var(--border, #e2e8f0);
-  background: var(--clay-surface, #f8fafc);
-  color: var(--ink-secondary, #64748b);
+  border: 1px solid var(--border);
+  background: var(--clay-card);
+  box-shadow: var(--shadow-btn-ghost);
+  color: var(--ink-secondary);
   cursor: pointer;
-  transition: all 0.15s ease-in-out;
+  transition: all 0.15s ease;
 }
 
 .task-resource-icon-btn:hover {
-  background: var(--border, #f1f5f9);
-  color: var(--ink, #0f172a);
-  border-color: #cbd5e1;
+  background: var(--primary-tint);
+  color: var(--primary);
+  border-color: var(--primary-border-strong);
 }
 
 .task-resource-icon-btn.active {
-  background: var(--ink, #0f172a);
-  color: #ffffff;
-  border-color: var(--ink, #0f172a);
+  background: var(--primary-light);
+  color: var(--primary);
+  border-color: var(--primary-border-strong);
+  box-shadow: var(--shadow-pill);
 }
 
 .task-resource-link-input-wrapper {
@@ -255,7 +268,7 @@
 .task-resource-leading-icon {
   position: absolute;
   left: 10px;
-  color: var(--ink-secondary, #64748b);
+  color: var(--ink-secondary);
   pointer-events: none;
 }
 
@@ -270,17 +283,19 @@
   width: 36px;
   height: 36px;
   border-radius: 8px;
-  border: 1px solid var(--border, #e2e8f0);
-  background: var(--clay-surface, #f8fafc);
-  color: var(--ink, #0f172a);
+  border: 1px solid var(--border);
+  background: var(--clay-card);
+  box-shadow: var(--shadow-btn-ghost);
+  color: var(--ink-secondary);
   cursor: pointer;
-  transition: all 0.15s ease-in-out;
+  transition: all 0.15s ease;
   flex-shrink: 0;
 }
 
 .task-resource-add-icon-btn:hover {
-  background: var(--ink, #0f172a);
-  color: #ffffff;
+  background: var(--primary-tint);
+  border-color: var(--primary-border-strong);
+  color: var(--primary);
 }
 
 /* File Dropzone Placeholder */
@@ -289,19 +304,19 @@
   align-items: center;
   justify-content: center;
   padding: 12px 14px;
-  border: 1.5px dashed var(--border, #cbd5e1);
+  border: 1px dashed var(--border);
   border-radius: 10px;
-  background: var(--clay-surface, #f8fafc);
+  background: var(--clay-surface);
   cursor: pointer;
-  transition: all 0.15s ease-in-out;
+  transition: all 0.15s ease;
   outline: none;
   width: 100%;
 }
 
 .task-file-dropzone-placeholder:hover,
 .task-file-dropzone-placeholder:focus-visible {
-  border-color: #3b82f6;
-  background: rgba(59, 130, 246, 0.04);
+  border-color: var(--primary-border-strong);
+  background: var(--primary-wash);
 }
 
 .task-file-dropzone-inner {
@@ -317,8 +332,8 @@
   width: 32px;
   height: 32px;
   border-radius: 8px;
-  background: rgba(59, 130, 246, 0.1);
-  color: #2563eb;
+  background: var(--primary-light);
+  color: var(--primary);
   flex-shrink: 0;
 }
 
@@ -440,7 +455,7 @@
   opacity: 0.85;
 }
 
-.task-personal-checkbox-label input[type="checkbox"] {
+.task-personal-checkbox-label input[type='checkbox'] {
   width: 15px;
   height: 15px;
   accent-color: var(--primary);
@@ -486,11 +501,13 @@
   box-shadow: var(--shadow-subtle);
   z-index: 2200;
   pointer-events: none;
-  transition: opacity 0.2s ease, visibility 0.2s ease;
+  transition:
+    opacity 0.2s ease,
+    visibility 0.2s ease;
 }
 
 .task-info-tooltip-content::after {
-  content: "";
+  content: '';
   position: absolute;
   top: 100%;
   right: 12px;

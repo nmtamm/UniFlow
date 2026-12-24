@@ -1,17 +1,9 @@
-.task-board-page, .task-board-select-content { --task-board-raised-shadow: inset 0 1px 2px rgba(255, 255, 255, 0.9), inset 0 -2px 3px rgba(146, 165, 201, 0.42); }
 .task-board-page {
-  --shadow-card-sm: var(--task-board-raised-shadow);
-  --shadow-pill: var(--task-board-raised-shadow);
-  --shadow-btn-ghost: var(--task-board-raised-shadow);
-  --shadow-btn-primary: inset 0 1px 2px rgba(255, 255, 255, 0.42), inset 0 -2px 3px rgba(24, 42, 138, 0.38);
-  --shadow-card: var(--task-board-raised-shadow);
   --task-board-min-width: 59rem;
   container-type: inline-size;
   overflow: auto;
   overscroll-behavior-inline: contain;
 }
-
-.task-board-select-content { --shadow-popover: var(--task-board-raised-shadow); }
 
 .task-board-header {
   position: sticky;
@@ -67,15 +59,9 @@
 .task-lane {
   background: var(--lane-bg);
   box-shadow:
-    inset 1px 1px 3px rgba(42, 56, 89, 0.1), inset -1px -1px 2px rgba(255, 255, 255, 0.8);
+    inset 1px 1px 3px rgba(42, 56, 89, 0.1),
+    inset -1px -1px 2px rgba(255, 255, 255, 0.8);
 }
-.segmented.task-group-by { border: 1px solid var(--border); box-shadow: inset 1px 1px 3px rgba(42, 56, 89, 0.04), inset -1px -1px 3px rgba(255, 255, 255, 0.55); }
-.segmented.task-group-by .segmented-btn[aria-pressed='false'] { color: var(--ink-secondary); }
-.segmented.task-group-by .segmented-btn[aria-pressed='false']:hover { background: rgba(67, 97, 238, 0.1); color: var(--ink); }
-.segmented.task-group-by .segmented-btn[aria-pressed='true']:hover { background: #f4f7ff; }
-.segmented.task-group-by .segmented-btn:focus-visible { outline: 2px solid var(--primary-deep); outline-offset: -2px; }
-
-
 
 .task-lane[data-status='pending-accept'] {
   --lane-bg: #faf6ed;

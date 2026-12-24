@@ -54,14 +54,28 @@ const STAGE_ICON: Record<CycleStageKey, IconName> = {
   completed: 'shieldCheck',
 };
 
-const STAGE_CLAY_TONE: Record<CycleStageKey, 'violet' | 'peach' | 'lavender' | 'mint'> = {
-  needs_action: 'violet',
-  peer_in_progress: 'peach',
+const STAGE_CLAY_TONE: Record<CycleStageKey, 'cream' | 'sky' | 'lavender' | 'mint'> = {
+  needs_action: 'cream',
+  peer_in_progress: 'sky',
   ready_for_manager: 'mint',
-  waiting_others: 'lavender',
-  manager_reviewing: 'peach',
+  waiting_others: 'sky',
+  manager_reviewing: 'lavender',
   completed: 'mint',
 };
+
+function emptyFilterMascot(filter: CycleStageKey | 'all') {
+  if (filter === 'needs_action' || filter === 'completed' || filter === 'ready_for_manager') {
+    return 'leo' as const;
+  }
+  if (
+    filter === 'waiting_others' ||
+    filter === 'manager_reviewing' ||
+    filter === 'peer_in_progress'
+  ) {
+    return 'tori' as const;
+  }
+  return 'elli' as const;
+}
 
 export function CyclesOverview({
   isManager,
@@ -146,39 +160,40 @@ export function CyclesOverview({
       )}
 
       {isLoading ? (
-        <div className="pr-card" style={{ padding: '2rem', textAlign: 'center', color: 'var(--muted)' }}>
+        <div
+          className="pr-card"
+          style={{ padding: '2rem', textAlign: 'center', color: 'var(--muted)' }}
+        >
           Loading performance review cycles...
         </div>
       ) : cycles.length === 0 ? (
-        <div className="pr-card" style={{ padding: 0, overflow: 'hidden' }}>
-          <EmptyState title="No review cycles yet">
-            <p>
-              {isManager
-                ? 'Launch a review cycle to assign peer reviewers and track team evaluations.'
-                : 'No active performance review cycles are available in this project yet.'}
-            </p>
-          </EmptyState>
-        </div>
+        <EmptyState
+          mascot="elli"
+          size="lg"
+          title="No review cycles yet"
+          description={
+            isManager
+              ? 'Launch a review cycle to assign peer reviewers and track team evaluations.'
+              : 'No active performance review cycles are available in this project yet.'
+          }
+        />
       ) : (
         <>
           <div className="cycle-stage-strip" role="group" aria-label="Filter cycles by stage">
             <button
               type="button"
               aria-pressed={activeFilter === 'all'}
-              className={`cycle-stage-chip clay-tone-lavender ${activeFilter === 'all' ? 'is-active' : ''}`}
+              className={`cycle-stage-chip clay-tone-slate ${activeFilter === 'all' ? 'is-active' : ''}`}
               onClick={() => setStageFilter('all')}
             >
               <span className="cycle-stage-chip-top">
                 <span className="cycle-stage-label">All cycles</span>
-                <span className="cycle-stage-orb clay-tone-lavender" aria-hidden="true">
-                  <Icon name="layers" size={16} />
+                <span className="cycle-stage-orb clay-tone-slate" aria-hidden="true">
+                  <Icon name="layers" size={15} />
                 </span>
               </span>
               <span className="cycle-stage-chip-bottom">
                 <span className="cycle-stage-count">{cycles.length}</span>
-                <span className="cycle-stage-pill clay-tone-lavender">
-                  {activeFilter === 'all' ? 'Viewing all' : 'Overview'}
-                </span>
               </span>
             </button>
             {summaries.map((item) => {
@@ -195,14 +210,11 @@ export function CyclesOverview({
                   <span className="cycle-stage-chip-top">
                     <span className="cycle-stage-label">{item.title}</span>
                     <span className={`cycle-stage-orb clay-tone-${clayTone}`} aria-hidden="true">
-                      <Icon name={STAGE_ICON[item.key]} size={16} />
+                      <Icon name={STAGE_ICON[item.key]} size={15} />
                     </span>
                   </span>
                   <span className="cycle-stage-chip-bottom">
                     <span className="cycle-stage-count">{item.count}</span>
-                    <span className={`cycle-stage-pill clay-tone-${clayTone}`}>
-                      {isSelected ? 'Filtered' : item.count === 0 ? 'None' : `${item.count} active`}
-                    </span>
                   </span>
                 </button>
               );
@@ -224,9 +236,12 @@ export function CyclesOverview({
           )}
 
           {groups.length === 0 && (
-            <div className="pr-card cycle-filter-empty">
-              No cycles in “{activeSummary?.title}” right now.
-            </div>
+            <EmptyState
+              mascot={emptyFilterMascot(activeFilter)}
+              size="md"
+              title={`No cycles in “${activeSummary?.title}” right now.`}
+              className="cycle-filter-empty"
+            />
           )}
 
           {groups.map((group) => {
@@ -239,7 +254,10 @@ export function CyclesOverview({
                 aria-label={group.title}
               >
                 <header className="cycle-stage-header">
-                  <div className={`cycle-stage-header-orb clay-tone-${clayTone}`} aria-hidden="true">
+                  <div
+                    className={`cycle-stage-header-orb clay-tone-${clayTone}`}
+                    aria-hidden="true"
+                  >
                     <Icon name={STAGE_ICON[group.key]} size={17} />
                   </div>
                   <div className="cycle-stage-header-text">
@@ -261,8 +279,14 @@ export function CyclesOverview({
                     return (
                       <article key={cycle.id} className="cycle-card">
                         <div className="cycle-card-main">
-                          <div className={`cycle-card-orb clay-tone-${memberOverdue ? 'danger' : clayTone}`} aria-hidden="true">
-                            <Icon name={memberOverdue ? 'alert' : STAGE_ICON[group.key]} size={15} />
+                          <div
+                            className={`cycle-card-orb clay-tone-${memberOverdue ? 'danger' : clayTone}`}
+                            aria-hidden="true"
+                          >
+                            <Icon
+                              name={memberOverdue ? 'alert' : STAGE_ICON[group.key]}
+                              size={15}
+                            />
                           </div>
                           <div className="cycle-card-main-copy">
                             <div className="cycle-card-name-row">

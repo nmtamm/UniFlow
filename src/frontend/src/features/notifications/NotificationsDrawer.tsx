@@ -31,7 +31,7 @@ export function NotificationsDrawer() {
       open={drawerOpen}
       onClose={() => setDrawerOpen(false)}
       title="Notifications & prompts"
-      subtitle="Gesture tracking, role confirmations & rework alerts"
+      subtitle="Check-ins & recent updates"
       actions={
         <Button
           size="xs"
@@ -47,7 +47,9 @@ export function NotificationsDrawer() {
     >
       {checkIns.length === 0 && notifications.length === 0 && (
         <div style={{ padding: 16 }}>
-          <EmptyState>You're all caught up.</EmptyState>
+          <EmptyState mascot="tori" size="md">
+            You're all caught up.
+          </EmptyState>
         </div>
       )}
       {checkIns.map((checkIn) => (

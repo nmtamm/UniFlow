@@ -16,6 +16,19 @@ const chooseStatus = async (label: string) => {
 
 afterEach(() => vi.restoreAllMocks());
 
+it.each(['Purpose', 'Sprint'])('shows a decorative mascot in every empty %s column', async (group) => {
+  renderBoard();
+  await columns();
+  await userEvent.click(screen.getByRole('button', { name: group }));
+
+  const emptyStates = await screen.findAllByText('No tasks');
+  for (const state of emptyStates) {
+    const mascot = within(state).getByAltText('');
+    expect(mascot).toBeVisible();
+    expect(mascot).toHaveAttribute('draggable', 'false');
+  }
+});
+
 describe('Opening one status on its own', () => {
   it('drops the other columns and gives the board to the chosen one', async () => {
     renderBoard();

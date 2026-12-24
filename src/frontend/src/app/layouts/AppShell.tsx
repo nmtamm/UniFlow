@@ -91,9 +91,7 @@ function ShellLayout() {
               <Avatar member={member} size="md" />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="user-name">{member.name}</div>
-                <div className="user-meta">
-                  {isManager ? 'Manager' : 'Member'} · {label}
-                </div>
+                <div className="user-meta">{label}</div>
               </div>
               <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
             </Link>
@@ -101,6 +99,7 @@ function ShellLayout() {
               variant="red"
               icon="logout"
               block
+              className="sidebar-logout"
               onClick={logOut}
               title="Log out of current session"
             >

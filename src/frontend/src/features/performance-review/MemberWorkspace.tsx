@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { Avatar, Button, Icon, Select, Tag } from '@/components/ui';
+import { Avatar, Button, EmptyState, Icon, Select, Tag } from '@/components/ui';
 import type {
   CycleTrackingSnapshot,
   Member,
@@ -140,8 +140,7 @@ export function MemberWorkspace({
     );
   }
 
-  const isManagerReviewing =
-    cycle.status === 'manager_reviewing' || cycle.status === 'completed';
+  const isManagerReviewing = cycle.status === 'manager_reviewing' || cycle.status === 'completed';
   const totalAssigned = sortedTargets.length;
   const doneAssigned = sortedTargets.filter((t) => t.submitted).length;
   const selfTarget = sortedTargets.find((t) => t.isSelf);
@@ -218,12 +217,7 @@ export function MemberWorkspace({
     return () => {
       clearAutoSaveTimer();
     };
-  }, [
-    activeTarget.id,
-    activeTarget.isSelf,
-    currentDraftValue,
-    hasUnsavedDraftChanges,
-  ]);
+  }, [activeTarget.id, activeTarget.isSelf, currentDraftValue, hasUnsavedDraftChanges]);
   const points = activeTarget.isSelf
     ? calculateTaskPoints(activeTarget.tasks, 'selfWeight')
     : calculateTaskPoints(activeTarget.tasks, 'managerWeight');
@@ -294,10 +288,7 @@ export function MemberWorkspace({
             </div>
             <div className="ws-cycle-tracking-summary">
               <span>
-                Self:{' '}
-                <strong>
-                  {selfTarget?.submitted ? '1/1' : '0/1'}
-                </strong>
+                Self: <strong>{selfTarget?.submitted ? '1/1' : '0/1'}</strong>
               </span>
               <span>·</span>
               <span>
@@ -352,7 +343,14 @@ export function MemberWorkspace({
                     }}
                   >
                     <div className="ws-reviewee-card-top">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                          minWidth: 0,
+                        }}
+                      >
                         <Avatar member={resolveAvatarMember(target)} size="sm" />
                         <span className="ws-reviewee-card-name">{target.name}</span>
                       </div>
@@ -405,16 +403,14 @@ export function MemberWorkspace({
 
           {(() => {
             const sortedTasks = sortMemberTasks(activeTarget.tasks, taskSort);
-            const selectedTask =
-              sortedTasks.find((task) => task.id === selectedTaskId) ?? null;
+            const selectedTask = sortedTasks.find((task) => task.id === selectedTaskId) ?? null;
             return (
               <div className="ws-tasks-panel">
                 <div className="ws-reviewees-bar">
                   <h4 className="ws-tasks-heading">
                     Assigned Tasks:{' '}
                     <span className="ws-cycle-name-accent">
-                      {sortedTasks.length}{' '}
-                      {sortedTasks.length === 1 ? 'Task' : 'Tasks'}
+                      {sortedTasks.length} {sortedTasks.length === 1 ? 'Task' : 'Tasks'}
                     </span>
                   </h4>
                   {sortedTasks.length > 0 && (
@@ -436,7 +432,12 @@ export function MemberWorkspace({
                 </div>
 
                 {sortedTasks.length === 0 ? (
-                  <p className="ws-tasks-empty">No tasks logged yet.</p>
+                  <EmptyState
+                    mascot="gigi"
+                    size="sm"
+                    title="No tasks logged yet."
+                    className="ws-tasks-empty-state"
+                  />
                 ) : (
                   <div className="ws-task-chip-grid" role="list" aria-label="Task evidence chips">
                     {sortedTasks.map((task) => {
@@ -463,11 +464,7 @@ export function MemberWorkspace({
                           {activeTarget.isSelf && (
                             <span className="ws-task-chip-weight">{weightLabel}</span>
                           )}
-                          <Icon
-                            name="chevronDown"
-                            size={14}
-                            className="ws-task-chip-caret"
-                          />
+                          <Icon name="chevronDown" size={14} className="ws-task-chip-caret" />
                         </button>
                       );
                     })}
@@ -475,9 +472,20 @@ export function MemberWorkspace({
                 )}
 
                 {selectedTask && (
-                  <div className="ws-task-detail-card" role="region" aria-label={selectedTask.title}>
+                  <div
+                    className="ws-task-detail-card"
+                    role="region"
+                    aria-label={selectedTask.title}
+                  >
                     <div className="task-mini-header">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          gap: '0.5rem',
+                          flexWrap: 'wrap',
+                        }}
+                      >
                         <span className="task-title">{selectedTask.title}</span>
                         <Tag
                           tone={
@@ -565,7 +573,9 @@ export function MemberWorkspace({
                         </div>
                         <div className="task-detail-meta-item">
                           <span className="task-detail-meta-label">Completion Time</span>
-                          <span className="task-detail-meta-val">{selectedTask.completionTime}</span>
+                          <span className="task-detail-meta-val">
+                            {selectedTask.completionTime}
+                          </span>
                         </div>
                       </div>
                       <div className="task-detail-review-box">
@@ -586,7 +596,9 @@ export function MemberWorkspace({
           <div className="pr-card-header">
             <div>
               <h3 className="pr-card-title">
-                {activeTarget.isSelf ? 'Self-Review Report' : `Peer Review for ${activeTarget.name}`}
+                {activeTarget.isSelf
+                  ? 'Self-Review Report'
+                  : `Peer Review for ${activeTarget.name}`}
               </h3>
               {(isManagerReviewing || (activeTarget.submitted && !isEditingSubmitted)) && (
                 <p className="pr-card-subtitle">
@@ -597,7 +609,9 @@ export function MemberWorkspace({
               )}
             </div>
             {!isEditorLocked && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
+              <div
+                style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}
+              >
                 <span className="ws-ai-btn-tooltip">
                   <Button
                     variant="ghost"
@@ -722,7 +736,9 @@ export function MemberWorkspace({
           )}
 
           <div className="pr-card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}>
+            <div
+              style={{ display: 'flex', alignItems: 'center', gap: '0.65rem', flexWrap: 'wrap' }}
+            >
               {!isManagerReviewing && !activeTarget.submitted && (
                 <span
                   className={`ws-autosave-status ${

@@ -5,7 +5,7 @@ import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useToast } from '@/hooks/useToast';
 import type { ProjectScope } from '@/types';
-import { useSession } from "@/hooks/useSession";
+import { useSession } from '@/hooks/useSession';
 
 /** The UniFlow wordmark button that switches the active project or the unified view. */
 export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
@@ -66,7 +66,7 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
           </div>
           <div className="wordmark-sub">
             <span>{label}</span>
-            <Tag tone="klein">{isAll ? 'Unified' : 'Single'}</Tag>
+            {isAll && <Tag tone="klein">Unified</Tag>}
           </div>
         </div>
         <Icon name="chevronDown" size={16} strokeWidth={2.5} />
@@ -100,7 +100,7 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
             <span>All Projects (Unified)</span>
             <Tag tone="green">{projects.length} Active</Tag>
           </button>
-          {(
+          {
             <div className="project-menu-divider">
               <button
                 type="button"
@@ -114,7 +114,7 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
                 + Add project
               </button>
             </div>
-          )}
+          }
         </div>
       )}
     </div>

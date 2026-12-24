@@ -36,6 +36,7 @@
 }
 .summary-card.panel {
   padding: 24px 28px 28px;
+  box-shadow: var(--shadow-subtle);
 }
 .summary-doc-toolbar {
   display: flex;
@@ -55,6 +56,11 @@
   flex-direction: column;
   gap: 10px;
   padding: 16px 0 4px;
+}
+.summary-skeleton-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
 }
 .summary-skeleton-line {
   border-radius: 6px;
@@ -504,10 +510,8 @@
   line-height: 1.5;
   color: var(--muted);
 }
-.summary-empty-state {
-  display: flex;
-  gap: 14px;
-  align-items: flex-start;
+.summary-empty-panel {
+  margin-top: 8px;
 }
 .summary-demo {
   display: flex;
@@ -1021,10 +1025,18 @@
   border: none;
   background: transparent;
   outline: none;
+  box-shadow: none;
   font-family: var(--sans);
   font-size: 13px;
   color: var(--ink);
   padding: 7px 0;
+}
+
+.checkpoint-search-input:focus,
+.checkpoint-search-input:focus-visible {
+  outline: none;
+  border-color: transparent;
+  box-shadow: none;
 }
 
 .checkpoint-search-input::placeholder {
@@ -1115,7 +1127,8 @@
   overflow-x: auto;
   scroll-behavior: smooth;
   scroll-snap-type: x mandatory;
-  padding: 6px 4px 10px;
+  scroll-padding-inline: 6px;
+  padding: 6px 6px 10px;
   width: 100%;
   cursor: grab;
   scrollbar-width: thin;
@@ -1141,7 +1154,7 @@
   flex: 0 0 240px;
   scroll-snap-align: start;
   background: var(--clay-card);
-  border: 1.5px solid var(--border);
+  border: 1px solid var(--border);
   border-radius: var(--radius-md);
   padding: 12px 14px;
   box-shadow: var(--shadow-subtle);
@@ -1155,16 +1168,14 @@
 
 .checkpoint-card-item:hover {
   border-color: var(--primary-border-strong);
-  transform: translateY(-2px);
-  box-shadow: var(--shadow-card-sm);
+  transform: translateY(-1px);
+  box-shadow: var(--shadow-pill);
 }
 
 .checkpoint-card-item.is-active {
   border-color: var(--primary);
   background: var(--primary-tint);
-  box-shadow:
-    inset 0 0 0 2px rgba(67, 97, 238, 0.25),
-    var(--shadow-card-sm);
+  box-shadow: var(--shadow-pill);
 }
 
 .checkpoint-card-header {
@@ -1241,6 +1252,11 @@
   width: 100%;
   color: var(--muted);
   font-size: 13px;
+}
+
+.checkpoint-empty-state {
+  width: 100%;
+  padding: 16px 20px;
 }
 
 /* Auto-summary switch in Settings Modal */

@@ -65,40 +65,29 @@
 
   --shadow-subtle: inset 0 1px 0 rgba(255, 255, 255, 0.9);
   --shadow-card:
-    inset 0 4px 10px rgba(255, 255, 255, 0.95),
-    inset -3px -6px 14px rgba(176, 194, 224, 0.42);
+    inset 0 2px 3px rgba(255, 255, 255, 0.92), inset -1px -3px 5px rgba(146, 165, 201, 0.36);
   --shadow-card-sm:
-    inset 0 3px 8px rgba(255, 255, 255, 0.95),
-    inset -2px -5px 11px rgba(176, 194, 224, 0.36);
+    inset 0 1px 2px rgba(255, 255, 255, 0.9), inset 0 -2px 3px rgba(146, 165, 201, 0.42);
   --shadow-pill:
-    inset 0 2px 4px rgba(255, 255, 255, 0.92),
-    inset -1px -3px 6px rgba(176, 194, 224, 0.32);
+    inset 0 1px 2px rgba(255, 255, 255, 0.9), inset 0 -2px 3px rgba(146, 165, 201, 0.42);
   --shadow-inset:
-    inset 3px 4px 8px rgba(154, 174, 206, 0.32), inset -3px -3px 8px rgba(255, 255, 255, 0.92);
+    inset 1px 2px 4px rgba(154, 174, 206, 0.28), inset -1px -2px 3px rgba(255, 255, 255, 0.88);
   --shadow-popover:
-    inset 0 3px 8px rgba(255, 255, 255, 0.95),
-    inset -2px -5px 10px rgba(176, 194, 224, 0.35);
+    inset 0 2px 3px rgba(255, 255, 255, 0.92), inset -1px -3px 5px rgba(146, 165, 201, 0.36);
   --shadow-modal:
-    inset 0 4px 10px rgba(255, 255, 255, 0.95),
-    inset -3px -6px 14px rgba(176, 194, 224, 0.38);
+    inset 0 2px 4px rgba(255, 255, 255, 0.92), inset -2px -4px 6px rgba(146, 165, 201, 0.36);
   --shadow-btn-primary:
-    inset 0 3px 5px rgba(255, 255, 255, 0.42),
-    inset 0 -4px 7px rgba(24, 42, 138, 0.28);
+    inset 0 1px 2px rgba(255, 255, 255, 0.42), inset 0 -2px 3px rgba(24, 42, 138, 0.38);
   --shadow-btn-ghost:
-    inset 0 2px 4px rgba(255, 255, 255, 0.95),
-    inset 0 -3px 6px rgba(176, 194, 224, 0.35);
+    inset 0 1px 2px rgba(255, 255, 255, 0.9), inset 0 -2px 3px rgba(146, 165, 201, 0.42);
   --shadow-btn-dark:
-    inset 0 2px 4px rgba(255, 255, 255, 0.24),
-    inset 0 -3px 6px rgba(0, 0, 0, 0.32);
+    inset 0 1px 2px rgba(255, 255, 255, 0.24), inset 0 -2px 3px rgba(0, 0, 0, 0.32);
   --shadow-btn-green:
-    inset 0 2px 4px rgba(255, 255, 255, 0.42),
-    inset 0 -3px 6px rgba(6, 95, 70, 0.24);
+    inset 0 1px 2px rgba(255, 255, 255, 0.42), inset 0 -2px 3px rgba(6, 95, 70, 0.24);
   --shadow-btn-amber:
-    inset 0 2px 4px rgba(255, 255, 255, 0.45),
-    inset 0 -3px 6px rgba(146, 64, 14, 0.22);
+    inset 0 1px 2px rgba(255, 255, 255, 0.45), inset 0 -2px 3px rgba(146, 64, 14, 0.22);
   --shadow-btn-red:
-    inset 0 2px 4px rgba(255, 255, 255, 0.42),
-    inset 0 -3px 6px rgba(159, 18, 57, 0.24);
+    inset 0 1px 2px rgba(255, 255, 255, 0.42), inset 0 -2px 3px rgba(159, 18, 57, 0.24);
   --shadow-focus: inset 0 0 0 3px rgba(67, 97, 238, 0.16);
   --shadow-glow: inset 0 0 0 2px var(--primary-border);
 

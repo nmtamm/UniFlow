@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { Button, Icon, Panel, Segmented } from '@/components/ui';
+import { Button, EmptyState, Icon, Mascot, Panel, Segmented } from '@/components/ui';
 import type { IconName } from '@/components/ui';
 import type { SummaryFailure } from '@/types';
 
 import { CheckpointCarousel } from './CheckpointCarousel';
+import { filterCheckpoints } from './checkpointFilter';
 import { MarkdownDocument } from './MarkdownDocument';
 import type { SummaryScreen } from './useSummaryScreen';
 
@@ -15,16 +16,12 @@ const VIEW_MODE_OPTIONS: Array<{
   value: SummaryViewMode;
   label: string;
 }> = [
-    { value: 'rendered', label: 'Rendered' },
-    { value: 'raw', label: 'Raw' },
-  ];
+  { value: 'rendered', label: 'Rendered' },
+  { value: 'raw', label: 'Raw' },
+];
 
 /** Lives in the page's top bar. */
-export function SummarizeButton({
-  screen,
-}: {
-  screen: SummaryScreen;
-}) {
+export function SummarizeButton({ screen }: { screen: SummaryScreen }) {
   const { project, summaryStatus, summarize } = screen;
 
   if (!project) return null;
@@ -57,13 +54,7 @@ const FAILURE_ICON: Record<SummaryFailure['kind'], IconName> = {
   unknown: 'alertTriangle',
 };
 
-function Callout({
-  icon,
-  children,
-}: {
-  icon: IconName;
-  children: ReactNode;
-}) {
+function Callout({ icon, children }: { icon: IconName; children: ReactNode }) {
   return (
     <div className="summary-quota" role="status">
       <Icon name={icon} size={16} />
@@ -72,19 +63,14 @@ function Callout({
   );
 }
 
-function FailureCallout({
-  failure,
-}: {
-  failure: SummaryFailure;
-}) {
+function FailureCallout({ failure }: { failure: SummaryFailure }) {
   return (
     <Callout icon={FAILURE_ICON[failure.kind]}>
       <strong>{failure.message}</strong>
 
-      {(failure.kind === 'generator-failed' ||
-        failure.kind === 'timeout') && (
-          <> The summary below is the last one that saved successfully.</>
-        )}
+      {(failure.kind === 'generator-failed' || failure.kind === 'timeout') && (
+        <> The summary below is the last one that saved successfully.</>
+      )}
 
       {failure.kind === 'not-connected' && (
         <> Reading the stored summary still works; generating a new one needs the AI integration.</>
@@ -103,11 +89,7 @@ function slugifyFilename(name: string): string {
 }
 
 /** The AI summary screen: renders the backend's Markdown summary as a clean document. */
-export function SummaryCard({
-  screen,
-}: {
-  screen: SummaryScreen;
-}) {
+export function SummaryCard({ screen }: { screen: SummaryScreen }) {
   const {
     project,
     isAll,
@@ -124,8 +106,7 @@ export function SummaryCard({
     setSearchQuery,
   } = screen;
 
-  const [viewMode, setViewMode] =
-    useState<SummaryViewMode>('rendered');
+  const [viewMode, setViewMode] = useState<SummaryViewMode>('rendered');
 
   const [copied, setCopied] = useState(false);
 
@@ -142,21 +123,13 @@ export function SummaryCard({
   if (!project) {
     return (
       <Panel className="summary-card">
-        <div className="summary-empty-state">
-          <Icon name="clayDocSummary" size={28} />
-
-          <div>
-            <h2 className="summary-heading">
-              Nothing to summarize yet
-            </h2>
-
-            <p className="summary-empty">
-              No messages have been synced for this project yet.
-              Once the Discord or Telegram bot fetches the chat,
-              the AI summary will appear here.
-            </p>
-          </div>
-        </div>
+        <EmptyState mascot="momo" size="lg" className="summary-empty-panel">
+          <h2 className="summary-heading">Nothing to summarize yet</h2>
+          <p className="summary-empty">
+            No messages have been synced for this project yet. Once the Discord or Telegram bot
+            fetches the chat, the AI summary will appear here.
+          </p>
+        </EmptyState>
       </Panel>
     );
   }
@@ -192,8 +165,12 @@ export function SummaryCard({
     URL.revokeObjectURL(url);
   };
 
-  const showDocument =
-    !isLoading && hasSummary && Boolean(markdown);
+  const hasUnmatchedSearch =
+    checkpoints.length > 0 &&
+    searchQuery.trim().length > 0 &&
+    filterCheckpoints(checkpoints, searchQuery).length === 0;
+
+  const showDocument = !isLoading && hasSummary && Boolean(markdown) && !hasUnmatchedSearch;
 
   const statusLabel = isSummarizing
     ? 'Summarizing new messages…'
@@ -206,18 +183,11 @@ export function SummaryCard({
       <div className="summary-meta-strip">
         <div className="summary-meta-chips">
           <span className="summary-meta-chip">
-            <Icon
-              name="fileText"
-              size={12}
-              className="text-primary"
-            />
+            <Icon name="fileText" size={12} className="text-primary" />
             <span>summary.md</span>
           </span>
 
-          <span
-            className="summary-meta-sep"
-            aria-hidden="true"
-          >
+          <span className="summary-meta-sep" aria-hidden="true">
             ·
           </span>
 
@@ -227,16 +197,11 @@ export function SummaryCard({
 
           {latestTime && (
             <>
-              <span
-                className="summary-meta-sep"
-                aria-hidden="true"
-              >
+              <span className="summary-meta-sep" aria-hidden="true">
                 ·
               </span>
 
-              <span className="summary-meta-time">
-                {latestTime}
-              </span>
+              <span className="summary-meta-time">{latestTime}</span>
             </>
           )}
         </div>
@@ -244,36 +209,18 @@ export function SummaryCard({
         <div className="summary-sync" aria-live="polite">
           {isSummarizing ? (
             <>
-              <Icon
-                name="loader"
-                size={12}
-                className="animate-spin text-primary"
-              />
-              <span className="summary-sync-state">
-                {statusLabel}
-              </span>
+              <Icon name="loader" size={12} className="animate-spin text-primary" />
+              <span className="summary-sync-state">{statusLabel}</span>
             </>
           ) : summaryStatus === 'failed' ? (
             <>
-              <Icon
-                name="alertTriangle"
-                size={12}
-                className="text-warning"
-              />
-              <span className="summary-sync-state">
-                {statusLabel}
-              </span>
+              <Icon name="alertTriangle" size={12} className="text-warning" />
+              <span className="summary-sync-state">{statusLabel}</span>
             </>
           ) : (
             <>
-              <Icon
-                name="checkCircle2"
-                size={12}
-                className="text-green"
-              />
-              <span className="summary-sync-state">
-                {statusLabel}
-              </span>
+              <Icon name="checkCircle2" size={12} className="text-green" />
+              <span className="summary-sync-state">{statusLabel}</span>
             </>
           )}
         </div>
@@ -291,11 +238,7 @@ export function SummaryCard({
       )}
 
       {showDocument && (
-        <div
-          className="summary-doc-toolbar"
-          role="toolbar"
-          aria-label="Markdown document actions"
-        >
+        <div className="summary-doc-toolbar" role="toolbar" aria-label="Markdown document actions">
           <Segmented
             options={VIEW_MODE_OPTIONS}
             value={viewMode}
@@ -313,12 +256,7 @@ export function SummaryCard({
               {copied ? 'Copied' : 'Copy'}
             </Button>
 
-            <Button
-              variant="ghost"
-              size="xs"
-              icon="download"
-              onClick={handleDownload}
-            >
+            <Button variant="ghost" size="xs" icon="download" onClick={handleDownload}>
               Download .md
             </Button>
           </div>
@@ -329,21 +267,23 @@ export function SummaryCard({
 
       {isLoading ? (
         <div className="summary-skeleton" role="status">
-          <span className="summary-empty">
-            Loading the saved summary…
-          </span>
+          <div className="summary-skeleton-head">
+            <Mascot name="momo" size="sm" />
+            <span className="summary-empty">Loading the saved summary…</span>
+          </div>
 
           <div className="summary-skeleton-line w-2/5 h-5" aria-hidden="true" />
           <div className="summary-skeleton-line w-full h-3.5" aria-hidden="true" />
           <div className="summary-skeleton-line w-11/12 h-3.5" aria-hidden="true" />
           <div className="summary-skeleton-line w-3/4 h-3.5" aria-hidden="true" />
         </div>
-      ) : !showDocument ? (
-        <p className="summary-empty">
-          No summary has been generated for this project yet.
-          Run <strong>Summarize</strong> once the chat has new
-          messages.
-        </p>
+      ) : hasUnmatchedSearch ? null : !showDocument ? (
+        <EmptyState mascot="momo" size="lg" title="No summary yet" className="summary-empty-panel">
+          <p className="summary-empty">
+            No summary has been generated for this project yet. Run <strong>Summarize</strong> once
+            the chat has new messages.
+          </p>
+        </EmptyState>
       ) : viewMode === 'raw' ? (
         <pre className="summary-raw" aria-label="Raw markdown">
           <code>{markdown}</code>
