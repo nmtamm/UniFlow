@@ -300,12 +300,46 @@ export function TaskBoardView() {
           </Button>
           {!focus && <span>Swipe for statuses</span>}
         </div>
+        <svg
+          aria-hidden="true"
+          focusable="false"
+          width="0"
+          height="0"
+          className="task-board-lens-defs"
+        >
+          <defs>
+            <filter
+              id="task-board-liquid-lens"
+              x="-10%"
+              y="-20%"
+              width="120%"
+              height="140%"
+              colorInterpolationFilters="sRGB"
+            >
+              <feTurbulence
+                type="fractalNoise"
+                baseFrequency="0.008 0.022"
+                numOctaves="2"
+                seed="7"
+                result="noise"
+              />
+              <feGaussianBlur in="noise" stdDeviation="2.5" result="smoothNoise" />
+              <feDisplacementMap
+                in="SourceGraphic"
+                in2="smoothNoise"
+                scale="18"
+                xChannelSelector="R"
+                yChannelSelector="G"
+              />
+            </filter>
+          </defs>
+        </svg>
         <div
           id="task-board-filters"
           role="group"
           aria-label="Board controls"
           data-open={showBoardControls}
-          className="task-board-controls bg-clay-surface/95 border-b border-border py-2 flex items-center justify-between flex-wrap gap-2.5 shadow-subtle"
+          className="task-board-controls py-2 flex items-center justify-between flex-wrap gap-2.5"
         >
           <div className="task-board-filters flex items-center gap-2 flex-wrap">
             <span className="task-board-filter-label text-xs font-semibold text-ink-secondary">

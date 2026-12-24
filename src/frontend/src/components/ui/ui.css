@@ -173,6 +173,8 @@
 
 /* Panels */
 .panel {
+  min-width: 0;
+  max-width: 100%;
   background: var(--clay-card);
   border-radius: var(--radius-lg);
   padding: 20px 22px;

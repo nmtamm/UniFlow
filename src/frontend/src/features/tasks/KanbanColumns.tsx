@@ -182,7 +182,12 @@ export function KanbanColumns({
                                 onOpen={() => onOpen(task)}
                                 provided={provided}
                                 isDragging={snapshot.isDragging}
-                                dragForbidden={!busy && !focus && !canDrag && task.assigneeId !== viewer.memberId && task.status !== 'done'}
+                                dragForbidden={
+                                  !busy &&
+                                  !focus &&
+                                  !canDrag &&
+                                  (task.status === 'done' || task.assigneeId !== viewer.memberId)
+                                }
                                 isSpotlit={spotlight?.has(task.id)}
                               />
                             )}

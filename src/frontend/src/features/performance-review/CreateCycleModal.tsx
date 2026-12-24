@@ -142,8 +142,8 @@ export function CreateCycleModal({
   return (
     <Dialog open onOpenChange={(next) => !next && onClose()}>
       <DialogContent
-        className="pr-clay-dialog"
-        style={{ maxWidth: 780, maxHeight: '92vh', overflowY: 'auto' }}
+        className="pr-clay-dialog create-cycle-dialog"
+        style={{ maxWidth: 780, maxHeight: '92vh', padding: 0, overflow: 'hidden', display: 'flex', flexDirection: 'column' }}
         onEscapeKeyDown={(e) => {
           if (document.querySelector('[data-dtp-open]')) e.preventDefault();
         }}
@@ -156,7 +156,7 @@ export function CreateCycleModal({
             </DialogDescription>
           </DialogHeader>
 
-          <div style={{ display: 'flex', flexDirection: 'column', gap: '1.25rem', marginTop: '1rem' }}>
+          <div className="create-cycle-body">
             {/* Cycle Name */}
             <div className="form-group">
               <label className="form-label" htmlFor="cycle-name-input">
@@ -267,7 +267,7 @@ export function CreateCycleModal({
                 </p>
               ) : (
                 <div className="create-cycle-table-tray">
-                  <table className="pr-table create-cycle-table" style={{ fontSize: '0.82rem', overflow: 'visible' }}>
+                  <table className="create-cycle-table" style={{ fontSize: '0.82rem', overflow: 'visible' }}>
                     <thead>
                       <tr>
                         <th style={{ width: 220 }}>REVIEWEES</th>

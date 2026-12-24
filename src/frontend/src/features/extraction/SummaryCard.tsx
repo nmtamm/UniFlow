@@ -94,7 +94,6 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
     project,
     isAll,
     markdown,
-    latestTime,
     hasSummary,
     isLoading,
     summaryStatus,
@@ -176,55 +175,23 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
     ? 'Summarizing new messages…'
     : summaryStatus === 'failed'
       ? 'Generation failed'
-      : 'Up to date';
+      : null;
 
   return (
     <Panel className="summary-card" aria-busy={isSummarizing}>
-      <div className="summary-meta-strip">
-        <div className="summary-meta-chips">
-          <span className="summary-meta-chip">
-            <Icon name="fileText" size={12} className="text-primary" />
-            <span>summary.md</span>
-          </span>
-
-          <span className="summary-meta-sep" aria-hidden="true">
-            ·
-          </span>
-
-          <span className="summary-meta-project">
-            {isAll ? `${project.name} (All)` : project.name}
-          </span>
-
-          {latestTime && (
-            <>
-              <span className="summary-meta-sep" aria-hidden="true">
-                ·
-              </span>
-
-              <span className="summary-meta-time">{latestTime}</span>
-            </>
-          )}
-        </div>
-
-        <div className="summary-sync" aria-live="polite">
+      {statusLabel && (
+        <div
+          className={`summary-sync-banner ${summaryStatus === 'failed' ? 'is-failed' : 'is-processing'}`}
+          aria-live="polite"
+        >
           {isSummarizing ? (
-            <>
-              <Icon name="loader" size={12} className="animate-spin text-primary" />
-              <span className="summary-sync-state">{statusLabel}</span>
-            </>
-          ) : summaryStatus === 'failed' ? (
-            <>
-              <Icon name="alertTriangle" size={12} className="text-warning" />
-              <span className="summary-sync-state">{statusLabel}</span>
-            </>
+            <Icon name="loader" size={13} className="animate-spin text-primary" />
           ) : (
-            <>
-              <Icon name="checkCircle2" size={12} className="text-green" />
-              <span className="summary-sync-state">{statusLabel}</span>
-            </>
+            <Icon name="alertTriangle" size={13} className="text-warning" />
           )}
+          <span className="summary-sync-state">{statusLabel}</span>
         </div>
-      </div>
+      )}
 
       {checkpoints.length > 0 && (
         <CheckpointCarousel
@@ -235,32 +202,6 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
           onSearchChange={setSearchQuery}
           isLoading={isLoading}
         />
-      )}
-
-      {showDocument && (
-        <div className="summary-doc-toolbar" role="toolbar" aria-label="Markdown document actions">
-          <Segmented
-            options={VIEW_MODE_OPTIONS}
-            value={viewMode}
-            onChange={setViewMode}
-            label="Summary view mode"
-          />
-
-          <div className="summary-doc-actions">
-            <Button
-              variant="ghost"
-              size="xs"
-              icon={copied ? 'check' : 'copy'}
-              onClick={() => void handleCopy()}
-            >
-              {copied ? 'Copied' : 'Copy'}
-            </Button>
-
-            <Button variant="ghost" size="xs" icon="download" onClick={handleDownload}>
-              Download .md
-            </Button>
-          </div>
-        </div>
       )}
 
       {failure && <FailureCallout failure={failure} />}
@@ -284,12 +225,49 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
             the chat has new messages.
           </p>
         </EmptyState>
-      ) : viewMode === 'raw' ? (
-        <pre className="summary-raw" aria-label="Raw markdown">
-          <code>{markdown}</code>
-        </pre>
       ) : (
-        <MarkdownDocument markdown={markdown!} />
+        <div className="summary-doc-shell">
+          <div
+            className="summary-doc-toolbar"
+            role="toolbar"
+            aria-label="Markdown document actions"
+          >
+            <div className="summary-doc-toolbar-left">
+              <Segmented
+                options={VIEW_MODE_OPTIONS}
+                value={viewMode}
+                onChange={setViewMode}
+                label="Summary view mode"
+              />
+              {isAll && (
+                <span className="summary-scope-note">{project.name} (All)</span>
+              )}
+            </div>
+
+            <div className="summary-doc-actions">
+              <Button
+                variant="ghost"
+                size="xs"
+                icon={copied ? 'check' : 'copy'}
+                onClick={() => void handleCopy()}
+              >
+                {copied ? 'Copied' : 'Copy'}
+              </Button>
+
+              <Button variant="ghost" size="xs" icon="download" onClick={handleDownload}>
+                Download .md
+              </Button>
+            </div>
+          </div>
+
+          {viewMode === 'raw' ? (
+            <pre className="summary-raw" aria-label="Raw markdown">
+              <code>{markdown}</code>
+            </pre>
+          ) : (
+            <MarkdownDocument markdown={markdown!} />
+          )}
+        </div>
       )}
     </Panel>
   );

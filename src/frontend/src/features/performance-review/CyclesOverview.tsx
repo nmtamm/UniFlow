@@ -8,9 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
-  Icon,
   Tag,
-  type IconName,
 } from '@/components/ui';
 import type { ReviewCycle } from '@/types';
 import {
@@ -36,24 +34,6 @@ interface CyclesOverviewProps {
   isDeletingCycle?: boolean;
 }
 
-const STAGE_NOTE: Record<CycleStageKey, { manager?: string; member?: string }> = {
-  needs_action: { member: 'Your reviews are pending' },
-  peer_in_progress: { manager: 'Waiting on reviewers' },
-  ready_for_manager: { manager: 'All reviews submitted' },
-  waiting_others: { member: 'All your reviews are submitted' },
-  manager_reviewing: { manager: 'Calibration in progress', member: 'Locked for calibration' },
-  completed: { manager: 'Final reports published', member: 'Final report available' },
-};
-
-const STAGE_ICON: Record<CycleStageKey, IconName> = {
-  needs_action: 'review',
-  peer_in_progress: 'clock',
-  ready_for_manager: 'checkCircle2',
-  waiting_others: 'users',
-  manager_reviewing: 'sliders',
-  completed: 'shieldCheck',
-};
-
 const STAGE_CLAY_TONE: Record<CycleStageKey, 'cream' | 'sky' | 'lavender' | 'mint'> = {
   needs_action: 'cream',
   peer_in_progress: 'sky',
@@ -62,6 +42,11 @@ const STAGE_CLAY_TONE: Record<CycleStageKey, 'cream' | 'sky' | 'lavender' | 'min
   manager_reviewing: 'lavender',
   completed: 'mint',
 };
+
+function isDeadlinePast(deadline: string): boolean {
+  const ts = new Date(deadline).getTime();
+  return !Number.isNaN(ts) && ts < Date.now();
+}
 
 function emptyFilterMascot(filter: CycleStageKey | 'all') {
   if (filter === 'needs_action' || filter === 'completed' || filter === 'ready_for_manager') {
@@ -103,7 +88,12 @@ export function CyclesOverview({
     if (isManager) {
       if (stage === 'peer_in_progress' || stage === 'ready_for_manager') {
         return (
-          <Button variant="primary" size="sm" onClick={() => onOpenTracking(cycle.id)}>
+          <Button
+            variant="primary"
+            size="sm"
+            className="cycle-primary-action"
+            onClick={() => onOpenTracking(cycle.id)}
+          >
             Track
           </Button>
         );
@@ -111,14 +101,24 @@ export function CyclesOverview({
       if (stage === 'manager_reviewing') {
         return (
           <>
-            <Button variant="primary" size="sm" onClick={() => onOpenTracking(cycle.id)}>
-              Review
-            </Button>
             {cycle.hasPending && (
-              <Button variant="ghost" size="sm" onClick={() => onOpenResolveDeadline(cycle.id)}>
+              <Button
+                variant="ghost"
+                size="sm"
+                className="cycle-secondary-action"
+                onClick={() => onOpenResolveDeadline(cycle.id)}
+              >
                 Resolve deadline
               </Button>
             )}
+            <Button
+              variant="primary"
+              size="sm"
+              className="cycle-primary-action"
+              onClick={() => onOpenTracking(cycle.id)}
+            >
+              Review
+            </Button>
           </>
         );
       }
@@ -130,7 +130,12 @@ export function CyclesOverview({
     }
     if (stage === 'needs_action') {
       return (
-        <Button variant="primary" size="sm" onClick={() => onOpenWorkspace(cycle.id)}>
+        <Button
+          variant="primary"
+          size="sm"
+          className="cycle-primary-action"
+          onClick={() => onOpenWorkspace(cycle.id)}
+        >
           Review
         </Button>
       );
@@ -183,39 +188,24 @@ export function CyclesOverview({
             <button
               type="button"
               aria-pressed={activeFilter === 'all'}
-              className={`cycle-stage-chip clay-tone-slate ${activeFilter === 'all' ? 'is-active' : ''}`}
+              className={`cycle-stage-chip ${activeFilter === 'all' ? 'is-active' : ''}`}
               onClick={() => setStageFilter('all')}
             >
-              <span className="cycle-stage-chip-top">
-                <span className="cycle-stage-label">All cycles</span>
-                <span className="cycle-stage-orb clay-tone-slate" aria-hidden="true">
-                  <Icon name="layers" size={15} />
-                </span>
-              </span>
-              <span className="cycle-stage-chip-bottom">
-                <span className="cycle-stage-count">{cycles.length}</span>
-              </span>
+              <span className="cycle-stage-label">All cycles</span>
+              <span className="cycle-stage-count">{cycles.length}</span>
             </button>
             {summaries.map((item) => {
-              const clayTone = STAGE_CLAY_TONE[item.key];
               const isSelected = activeFilter === item.key;
               return (
                 <button
                   key={item.key}
                   type="button"
                   aria-pressed={isSelected}
-                  className={`cycle-stage-chip clay-tone-${clayTone} ${item.count === 0 ? 'is-empty' : ''} ${isSelected ? 'is-active' : ''}`}
+                  className={`cycle-stage-chip ${item.count === 0 ? 'is-empty' : ''} ${isSelected ? 'is-active' : ''}`}
                   onClick={() => setStageFilter(isSelected ? 'all' : item.key)}
                 >
-                  <span className="cycle-stage-chip-top">
-                    <span className="cycle-stage-label">{item.title}</span>
-                    <span className={`cycle-stage-orb clay-tone-${clayTone}`} aria-hidden="true">
-                      <Icon name={STAGE_ICON[item.key]} size={15} />
-                    </span>
-                  </span>
-                  <span className="cycle-stage-chip-bottom">
-                    <span className="cycle-stage-count">{item.count}</span>
-                  </span>
+                  <span className="cycle-stage-label">{item.title}</span>
+                  <span className="cycle-stage-count">{item.count}</span>
                 </button>
               );
             })}
@@ -250,24 +240,17 @@ export function CyclesOverview({
               <section
                 key={group.key}
                 id={`cycle-stage-${group.key}`}
+                data-stage={group.key}
                 className={`cycle-stage-section clay-tone-${clayTone}`}
                 aria-label={group.title}
               >
                 <header className="cycle-stage-header">
-                  <div
-                    className={`cycle-stage-header-orb clay-tone-${clayTone}`}
-                    aria-hidden="true"
-                  >
-                    <Icon name={STAGE_ICON[group.key]} size={17} />
-                  </div>
                   <div className="cycle-stage-header-text">
                     <div className="cycle-stage-title-row">
                       <h2 className="cycle-stage-title">{group.title}</h2>
-                      <span className={`cycle-stage-badge clay-tone-${clayTone}`}>
-                        {group.cycles.length}
-                      </span>
+                      <span className="cycle-stage-badge">{group.cycles.length}</span>
                     </div>
-                    <p className="cycle-stage-hint">{group.hint}</p>
+                    <p className="cycle-stage-hint">{group.hint.replace(/\.$/, '')}</p>
                   </div>
                 </header>
 
@@ -275,41 +258,28 @@ export function CyclesOverview({
                   {group.cycles.map((cycle) => {
                     const memberOverdue =
                       !isManager && cycle.status === 'manager_reviewing' && !cycle.memberSubmitted;
-                    const note = STAGE_NOTE[group.key][isManager ? 'manager' : 'member'];
+                    const managerPending =
+                      isManager && cycle.status === 'manager_reviewing' && Boolean(cycle.hasPending);
+                    const dueOverdue =
+                      cycle.status !== 'completed' &&
+                      (memberOverdue || managerPending || isDeadlinePast(cycle.deadline));
                     return (
                       <article key={cycle.id} className="cycle-card">
                         <div className="cycle-card-main">
-                          <div
-                            className={`cycle-card-orb clay-tone-${memberOverdue ? 'danger' : clayTone}`}
-                            aria-hidden="true"
-                          >
-                            <Icon
-                              name={memberOverdue ? 'alert' : STAGE_ICON[group.key]}
-                              size={15}
-                            />
-                          </div>
                           <div className="cycle-card-main-copy">
                             <div className="cycle-card-name-row">
                               <strong className="cycle-card-name">{cycle.name}</strong>
                               {memberOverdue && <Tag tone="red">Overdue</Tag>}
+                              {managerPending && <Tag tone="amber">Pending submissions</Tag>}
                             </div>
-                            {note && <span className="cycle-card-note">{note}</span>}
                           </div>
                         </div>
                         <div className="cycle-card-meta">
-                          <span className="cycle-card-meta-item">
-                            <Icon name="calendarRange" size={13} className="cycle-card-meta-icon" />
-                            <span className="cycle-card-meta-label">Span</span>
-                            <span className="cycle-card-meta-value">
-                              {formatCycleTimeSpan(cycle.timeSpan)}
-                            </span>
+                          <span className="cycle-card-span">
+                            {formatCycleTimeSpan(cycle.timeSpan)}
                           </span>
-                          <span className="cycle-card-meta-item is-deadline">
-                            <Icon name="clock" size={13} className="cycle-card-meta-icon" />
-                            <span className="cycle-card-meta-label">Due</span>
-                            <span className="cycle-card-meta-value">
-                              {formatCycleDeadline(cycle.deadline)}
-                            </span>
+                          <span className={`cycle-card-due ${dueOverdue ? 'is-overdue' : ''}`}>
+                            Due <span>{formatCycleDeadline(cycle.deadline)}</span>
                           </span>
                         </div>
                         <div className="cycle-card-actions">

@@ -69,10 +69,8 @@ describe('SummaryCard', () => {
   it('renders the markdown document with GFM headings, lists, blockquotes, and tables', () => {
     render(<SummaryCard screen={createMockScreen()} />);
 
-    expect(screen.getByText('summary.md')).toBeInTheDocument();
-    expect(screen.getByText('CS300_Project')).toBeInTheDocument();
-    expect(screen.getByText('Oct 21 at 14:30')).toBeInTheDocument();
-    expect(screen.getByText('Up to date', { selector: '.summary-sync-state' })).toBeInTheDocument();
+    expect(screen.queryByText('summary.md')).not.toBeInTheDocument();
+    expect(screen.queryByText('Up to date')).not.toBeInTheDocument();
 
     const doc = screen.getByRole('article', { name: 'AI summary document' });
     expect(within(doc).getByRole('heading', { level: 1, name: 'Sprint 1 Summary' })).toBeVisible();
@@ -179,9 +177,9 @@ describe('SummaryCard', () => {
     expect(screen.getByRole('status')).toHaveTextContent('Loading the saved summary…');
   });
 
-  it('omits the timestamp before the first summary exists', () => {
-    const { container } = render(<SummaryCard screen={createMockScreen({ latestTime: '' })} />);
-    expect(container.querySelector('.summary-meta-time')).toBeNull();
+  it('omits status banner when summary is idle and up to date', () => {
+    const { container } = render(<SummaryCard screen={createMockScreen({ summaryStatus: null })} />);
+    expect(container.querySelector('.summary-sync-banner')).toBeNull();
   });
 
   it('runs summarization on click', async () => {

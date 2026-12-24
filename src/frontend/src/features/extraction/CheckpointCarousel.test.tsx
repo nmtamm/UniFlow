@@ -23,7 +23,7 @@ const CHECKPOINTS: SummaryCheckpointItem[] = [
 ];
 
 describe('CheckpointCarousel', () => {
-  it('renders checkpoint cards, count badge, stripped preview snippet, and Viewing label', () => {
+  it('renders checkpoint cards, count badge, stripped preview snippet, and active pressed state', () => {
     render(
       <CheckpointCarousel
         checkpoints={CHECKPOINTS}
@@ -38,14 +38,13 @@ describe('CheckpointCarousel', () => {
     expect(screen.getByText('2 checkpoints')).toBeInTheDocument();
 
     const firstCard = screen.getByRole('button', { name: 'Checkpoint #1' });
-    expect(within(firstCard).getByText('#1')).toBeInTheDocument();
+    expect(firstCard).toHaveAttribute('aria-pressed', 'false');
     expect(within(firstCard).getByText(/Architecture: Initial database schema/)).toBeInTheDocument();
     expect(within(firstCard).getByText(/…$/)).toBeInTheDocument();
-    expect(within(firstCard).queryByText('Viewing')).not.toBeInTheDocument();
 
     const secondCard = screen.getByRole('button', { name: 'Checkpoint #2' });
+    expect(secondCard).toHaveAttribute('aria-pressed', 'true');
     expect(within(secondCard).getByText('Latest')).toBeInTheDocument();
-    expect(within(secondCard).getByText('Viewing')).toBeInTheDocument();
   });
 
   it('filters checkpoints by keyword and clears the search query', async () => {
@@ -64,7 +63,7 @@ describe('CheckpointCarousel', () => {
     }
 
     render(<Harness />);
-    const input = screen.getByPlaceholderText('Search checkpoints by keyword or date...');
+    const input = screen.getByPlaceholderText('Search checkpoints');
     await user.type(input, 'database');
 
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
@@ -92,7 +91,7 @@ describe('CheckpointCarousel', () => {
     }
 
     render(<Harness />);
-    const input = screen.getByPlaceholderText('Search checkpoints by keyword or date...');
+    const input = screen.getByPlaceholderText('Search checkpoints');
     await user.type(input, 'Oct 20');
     expect(screen.getByText('1 of 2')).toBeInTheDocument();
 

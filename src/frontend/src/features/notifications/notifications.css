@@ -344,6 +344,26 @@ button.inbox-item:hover {
   background: var(--primary);
 }
 
+@media (max-width: 599px) {
+  .inbox-tabs {
+    display: flex;
+    width: 100%;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    border-radius: var(--radius-md);
+  }
+
+  .inbox-tabs::-webkit-scrollbar {
+    display: none;
+  }
+
+  .inbox-tab {
+    flex-shrink: 0;
+    white-space: nowrap;
+  }
+}
+
 @media (max-width: 560px) {
   .inbox-card.panel {
     padding: 16px;

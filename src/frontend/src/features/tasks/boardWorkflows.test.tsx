@@ -1202,3 +1202,32 @@ it('shakes for a forbidden drag without opening details', async () => {
   expect(await screen.findByRole('dialog', { name: 'Device rollout' })).toBeInTheDocument();
   vi.unstubAllGlobals();
 });
+
+it('shakes when attempting to drag a task in the Done column without opening details', async () => {
+  renderBoard();
+  const doneCard = await card('Set up repository');
+  const animate = vi.fn(() => ({} as Animation));
+  doneCard.animate = animate;
+  vi.stubGlobal('matchMedia', () => ({ matches: false }));
+  const pointer = (type: string, x: number) =>
+    fireEvent(
+      doneCard,
+      Object.assign(new Event(type, { bubbles: true }), {
+        pointerId: 2,
+        pointerType: 'mouse',
+        isPrimary: true,
+        button: 0,
+        clientX: x,
+        clientY: 0,
+      }),
+    );
+  pointer('pointerdown', 0);
+  pointer('pointermove', 12);
+  expect(animate).toHaveBeenCalledTimes(1);
+  pointer('pointerup', 12);
+  fireEvent.click(doneCard);
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  fireEvent.click(doneCard);
+  expect(await screen.findByRole('dialog', { name: 'Set up repository' })).toBeInTheDocument();
+  vi.unstubAllGlobals();
+});

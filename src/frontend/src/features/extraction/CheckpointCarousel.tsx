@@ -21,7 +21,10 @@ function getPreviewSnippet(markdown: string): string {
     .map((l) => l.trim())
     .filter((l) => l.length > 0 && !l.startsWith('#'));
   const firstLine = lines[0] ?? markdown;
-  const clean = firstLine.replace(/[*_#`[\]]/g, '').trim();
+  const clean = firstLine
+    .replace(/^[-*+]\s+/, '')
+    .replace(/[*_#`[\]]/g, '')
+    .trim();
   return clean.length > 70 ? `${clean.slice(0, 67)}…` : clean;
 }
 
@@ -99,24 +102,6 @@ export function CheckpointCarousel({
     safeScrollTo(el, Math.max(0, Math.min(el.scrollWidth - el.clientWidth, targetLeft)), true);
   };
 
-  // Quick jump actions
-  const jumpToOldest = () => {
-    const el = containerRef.current;
-    if (!el) return;
-    safeScrollTo(el, 0, true);
-    if (filteredCheckpoints.length > 0) {
-      onSelectCheckpoint(filteredCheckpoints[0]);
-    }
-  };
-
-  const jumpToLatest = () => {
-    const el = containerRef.current;
-    if (!el) return;
-    safeScrollTo(el, el.scrollWidth, true);
-    if (filteredCheckpoints.length > 0) {
-      onSelectCheckpoint(filteredCheckpoints[filteredCheckpoints.length - 1]);
-    }
-  };
 
   // Mouse Drag to scroll handlers
   const handleMouseDown = (e: React.MouseEvent) => {
@@ -144,14 +129,14 @@ export function CheckpointCarousel({
 
   return (
     <div className="checkpoint-carousel-wrapper" role="region" aria-label="Historical checkpoints">
-      {/* Search and Quick Jump Toolbar */}
+      {/* Search and count toolbar */}
       <div className="checkpoint-toolbar">
         <div className="checkpoint-search-box">
           <Icon name="search" size={15} className="checkpoint-search-icon" />
           <input
             type="text"
             className="checkpoint-search-input"
-            placeholder="Search checkpoints by keyword or date..."
+            placeholder="Search checkpoints"
             value={searchQuery}
             onChange={(e) => onSearchChange(e.target.value)}
           />
@@ -167,35 +152,11 @@ export function CheckpointCarousel({
           )}
         </div>
 
-        <div className="checkpoint-quick-nav">
-          <Button
-            size="xs"
-            variant="ghost"
-            icon="chevronsLeft"
-            disabled={filteredCheckpoints.length <= 1 || !canScrollLeft}
-            onClick={jumpToOldest}
-            title="Jump to oldest checkpoint"
-          >
-            Oldest
-          </Button>
-
-          <span className="checkpoint-count-badge">
-            {searchQuery
-              ? `${filteredCheckpoints.length} of ${checkpoints.length}`
-              : `${checkpoints.length} checkpoints`}
-          </span>
-
-          <Button
-            size="xs"
-            variant="ghost"
-            icon="chevronsRight"
-            disabled={filteredCheckpoints.length <= 1 || !canScrollRight}
-            onClick={jumpToLatest}
-            title="Jump to latest checkpoint"
-          >
-            Latest
-          </Button>
-        </div>
+        <span className="checkpoint-count-badge">
+          {searchQuery
+            ? `${filteredCheckpoints.length} of ${checkpoints.length}`
+            : `${checkpoints.length} checkpoints`}
+        </span>
       </div>
 
       {/* Carousel Track with Left/Right Navigation Arrows */}
@@ -254,6 +215,7 @@ export function CheckpointCarousel({
                   key={cp.id}
                   role="button"
                   aria-label={`Checkpoint #${idx + 1}`}
+                  aria-pressed={isSelected}
                   tabIndex={0}
                   className={cn(
                     'checkpoint-card-item',
@@ -270,7 +232,6 @@ export function CheckpointCarousel({
                 >
                   <div className="checkpoint-card-header">
                     <div className="checkpoint-meta">
-                      <Icon name="calendar" size={13} className="text-muted" />
                       <span className="checkpoint-date">{dateStr}</span>
                       {timeStr && <span className="checkpoint-time">{timeStr}</span>}
                     </div>
@@ -283,15 +244,6 @@ export function CheckpointCarousel({
 
                   <div className="checkpoint-preview" title={preview}>
                     {preview}
-                  </div>
-
-                  <div className="checkpoint-card-footer">
-                    <span className="checkpoint-order-badge">#{idx + 1}</span>
-                    {isSelected && (
-                      <span className="checkpoint-viewing-label">
-                        <Icon name="check" size={12} /> Viewing
-                      </span>
-                    )}
                   </div>
                 </div>
               );
