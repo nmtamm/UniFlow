@@ -12,20 +12,15 @@ import type {
   UpsertReviewReportInput,
 } from '@/types';
 import { apiRoot, request, sessionConfig } from './client';
-import { performanceReviewPreview, previewMembers, previewProjectTasks } from './performanceReview.mock';
 import { listMembers } from './projects';
 import { listTasks } from './tasks';
 
-export function performanceReviewApiEnabled(): boolean {
-  return import.meta.env.VITE_PERFORMANCE_REVIEW === 'true';
-}
-
 export async function listPerformanceReviewMembers(revieweeId: number, projectId: number) {
-  return performanceReviewApiEnabled() ? listMembers(revieweeId, projectId) : structuredClone(previewMembers());
+  return listMembers(revieweeId, projectId);
 }
 
 export async function listPerformanceReviewTasks(revieweeId: number, projectId: number) {
-  return performanceReviewApiEnabled() ? listTasks(revieweeId, projectId) : structuredClone(previewProjectTasks(projectId));
+  return listTasks(revieweeId, projectId);
 }
 
 function cycleBase(userId: number, projectId: number): string {
@@ -33,7 +28,6 @@ function cycleBase(userId: number, projectId: number): string {
 }
 
 export async function listPerformanceCycles(userId: number, projectId: number): Promise<ReviewCycle[]> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.listPerformanceCycles(projectId);
   return request<ReviewCycle[]>(cycleBase(userId, projectId));
 }
 
@@ -42,7 +36,6 @@ export async function createPerformanceCycle(
   projectId: number,
   input: CreateCycleInput,
 ): Promise<ReviewCycle> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.createPerformanceCycle(projectId, input);
   return request<ReviewCycle>(cycleBase(userId, projectId), {
     method: 'POST',
     body: JSON.stringify(input),
@@ -54,9 +47,6 @@ export async function deletePerformanceCycle(
   projectId: number,
   cycleId: string,
 ): Promise<{ deleted: boolean; cycleId: string }> {
-  if (!performanceReviewApiEnabled()) {
-    return performanceReviewPreview.deletePerformanceCycle(projectId, cycleId);
-  }
   return request<{ deleted: boolean; cycleId: string }>(`${cycleBase(userId, projectId)}/${cycleId}`, {
     method: 'DELETE',
   });
@@ -68,7 +58,6 @@ export async function resolvePerformanceCycleDeadline(
   cycleId: string,
   input: ResolveDeadlineInput,
 ): Promise<ReviewCycle> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.resolvePerformanceCycleDeadline(projectId, cycleId, input);
   return request<ReviewCycle>(`${cycleBase(userId, projectId)}/${cycleId}/deadline`, {
     method: 'PATCH',
     body: JSON.stringify(input),
@@ -81,7 +70,6 @@ export async function skipPendingPerformanceReviewers(
   cycleId: string,
   reviewerIds: string[],
 ): Promise<ReviewCycle> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.skipPendingPerformanceReviewers(projectId, cycleId, reviewerIds);
   return request<ReviewCycle>(`${cycleBase(userId, projectId)}/${cycleId}/skip-pending`, {
     method: 'POST',
     body: JSON.stringify({ reviewerIds }),
@@ -93,7 +81,6 @@ export async function getPerformanceCycleTracking(
   projectId: number,
   cycleId: string,
 ): Promise<CycleTrackingSnapshot> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.getPerformanceCycleTracking(projectId, cycleId);
   return request<CycleTrackingSnapshot>(`${cycleBase(userId, projectId)}/${cycleId}/tracking`);
 }
 
@@ -105,7 +92,6 @@ export async function sendPerformanceReviewReminder(
   userId: number,
   payload: SendCycleReminderPayload,
 ): Promise<{ sentCount: number; cycleId: string }> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.sendPerformanceReviewReminder(payload);
   return request<{ sentCount: number; cycleId: string }>(
     `${cycleBase(userId, payload.projectId)}/${payload.cycleId}/reminders`,
     {
@@ -122,7 +108,6 @@ export async function updateReviewTaskWeight(
   revieweeId: string,
   input: UpdateTaskWeightInput,
 ): Promise<{ calibratedPoints: number }> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.updateReviewTaskWeight(projectId, cycleId, revieweeId, input);
   return request<{ calibratedPoints: number }>(
     `${cycleBase(userId, projectId)}/${cycleId}/reviewees/${revieweeId}/weights`,
     {
@@ -138,7 +123,6 @@ export async function upsertPerformanceReviewReport(
   cycleId: string,
   input: UpsertReviewReportInput,
 ): Promise<{ submitted: boolean; updatedAt: string }> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.upsertPerformanceReviewReport(projectId, cycleId, input);
   return request<{ submitted: boolean; updatedAt: string }>(
     `${cycleBase(userId, projectId)}/${cycleId}/reviews/${input.kind}`,
     {
@@ -155,7 +139,6 @@ export async function saveManagerReviewDraft(
   revieweeId: string,
   input: SaveManagerDraftInput,
 ): Promise<{ saved: boolean; updatedAt: string }> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.saveManagerReviewDraft(projectId, cycleId, revieweeId, input);
   return request<{ saved: boolean; updatedAt: string }>(
     `${cycleBase(userId, projectId)}/${cycleId}/reviewees/${revieweeId}/draft`,
     {
@@ -172,7 +155,6 @@ export async function publishFinalPerformanceReview(
   revieweeId: string,
   input: PublishFinalReviewInput,
 ): Promise<{ published: boolean; rating: number }> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.publishFinalPerformanceReview(projectId, cycleId, revieweeId, input);
   return request<{ published: boolean; rating: number }>(
     `${cycleBase(userId, projectId)}/${cycleId}/reviewees/${revieweeId}/publish`,
     {
@@ -187,7 +169,6 @@ export async function completePerformanceCycle(
   projectId: number,
   cycleId: string,
 ): Promise<ReviewCycle> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.completePerformanceCycle(projectId, cycleId);
   return request<ReviewCycle>(`${cycleBase(userId, projectId)}/${cycleId}/complete`, {
     method: 'POST',
   });
@@ -199,7 +180,6 @@ export async function generateAiPerformanceReport(
   cycleId: string,
   input: AiPerformanceReportInput,
 ): Promise<{ markdown: string }> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.generateAiPerformanceReport(projectId, cycleId, input);
   return request<{ markdown: string }>(`${cycleBase(userId, projectId)}/${cycleId}/ai/report`, {
     method: 'POST',
     body: JSON.stringify(input),
@@ -213,7 +193,6 @@ export async function exportFinalPerformanceReport(
   revieweeId: string,
   format: FinalReportExportFormat,
 ): Promise<Blob> {
-  if (!performanceReviewApiEnabled()) return performanceReviewPreview.exportFinalPerformanceReport(projectId, cycleId, revieweeId, format);
   const { headers } = sessionConfig();
   const endpoint = `${cycleBase(userId, projectId)}/${cycleId}/reviewees/${revieweeId}/export?format=${format}`;
   const baseUrl = import.meta.env.VITE_API_BASE_URL || '';

@@ -1,0 +1,220 @@
+.tw-review {
+  --tw-inset: inset 0 2px 5px rgba(34, 48, 86, 0.06);
+  --tw-raised: inset 0 -3px 2px rgba(34, 48, 86, 0.14);
+  container-type: inline-size;
+  background: #eef1f8;
+  border: 1px solid rgba(34, 48, 86, 0.07);
+  border-radius: 16px;
+  box-shadow: var(--tw-inset);
+  font-size: 13px;
+  color: var(--ink-secondary);
+  padding: 12px;
+}
+.tw-review h4 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.tw-bar,
+.tw-nav,
+.tw-label {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.tw-bar > :last-child {
+  margin-left: auto;
+  width: auto;
+}
+.tw-bar [role='status'] {
+  color: var(--primary);
+  font-weight: 600;
+}
+.tw-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 38fr) minmax(0, 62fr);
+  gap: 12px;
+  margin: 10px 0;
+  height: 254px;
+}
+.tw-list {
+  position: relative;
+  overflow: auto;
+  min-height: 0;
+  scrollbar-width: thin;
+  padding: 3px;
+}
+.tw-list button,
+.tw-nav button,
+.tw-choices button {
+  font: inherit;
+  color: var(--ink);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  box-shadow: var(--tw-raised);
+  padding: 7px 12px;
+  cursor: pointer;
+}
+.tw-list button {
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin-bottom: 5px;
+}
+.tw-list button span {
+  overflow: hidden;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow-wrap: anywhere;
+}
+.tw-list strong {
+  white-space: nowrap;
+  font-size: 12px;
+  margin-left: auto;
+}
+.tw-list small {
+  color: #97500c;
+}
+.tw-list button[aria-pressed='true'],
+.tw-review button:enabled:hover {
+  border-color: var(--primary);
+  color: var(--primary);
+}
+.tw-list button:enabled:hover,
+.tw-nav button:enabled:hover {
+  box-shadow: inset 0 -3px 2px rgba(67, 97, 238, 0.22);
+}
+.tw-list button:active:enabled,
+.tw-nav button:active:enabled {
+  box-shadow: inset 0 3px 2px rgba(34, 48, 86, 0.2);
+}
+.tw-list button[aria-pressed='true'] {
+  background: var(--primary-tint);
+  font-weight: 600;
+  box-shadow: inset 0 -3px 2px rgba(67, 97, 238, 0.24);
+}
+.tw-detail {
+  display: flex;
+  min-height: 0;
+  flex-direction: column;
+  gap: 10px;
+  background: var(--clay-card);
+  border: 1px solid rgba(34, 48, 86, 0.1);
+  border-radius: 12px;
+  box-shadow: inset 0 -2px 2px rgba(34, 48, 86, 0.08);
+  padding: 14px;
+}
+.tw-evidence {
+  flex: 1;
+  overflow: auto;
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+.tw-evidence dl {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+  margin: 10px 0;
+}
+.tw-evidence p,
+.tw-evidence dd {
+  color: var(--ink);
+  margin: 2px 0;
+  white-space: pre-wrap;
+}
+.tw-label {
+  justify-content: space-between;
+  margin-bottom: 6px;
+  gap: 4px;
+}
+.tw-choices {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--clay-bg);
+  box-shadow: var(--tw-inset);
+}
+.tw-choices button {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
+  padding: 7px 2px;
+}
+.tw-review .tw-choices button[aria-pressed='true'] {
+  background: var(--primary);
+  color: white;
+  font-weight: 600;
+  box-shadow: inset 0 -3px 2px rgba(24, 38, 122, 0.34);
+}
+.tw-review button:disabled {
+  cursor: default;
+}
+.tw-nav button:disabled {
+  opacity: 0.5;
+}
+.tw-nav {
+  font-variant-numeric: tabular-nums;
+}
+@container (max-width:640px) {
+  .tw-grid {
+    grid-template-columns: 1fr;
+    grid-template-rows: 144px 316px;
+    height: auto;
+  }
+  .tw-nav {
+    gap: 6px;
+    font-size: 12px;
+  }
+  .tw-nav button {
+    padding: 8px;
+  }
+  .tw-bar {
+    gap: 6px;
+  }
+  .tw-detail {
+    padding: 10px;
+  }
+  .tw-choices small {
+    display: block;
+  }
+}
+
+.tw-choices button {
+  font-weight: 600;
+}
+.tw-choices small {
+  font-size: 12px;
+  font-weight: 400;
+  margin-inline-start: 3px;
+}
+.tw-label b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.tw-evidence dt,
+.tw-evidence > span {
+  font-size: 12px;
+  font-weight: 500;
+}
+.tw-review button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 1px;
+}
+.tw-nav button {
+  min-width: 74px;
+}
+@container (max-width:360px) {
+  .tw-nav button {
+    min-width: 0;
+  }
+}

@@ -492,6 +492,65 @@ class PerformanceReviewRepositoryUnitTests(unittest.TestCase):
         self.assertEqual(len(snap.memberAssignments), 2)
         self.assertEqual(len(snap.pendingReviewers), 2)
 
+    def test_get_tracking_excludes_manager_from_self_review_pending_and_assignments(self):
+        repo, _, cursor = self._make_repo()
+        cursor.fetchone.return_value = self._cycle_row(1, "peer_reviewing")
+        cursor.fetchall.side_effect = [
+            [(10, False, False, False, "Manager"), (20, False, True, False, "Member")],
+            [],
+            [
+                (10, "Manager User", False, False, "", False, "", None, False, "Manager"),
+                (20, "Member User", False, True, "Done", False, "", None, False, "Member"),
+            ],
+            [],
+            [],
+            [],
+            [],
+            [],
+        ]
+
+        snap = repo.get_tracking(1, 1, caller_id=10)
+        self.assertFalse(snap.cycle.hasPending)
+        self.assertEqual(snap.reviewees[0].role, "manager")
+        self.assertEqual(snap.reviewees[1].role, "member")
+        self.assertEqual(snap.pendingReviewers, [])
+        self.assertEqual(snap.memberAssignments, [])
+
+    def test_explicit_normal_is_independent_for_self_and_manager(self):
+        repo, conn, cursor = self._make_repo()
+        done = (1, "Ship", datetime(2026, 12, 4), None, "done", "")
+        pending = (2, "Plan", datetime(2026, 12, 5), None, "to-do", "")
+        cursor.fetchone.side_effect = [self._cycle_row(), (1,), (False,), None]
+        cursor.fetchall.side_effect = [[(1, "normal_checked", "normal")], [done, pending]]
+        result = repo.update_task_weight(
+            1, 1, "10", 10, UpdateTaskWeightRequest(taskId=1, role="self", weight="normal")
+        )
+        self.assertEqual(result.calibratedPoints, 2)
+        self.assertTrue(any(call.args[-2:] == ("normal_checked", "normal")
+                            for call in cursor.execute.call_args_list))
+        cursor.fetchone.side_effect = [self._cycle_row(1, "manager_reviewing")]
+        cursor.fetchall.side_effect = [[(1, "normal_checked", "normal")], [done, pending]]
+        with self.assertRaises(PerformanceReviewError) as error:
+            repo.publish_final_review(
+                1, 1, "10", 1, PublishFinalReviewRequest(rating=4, markdown="x" * 60)
+            )
+        self.assertEqual(error.exception.status_code, 409)
+        cursor.fetchall.side_effect = [[(1, "normal_checked", "normal_checked")], [done, pending]]
+        repo._require_weights(cursor, 1, 1, 10, self._cycle_row(), "manager")
+
+    def test_missing_weight_blocks_submission_but_not_draft(self):
+        repo, conn, cursor = self._make_repo()
+        cursor.fetchone.side_effect = [self._cycle_row(), (False,)] * 2
+        cursor.fetchall.side_effect = [[], [(1, "Ship", datetime(2026, 12, 4), None, "done", "")]]
+        cursor.rowcount = 1
+        body = UpsertReviewReportRequest(targetUserId="10", kind="self", markdown="a" * 60, submit=False)
+        repo.upsert_review(1, 1, "self", 10, body)
+        body.submit = True
+        with self.assertRaises(PerformanceReviewError) as error:
+            repo.upsert_review(1, 1, "self", 10, body)
+        self.assertEqual(error.exception.status_code, 409)
+        conn.commit.assert_called_once()
+
     def test_update_task_weight_upsert_draft_publish_and_complete(self):
         repo, conn, cursor = self._make_repo()
 
@@ -574,7 +633,15 @@ class PerformanceReviewRepositoryUnitTests(unittest.TestCase):
         d3 = repo.save_manager_draft(1, 1, "10", 1, SaveManagerDraftRequest(markdown="x", rating=4))
         self.assertTrue(d3.saved)
 
-        # publish_final_review: completed -> 409; missing -> 404; success
+        cursor.fetchall.side_effect = [[], [], [], []]
+        # publish_final_review: peer_reviewing -> 409; completed -> 409; missing -> 404; success
+        cursor.fetchone.side_effect = [self._cycle_row(1, "peer_reviewing")]
+        with self.assertRaises(PerformanceReviewError) as p0:
+            repo.publish_final_review(
+                1, 1, "10", 1, PublishFinalReviewRequest(rating=5, markdown="x" * 60)
+            )
+        self.assertEqual(p0.exception.status_code, 409)
+
         cursor.fetchone.side_effect = [self._cycle_row(1, "completed")]
         with self.assertRaises(PerformanceReviewError) as p1:
             repo.publish_final_review(
@@ -628,6 +695,11 @@ class PerformanceReviewServiceUnitTests(unittest.TestCase):
         return service, backend, db
 
     def test_role_and_validation_guards(self):
+        service, backend, db = self._make_service(role=None)
+        with self.assertRaises(PerformanceReviewError) as rm_none:
+            service.require_manager(2, 1)
+        self.assertEqual(rm_none.exception.status_code, 403)
+
         service, backend, db = self._make_service(role="")
         with self.assertRaises(PerformanceReviewError):
             service.list_cycles(1, 2)

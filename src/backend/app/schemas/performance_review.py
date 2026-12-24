@@ -145,7 +145,7 @@ class AiReportRequest(BaseModel):
     targetUserId: str
     kind: Literal["self", "peer", "manager"]
     mode: Literal["generate", "polish"]
-    draftText: str = ""
+    draftText: str = Field(default="", max_length=5000)
 
 
 class ReviewCycleResponse(BaseModel):
@@ -168,6 +168,8 @@ class ReviewEvidenceTaskResponse(BaseModel):
     status: Literal["On-Time", "Late", "Pending"]
     selfWeight: TaskWeight
     managerWeight: TaskWeight
+    selfWeightReviewed: bool = False
+    managerWeightReviewed: bool = False
     deadline: str
     completionTime: str
     managerReview: str
@@ -189,6 +191,7 @@ class PeerEvaluationReportResponse(BaseModel):
 class RevieweeProgressResponse(BaseModel):
     id: str
     name: str
+    role: Optional[Literal["manager", "member"]] = None
     excluded: bool
     status: MemberWorkloadStatus
     tasksCount: int

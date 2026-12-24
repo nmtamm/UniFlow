@@ -7,6 +7,7 @@ import type {
   AiPerformanceReportInput,
   CreateCycleInput,
   CycleTrackingSnapshot,
+  ReviewEvidenceTask,
   FinalReportExportFormat,
   PublishFinalReviewInput,
   ResolveDeadlineInput,
@@ -20,7 +21,7 @@ export function usePerformanceCycles(userId: number, projectId: number, enabled 
   return useQuery({
     queryKey: queryKeys.performanceCycles(projectId),
     queryFn: () => api.performanceReview.listPerformanceCycles(userId, projectId),
-    enabled: enabled && projectId > 0,
+    enabled: enabled && userId > 0 && projectId > 0,
   });
 }
 
@@ -28,7 +29,7 @@ export function useCycleTracking(userId: number, projectId: number, cycleId: str
   return useQuery({
     queryKey: queryKeys.performanceTracking(projectId, cycleId ?? ''),
     queryFn: () => api.performanceReview.getPerformanceCycleTracking(userId, projectId, cycleId!),
-    enabled: enabled && projectId > 0 && Boolean(cycleId),
+    enabled: enabled && userId > 0 && projectId > 0 && Boolean(cycleId),
   });
 }
 
@@ -123,56 +124,89 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
     onError: (err: Error) => showToast(err.message || 'Failed to send reminder.', 'warn'),
   });
 
+  const weightMutationKey = ['performance-review', 'update-weight', projectId, cycleId] as const;
+
   const updateWeight = useMutation({
+    mutationKey: weightMutationKey,
     mutationFn: (args: { revieweeId: string; input: UpdateTaskWeightInput }) =>
       api.performanceReview.updateReviewTaskWeight(userId, projectId, cycleId!, args.revieweeId, args.input),
-    onMutate: async (args) => {
+    onMutate: async ({ revieweeId, input }) => {
       if (!cycleId) return {};
-      const trackingKey = queryKeys.performanceTracking(projectId, cycleId);
-      await qc.cancelQueries({ queryKey: trackingKey });
-      const previous = qc.getQueryData<CycleTrackingSnapshot>(trackingKey);
-      const field = args.input.role === 'self' ? 'selfWeight' : 'managerWeight';
+      const key = queryKeys.performanceTracking(projectId, cycleId);
+      await qc.cancelQueries({ queryKey: key });
 
-      if (previous) {
-        qc.setQueryData<CycleTrackingSnapshot>(trackingKey, {
-          ...previous,
-          memberAssignments: previous.memberAssignments.map((assignment) =>
-            assignment.id === args.revieweeId
-              ? {
-                ...assignment,
-                tasks: assignment.tasks.map((task) =>
-                  task.id === args.input.taskId
-                    ? { ...task, [field]: args.input.weight }
-                    : task,
-                ),
-              }
-              : assignment,
-          ),
-          reviewees: previous.reviewees.map((reviewee) =>
-            reviewee.id === args.revieweeId
-              ? {
-                ...reviewee,
-                tasks: reviewee.tasks.map((task) =>
-                  task.id === args.input.taskId
-                    ? { ...task, [field]: args.input.weight }
-                    : task,
-                ),
-              }
-              : reviewee,
-          ),
-        });
-      }
+      const field = input.role === 'self' ? 'selfWeight' : 'managerWeight';
+      const reviewedField = input.role === 'self' ? 'selfWeightReviewed' : 'managerWeightReviewed';
+      const snapshot = qc.getQueryData<CycleTrackingSnapshot>(key);
+      const existingTask =
+        snapshot?.memberAssignments
+          .find((a) => a.id === revieweeId)
+          ?.tasks.find((t) => t.id === input.taskId) ??
+        snapshot?.reviewees
+          .find((r) => r.id === revieweeId)
+          ?.tasks.find((t) => t.id === input.taskId);
 
-      return { previous };
+      const prevWeight = existingTask?.[field];
+      const prevReviewed = existingTask?.[reviewedField];
+
+      const apply = <T extends { id: string; tasks: ReviewEvidenceTask[] }>(person: T) =>
+        person.id !== revieweeId
+          ? person
+          : {
+              ...person,
+              tasks: person.tasks.map((task) =>
+                task.id === input.taskId
+                  ? { ...task, [field]: input.weight, [reviewedField]: true }
+                  : task,
+              ),
+            };
+
+      qc.setQueryData<CycleTrackingSnapshot>(
+        key,
+        (data) =>
+          data && {
+            ...data,
+            memberAssignments: data.memberAssignments.map(apply),
+            reviewees: data.reviewees.map(apply),
+          },
+      );
+
+      return { prevWeight, prevReviewed };
     },
-    onError: (err: Error, _args, context) => {
-      if (cycleId && context?.previous) {
-        qc.setQueryData(queryKeys.performanceTracking(projectId, cycleId), context.previous);
+    onError: (err: Error, { revieweeId, input }, context) => {
+      if (cycleId && context?.prevWeight !== undefined) {
+        const key = queryKeys.performanceTracking(projectId, cycleId);
+        const field = input.role === 'self' ? 'selfWeight' : 'managerWeight';
+        const reviewedField = input.role === 'self' ? 'selfWeightReviewed' : 'managerWeightReviewed';
+        const rollback = <T extends { id: string; tasks: ReviewEvidenceTask[] }>(person: T) =>
+          person.id !== revieweeId
+            ? person
+            : {
+                ...person,
+                tasks: person.tasks.map((task) =>
+                  task.id === input.taskId
+                    ? {
+                        ...task,
+                        [field]: context.prevWeight!,
+                        [reviewedField]: context.prevReviewed,
+                      }
+                    : task,
+                ),
+              };
+        qc.setQueryData<CycleTrackingSnapshot>(
+          key,
+          (data) =>
+            data && {
+              ...data,
+              memberAssignments: data.memberAssignments.map(rollback),
+              reviewees: data.reviewees.map(rollback),
+            },
+        );
       }
       showToast(err.message || 'Failed to update task weight.', 'warn');
     },
     onSettled: () => {
-      if (cycleId) {
+      if (cycleId && qc.isMutating({ mutationKey: weightMutationKey }) <= 1) {
         void qc.invalidateQueries({ queryKey: queryKeys.performanceTracking(projectId, cycleId) });
       }
     },
@@ -182,6 +216,25 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
     mutationFn: (input: UpsertReviewReportInput) =>
       api.performanceReview.upsertPerformanceReviewReport(userId, projectId, cycleId!, input),
     onSuccess: (_, vars) => {
+      if (cycleId) {
+        const isSelf = vars.kind === 'self';
+        qc.setQueryData<CycleTrackingSnapshot>(
+          queryKeys.performanceTracking(projectId, cycleId),
+          (data) =>
+            data && {
+              ...data,
+              memberAssignments: data.memberAssignments.map((item) =>
+                item.id === vars.targetUserId && item.isSelf === isSelf
+                  ? {
+                      ...item,
+                      draftMarkdown: vars.markdown,
+                      submitted: vars.submit ? true : item.submitted,
+                    }
+                  : item,
+              ),
+            },
+        );
+      }
       if (vars.submit) {
         showToast('Review submitted successfully!', 'success');
       }
@@ -211,7 +264,26 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
         args.revieweeId,
         args.input,
       ),
-    onSuccess: () => {
+    onSuccess: (_, vars) => {
+      if (cycleId) {
+        qc.setQueryData<CycleTrackingSnapshot>(
+          queryKeys.performanceTracking(projectId, cycleId),
+          (data) =>
+            data && {
+              ...data,
+              reviewees: data.reviewees.map((r) =>
+                r.id === vars.revieweeId
+                  ? {
+                      ...r,
+                      isCalibrated: true,
+                      finalRating: vars.input.rating,
+                      managerReportMarkdown: vars.input.markdown,
+                    }
+                  : r,
+              ),
+            },
+        );
+      }
       showToast('Member review finalized!', 'success');
       invalidateAll();
     },
@@ -239,10 +311,6 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
 
   const exportReport = useMutation({
     mutationFn: async (args: { revieweeId: string; format: FinalReportExportFormat }) => {
-      if (args.format === 'pdf') {
-        window.print();
-        return;
-      }
       const blob = await api.performanceReview.exportFinalPerformanceReport(
         userId,
         projectId,

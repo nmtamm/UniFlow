@@ -73,8 +73,9 @@ it('filters cycles by stage chip and restores all cycles via All cycles or Show 
   expect(screen.getByText('Nov 2026 Peer Review')).toBeInTheDocument();
   expect(screen.queryByText('Dec 2026 Sprint 2 Review')).not.toBeInTheDocument();
   expect(screen.queryByText('Q3 2026 Performance Review')).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Showing /)).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: 'Show all cycles' }));
+  await user.click(allBtn);
   expect(allBtn).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText('Dec 2026 Sprint 2 Review')).toBeInTheDocument();
   expect(screen.getByText('Q3 2026 Performance Review')).toBeInTheDocument();
@@ -82,7 +83,8 @@ it('filters cycles by stage chip and restores all cycles via All cycles or Show 
   await user.click(filterBar.getByRole('button', { name: /In manager review/ }));
   expect(screen.getByText(/No cycles in “In manager review” right now\./)).toBeInTheDocument();
 
-  await user.click(allBtn);
+  await user.click(screen.getByRole('button', { name: 'Show all cycles' }));
+  expect(allBtn).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText('Nov 2026 Peer Review')).toBeInTheDocument();
 });
 

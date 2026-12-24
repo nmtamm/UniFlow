@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Button, Icon, Segmented, Select } from '@/components/ui';
+import { Button, Icon, LoadingState, Segmented, Select } from '@/components/ui';
 import { Topbar } from '@/components/layout';
 import { sprintManagementEnabled } from '@/services/api/tasks';
 import { useTaskBoardStore } from '@/stores/taskBoardStore';
@@ -455,9 +455,11 @@ export function TaskBoardView() {
 
       <div className="task-board-content flex-1 pb-6 pt-3">
         {isLoading && (
-          <p role="status" className="text-muted text-xs">
-            Loading board…
-          </p>
+          <LoadingState
+            size="lg"
+            title="Loading board…"
+            description="Syncing project tasks, sprints, and assignees."
+          />
         )}
         {hasError && (
           <div role="alert" className="row mb-3 text-sm">

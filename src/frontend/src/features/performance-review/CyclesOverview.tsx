@@ -8,6 +8,7 @@ import {
   DialogHeader,
   DialogTitle,
   EmptyState,
+  LoadingState,
   Tag,
 } from '@/components/ui';
 import type { ReviewCycle } from '@/types';
@@ -165,12 +166,10 @@ export function CyclesOverview({
       )}
 
       {isLoading ? (
-        <div
-          className="pr-card"
-          style={{ padding: '2rem', textAlign: 'center', color: 'var(--muted)' }}
-        >
-          Loading performance review cycles...
-        </div>
+        <LoadingState
+          title="Loading performance review cycles..."
+          description="Fetching active cycles and team progress."
+        />
       ) : cycles.length === 0 ? (
         <EmptyState
           mascot="elli"
@@ -211,27 +210,17 @@ export function CyclesOverview({
             })}
           </div>
 
-          {activeFilter !== 'all' && (
-            <div className="cycle-filter-bar">
-              <span className="cycle-filter-bar-copy">
-                <span className="cycle-filter-dot" aria-hidden="true" />
-                <span>
-                  Showing <strong>{activeSummary?.title}</strong> ({activeSummary?.count})
-                </span>
-              </span>
-              <Button variant="ghost" size="sm" onClick={() => setStageFilter('all')}>
-                Show all cycles
-              </Button>
-            </div>
-          )}
-
           {groups.length === 0 && (
             <EmptyState
               mascot={emptyFilterMascot(activeFilter)}
               size="md"
               title={`No cycles in “${activeSummary?.title}” right now.`}
               className="cycle-filter-empty"
-            />
+            >
+              <Button variant="ghost" size="sm" onClick={() => setStageFilter('all')}>
+                Show all cycles
+              </Button>
+            </EmptyState>
           )}
 
           {groups.map((group) => {

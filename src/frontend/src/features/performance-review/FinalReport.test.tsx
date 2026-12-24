@@ -101,7 +101,7 @@ describe('MarkdownPreview', () => {
     const { container } = render(
       <MarkdownPreview
         framed={false}
-        text={'# H1\n## H2\n### H3\n\n---\n- Bullet item\nParagraph text'}
+        text={'# H1\n## H2\n### H3\n\n---\n- Bullet item\n\nParagraph text'}
       />,
     );
     expect(container.querySelector('.md-preview-box.unframed')).toBeInTheDocument();
@@ -111,6 +111,24 @@ describe('MarkdownPreview', () => {
     expect(container.querySelector('hr')).toBeInTheDocument();
     expect(screen.getByText('Bullet item')).toBeInTheDocument();
     expect(screen.getByText('Paragraph text')).toBeInTheDocument();
+  });
+
+  it('renders asterisk bullets, bold, italic quotes, and GFM markdown accurately', () => {
+    const { container } = render(
+      <MarkdownPreview
+        text={[
+          '* **Completion Rate:** 100%',
+          '* **Design Backend Services #1** *(Weight: Light | Status: On-Time)*',
+          '  Delivered on schedule. Manager review recorded: *"okk"*.',
+        ].join('\n')}
+      />,
+    );
+    const items = container.querySelectorAll('ul > li');
+    expect(items).toHaveLength(2);
+    expect(container.querySelector('strong')?.textContent).toBe('Completion Rate:');
+    const italics = Array.from(container.querySelectorAll('em')).map((el) => el.textContent);
+    expect(italics).toContain('(Weight: Light | Status: On-Time)');
+    expect(italics).toContain('"okk"');
   });
 });
 
@@ -150,18 +168,19 @@ describe('FinalReport', () => {
       />,
     );
 
-    expect(screen.getByText('Published: 1/2')).toBeInTheDocument();
+    expect(screen.getByText('1/2')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: /Alice/ }));
     expect(screen.getByRole('heading', { level: 3, name: 'Alice' })).toBeInTheDocument();
 
-    // Expand On-Time task chip
-    await user.click(screen.getByRole('button', { name: /Build auth module/ }));
+    // Master-detail Assigned tasks panel shows first task and calibrated weight
     expect(screen.getByText('Solid delivery')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.getByText('Calibrated weight')).toBeInTheDocument();
+    expect(screen.getByText(/Heavy \(3 pts\) · Self: 2 pts/)).toBeInTheDocument();
 
-    // Expand Pending task chip
+    // Select Pending task in list
     await user.click(screen.getByRole('button', { name: /Pending docs/ }));
     expect(screen.getByText('Still open')).toBeInTheDocument();
+    expect(screen.getByText('Pending, 0 pts')).toBeInTheDocument();
 
     // Export actions
     await user.click(screen.getByRole('button', { name: 'Export PDF' }));
@@ -175,7 +194,7 @@ describe('FinalReport', () => {
     const bobCard = screen.getByRole('button', { name: /Bob/ });
     bobCard.focus();
     await user.keyboard('{Enter}');
-    expect(screen.getByText('No completed tasks logged for this member.')).toBeInTheDocument();
+    expect(screen.getByText('No tasks logged yet.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Return to cycle overview' }));
     expect(onReturn).toHaveBeenCalled();

@@ -1,20 +1,18 @@
 import { useEffect, useState } from 'react';
-import { Avatar, Button, Icon, Select, Tag } from '@/components/ui';
+import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import type { CycleTrackingSnapshot, FinalReportExportFormat, Member } from '@/types';
 import { avatarColorFor, initialsFor } from '@/utils/account';
 import {
   RATING_LABELS,
   RATING_TONES,
-  TASK_SORT_OPTIONS,
-  WEIGHT_POINTS,
   calculateTaskPoints,
   formatCycleDeadline,
   formatCycleTimeSpan,
   sortFinalReports,
-  sortMemberTasks,
-  type TaskSortMode,
 } from './logic';
 import { MarkdownPreview } from './MarkdownPreview';
+import { RevieweeMetricsHeader } from './RevieweeMetricsHeader';
+import { TaskWeightReview } from './TaskWeightReview';
 
 interface FinalReportProps {
   isManager: boolean;
@@ -36,8 +34,6 @@ export function FinalReport({
   const { cycle, reviewees } = snapshot;
   const activeMembers = sortFinalReports(reviewees.filter((m) => !m.excluded));
   const [selectedId, setSelectedId] = useState<string>(activeMembers[0]?.id ?? currentUserId);
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
-  const [taskSort, setTaskSort] = useState<TaskSortMode>('oldest');
 
   useEffect(() => {
     if (!isManager) {
@@ -48,10 +44,6 @@ export function FinalReport({
       setSelectedId(activeMembers[0].id);
     }
   }, [isManager, currentUserId, activeMembers, selectedId]);
-
-  useEffect(() => {
-    setSelectedTaskId(null);
-  }, [selectedId]);
 
   const resolveAvatarMember = (target: { id: string; name: string }) => {
     const matched = members?.find(
@@ -88,6 +80,8 @@ export function FinalReport({
   }
 
   const publishedCount = activeMembers.filter((m) => m.isCalibrated).length;
+  const publishedPct =
+    activeMembers.length > 0 ? Math.round((publishedCount / activeMembers.length) * 100) : 0;
   const ratingNum = targetMember.finalRating ?? 4;
   const ratingLabel = RATING_LABELS[ratingNum] ?? 'Exceeds Expectations';
   const ratingTone = RATING_TONES[ratingNum] ?? 'green';
@@ -95,8 +89,6 @@ export function FinalReport({
     targetMember.tasks.length > 0
       ? calculateTaskPoints(targetMember.tasks, 'managerWeight')
       : targetMember.defaultPoints;
-  const sortedTasks = sortMemberTasks(targetMember.tasks, taskSort);
-  const selectedTask = sortedTasks.find((t) => t.id === selectedTaskId) ?? null;
 
   return (
     <div className="pr-scope">
@@ -119,7 +111,7 @@ export function FinalReport({
                 <span className="ws-meta-label">Time Span</span>
                 <span className="ws-meta-value">{formatCycleTimeSpan(cycle.timeSpan)}</span>
               </div>
-              <div className="ws-meta-pill is-deadline">
+              <div className="ws-meta-pill">
                 <Icon name="clock" size={14} className="ws-meta-icon" />
                 <span className="ws-meta-label">Deadline</span>
                 <span className="ws-meta-value">{formatCycleDeadline(cycle.deadline)}</span>
@@ -157,9 +149,24 @@ export function FinalReport({
             <div>
               <div className="ws-reviewees-bar">
                 <div className="ws-section-label">Team Final Reports</div>
-                <Tag tone="ghost">
-                  Published: {publishedCount}/{activeMembers.length}
-                </Tag>
+                <div className="ws-cycle-tracking-summary">
+                  <span>
+                    Published{' '}
+                    <strong>
+                      {publishedCount}/{activeMembers.length}
+                    </strong>
+                  </span>
+                  <div
+                    className="ws-cycle-progress-track"
+                    title={`${publishedPct}% of team final reports published`}
+                  >
+                    <div
+                      className="ws-cycle-progress-fill"
+                      style={{ width: `${publishedPct}%` }}
+                    />
+                  </div>
+                  <span className="ws-cycle-progress-pct">{publishedPct}%</span>
+                </div>
               </div>
               <div className="ws-reviewee-card-grid">
                 {activeMembers.map((member) => {
@@ -184,22 +191,30 @@ export function FinalReport({
                         }
                       }}
                     >
-                      <div className="ws-reviewee-card-top">
-                        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
-                          <Avatar member={resolveAvatarMember(member)} size="sm" />
-                          <span className="ws-reviewee-card-name">{member.name}</span>
-                        </div>
-                        <Tag tone={member.isCalibrated ? 'green' : 'ghost'}>
-                          {member.isCalibrated ? 'Published' : 'Draft'}
-                        </Tag>
+                      <div className="calib-card-identity">
+                        <Avatar member={resolveAvatarMember(member)} size="sm" />
+                        <span className="ws-reviewee-card-name" title={member.name}>
+                          {member.name}
+                        </span>
                       </div>
-                      <div className="ws-reviewee-meta-row">
-                        <div className="ws-status-chips">
-                          <span className={`ws-status-chip ${member.isCalibrated ? 'done' : ''}`}>
-                            Rating: {rate}/5
-                          </span>
-                          <span className="ws-status-chip">{pts} pts</span>
-                        </div>
+                      <div className="calib-card-progress-line">
+                        <span
+                          className={`calib-card-meta-item ${member.isCalibrated ? 'is-done' : 'is-pending'}`}
+                        >
+                          {rate}/5
+                        </span>
+                        <span className="calib-card-meta-sep" aria-hidden="true">
+                          ·
+                        </span>
+                        <span className="calib-card-meta-item">{pts} pts</span>
+                        {!member.isCalibrated && (
+                          <>
+                            <span className="calib-card-meta-sep" aria-hidden="true">
+                              ·
+                            </span>
+                            <span className="calib-card-meta-item is-pending">Draft</span>
+                          </>
+                        )}
                       </div>
                     </div>
                   );
@@ -210,165 +225,21 @@ export function FinalReport({
         </section>
 
         <section className="ws-band-context" aria-label="Final Evaluation Rating and Metrics">
-          <div className="pr-card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <Avatar member={resolveAvatarMember(targetMember)} size="lg" />
-              <div>
-                <h3 className="pr-card-title">{targetMember.name}</h3>
-              </div>
-            </div>
+          <RevieweeMetricsHeader
+            member={resolveAvatarMember(targetMember)}
+            completion={targetMember.stats.completion}
+            onTime={targetMember.stats.onTime}
+            points={calibratedPoints}
+            pointsLabel="Calibrated Points"
+          />
 
-            <div className="kpi-grid compact">
-              <div className="kpi-card">
-                <div className="kpi-value">{targetMember.stats.completion}</div>
-                <div className="kpi-label">Completion</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-value">{targetMember.stats.onTime}</div>
-                <div className="kpi-label">On-Time</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-value" style={{ color: 'var(--primary)' }}>
-                  {calibratedPoints} pts
-                </div>
-                <div className="kpi-label">Calibrated Points</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="ws-tasks-panel">
-            <div className="ws-reviewees-bar">
-              <h4 className="ws-tasks-heading">
-                Assigned Tasks:{' '}
-                <span className="ws-cycle-name-accent">
-                  {sortedTasks.length} {sortedTasks.length === 1 ? 'Task' : 'Tasks'}
-                </span>
-              </h4>
-              {sortedTasks.length > 0 && (
-                <div className="ws-task-sort-wrap">
-                  <label htmlFor="final-task-sort-select" className="ws-task-sort-label">
-                    Sort:
-                  </label>
-                  <Select
-                    id="final-task-sort-select"
-                    size="sm"
-                    ariaLabel="Sort tasks"
-                    className="ws-task-sort-select"
-                    value={taskSort}
-                    onValueChange={(value) => setTaskSort(value as TaskSortMode)}
-                    options={TASK_SORT_OPTIONS}
-                  />
-                </div>
-              )}
-            </div>
-
-            {sortedTasks.length === 0 ? (
-              <p className="ws-tasks-empty">No completed tasks logged for this member.</p>
-            ) : (
-              <div className="ws-task-chip-grid">
-                {sortedTasks.map((task) => {
-                  const isSelected = selectedTask?.id === task.id;
-                  const toneClass =
-                    task.status === 'On-Time'
-                      ? 'is-green'
-                      : task.status === 'Pending'
-                        ? 'is-neutral'
-                        : 'is-amber';
-                  const selfPts = WEIGHT_POINTS[task.selfWeight];
-                  const mgrPts = WEIGHT_POINTS[task.managerWeight];
-                  const ptsLabel =
-                    task.status === 'Pending'
-                      ? '0 pts'
-                      : selfPts !== mgrPts
-                        ? `Self ${selfPts} → ${mgrPts} pts`
-                        : `${mgrPts} ${mgrPts === 1 ? 'pt' : 'pts'}`;
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      className={`ws-task-chip ${toneClass} ${isSelected ? 'active' : ''}`}
-                      aria-expanded={isSelected}
-                      onClick={() => setSelectedTaskId(isSelected ? null : task.id)}
-                    >
-                      <span className="ws-task-chip-title">{task.title}</span>
-                      <span className="ws-task-chip-weight">{ptsLabel}</span>
-                      <Icon
-                        name={isSelected ? 'chevronUp' : 'chevronDown'}
-                        size={14}
-                        className="ws-task-chip-caret"
-                      />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {selectedTask && (
-              <div className="ws-task-detail-card">
-                <div className="pr-card-header">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <strong style={{ fontSize: '0.9rem' }}>{selectedTask.title}</strong>
-                    <Tag
-                      tone={
-                        selectedTask.status === 'On-Time'
-                          ? 'green'
-                          : selectedTask.status === 'Pending'
-                            ? 'ghost'
-                            : 'amber'
-                      }
-                    >
-                      {selectedTask.status}
-                    </Tag>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon="close"
-                    onClick={() => setSelectedTaskId(null)}
-                  >
-                    Close
-                  </Button>
-                </div>
-
-                {selectedTask.status === 'Pending' ? (
-                  <div className="weight-pills">
-                    <span style={{ fontSize: '0.76rem', color: 'var(--cd-text-muted)' }}>
-                      Weight: <strong>0 pts</strong> (Pending)
-                    </span>
-                  </div>
-                ) : (
-                  <div className="calib-self-weight-callout">
-                    <span className="calib-self-weight-label">
-                      Calibrated Weight ({WEIGHT_POINTS[selectedTask.managerWeight]}{' '}
-                      {WEIGHT_POINTS[selectedTask.managerWeight] === 1 ? 'pt' : 'pts'})
-                    </span>
-                    <span className="calib-self-weight-value">
-                      {selectedTask.selfWeight !== selectedTask.managerWeight
-                        ? `Self-Evaluated: ${WEIGHT_POINTS[selectedTask.selfWeight]} pts`
-                        : `${selectedTask.managerWeight.charAt(0).toUpperCase()}${selectedTask.managerWeight.slice(1)}`}
-                    </span>
-                  </div>
-                )}
-
-                <div className="task-detail-panel">
-                  <div className="task-detail-meta-grid">
-                    <div className="task-detail-meta-item">
-                      <span className="task-detail-meta-label">Deadline</span>
-                      <span className="task-detail-meta-val">{selectedTask.deadline}</span>
-                    </div>
-                    <div className="task-detail-meta-item">
-                      <span className="task-detail-meta-label">Completion Time</span>
-                      <span className="task-detail-meta-val">{selectedTask.completionTime}</span>
-                    </div>
-                  </div>
-                  <div className="task-detail-review-box">
-                    <div className="task-detail-meta-label">Manager Review</div>
-                    <p style={{ margin: 0, fontSize: '0.8rem' }}>{selectedTask.managerReview}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+          <TaskWeightReview
+            key={targetMember.id}
+            tasks={targetMember.tasks}
+            role="final"
+            historical
+            compareSelf={targetMember.role !== 'manager'}
+          />
         </section>
 
         <section className="ws-band-editor" aria-label="Official Evaluation Report">

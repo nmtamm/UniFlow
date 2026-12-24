@@ -31,6 +31,7 @@ export {
   DropdownMenuGroup,
 } from './dropdown-menu';
 export { EmptyState, type EmptyStateProps } from './EmptyState';
+export { LoadingState, type LoadingStateProps, type LoadingStateSize } from './LoadingState';
 export { Mascot, type MascotProps, type MascotSize } from './Mascot';
 export { Panel, PullQuote } from './Panel';
 export { PasswordInput, PasswordStrengthMeter } from './PasswordInput';

@@ -1,3 +1,5 @@
+import { RevieweeMetricsHeader } from './RevieweeMetricsHeader';
+import { TaskWeightReview, weightProgress } from './TaskWeightReview';
 import { useEffect, useRef, useState } from 'react';
 import {
   Avatar,
@@ -9,7 +11,7 @@ import {
   DialogHeader,
   DialogTitle,
   Icon,
-  Select,
+  LoadingState,
   Tag,
 } from '@/components/ui';
 import type {
@@ -24,18 +26,13 @@ import { avatarColorFor, initialsFor } from '@/utils/account';
 import {
   MIN_REVIEW_NON_WHITESPACE_CHARS,
   RATING_LABELS,
-  TASK_SORT_OPTIONS,
-  WEIGHT_POINTS,
   calculateTaskPoints,
   computeCycleProgress,
   countNonWhitespaceChars,
   formatCycleDeadline,
-  formatCycleTimeSpan,
   isManagerMember,
   resolveRevieweeStatus,
   sortManagerReviewees,
-  sortMemberTasks,
-  type TaskSortMode,
 } from './logic';
 import { MarkdownPreview } from './MarkdownPreview';
 import { useDraftHistory } from './useDraftHistory';
@@ -63,12 +60,6 @@ interface ManagerCalibrationProps {
   onPublishReview: (userId: string, rating: number, markdown: string) => Promise<void>;
 }
 
-const WEIGHT_OPTIONS: Array<{ key: TaskWeight; label: string }> = [
-  { key: 'light', label: `Light (${WEIGHT_POINTS.light} pt)` },
-  { key: 'normal', label: `Normal (${WEIGHT_POINTS.normal} pts)` },
-  { key: 'heavy', label: `Heavy (${WEIGHT_POINTS.heavy} pts)` },
-];
-
 export function ManagerCalibration({
   projectId,
   snapshot,
@@ -92,8 +83,6 @@ export function ManagerCalibration({
     currentUserId,
   );
   const [selectedId, setSelectedId] = useState<string>(activeMembers[0]?.id ?? '');
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
-  const [taskSort, setTaskSort] = useState<TaskSortMode>('oldest');
   const [reviewSlideIndex, setReviewSlideIndex] = useState(0);
   const [expandedReviewOpen, setExpandedReviewOpen] = useState(false);
   const [editorMode, setEditorMode] = useState<ReviewEditorMode>('write');
@@ -115,39 +104,20 @@ export function ManagerCalibration({
       autoSaveTimerRef.current = null;
     }
   };
-  const [aiBusy, setAiBusy] = useState<'generate' | 'polish' | null>(null);
+  const [aiBusy, setAiBusy] = useState<{ mode: 'generate' | 'polish'; targetId: string } | null>(
+    null,
+  );
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
   const [confirmFinalizeOpen, setConfirmFinalizeOpen] = useState(false);
   const [confirmCompleteCycleOpen, setConfirmCompleteCycleOpen] = useState(false);
   const [isFinalizing, setIsFinalizing] = useState(false);
-  const [weightLockNotice, setWeightLockNotice] = useState<string | null>(null);
-  const [isWeightShaking, setIsWeightShaking] = useState(false);
-  const weightShakeTimerRef = useRef<number | null>(null);
-
-  useEffect(() => {
-    return () => {
-      if (weightShakeTimerRef.current !== null) {
-        window.clearTimeout(weightShakeTimerRef.current);
-      }
-    };
-  }, []);
-
-  const triggerWeightLockShake = (message: string) => {
-    setWeightLockNotice(message);
-    if (weightShakeTimerRef.current !== null) {
-      window.clearTimeout(weightShakeTimerRef.current);
-    }
-    setIsWeightShaking(true);
-    weightShakeTimerRef.current = window.setTimeout(() => {
-      setIsWeightShaking(false);
-      weightShakeTimerRef.current = null;
-    }, 550);
-  };
   const isPeerReviewing = cycle.status === 'peer_reviewing';
   const isManagerReviewing = cycle.status === 'manager_reviewing';
   const isCompleted = cycle.status === 'completed';
-  const calibratedCount = activeMembers.filter((m) => m.isCalibrated).length;
-  const remainingUncalibrated = activeMembers.filter((m) => !m.isCalibrated);
+  const remainingUncalibrated = activeMembers.filter(
+    m => !m.isCalibrated || weightProgress(m.tasks, 'manager').missing > 0,
+  );
+  const calibratedCount = activeMembers.length - remainingUncalibrated.length;
   const allMembersCalibrated = activeMembers.length > 0 && remainingUncalibrated.length === 0;
 
   useEffect(() => {
@@ -157,18 +127,10 @@ export function ManagerCalibration({
   }, [activeMembers, selectedId]);
 
   useEffect(() => {
-    setSelectedTaskId(null);
     setReviewSlideIndex(0);
     setExpandedReviewOpen(false);
     setConfirmFinalizeOpen(false);
-    setWeightLockNotice(null);
-    setIsWeightShaking(false);
   }, [selectedId]);
-
-  useEffect(() => {
-    setWeightLockNotice(null);
-    setIsWeightShaking(false);
-  }, [selectedTaskId]);
 
   const resolveAvatarMember = (target: { id: string; name: string }) => {
     const matched = members?.find(
@@ -189,12 +151,6 @@ export function ManagerCalibration({
   const isEditorLocked =
     isCompleted || (Boolean(selected?.isCalibrated) && !isEditingFinalized);
 
-  useEffect(() => {
-    if (!isEditorLocked) {
-      setWeightLockNotice(null);
-      setIsWeightShaking(false);
-    }
-  }, [isEditorLocked]);
   const currentMarkdown = selected
     ? isCompleted
       ? selected.managerReportMarkdown
@@ -211,55 +167,35 @@ export function ManagerCalibration({
     handleEditorKeyDown,
   } = useDraftHistory(selected?.id ?? '', currentMarkdown, isEditorLocked, setDrafts);
 
-  if (!selected) {
-    return (
-      <div className="pr-scope">
-        <div className="ws-sheet">
-          <header className="ws-sheet-header">
-            <h1 className="pr-page-title">
-              Cycle Tracking &amp; Calibration:{' '}
-              <span className="ws-cycle-name-accent">{cycle.name}</span>
-            </h1>
-            <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
-              Return to cycle overview
-            </Button>
-          </header>
-          <div className="ws-band-context">No active reviewees in this cycle.</div>
-        </div>
-      </div>
-    );
-  }
-
-  const progress = computeCycleProgress(reviewees, currentUserId);
-  const sortedTasks = sortMemberTasks(selected.tasks, taskSort);
-  const selectedTask = sortedTasks.find((t) => t.id === selectedTaskId) ?? null;
-  const displayPoints =
-    selected.tasks.length > 0
-      ? calculateTaskPoints(selected.tasks, isPeerReviewing ? 'selfWeight' : 'managerWeight')
-      : isPeerReviewing
-        ? (selected.selfCalibratedPoints ?? 0)
-        : selected.defaultPoints;
-  const currentRating = isCompleted
-    ? (selected.finalRating ?? 4)
-    : (ratings[selected.id] ?? selected.finalRating ?? 4);
-  const currentDraftValue = drafts[selected.id];
-  const savedBaseline = savedDrafts[selected.id] ?? selected.managerReportMarkdown;
-  const hasUnsavedDraftChanges =
-    Boolean(onSaveDraft) &&
-    isManagerReviewing &&
-    !selected.isCalibrated &&
-    currentDraftValue !== undefined &&
-    currentDraftValue !== savedBaseline;
-  const currentAutoSaveStatus = autoSaveStatus[selected.id] ?? 'idle';
-  const currentLastSavedAt = lastSavedAt[selected.id];
+  const selectedIdForHooks = selected?.id ?? '';
+  const currentRating = selected
+    ? isCompleted
+      ? (selected.finalRating ?? 4)
+      : (ratings[selected.id] ?? selected.finalRating ?? 4)
+    : 4;
+  const currentDraftValue = selected ? drafts[selected.id] : undefined;
+  const savedBaseline = selected ? (savedDrafts[selected.id] ?? selected.managerReportMarkdown) : '';
+  const hasUnsavedDraftChanges = Boolean(
+    selected &&
+      onSaveDraft &&
+      isManagerReviewing &&
+      !selected.isCalibrated &&
+      currentDraftValue !== undefined &&
+      currentDraftValue !== savedBaseline,
+  );
 
   useEffect(() => {
     clearAutoSaveTimer();
-    if (!hasUnsavedDraftChanges || currentDraftValue === undefined || !onSaveDraftRef.current) {
+    if (
+      !selectedIdForHooks ||
+      !hasUnsavedDraftChanges ||
+      currentDraftValue === undefined ||
+      !onSaveDraftRef.current
+    ) {
       return;
     }
 
-    const targetId = selected.id;
+    const targetId = selectedIdForHooks;
     const markdownToSave = currentDraftValue;
     const ratingToSave = currentRating;
 
@@ -284,7 +220,37 @@ export function ManagerCalibration({
     return () => {
       clearAutoSaveTimer();
     };
-  }, [selected.id, currentDraftValue, currentRating, hasUnsavedDraftChanges]);
+  }, [selectedIdForHooks, currentDraftValue, currentRating, hasUnsavedDraftChanges]);
+
+  if (!selected) {
+    return (
+      <div className="pr-scope">
+        <div className="ws-sheet">
+          <header className="ws-sheet-header">
+            <h1 className="pr-page-title">
+              Cycle Tracking &amp; Calibration:{' '}
+              <span className="ws-cycle-name-accent">{cycle.name}</span>
+            </h1>
+            <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
+              Return to cycle overview
+            </Button>
+          </header>
+          <div className="ws-band-context">No active reviewees in this cycle.</div>
+        </div>
+      </div>
+    );
+  }
+
+  const progress = computeCycleProgress(reviewees, currentUserId);
+  const missing = weightProgress(selected.tasks, 'manager').missing;
+  const displayPoints =
+    selected.tasks.length > 0
+      ? calculateTaskPoints(selected.tasks.filter(t => isEditorLocked || (isPeerReviewing ? t.selfWeightReviewed : t.managerWeightReviewed)), isPeerReviewing ? 'selfWeight' : 'managerWeight')
+      : isPeerReviewing
+        ? (selected.selfCalibratedPoints ?? 0)
+        : selected.defaultPoints;
+  const currentAutoSaveStatus = autoSaveStatus[selected.id] ?? 'idle';
+  const currentLastSavedAt = lastSavedAt[selected.id];
 
   const reviewSlides: Array<{
     key: string;
@@ -364,20 +330,26 @@ export function ManagerCalibration({
     await sendReminders('reviewer', [{ revieweeId, reviewerId, reviewType }]);
   };
 
+  const isAnyAiBusy = aiBusy !== null;
+  const isTargetAiBusy = aiBusy !== null && aiBusy.targetId === selected.id;
+
   const handleAiAction = async (mode: 'generate' | 'polish') => {
-    setAiBusy(mode);
+    if (aiBusy !== null) return;
+    const targetId = selected.id;
+    const baseline = currentMarkdown;
+    setAiBusy({ mode, targetId });
     try {
       const markdown = await onGenerateAiReport({
-        targetUserId: selected.id,
+        targetUserId: targetId,
         kind: 'manager',
         mode,
-        draftText: currentMarkdown,
+        draftText: baseline,
       });
-      updateDraftWithHistory(selected.id, markdown, currentMarkdown, true);
+      updateDraftWithHistory(targetId, markdown, baseline, true);
     } catch {
       // The mutation shows the API error and the draft stays in the editor.
     } finally {
-      setAiBusy(null);
+      setAiBusy((prev) => (prev?.targetId === targetId ? null : prev));
     }
   };
 
@@ -394,68 +366,54 @@ export function ManagerCalibration({
           </Button>
         </header>
         <section className="ws-band-top" aria-label="Cycle Tracking and Team Reviewees">
-          <div className="pr-card-header">
-            <div className="ws-cycle-meta">
-              <span className="ws-meta-pill">
-                <Icon name="calendarRange" size={13} className="ws-meta-icon" />
-                <span className="ws-meta-label">Span</span>
-                <span className="ws-meta-value">{formatCycleTimeSpan(cycle.timeSpan)}</span>
-              </span>
-              <span className="ws-meta-pill is-deadline">
-                <Icon name="clock" size={13} className="ws-meta-icon" />
-                <span className="ws-meta-label">Due</span>
-                <span className="ws-meta-value">{formatCycleDeadline(cycle.deadline)}</span>
-              </span>
-            </div>
-            <div className="ws-cycle-tracking-summary">
-              <span>
-                Self:{' '}
-                <strong>
-                  {progress.selfDoneCount}/{progress.totalTracked}
-                </strong>
-              </span>
-              <span>·</span>
-              <span>
-                Peers:{' '}
-                <strong>
-                  {progress.peerSubmittedTotal}/{progress.peerExpectedTotal}
-                </strong>
-              </span>
-              <span>·</span>
-              <span>
-                Ready:{' '}
-                <strong>
-                  {progress.readyCount}/{progress.totalTracked}
-                </strong>
-              </span>
-              <div
-                className="ws-cycle-progress-track"
-                title={`${progress.overallPct}% cycle reviews submitted`}
-              >
+          <div className="calib-team-bar">
+            <div className="ws-section-label">Team reviewees</div>
+            <div className="calib-team-bar-right">
+              <div className="ws-cycle-tracking-summary">
+                <span>
+                  Self{' '}
+                  <strong>
+                    {progress.selfDoneCount}/{progress.totalTracked}
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Peers{' '}
+                  <strong>
+                    {progress.peerSubmittedTotal}/{progress.peerExpectedTotal}
+                  </strong>
+                </span>
+                <span aria-hidden="true">·</span>
+                <span>
+                  Ready{' '}
+                  <strong>
+                    {progress.readyCount}/{progress.totalTracked}
+                  </strong>
+                </span>
                 <div
-                  className="ws-cycle-progress-fill"
-                  style={{ width: `${progress.overallPct}%` }}
-                />
+                  className="ws-cycle-progress-track"
+                  title={`${progress.overallPct}% cycle reviews submitted`}
+                >
+                  <div
+                    className="ws-cycle-progress-fill"
+                    style={{ width: `${progress.overallPct}%` }}
+                  />
+                </div>
+                <span className="ws-cycle-progress-pct">{progress.overallPct}%</span>
               </div>
-              <span style={{ fontWeight: 700, fontFamily: 'var(--mono)', color: 'var(--primary)' }}>
-                {progress.overallPct}%
-              </span>
-            </div>
-          </div>
 
-          <div>
-            <div className="ws-reviewees-bar">
-              <div className="ws-section-label">Team Reviewees</div>
               {isPeerReviewing && pendingReminderGroups.length > 0 && (
                 <Button
                   variant="ghost"
                   size="sm"
                   icon="bell"
+                  className="calib-inline-action-btn"
                   onClick={() => void sendReminders('all_pending', pendingReminderGroups.flat())}
                 >
                   Remind All Pending ({pendingReminderGroups.length})
                 </Button>
               )}
+
               {isManagerReviewing && (onExtendDeadline || onCompleteCycle) && (
                 <div className="calib-cycle-actions">
                   {onExtendDeadline && (
@@ -463,7 +421,7 @@ export function ManagerCalibration({
                       variant="ghost"
                       size="sm"
                       icon="clock"
-                      className="calib-extend-deadline-btn"
+                      className="calib-inline-action-btn calib-extend-deadline-btn"
                       onClick={onExtendDeadline}
                     >
                       Extend Deadline
@@ -475,7 +433,9 @@ export function ManagerCalibration({
                       size="sm"
                       icon="shieldCheck"
                       iconSize={15}
-                      className={allMembersCalibrated ? 'ws-commit-btn' : undefined}
+                      className={
+                        allMembersCalibrated ? 'ws-commit-btn' : 'calib-inline-action-btn'
+                      }
                       disabled={!allMembersCalibrated || isCompletingCycle}
                       title={
                         allMembersCalibrated
@@ -492,295 +452,154 @@ export function ManagerCalibration({
                 </div>
               )}
             </div>
+          </div>
 
-            <div className="ws-reviewee-card-grid">
-              {activeMembers.map((member) => {
-                const isSelected = member.id === selected.id;
-                const isMemberManager = Boolean(
-                  member.role === 'manager' || member.id === currentUserId,
-                );
-                const badge = resolveRevieweeStatus(member, cycle, currentUserId);
-                const reminderTargets = reminderTargetsByReviewee.get(member.id) ?? [];
-                const peersComplete =
-                  member.peers.length === 0 || member.peersSubmittedCount >= member.peers.length;
+          <div className="ws-reviewee-card-grid">
+            {activeMembers.map((member) => {
+              const isSelected = member.id === selected.id;
+              const weights = weightProgress(member.tasks, 'manager');
+              const isMemberManager = Boolean(
+                member.role === 'manager' || member.id === currentUserId,
+              );
+              const badge = resolveRevieweeStatus(member, cycle, currentUserId);
+              const reminderTargets = reminderTargetsByReviewee.get(member.id) ?? [];
+              const peersComplete =
+                member.peers.length === 0 || member.peersSubmittedCount >= member.peers.length;
+              const displayName = `${member.name}${member.id === currentUserId ? ' (You)' : ''}`;
 
-                return (
-                  <div
-                    key={member.id}
-                    role="button"
-                    tabIndex={0}
-                    aria-pressed={isSelected}
-                    className={`ws-reviewee-card ${isSelected ? 'active' : ''}`}
-                    onClick={() => setSelectedId(member.id)}
-                    onKeyDown={(ev) => {
-                      if (ev.key === 'Enter' || ev.key === ' ') {
-                        ev.preventDefault();
-                        setSelectedId(member.id);
-                      }
-                    }}
-                  >
-                    <div className="ws-reviewee-card-top">
-                      <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
-                        <Avatar member={resolveAvatarMember(member)} size="sm" />
-                        <span className="ws-reviewee-card-name">{member.name}</span>
-                      </div>
-                      <Tag tone={badge.tone}>{badge.label}</Tag>
-                    </div>
-                    <div className="ws-reviewee-meta-row">
-                      <div className="ws-status-chips">
-                        {isMemberManager ? (
-                          <span className="ws-status-chip done">Manager (Peer Review)</span>
-                        ) : (
-                          <span
-                            className={`ws-status-chip ${member.hasSubmittedSelf ? 'done' : 'pending'}`}
-                          >
-                            {member.hasSubmittedSelf ? 'Self: Submitted' : 'Self: Pending'}
-                          </span>
-                        )}
-                        <span className={`ws-status-chip ${peersComplete ? 'done' : 'pending'}`}>
-                          Peers: {member.peersSubmittedCount} / {member.peers.length}
-                        </span>
-                      </div>
-                      {isPeerReviewing && reminderTargets.length > 0 && (
-                        <Button
-                          variant="ghost"
-                          size="sm"
-                          icon="bell"
-                          onClick={(ev) => {
-                            ev.stopPropagation();
-                            void sendReminders('reviewee', reminderTargets);
-                          }}
-                        >
-                          Remind
-                        </Button>
-                      )}
+              return (
+                <div
+                  key={member.id}
+                  role="button"
+                  tabIndex={0}
+                  aria-pressed={isSelected}
+                  className={`ws-reviewee-card is-manager-card ${isSelected ? 'active' : ''}`}
+                  onClick={() => setSelectedId(member.id)}
+                  onKeyDown={(ev) => {
+                    if (ev.key === 'Enter' || ev.key === ' ') {
+                      ev.preventDefault();
+                      setSelectedId(member.id);
+                    }
+                  }}
+                >
+                  <div className="ws-reviewee-card-top">
+                    <div className="calib-card-identity">
+                      <Avatar member={resolveAvatarMember(member)} size="sm" />
+                      <span className="ws-reviewee-card-name" title={displayName}>
+                        {displayName}
+                      </span>
                     </div>
                   </div>
-                );
-              })}
-            </div>
+
+                  <div className="calib-card-progress-line">
+                    {isPeerReviewing &&
+                      (isMemberManager ? (
+                        <span className="calib-card-meta-item is-role">Manager</span>
+                      ) : (
+                        <span
+                          className={`calib-card-meta-item ${member.hasSubmittedSelf ? 'is-done' : 'is-pending'}`}
+                        >
+                          Self {member.hasSubmittedSelf ? 'Done' : 'Pending'}
+                        </span>
+                      ))}
+                    {isPeerReviewing && (
+                      <>
+                        <span className="calib-card-meta-sep" aria-hidden="true">
+                          ·
+                        </span>
+                        <span
+                          className={`calib-card-meta-item ${peersComplete ? 'is-done' : 'is-pending'}`}
+                        >
+                          Peers {member.peersSubmittedCount}/{member.peers.length}
+                        </span>
+                      </>
+                    )}
+                    {isManagerReviewing && (
+                      <span
+                        className={`calib-card-meta-item ${weights.missing === 0 ? 'is-done' : ''}`}
+                      >
+                        Weights {weights.checked}/{weights.total}
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="ws-reviewee-meta-row">
+                    <Tag tone={badge.tone}>{badge.label}</Tag>
+                    {isPeerReviewing && reminderTargets.length > 0 && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        icon="bell"
+                        className="calib-card-remind-btn"
+                        onClick={(ev) => {
+                          ev.stopPropagation();
+                          void sendReminders('reviewee', reminderTargets);
+                        }}
+                      >
+                        Remind
+                      </Button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </section>
 
         <section className="ws-band-context" aria-label="Calibration Evidence">
-          <div className="pr-card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <Avatar member={resolveAvatarMember(selected)} size="lg" />
-              <div>
-                <h3 className="pr-card-title">{selected.name}</h3>
-              </div>
-            </div>
-            <div className="kpi-grid compact">
-              <div className="kpi-card">
-                <div className="kpi-value">{selected.stats.completion}</div>
-                <div className="kpi-label">Completion</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-value">{selected.stats.onTime}</div>
-                <div className="kpi-label">On-Time</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-value" style={{ color: 'var(--primary)' }}>
-                  {displayPoints} pts
-                </div>
-                <div className="kpi-label">
-                  {isPeerReviewing
-                    ? isSelectedManager
-                      ? 'Default Points'
-                      : 'Self-Evaluated Points'
-                    : 'Calibrated Points'}
-                </div>
-              </div>
-            </div>
-          </div>
+          <RevieweeMetricsHeader
+            member={resolveAvatarMember(selected)}
+            completion={selected.stats.completion}
+            onTime={selected.stats.onTime}
+            points={displayPoints}
+            pointsLabel={
+              isPeerReviewing
+                ? isSelectedManager
+                  ? 'Default Points'
+                  : 'Self-Evaluated Points'
+                : 'Calibrated Points'
+            }
+          />
 
-          {/* Task Weight Review & Manager Calibration (Chips + Sort + Expandable Detail) */}
-          <div className="ws-tasks-panel">
-            <div className="ws-reviewees-bar">
-              <h4 className="ws-tasks-heading">
-                Assigned Tasks:{' '}
-                <span className="ws-cycle-name-accent">
-                  {sortedTasks.length} {sortedTasks.length === 1 ? 'Task' : 'Tasks'}
-                </span>
-              </h4>
-              {sortedTasks.length > 0 && (
-                <div className="ws-task-sort-wrap">
-                  <label htmlFor="calib-task-sort-select" className="ws-task-sort-label">
-                    Sort:
-                  </label>
-                  <Select
-                    id="calib-task-sort-select"
-                    size="sm"
-                    ariaLabel="Sort tasks"
-                    className="ws-task-sort-select"
-                    value={taskSort}
-                    onValueChange={(value) => setTaskSort(value as TaskSortMode)}
-                    options={TASK_SORT_OPTIONS}
-                  />
-                </div>
-              )}
-            </div>
-
-            {sortedTasks.length === 0 ? (
-              <p className="ws-tasks-empty">No completed tasks logged for this member.</p>
-            ) : (
-              <div className="ws-task-chip-grid" role="list" aria-label="Task evidence chips">
-                {sortedTasks.map((task) => {
-                  const isTaskSelected = selectedTask?.id === task.id;
-                  const statusTone =
-                    task.status === 'On-Time'
-                      ? 'is-green'
-                      : task.status === 'Pending'
-                        ? 'is-neutral'
-                        : 'is-amber';
-                  const shownWeight = isPeerReviewing ? task.selfWeight : task.managerWeight;
-                  const selfPts = WEIGHT_POINTS[task.selfWeight];
-                  const shownPts = WEIGHT_POINTS[shownWeight];
-                  const weightLabel =
-                    task.status === 'Pending'
-                      ? '0 pts'
-                      : !isPeerReviewing && task.selfWeight !== task.managerWeight
-                        ? `Self ${selfPts} → ${shownPts} pt${shownPts === 1 ? '' : 's'}`
-                        : `${shownPts} pt${shownPts === 1 ? '' : 's'}`;
-                  return (
-                    <button
-                      key={task.id}
-                      type="button"
-                      aria-pressed={isTaskSelected}
-                      className={`ws-task-chip ${statusTone} ${isTaskSelected ? 'active' : ''}`}
-                      onClick={() => setSelectedTaskId(isTaskSelected ? null : task.id)}
-                    >
-                      <span className="ws-task-chip-title">{task.title}</span>
-                      <span className="ws-task-chip-weight">{weightLabel}</span>
-                      <Icon name="chevronDown" size={14} className="ws-task-chip-caret" />
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {selectedTask && (
-              <div className="ws-task-detail-card" role="region" aria-label={selectedTask.title}>
-                <div className="task-mini-header">
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
-                    <span className="task-title">{selectedTask.title}</span>
-                    <Tag
-                      tone={
-                        selectedTask.status === 'On-Time'
-                          ? 'green'
-                          : selectedTask.status === 'Pending'
-                            ? 'ghost'
-                            : 'amber'
-                      }
-                    >
-                      {selectedTask.status}
-                    </Tag>
-                  </div>
-                  <Button
-                    variant="ghost"
-                    size="sm"
-                    icon="close"
-                    onClick={() => setSelectedTaskId(null)}
-                  >
-                    Close
-                  </Button>
-                </div>
-
-                {selectedTask.status === 'Pending' ? (
-                  <div className="weight-pills">
-                    <span style={{ fontSize: '0.76rem', color: 'var(--cd-text-muted)' }}>
-                      Weight: <strong>0 pts</strong> (Pending)
-                    </span>
-                  </div>
-                ) : (
-                  <div className="calib-task-weights-section">
-                    <div className="calib-self-weight-callout">
-                      <span className="calib-self-weight-label">
-                        {isSelectedManager ? 'Default Evaluation' : 'Assignee Self-Evaluation'}
-                      </span>
-                      <span className="calib-self-weight-value">
-                        {WEIGHT_OPTIONS.find((o) => o.key === selectedTask.selfWeight)?.label ??
-                          selectedTask.selfWeight}
-                      </span>
-                    </div>
-
-                    {isPeerReviewing ? (
-                      <p className="calib-weight-locked-note">
-                        Manager weight calibration unlocks once the cycle enters Manager Reviewing.
-                      </p>
-                    ) : (
-                      <>
-                        <div className="ws-task-weight-bar">
-                          <span className="ws-section-label">Manager Calibration</span>
-                          <div
-                            className={`weight-pills ${isWeightShaking ? 'is-shaking' : ''}`}
-                            role="group"
-                            aria-label="Manager weight calibration"
-                          >
-                            {WEIGHT_OPTIONS.map((opt) => (
-                              <button
-                                key={opt.key}
-                                type="button"
-                                aria-disabled={isEditorLocked}
-                                className={`weight-pill ${selectedTask.managerWeight === opt.key ? 'selected' : ''} ${isEditorLocked ? 'is-locked' : ''}`}
-                                onClick={() => {
-                                  if (isEditorLocked) {
-                                    triggerWeightLockShake(
-                                      isCompleted
-                                        ? 'This cycle is already completed — task weights can no longer be edited.'
-                                        : 'Enable edit mode ("Edit Review") to adjust task weights for this member.',
-                                    );
-                                    return;
-                                  }
-                                  void onUpdateManagerWeight(selected.id, selectedTask.id, opt.key);
-                                }}
-                              >
-                                {opt.label}
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-                        {weightLockNotice && (
-                          <p className="ws-weight-lock-alert" role="alert">
-                            <Icon name="alert" size={14} />
-                            <span>{weightLockNotice}</span>
-                          </p>
-                        )}
-                      </>
-                    )}
-                  </div>
-                )}
-
-                <div className="task-detail-panel">
-                  <div className="task-detail-meta-grid">
-                    <div className="task-detail-meta-item">
-                      <span className="task-detail-meta-label">Deadline</span>
-                      <span className="task-detail-meta-val">{selectedTask.deadline}</span>
-                    </div>
-                    <div className="task-detail-meta-item">
-                      <span className="task-detail-meta-label">Completion Time</span>
-                      <span className="task-detail-meta-val">{selectedTask.completionTime}</span>
-                    </div>
-                  </div>
-                  <div className="task-detail-review-box">
-                    <div className="task-detail-meta-label">Manager Review</div>
-                    <p style={{ margin: 0, fontSize: '0.8rem' }}>{selectedTask.managerReview}</p>
-                  </div>
-                </div>
-              </div>
-            )}
-          </div>
+          <TaskWeightReview key={selected.id} tasks={selected.tasks}
+            role={isPeerReviewing ? 'self' : 'manager'} locked={isPeerReviewing || isEditorLocked}
+            historical={isEditorLocked} compareSelf={!isPeerReviewing && !isSelectedManager}
+            onChange={isManagerReviewing ? (id,w) => onUpdateManagerWeight(selected.id,id,w) : undefined} />
 
           {/* Self & Peer Reviews Carousel */}
           <div className="calib-review-carousel">
             <div className="calib-carousel-header">
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.55rem', flexWrap: 'wrap' }}>
+              <div className="calib-carousel-title-group">
                 <h4 className="ws-tasks-heading">
                   Self &amp; Peer Reviews:{' '}
                   <span className="ws-cycle-name-accent">
                     {reviewSlides.length > 0 ? `${safeSlideIndex + 1} / ${reviewSlides.length}` : '0'}
                   </span>
                 </h4>
+                {reviewSlides.length > 1 && (
+                  <div className="calib-carousel-nav-group">
+                    <button
+                      type="button"
+                      className="calib-carousel-nav-btn is-prev"
+                      aria-label="Previous review"
+                      disabled={safeSlideIndex <= 0}
+                      onClick={() => setReviewSlideIndex((i) => Math.max(0, i - 1))}
+                    >
+                      <Icon name="chevronLeft" size={15} />
+                    </button>
+                    <button
+                      type="button"
+                      className="calib-carousel-nav-btn is-next"
+                      aria-label="Next review"
+                      disabled={safeSlideIndex >= reviewSlides.length - 1}
+                      onClick={() =>
+                        setReviewSlideIndex((i) => Math.min(reviewSlides.length - 1, i + 1))
+                      }
+                    >
+                      <Icon name="chevronRight" size={15} />
+                    </button>
+                  </div>
+                )}
               </div>
 
               {reviewSlides.length > 0 && (
@@ -795,6 +614,9 @@ export function ManagerCalibration({
                         className={`calib-carousel-pill ${slide.submitted ? 'is-done' : 'is-pending'} ${idx === safeSlideIndex ? 'active' : ''}`}
                         onClick={() => setReviewSlideIndex(idx)}
                       >
+                        {slide.submitted && (
+                          <Icon name="check" size={12} strokeWidth={2.5} className="calib-pill-check" />
+                        )}
                         <span>{slide.reviewType === 'self' ? 'Self-Review' : slide.reviewerName}</span>
                       </button>
                     ))}
@@ -807,16 +629,6 @@ export function ManagerCalibration({
               <p className="ws-tasks-empty">No self or peer reviews assigned for this member.</p>
             ) : (
               <div className="calib-carousel-stage">
-                <button
-                  type="button"
-                  className="calib-carousel-nav-btn is-prev"
-                  aria-label="Previous review"
-                  disabled={safeSlideIndex <= 0}
-                  onClick={() => setReviewSlideIndex((i) => Math.max(0, i - 1))}
-                >
-                  <Icon name="chevronLeft" size={22} />
-                </button>
-
                 <div className="calib-carousel-card" role="tabpanel" aria-label={activeSlide.typeLabel}>
                   <div className="pr-card-header has-divider calib-carousel-card-header">
                     <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', flexWrap: 'wrap' }}>
@@ -857,11 +669,11 @@ export function ManagerCalibration({
 
                   <div className={`calib-carousel-body ${activeSlide.submitted ? 'is-submitted' : 'is-pending'}`}>
                     {activeSlide.submitted ? (
-                      <MarkdownPreview text={activeSlide.markdown} />
+                      <MarkdownPreview text={activeSlide.markdown} framed={false} />
                     ) : (
                       <div className="calib-pending-state">
                         <div className="calib-pending-orb" aria-hidden="true">
-                          <Icon name="clock" size={22} />
+                          <Icon name="clock" size={18} />
                         </div>
                         <h5 className="calib-pending-title">
                           {activeSlide.reviewType === 'self'
@@ -906,18 +718,6 @@ export function ManagerCalibration({
                     )}
                   </div>
                 </div>
-
-                <button
-                  type="button"
-                  className="calib-carousel-nav-btn is-next"
-                  aria-label="Next review"
-                  disabled={safeSlideIndex >= reviewSlides.length - 1}
-                  onClick={() =>
-                    setReviewSlideIndex((i) => Math.min(reviewSlides.length - 1, i + 1))
-                  }
-                >
-                  <Icon name="chevronRight" size={22} />
-                </button>
               </div>
             )}
           </div>
@@ -965,14 +765,18 @@ export function ManagerCalibration({
                         size="sm"
                         icon="wand"
                         className="ws-ai-btn-generate"
-                        disabled={aiBusy !== null}
+                        disabled={isAnyAiBusy}
                         aria-describedby="calib-ai-tip-generate"
                         onClick={() => void handleAiAction('generate')}
                       >
-                        {aiBusy === 'generate' ? 'Generating...' : 'Generate new report'}
+                        {isTargetAiBusy && aiBusy?.mode === 'generate'
+                          ? 'Generating...'
+                          : 'Generate new report'}
                       </Button>
                       <span id="calib-ai-tip-generate" role="tooltip" className="ws-ai-tooltip-bubble">
-                        Synthesize task metrics, self-review, and peer evaluations into a new official report.
+                        {isAnyAiBusy && !isTargetAiBusy
+                          ? 'Another AI review request is currently running.'
+                          : 'Synthesize task metrics, self-review, and peer evaluations into a new official report.'}
                       </span>
                     </span>
                     <span className="ws-ai-btn-tooltip">
@@ -981,14 +785,18 @@ export function ManagerCalibration({
                         size="sm"
                         icon="feather"
                         className="ws-ai-btn-polish"
-                        disabled={aiBusy !== null}
+                        disabled={isAnyAiBusy}
                         aria-describedby="calib-ai-tip-polish"
                         onClick={() => void handleAiAction('polish')}
                       >
-                        {aiBusy === 'polish' ? 'Polishing...' : 'Polish my report'}
+                        {isTargetAiBusy && aiBusy?.mode === 'polish'
+                          ? 'Polishing...'
+                          : 'Polish my report'}
                       </Button>
                       <span id="calib-ai-tip-polish" role="tooltip" className="ws-ai-tooltip-bubble">
-                        Refine and polish your current official report draft.
+                        {isAnyAiBusy && !isTargetAiBusy
+                          ? 'Another AI review request is currently running.'
+                          : 'Refine and polish your current official report draft.'}
                       </span>
                     </span>
                   </div>
@@ -1009,7 +817,7 @@ export function ManagerCalibration({
                           className="ws-history-btn"
                           aria-label="Undo"
                           aria-describedby="calib-tip-undo"
-                          disabled={!canUndo}
+                          disabled={!canUndo || isTargetAiBusy}
                           onClick={handleUndo}
                         />
                         <span id="calib-tip-undo" role="tooltip" className="ws-ai-tooltip-bubble is-left">
@@ -1024,7 +832,7 @@ export function ManagerCalibration({
                           className="ws-history-btn"
                           aria-label="Redo"
                           aria-describedby="calib-tip-redo"
-                          disabled={!canRedo}
+                          disabled={!canRedo || isTargetAiBusy}
                           onClick={handleRedo}
                         />
                         <span id="calib-tip-redo" role="tooltip" className="ws-ai-tooltip-bubble is-left">
@@ -1038,6 +846,7 @@ export function ManagerCalibration({
                           key={mode}
                           type="button"
                           className={`editor-mode-btn ${editorMode === mode ? 'active' : ''}`}
+                          disabled={isTargetAiBusy}
                           onClick={() => setEditorMode(mode)}
                         >
                           {mode === 'write'
@@ -1051,7 +860,23 @@ export function ManagerCalibration({
                     <span className="ws-editor-frame-spacer" aria-hidden="true" />
                   </div>
 
-                  {editorMode === 'write' ? (
+                  {isTargetAiBusy ? (
+                    <div className="ws-editor-ai-loading">
+                      <LoadingState
+                        size="md"
+                        title={
+                          aiBusy?.mode === 'generate'
+                            ? `Drafting official report for ${selected.name}…`
+                            : 'Polishing your official report…'
+                        }
+                        description={
+                          aiBusy?.mode === 'generate'
+                            ? 'Synthesizing task metrics, self-review, and peer evaluations.'
+                            : 'Refining clarity and structure while keeping your original points.'
+                        }
+                      />
+                    </div>
+                  ) : editorMode === 'write' ? (
                     <textarea
                       className="report-textarea"
                       value={currentMarkdown}
@@ -1168,13 +993,14 @@ export function ManagerCalibration({
                             Cancel
                           </Button>
                         )}
+                        {missing > 0 && <span>Weights left to review: {missing}</span>}
                         <Button
                           variant="primary"
                           size="md"
                           icon="shieldCheck"
                           iconSize={16}
                           className="ws-commit-btn"
-                          disabled={isReportTooShort || isFinalizing}
+                          disabled={isReportTooShort || isFinalizing || missing > 0}
                           onClick={() => setConfirmFinalizeOpen(true)}
                         >
                           {selected.isCalibrated
@@ -1237,7 +1063,7 @@ export function ManagerCalibration({
                     icon="shieldCheck"
                     iconSize={15}
                     className="ws-commit-btn"
-                    disabled={isFinalizing}
+                    disabled={isFinalizing || missing > 0}
                     onClick={async () => {
                       setIsFinalizing(true);
                       clearAutoSaveTimer();

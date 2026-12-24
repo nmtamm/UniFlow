@@ -1,5 +1,6 @@
 import elephantCutoutImg from './elephant-cutout.png';
 import elephantImg from './elephant.png';
+import elephantLoadingVideo from './elephant-loading.mp4';
 import elephantVideo from './elephant.mp4';
 import giraffeCutoutImg from './giraffe-cutout.png';
 import giraffeImg from './giraffe.png';
@@ -16,10 +17,21 @@ import turtleVideo from './turtle.mp4';
 import uniflowLogoImg from './uniflow-logo.png';
 
 export const UNIFLOW_LOGO_SRC = uniflowLogoImg;
+export const ELEPHANT_LOADING_VIDEO_SRC = elephantLoadingVideo;
 
 export type MascotId = 'elephant' | 'giraffe' | 'lion' | 'monkey' | 'turtle';
 export type MascotName = 'elli' | 'gigi' | 'leo' | 'momo' | 'tori';
 export type MascotKey = MascotId | MascotName;
+
+export interface LoadingMascotClip {
+  mascot: MascotName;
+  video: string;
+}
+
+/** Add more mascot loading loops here later — LoadingState picks one at random per mount. */
+export const LOADING_MASCOT_CLIPS: readonly LoadingMascotClip[] = [
+  { mascot: 'elli', video: elephantLoadingVideo },
+] as const;
 
 export interface MascotInfo {
   id: MascotId;

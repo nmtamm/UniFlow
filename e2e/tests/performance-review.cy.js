@@ -16,10 +16,11 @@ function loginAs(username) {
   cy.get('#login-username').clear().type(username);
   cy.get('#login-password').clear().type(TEST_PASS, { log: false });
   cy.contains('button', /^Log in$/).click();
-  cy.location('pathname', { timeout: 15000 }).should('not.eq', '/login');
+  cy.location('pathname', { timeout: 15000 }).should('eq', '/dashboard');
+  cy.contains(/Performance review/i).should('be.visible');
 }
 
-describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
+describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
   let projectId = 0;
   let mgrToken = '';
   let mgrId = 0;
@@ -265,7 +266,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
     cy.visit('/performance-review');
 
     cy.contains('article', CYCLE_NAME).within(() => {
-      cy.contains('button', /^(Track|Review)$/i).click();
+      cy.contains('button', /^Track$/i).click();
     });
 
     cy.contains(/Cycle Tracking & Calibration/i).should('be.visible');
@@ -330,7 +331,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
     cy.screenshot('tc5-final-report-completed');
   });
 
-  it('TC6: Final report export enforces RBAC (Member 403, Manager 200 Markdown/DOCX/PDF)', () => {
+  it('TC6: Final report export enforces RBAC (Member 200 own report, Member 403 other reviewee, Manager 200 Markdown/DOCX/PDF)', () => {
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
@@ -338,6 +339,16 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
 
     cy.request({
       url: `${memBase}/${createdCycleId}/reviewees/${memId}/export?format=markdown`,
+      headers: memAuth,
+    }).then((exp) => {
+      expect(exp.status).to.eq(200);
+      expect(exp.body).to.include('Performance Review Report');
+      expect(exp.body).to.include('## Manager Evaluation');
+      expect(exp.body).to.not.include('## Peer Reviews');
+    });
+
+    cy.request({
+      url: `${memBase}/${createdCycleId}/reviewees/${mgrId}/export?format=markdown`,
       headers: memAuth,
       failOnStatusCode: false,
     })
@@ -350,6 +361,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
     }).then((exp) => {
       expect(exp.status).to.eq(200);
       expect(exp.body).to.include('Performance Review Report');
+      expect(exp.body).to.include('## Peer Reviews');
     });
 
     loginAs(MGR_USER);
@@ -398,8 +410,9 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
     cy.task(
       'runSql',
       `
-      INSERT INTO [Task] ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
-      VALUES (N'Completed PR Evidence Task', N'Seeded completed task inside cycle window', DATEADD(DAY, -2, GETUTCDATE()), N'done', 0, ${memId}, ${projectId});
+      INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
+      VALUES (N'Completed PR Evidence Task', N'Seeded completed task inside cycle window', DATEADD(DAY, -3, GETUTCDATE()), DATEADD(DAY, -2, GETUTCDATE()), N'done', 0, ${memId}, ${projectId}),
+             (N'Plan the release', N'Manager evidence', DATEADD(DAY, -4, GETUTCDATE()), DATEADD(DAY, -2, GETUTCDATE()), N'done', 0, ${mgrId}, ${projectId});
       `,
     ).then((res) => {
       expect(res.ok, res.error).to.eq(true);
@@ -416,8 +429,13 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       .within(() => {
         cy.get('input[type="text"]').first().clear().type(CYCLE_NAME_2);
         cy.get('.metric-toggle-btn').first().click().click();
-        cy.contains('button', /^Exclude$/i).first().click();
+        cy.contains('button:enabled', /^Exclude$/i).first().click();
         cy.contains('button', /^Include$/i).first().click();
+        cy.contains('tr', new RegExp(MEM_USER + '|Review Member', 'i')).within(() => {
+          cy.get('.reviewer-select-trigger').click();
+          cy.contains('label', 'Select all').click();
+          cy.get('.reviewer-select-trigger').click();
+        });
         cy.contains('button', /Launch Review Cycle/i).should('not.be.disabled').click();
       });
 
@@ -426,23 +444,30 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       createdCycle2Id = Number(response.body.id);
     });
 
-    // 2. Member opens Screen 3: task chip, weight pill, Preview/Write tabs, draft save, submit & Edit Review
+    // 2. Member opens Screen 3: task list, weight selector, Preview/Write tabs, draft save, submit & Edit Review
     loginAs(MEM_USER);
     cy.visit('/performance-review');
     cy.contains('article', CYCLE_NAME_2).within(() => {
       cy.contains('button', /^Review$/i).click();
     });
 
-    cy.contains('button.ws-task-chip', 'Completed PR Evidence Task', { timeout: 10000 }).click();
+    cy.contains('.tw-list button', 'Completed PR Evidence Task', { timeout: 10000 }).click();
+    cy.contains('0/1 reviewed').should('be.visible');
+    cy.get('.tw-choices [aria-pressed=true]').should('not.exist');
+    cy.get('textarea').first().type(LONG_REVIEW_MD);
+    cy.contains('button', /^Submit Review$/i).should('be.disabled');
     cy.intercept('PATCH', `**/weights`).as('updateSelfWeight');
-    cy.contains('button.weight-pill', /Heavy/i).click();
+    cy.contains('.tw-choices button', /Heavy/i).click();
     cy.wait('@updateSelfWeight').its('response.statusCode').should('eq', 200);
+    cy.get('.tw-review').scrollIntoView({ offset: { top: -100, left: 0 } });
+    cy.contains('1/1 reviewed').should('be.visible');
+    cy.get('.tw-review').screenshot('weights-member');
 
     cy.get('textarea').first().should('be.visible').clear().type(LONG_REVIEW_MD);
-    cy.contains('button', /^Preview$/i).click();
-    cy.contains('button', /^Write$/i).click();
+    cy.contains('button', /^Preview Markdown$/i).click();
+    cy.contains('button', /^Edit Markdown$/i).click();
     cy.contains('button', /Submit Self-Review|Submit Review/i).click();
-    cy.contains(/Submitted/i, { timeout: 10000 }).should('be.visible');
+    cy.contains(/This review has been submitted and locked/i, { timeout: 15000 }).scrollIntoView({ offset: { top: -100, left: 0 } }).should('be.visible');
 
     // Trigger Edit Review mode and AI draft endpoint
     cy.contains('button', /Edit Review/i).click();
@@ -458,7 +483,23 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
         .should('be.oneOf', [200, 503]);
     });
 
-    // 3. Peer member submits peer review via API
+    // 3. A peer can read evidence but cannot calibrate the assignee.
+    loginAs(MEM2_USER);
+    cy.visit('/performance-review');
+    cy.contains('article', CYCLE_NAME_2).contains('button', /^Review$/i).click();
+    cy.contains('.ws-reviewee-card', 'Review Member').click();
+    cy.contains('.tw-list button', 'Completed PR Evidence Task').should('be.visible');
+    cy.get('.tw-choices').should('not.exist');
+    cy.get('.tw-review').screenshot('weights-peer');
+    cy.get('@updateSelfWeight').then(({request}) => {
+      cy.request({
+        method: 'PATCH',
+        url: `${mem2Base}/${createdCycle2Id}/reviewees/${memId}/weights`,
+        headers: mem2Auth,
+        body: request.body,
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+    });
     cy.then(() => {
       cy.request({
         method: 'PUT',
@@ -479,7 +520,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
     loginAs(MGR_USER);
     cy.visit('/performance-review');
     cy.contains('article', CYCLE_NAME_2).within(() => {
-      cy.contains('button', /^(Track|Review)$/i).click();
+      cy.contains('button', /^Track$/i).click();
     });
     cy.contains(/Cycle Tracking & Calibration/i).should('be.visible');
 
@@ -490,7 +531,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
         url: `${mgrBase}/${createdCycle2Id}/reminders`,
         headers: mgrAuth,
         body: {
-          scope: 'all',
+          scope: 'reviewer', projectId, cycleId: String(createdCycle2Id),
           targets: [{ revieweeId: String(mem2Id), reviewerId: String(mem2Id), reviewType: 'self' }],
         },
       })
@@ -498,7 +539,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
         .should('eq', 200);
 
       // Extend deadline via PATCH /deadline
-      const extendedDeadline = new Date(Date.now() + 5 * 86400_000)
+      const extendedDeadline = new Date(Date.now() + 21 * 86400_000)
         .toISOString()
         .replace(/\.\d+Z$/, 'Z');
       cy.request({
@@ -525,15 +566,31 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
     // Reload Screen 4 in manager_reviewing state, calibrate weight & type manager draft
     cy.visit('/performance-review');
     cy.contains('article', CYCLE_NAME_2).within(() => {
-      cy.contains('button', /^(Track|Review)$/i).click();
+      cy.contains('button', /^Review$/i).click();
     });
-    cy.contains('button.ws-task-chip', 'Completed PR Evidence Task', { timeout: 10000 }).click();
+    cy.contains('.ws-reviewee-card', 'Review Member').click();
+    cy.contains('.tw-list button', 'Completed PR Evidence Task', { timeout: 10000 }).click();
+    cy.contains('Self: heavy').should('be.visible');
+    cy.contains('0/1 reviewed').should('be.visible');
     cy.intercept('PATCH', `**/weights`).as('updateMgrWeight');
-    cy.contains('button.weight-pill', /Normal/i).click();
+    cy.contains('.tw-choices button', /Normal/i).click();
     cy.wait('@updateMgrWeight').its('response.statusCode').should('eq', 200);
+    cy.get('.tw-review').scrollIntoView({ offset: { top: -100, left: 0 } });
+    cy.contains('1/1 reviewed').should('be.visible');
+    cy.get('.tw-review').screenshot('weights-manager');
 
+    cy.contains('.ws-reviewee-card', 'Review Manager').click();
+    cy.contains('.tw-list button', 'Plan the release').should('be.visible');
+    cy.get('.tw-review').should('not.contain', 'Self:');
+    cy.contains('0/1 reviewed').should('be.visible');
+    cy.contains('.tw-choices button', 'Light').click();
+    cy.wait('@updateMgrWeight').its('response.statusCode').should('eq', 200);
+    cy.get('.tw-review').scrollIntoView({ offset: { top: -100, left: 0 } });
+    cy.contains('1/1 reviewed').should('be.visible');
+    cy.contains('.ws-reviewee-card', 'Review Member').click();
+    cy.contains('.tw-choices button', 'Normal').should('have.attr', 'aria-pressed', 'true');
     cy.intercept('PUT', `**/draft`).as('saveMgrDraft');
-    cy.get('textarea').last().should('be.visible').clear().type(LONG_REVIEW_MD);
+    cy.get('textarea').last().scrollIntoView({ offset: { top: -100, left: 0 } }).should('be.visible').clear().type(LONG_REVIEW_MD);
     cy.wait('@saveMgrDraft', { timeout: 10000 }).its('response.statusCode').should('eq', 200);
 
     cy.then(() => {
@@ -599,7 +656,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 7)', () => {
       })
         .its('status')
         .should('be.oneOf', [200, 204]);
-      createdCycle2Id = 0;
+      cy.then(() => { createdCycle2Id = 0; });
     });
   });
 });

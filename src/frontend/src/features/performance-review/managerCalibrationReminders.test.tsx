@@ -179,6 +179,7 @@ it('hides Remind buttons, shows Extend Deadline, and unlocks Manager Calibration
         title: 'Ship API validation',
         status: 'On-Time',
         selfWeight: 'heavy',
+        selfWeightReviewed: true,
         managerWeight: 'normal',
         deadline: '2027-03-10',
         completionTime: '2027-03-09',
@@ -227,11 +228,11 @@ it('hides Remind buttons, shows Extend Deadline, and unlocks Manager Calibration
   expect(onExtendDeadline).toHaveBeenCalledTimes(1);
 
   await user.click(screen.getByRole('button', { name: /Ship API validation/ }));
-  expect(screen.getByText('Assignee Self-Evaluation')).toBeInTheDocument();
+  expect(screen.getByText('Self: heavy')).toBeInTheDocument();
   expect(screen.getByRole('group', { name: 'Manager weight calibration' })).toBeInTheDocument();
 });
 
-it('shows Default Evaluation and Default Points when the manager views their own reviewee entry', async () => {
+it('hides comparison and shows Default Points when the manager views their own reviewee entry', async () => {
   const user = userEvent.setup();
   const managerSelf: RevieweeProgress = {
     id: '4',
@@ -297,8 +298,8 @@ it('shows Default Evaluation and Default Points when the manager views their own
 
   expect(screen.getByText('Default Points')).toBeInTheDocument();
   await user.click(screen.getByRole('button', { name: /Coordinate milestone review/ }));
-  expect(screen.getByText('Default Evaluation')).toBeInTheDocument();
-  expect(screen.queryByText('Assignee Self-Evaluation')).not.toBeInTheDocument();
+  expect(screen.queryByText(/^Self: (normal|heavy|light|Not rated)$/)).not.toBeInTheDocument();
+  expect(screen.queryByText('Self: heavy')).not.toBeInTheDocument();
 });
 
 it('enforces 50 non-space chars and requires confirmation before finalizing a member review', async () => {
@@ -648,13 +649,86 @@ it('locks manager weight calibration when reviewee is finalized and unlocks afte
   await user.click(within(weightGroup).getByRole('button', { name: /Heavy/ }));
 
   expect(onUpdateManagerWeight).not.toHaveBeenCalled();
-  expect(weightGroup).toHaveClass('is-shaking');
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Enable edit mode ("Edit Review") to adjust task weights for this member.',
-  );
+  expect(within(weightGroup).getByRole('button', { name: /Heavy/ })).toBeDisabled();
 
   await user.click(screen.getByRole('button', { name: 'Edit Review' }));
   expect(screen.queryByRole('alert')).not.toBeInTheDocument();
   await user.click(within(weightGroup).getByRole('button', { name: /Heavy/ }));
   expect(onUpdateManagerWeight).toHaveBeenCalledWith('2', 11, 'heavy');
+});
+
+it('transitions cleanly from empty reviewees to populated reviewees without hook-order crash', () => {
+  const baseCycle = {
+    id: 'cycle-mgr-hydrate',
+    projectId: 1,
+    name: 'First Session Calibration',
+    timeSpan: 'Jan – Mar',
+    startDate: '2027-01-01',
+    endDate: '2027-03-31',
+    deadline: '2027-04-19T16:59:00.000Z',
+    status: 'peer_reviewing' as const,
+    targetCount: 1,
+    memberSubmitted: false,
+    hasPending: true,
+  };
+
+  const reviewee: RevieweeProgress = {
+    id: '2',
+    name: 'Alex',
+    excluded: false,
+    status: 'normal',
+    tasksCount: 0,
+    hasSubmittedSelf: false,
+    peers: [],
+    peersSubmittedCount: 0,
+    defaultPoints: 0,
+    selfCalibratedPoints: 0,
+    isCalibrated: false,
+    stats: { completion: '0%', onTime: 'N/A' },
+    tasks: [],
+    selfReportMarkdown: '',
+    peerReports: [],
+    managerReportMarkdown: '',
+    finalRating: null,
+  };
+
+  const { rerender } = render(
+    <ManagerCalibration
+      projectId={1}
+      currentUserId="4"
+      snapshot={{
+        cycle: baseCycle,
+        reviewees: [],
+        pendingReviewers: [],
+        memberAssignments: [],
+      }}
+      onReturnOverview={vi.fn()}
+      onSendReminder={vi.fn()}
+      onUpdateManagerWeight={vi.fn()}
+      onGenerateAiReport={vi.fn()}
+      onPublishReview={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByText('No active reviewees in this cycle.')).toBeInTheDocument();
+
+  rerender(
+    <ManagerCalibration
+      projectId={1}
+      currentUserId="4"
+      snapshot={{
+        cycle: baseCycle,
+        reviewees: [reviewee],
+        pendingReviewers: [],
+        memberAssignments: [],
+      }}
+      onReturnOverview={vi.fn()}
+      onSendReminder={vi.fn()}
+      onUpdateManagerWeight={vi.fn()}
+      onGenerateAiReport={vi.fn()}
+      onPublishReview={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole('heading', { name: 'Alex' })).toBeInTheDocument();
 });

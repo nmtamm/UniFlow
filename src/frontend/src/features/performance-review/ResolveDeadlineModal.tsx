@@ -9,6 +9,7 @@ import {
   DialogTitle,
   DateTimePicker,
   Icon,
+  LoadingState,
 } from '@/components/ui';
 import type { CycleTrackingSnapshot, PendingReviewerItem } from '@/types';
 import {
@@ -186,7 +187,10 @@ export function ResolveDeadlineModal({
             </div>
           </div>
         ) : (
-          <p role="status">Loading cycle deadline and pending reviewers...</p>
+          <LoadingState
+            size="sm"
+            title="Loading cycle deadline and pending reviewers..."
+          />
         )}
 
         <DialogFooter className="pr-clay-dialog-footer">

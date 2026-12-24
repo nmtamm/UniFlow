@@ -22,7 +22,6 @@ afterEach(() => {
 });
 
 it('opens a fresh cycle form with local dates and submits the edited deadline independently', async () => {
-  vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'true');
   vi.setSystemTime(new Date(2026, 11, 7));
   const deadlineLocal = '2026-12-25T14:35';
   const deadlineUtc = new Date(2026, 11, 25, 14, 35).toISOString();
@@ -66,7 +65,10 @@ it('opens a fresh cycle form with local dates and submits the edited deadline in
   expect(
     dialog.queryAllByRole('button', { name: /^(Custom Range|Q[1-4]|H[12]|Full Year)$/ }),
   ).toHaveLength(0);
-  expect(dialog.getByLabelText('Cycle Name')).toHaveValue('Performance Review Cycle');
+  const nameInput = dialog.getByLabelText('Cycle Name');
+  expect(nameInput).toHaveValue('');
+  expect(nameInput).toHaveAttribute('placeholder', 'e.g. Q4 2026 Performance Review');
+  expect(dialog.getByRole('button', { name: 'Launch Review Cycle' })).toBeDisabled();
   expect(dialog.getByLabelText('Start Date')).toHaveTextContent('Nov 6, 2026');
   expect(dialog.getByLabelText('End Date')).toHaveTextContent('Dec 6, 2026');
   expect(dialog.getByLabelText(/Submission Deadline/)).toHaveTextContent('Dec 20, 2026, 23:59');
@@ -81,6 +83,7 @@ it('opens a fresh cycle form with local dates and submits the edited deadline in
   const deadline = dialog.getByLabelText(/Submission Deadline/);
   expect(deadline).toHaveTextContent('Dec 21, 2026, 23:59');
 
+  await user.type(dialog.getByLabelText('Cycle Name'), 'Performance Review Cycle');
   await pickDateTime(user, deadline, deadlineLocal);
   await pickDateTime(user, dialog.getByLabelText('Start Date'), '2026-11-06');
   await pickDateTime(user, dialog.getByLabelText('End Date'), '2026-12-05');
@@ -102,7 +105,6 @@ it('opens a fresh cycle form with local dates and submits the edited deadline in
 });
 
 it('disables launching and shows an error when the cycle has no assignees', async () => {
-  vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'true');
   vi.spyOn(api.performanceReview, 'listPerformanceCycles').mockResolvedValue([]);
   vi.spyOn(api.projects, 'listMembers').mockResolvedValue([
     { id: 10, name: 'hdhphat', fullName: 'hdhphat', initials: 'HD', avatarColor: '#4361ee' },
@@ -118,6 +120,8 @@ it('disables launching and shows an error when the cycle has no assignees', asyn
   await user.click(screen.getByRole('button', { name: 'Create Review Cycle' }));
   const dialog = within(screen.getByRole('dialog'));
   const launchBtn = dialog.getByRole('button', { name: 'Launch Review Cycle' });
+  expect(launchBtn).toBeDisabled();
+  await user.type(dialog.getByLabelText('Cycle Name'), 'Q4 Review');
   expect(launchBtn).toBeEnabled();
   expect(dialog.queryByRole('alert')).not.toBeInTheDocument();
 
@@ -131,7 +135,6 @@ it('disables launching and shows an error when the cycle has no assignees', asyn
 });
 
 it('excludes the project manager from the peer reviewers list', async () => {
-  vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'true');
   vi.spyOn(api.performanceReview, 'listPerformanceCycles').mockResolvedValue([]);
   vi.spyOn(api.projects, 'listMembers').mockResolvedValue([
     { id: 7, name: 'ManagerUser', fullName: 'ManagerUser', initials: 'MU', avatarColor: '#4361ee' },
@@ -157,7 +160,6 @@ it('excludes the project manager from the peer reviewers list', async () => {
 });
 
 it('rejects deadlines on/before End Date or <= current time, shakes, and clears to placeholder', async () => {
-  vi.stubEnv('VITE_PERFORMANCE_REVIEW', 'true');
   vi.setSystemTime(new Date(2026, 11, 8, 21, 51));
   vi.spyOn(api.performanceReview, 'listPerformanceCycles').mockResolvedValue([]);
   vi.spyOn(api.projects, 'listMembers').mockResolvedValue([
@@ -173,6 +175,7 @@ it('rejects deadlines on/before End Date or <= current time, shakes, and clears 
 
   await user.click(screen.getByRole('button', { name: 'Create Review Cycle' }));
   const dialog = within(screen.getByRole('dialog'));
+  await user.type(dialog.getByLabelText('Cycle Name'), 'Q4 Review');
   const deadline = dialog.getByLabelText(/Submission Deadline/);
   // Default endDate is 2026-12-07, default deadline is 2026-12-21T23:59
   expect(deadline).toHaveTextContent('Dec 21, 2026, 23:59');

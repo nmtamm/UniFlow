@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { EmptyState, Icon, type IconName, Panel, Tag } from '@/components/ui';
+import { EmptyState, Icon, LoadingState, type IconName, Panel, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import type { InboxEntry, InboxItem } from '@/types';
@@ -55,6 +55,14 @@ export function NotificationList() {
           ))}
         </div>
       </div>
+
+      {isLoading && (
+        <LoadingState
+          size="md"
+          title="Loading notifications…"
+          description="Checking recent tasks, reviews, and feedback."
+        />
+      )}
 
       {!isLoading && items.length === 0 && (
         <EmptyState

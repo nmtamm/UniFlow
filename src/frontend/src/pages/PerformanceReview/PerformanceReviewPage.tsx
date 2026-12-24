@@ -14,7 +14,7 @@ import {
   useProjectMembersForCycle,
   useProjectTasksForCycle,
 } from '@/features/performance-review';
-import { Button, EmptyState } from '@/components/ui';
+import { Button, EmptyState, LoadingState } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { queryKeys } from '@/services/api';
@@ -23,8 +23,8 @@ type ActiveScreen = 1 | 3 | 4 | 5;
 
 export function PerformanceReviewPage() {
   const queryClient = useQueryClient();
-  const { isManager, member } = useRole();
-  const { scope, isAll } = useProjectScope(member.id);
+  const { isManager, member, isLoading: roleLoading } = useRole();
+  const { scope, isAll, isLoading: projectsLoading } = useProjectScope(member.id);
   const projectId = isAll ? 0 : Number(scope);
 
   const [activeScreen, setActiveScreen] = useState<ActiveScreen>(1);
@@ -35,20 +35,21 @@ export function PerformanceReviewPage() {
 
   // Enforce role boundaries when switching projects or roles
   useEffect(() => {
+    if (roleLoading) return;
     if (isManager && activeScreen === 3) setActiveScreen(1);
     if (!isManager && activeScreen === 4) setActiveScreen(3);
     if (!isManager) {
       setCreateOpen(false);
       setResolveProjectId(null);
     }
-  }, [isManager, activeScreen]);
+  }, [isManager, activeScreen, roleLoading]);
 
   const cyclesQuery = usePerformanceCycles(member.id, projectId, !isAll);
   const trackingQuery = useCycleTracking(
     member.id,
     projectId,
     selectedCycleId,
-    !isAll && (activeScreen !== 1 || resolveOpen),
+    !isAll && !roleLoading && (activeScreen !== 1 || resolveOpen),
   );
   const membersQuery = useProjectMembersForCycle(
     member.id,
@@ -61,6 +62,23 @@ export function PerformanceReviewPage() {
     !isAll && isManager && createOpen,
   );
   const mutations = usePerformanceReviewMutations(member.id, projectId, selectedCycleId);
+
+  if (isAll && projectsLoading) {
+    return (
+      <div className="page pr-page">
+        <Topbar title="Performance review" />
+        <div className="page-body">
+          <div className="pr-scope">
+            <LoadingState
+              size="lg"
+              title="Loading workspace..."
+              description="Restoring your project scope and performance reviews."
+            />
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (isAll) {
     return (
@@ -118,7 +136,7 @@ export function PerformanceReviewPage() {
             <CyclesOverview
               isManager={isManager}
               cycles={cycles}
-              isLoading={cyclesQuery.isLoading}
+              isLoading={roleLoading || cyclesQuery.isLoading}
               errorMessage={cyclesQuery.isError ? (cyclesQuery.error as Error).message : null}
               onCreateCycle={() => setCreateOpen(true)}
               onOpenWorkspace={(cycleId) => openScreen(3, cycleId)}
@@ -144,10 +162,12 @@ export function PerformanceReviewPage() {
             />
           )}
 
-          {activeScreen !== 1 && trackingQuery.isLoading && (
-            <div className="pr-card" style={{ padding: '2rem', textAlign: 'center', color: 'var(--muted)' }}>
-              Loading cycle tracking details...
-            </div>
+          {activeScreen !== 1 && (roleLoading || trackingQuery.isLoading) && (
+            <LoadingState
+              size="lg"
+              title="Loading cycle tracking details..."
+              description="Gathering assigned tasks, weights, and review drafts."
+            />
           )}
 
           {activeScreen !== 1 && trackingQuery.isError && (
@@ -158,8 +178,9 @@ export function PerformanceReviewPage() {
             </div>
           )}
 
-          {!isManager && activeScreen === 3 && snapshot && (
+          {!roleLoading && !isManager && activeScreen === 3 && snapshot && (
             <MemberWorkspace
+              key={selectedCycleId ?? snapshot.cycle.id}
               snapshot={snapshot}
               members={membersQuery.data ?? []}
               onReturnOverview={() => setActiveScreen(1)}
@@ -179,8 +200,9 @@ export function PerformanceReviewPage() {
             />
           )}
 
-          {isManager && activeScreen === 4 && snapshot && (
+          {!roleLoading && isManager && activeScreen === 4 && snapshot && (
             <ManagerCalibration
+              key={selectedCycleId ?? snapshot.cycle.id}
               projectId={projectId}
               snapshot={snapshot}
               members={membersQuery.data ?? []}
@@ -234,8 +256,9 @@ export function PerformanceReviewPage() {
             />
           )}
 
-          {activeScreen === 5 && snapshot && (
+          {!roleLoading && activeScreen === 5 && snapshot && (
             <FinalReport
+              key={selectedCycleId ?? snapshot.cycle.id}
               isManager={isManager}
               currentUserId={String(member.id)}
               snapshot={snapshot}

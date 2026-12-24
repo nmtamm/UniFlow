@@ -35,6 +35,8 @@ export interface ReviewEvidenceTask {
   status: 'On-Time' | 'Late' | 'Pending';
   selfWeight: TaskWeight;
   managerWeight: TaskWeight;
+  selfWeightReviewed?: boolean;
+  managerWeightReviewed?: boolean;
   deadline: string;
   completionTime: string;
   managerReview: string;

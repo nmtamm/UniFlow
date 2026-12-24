@@ -2,7 +2,7 @@ import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
-import { Button, EmptyState, Tag } from '@/components/ui';
+import { Button, EmptyState, LoadingState, Tag } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import type { PendingCheckIn } from '@/types';
@@ -76,7 +76,7 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
         </div>
       }
     >
-      {isLoading && <div className="text-muted">Loading…</div>}
+      {isLoading && <LoadingState size="sm" title="Loading check-ins…" />}
       {markReadError && <div className="form-error" role="alert">{markReadError}</div>}
       {!isLoading && reminders.length === 0 && (
         <EmptyState title="No reminders waiting">

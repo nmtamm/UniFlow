@@ -52,6 +52,7 @@ export interface Member {
     fullName: string;
     initials: string;
     avatarColor: string;
+    role?: string;
     tasksCount?: number;
 }
 

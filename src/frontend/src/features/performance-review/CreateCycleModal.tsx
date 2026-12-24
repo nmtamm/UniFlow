@@ -29,8 +29,6 @@ interface CreateCycleModalProps {
   onLaunch: (input: CreateCycleInput) => Promise<void>;
 }
 
-const DEFAULT_CYCLE_NAME = 'Performance Review Cycle';
-
 const METRIC_OPTIONS: Array<{ key: CycleMetricKey; label: string }> = [
   { key: 'completion_rate', label: 'Task Completion Rate' },
   { key: 'on_time_rate', label: 'On-Time Delivery Rate' },
@@ -45,7 +43,7 @@ export function CreateCycleModal({
   isSubmitting,
   onLaunch,
 }: CreateCycleModalProps) {
-  const [name, setName] = useState(DEFAULT_CYCLE_NAME);
+  const [name, setName] = useState('');
   const [dates, setDates] = useState(buildDefaultCycleDates);
   const deadline = serializeCycleDeadline(dates.deadline);
   const [metrics, setMetrics] = useState<CycleMetricKey[]>([
@@ -56,6 +54,11 @@ export function CreateCycleModal({
   const [excludedIds, setExcludedIds] = useState<Record<string, boolean>>({});
   const [peerMap, setPeerMap] = useState<Record<string, string[]>>({});
   const [openDropdownId, setOpenDropdownId] = useState<string | null>(null);
+  const [dropdownPlacement, setDropdownPlacement] = useState<{
+    placement: 'bottom' | 'top';
+    maxListHeight: number;
+  }>({ placement: 'bottom', maxListHeight: 180 });
+  const bodyRef = useRef<HTMLDivElement | null>(null);
   const [deadlineError, setDeadlineError] = useState<string | null>(null);
   const [isDeadlineShaking, setIsDeadlineShaking] = useState(false);
   const shakeTimerRef = useRef<number | null>(null);
@@ -118,21 +121,54 @@ export function CreateCycleModal({
     });
   };
 
+  const isProjectManager = (member: Member) =>
+    member.role?.trim().toLowerCase() === 'manager' ||
+    (managerId !== undefined && String(member.id) === String(managerId));
+
+  const managerMemberIds = new Set(
+    members.filter(isProjectManager).map((m) => String(m.id)),
+  );
+  if (managerId !== undefined) managerMemberIds.add(String(managerId));
+
   const includedCount = members.filter((m) => !excludedIds[String(m.id)]).length;
   const hasAssignees = includedCount > 0;
+  const memberTaskCounts = new Map<string, number | undefined>();
+  const lowTaskMembers: Member[] = [];
+  for (const m of members) {
+    const count =
+      m.tasksCount !== undefined
+        ? m.tasksCount
+        : tasks !== undefined
+          ? countMemberTasksInPeriod(tasks, m.id, dates.startDate, dates.endDate)
+          : undefined;
+    memberTaskCounts.set(String(m.id), count);
+    if (count !== undefined && count <= LOW_TASK_COUNT_THRESHOLD) {
+      lowTaskMembers.push(m);
+    }
+  }
+  const showGroupedLowTaskNote = lowTaskMembers.length > 1;
+  const trimmedName = name.trim();
+  const hasName = trimmedName.length > 0;
+  const hasDates = Boolean(dates.startDate && dates.endDate && deadline);
+  const hasMetrics = metrics.length > 0;
+  const canLaunch =
+    !isSubmitting &&
+    hasName &&
+    hasDates &&
+    hasMetrics &&
+    hasAssignees &&
+    !blockingDeadlineError;
 
   const handleSubmit = async () => {
-    if (!hasAssignees || blockingDeadlineError) return;
+    if (!canLaunch) return;
     await onLaunch({
-      name: name.trim() || DEFAULT_CYCLE_NAME,
+      name: trimmedName,
       ...dates,
       deadline,
       metrics,
       assignments: members.map((m) => ({
         revieweeId: String(m.id),
-        peerIds: (peerMap[String(m.id)] ?? []).filter(
-          (pid) => managerId === undefined || pid !== String(managerId),
-        ),
+        peerIds: (peerMap[String(m.id)] ?? []).filter((pid) => !managerMemberIds.has(pid)),
         excluded: Boolean(excludedIds[String(m.id)]),
       })),
     });
@@ -156,7 +192,7 @@ export function CreateCycleModal({
             </DialogDescription>
           </DialogHeader>
 
-          <div className="create-cycle-body">
+          <div className="create-cycle-body" ref={bodyRef}>
             {/* Cycle Name */}
             <div className="form-group">
               <label className="form-label" htmlFor="cycle-name-input">
@@ -166,6 +202,7 @@ export function CreateCycleModal({
                 id="cycle-name-input"
                 type="text"
                 className="pr-clay-input"
+                placeholder="e.g. Q4 2026 Performance Review"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
               />
@@ -243,7 +280,9 @@ export function CreateCycleModal({
                         toggleMetric(opt.key);
                       }}
                     >
-                      <span className="metric-check-icon">{active ? '✓' : ''}</span>
+                      <span className="metric-check-icon">
+                        {active ? <Icon name="check" size={11} strokeWidth={2.75} /> : null}
+                      </span>
                       <span>{opt.label}</span>
                     </button>
                   );
@@ -261,6 +300,16 @@ export function CreateCycleModal({
                   </span>
                 )}
               </div>
+              {showGroupedLowTaskNote && (
+                <div className="cycle-low-task-note" role="note">
+                  <Icon name="info" size={14} />
+                  <span>
+                    {lowTaskMembers.length === members.length
+                      ? `All ${lowTaskMembers.length} members have minimal task count in this period. Performance synthesis will be qualitative-only.`
+                      : `${lowTaskMembers.length} of ${members.length} members (${lowTaskMembers.map((m) => m.name).join(', ')}) have minimal task count in this period. Their synthesis will be qualitative-only.`}
+                  </span>
+                </div>
+              )}
               {members.length === 0 ? (
                 <p style={{ fontSize: '0.82rem', color: 'var(--cd-text-muted)', margin: 0 }}>
                   Project members will appear here once loaded from the backend.
@@ -280,9 +329,7 @@ export function CreateCycleModal({
                         const mid = String(m.id);
                         const isExcluded = Boolean(excludedIds[mid]);
                         const availablePeers = members.filter(
-                          (p) =>
-                            p.id !== m.id &&
-                            (managerId === undefined || String(p.id) !== String(managerId)),
+                          (p) => p.id !== m.id && !isProjectManager(p),
                         );
                         const selectedPeers = peerMap[mid] ?? [];
                         const isOpen = openDropdownId === mid;
@@ -301,12 +348,7 @@ export function CreateCycleModal({
                           peerSummary = `${selectedPeers.length} selected: ${names.join(', ')}`;
                         }
 
-                        const memberTasksCount =
-                          m.tasksCount !== undefined
-                            ? m.tasksCount
-                            : tasks !== undefined
-                              ? countMemberTasksInPeriod(tasks, m.id, dates.startDate, dates.endDate)
-                              : undefined;
+                        const memberTasksCount = memberTaskCounts.get(mid);
                         const hasLowTasks =
                           memberTasksCount !== undefined && memberTasksCount <= LOW_TASK_COUNT_THRESHOLD;
 
@@ -325,21 +367,21 @@ export function CreateCycleModal({
                                 >
                                   {m.name}
                                 </span>
-                                {hasLowTasks && (
+                                {isExcluded && (
+                                  <span className="cycle-excluded-pill">
+                                    Excluded
+                                  </span>
+                                )}
+                                {!showGroupedLowTaskNote && hasLowTasks && (
                                   <span
                                     className="info-tooltip-trigger amber"
                                     onClick={(e) => e.stopPropagation()}
                                   >
-                                    i
+                                    <Icon name="info" size={12} />
                                     <span className="info-tooltip-content">
                                       Notice: Member has minimal task count ({memberTasksCount}{' '}
                                       {memberTasksCount === 1 ? 'task' : 'tasks'}) in this period. Performance synthesis will be qualitative-only.
                                     </span>
-                                  </span>
-                                )}
-                                {isExcluded && (
-                                  <span className="cycle-excluded-pill">
-                                    Excluded
                                   </span>
                                 )}
                               </div>
@@ -352,25 +394,44 @@ export function CreateCycleModal({
                                   className="reviewer-select-trigger"
                                   onClick={(e) => {
                                     e.stopPropagation();
-                                    setOpenDropdownId(isOpen ? null : mid);
+                                    if (isOpen) {
+                                      setOpenDropdownId(null);
+                                      return;
+                                    }
+                                    const triggerRect = e.currentTarget.getBoundingClientRect();
+                                    const containerRect = bodyRef.current?.getBoundingClientRect();
+                                    const spaceBelow =
+                                      (containerRect ? containerRect.bottom : window.innerHeight) -
+                                      triggerRect.bottom -
+                                      12;
+                                    const spaceAbove =
+                                      triggerRect.top - (containerRect ? containerRect.top : 0) - 12;
+                                    const estimatedHeight =
+                                      58 + Math.min(availablePeers.length, 5) * 34;
+                                    const openUp =
+                                      spaceBelow < estimatedHeight && spaceAbove > spaceBelow;
+                                    const availableSpace = openUp ? spaceAbove : spaceBelow;
+                                    setDropdownPlacement({
+                                      placement: openUp ? 'top' : 'bottom',
+                                      maxListHeight: Math.max(
+                                        96,
+                                        Math.min(180, availableSpace - 58),
+                                      ),
+                                    });
+                                    setOpenDropdownId(mid);
                                   }}
                                 >
                                   <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                     {peerSummary}
                                   </span>
-                                  <svg
-                                    width="12"
-                                    height="12"
-                                    viewBox="0 0 24 24"
-                                    fill="none"
-                                    stroke="currentColor"
-                                    strokeWidth="2.5"
-                                  >
-                                    <path d="m6 9 6 6 6-6" />
-                                  </svg>
+                                  <Icon name="chevronDown" size={14} />
                                 </button>
                                 {isOpen && !isExcluded && (
-                                  <div className="reviewer-popover" onClick={(e) => e.stopPropagation()}>
+                                  <div
+                                    className={`reviewer-popover${dropdownPlacement.placement === 'top' ? ' is-top' : ''}`}
+                                    data-placement={dropdownPlacement.placement}
+                                    onClick={(e) => e.stopPropagation()}
+                                  >
                                     <div
                                       style={{
                                         display: 'flex',
@@ -416,7 +477,7 @@ export function CreateCycleModal({
                                     </div>
                                     <div
                                       style={{
-                                        maxHeight: '180px',
+                                        maxHeight: `${dropdownPlacement.maxListHeight}px`,
                                         overflowY: 'auto',
                                         display: 'flex',
                                         flexDirection: 'column',
@@ -447,6 +508,7 @@ export function CreateCycleModal({
                               <Button
                                 variant="ghost"
                                 size="sm"
+                                disabled={isProjectManager(m)}
                                 className={isExcluded ? 'cycle-include-btn' : 'cycle-exclude-btn'}
                                 onClick={(e) => {
                                   e.stopPropagation();
@@ -483,10 +545,8 @@ export function CreateCycleModal({
             </Button>
             <Button
               variant="primary"
-              icon="rocket"
-              iconSize={15}
               className="launch-cycle-btn ws-commit-btn"
-              disabled={isSubmitting || !deadline || !hasAssignees || Boolean(blockingDeadlineError)}
+              disabled={!canLaunch}
               onClick={() => void handleSubmit()}
             >
               Launch Review Cycle

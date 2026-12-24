@@ -26,7 +26,6 @@ from ...schemas.performance_review import (
     SendCycleReminderRequest,
     SendReminderResponse,
     SkipPendingRequest,
-    TaskWeight,
     UpdateTaskWeightRequest,
     UpdateWeightResponse,
     UpsertReviewReportRequest,
@@ -317,10 +316,14 @@ class PerformanceReviewRepository:
 
         cursor.execute(
             """
-            SELECT [user_id], [excluded], [self_submitted], [self_skipped]
-            FROM [Performance_Reviewee]
-            WHERE [cycle_id] = ?
+            SELECT pr.[user_id], pr.[excluded], pr.[self_submitted], pr.[self_skipped], r.[name]
+            FROM [Performance_Reviewee] pr
+            LEFT JOIN [Project_Member] pm
+              ON pm.[project_id] = ? AND pm.[user_id] = pr.[user_id]
+            LEFT JOIN [Role] r ON r.[id] = pm.[role_id]
+            WHERE pr.[cycle_id] = ?
             """,
+            project_id,
             cycle_uid,
         )
         reviewee_rows = cursor.fetchall()
@@ -338,18 +341,30 @@ class PerformanceReviewRepository:
         peer_rows = cursor.fetchall()
 
         has_pending = any(
-            (not bool(r[2]) and not bool(r[3])) for r in active_reviewees
+            (not self._is_manager_role(r[4] if len(r) > 4 else None))
+            and (not bool(r[2]) and not bool(r[3]))
+            for r in active_reviewees
         ) or any((not bool(p[2]) and not bool(p[3])) for p in peer_rows)
 
         caller_reviewee = next(
             (r for r in active_reviewees if int(r[0]) == caller_id), None
         )
+        caller_is_manager_reviewee = caller_reviewee is not None and self._is_manager_role(
+            caller_reviewee[4] if len(caller_reviewee) > 4 else None
+        )
         caller_peers = [p for p in peer_rows if int(p[1]) == caller_id]
-        caller_has_assignment = caller_reviewee is not None or bool(caller_peers)
+        caller_has_assignment = (
+            (caller_reviewee is not None and not caller_is_manager_reviewee)
+            or bool(caller_peers)
+        )
         if not caller_has_assignment:
             member_submitted = False
         else:
-            self_done = True if caller_reviewee is None else bool(caller_reviewee[2])
+            self_done = (
+                True
+                if (caller_reviewee is None or caller_is_manager_reviewee)
+                else bool(caller_reviewee[2])
+            )
             peers_done = all(bool(p[2]) for p in caller_peers)
             member_submitted = self_done and peers_done
 
@@ -583,7 +598,7 @@ class PerformanceReviewRepository:
             cycle_id,
             user_id,
         )
-        weight_map: dict[int, tuple[TaskWeight, TaskWeight]] = {
+        weight_map: dict[int, tuple[str, str]] = {
             int(r[0]): (r[1], r[2]) for r in cursor.fetchall()
         }
 
@@ -642,6 +657,8 @@ class PerformanceReviewRepository:
                 on_time_count += 1
 
             self_w, mgr_w = weight_map.get(tid, ("normal", "normal"))
+            # Legacy rows default both roles to normal, even when only one chose a weight.
+            # Preserve that value for historical totals. Explicit normal is stored separately.
             task_status = (
                 "Pending" if not is_done else ("On-Time" if on_time else "Late")
             )
@@ -650,8 +667,10 @@ class PerformanceReviewRepository:
                     id=tid,
                     title=title,
                     status=task_status,  # type: ignore[arg-type]
-                    selfWeight=self_w,
-                    managerWeight=mgr_w,
+                    selfWeight="normal" if self_w == "normal_checked" else self_w,
+                    selfWeightReviewed=self_w != "normal",
+                    managerWeight="normal" if mgr_w == "normal_checked" else mgr_w,
+                    managerWeightReviewed=mgr_w != "normal",
                     deadline=self._fmt_dt(due_dt),
                     completionTime=comp_str,
                     managerReview=review_note,
@@ -681,12 +700,16 @@ class PerformanceReviewRepository:
                 SELECT pr.[user_id], COALESCE(u.[fullname], u.[user_name] COLLATE DATABASE_DEFAULT),
                        pr.[excluded], pr.[self_submitted], pr.[self_markdown],
                        pr.[self_skipped], pr.[manager_markdown], pr.[final_rating],
-                       pr.[is_calibrated]
+                       pr.[is_calibrated], r.[name]
                 FROM [Performance_Reviewee] pr
                 JOIN [User] u ON u.[id] = pr.[user_id]
+                LEFT JOIN [Project_Member] pm
+                  ON pm.[project_id] = ? AND pm.[user_id] = pr.[user_id]
+                LEFT JOIN [Role] r ON r.[id] = pm.[role_id]
                 WHERE pr.[cycle_id] = ?
                 ORDER BY pr.[id] ASC
                 """,
+                project_id,
                 cycle_uid,
             )
             reviewee_rows = cursor.fetchall()
@@ -723,6 +746,11 @@ class PerformanceReviewRepository:
                 manager_markdown = str(r[6] or "")
                 final_rating = int(r[7]) if r[7] is not None else None
                 is_calibrated = bool(r[8])
+                raw_role = r[9] if len(r) > 9 else None
+                is_manager_reviewee = self._is_manager_role(raw_role)
+                normalized_role = (
+                    "manager" if is_manager_reviewee else ("member" if raw_role else None)
+                )
 
                 tasks, stats = self._fetch_reviewee_tasks(
                     cursor, project_id, cycle_uid, uid, cycle.startDate, cycle.endDate
@@ -761,6 +789,7 @@ class PerformanceReviewRepository:
                     RevieweeProgressResponse(
                         id=str(uid),
                         name=name,
+                        role=normalized_role,
                         excluded=excluded,
                         status=workload_status,  # type: ignore[arg-type]
                         tasksCount=tasks_count,
@@ -780,7 +809,7 @@ class PerformanceReviewRepository:
                 )
 
                 if not excluded:
-                    if not self_submitted:
+                    if not self_submitted and not is_manager_reviewee:
                         pending_reviewers.append(
                             PendingReviewerItemResponse(
                                 id=f"self-{uid}",
@@ -807,7 +836,7 @@ class PerformanceReviewRepository:
                                 )
                             )
 
-                    if uid == caller_id:
+                    if uid == caller_id and not is_manager_reviewee:
                         member_assignments.append(
                             MemberAssignmentResponse(
                                 id=str(uid),
@@ -892,12 +921,15 @@ class PerformanceReviewRepository:
                 JOIN [Project_Member] pm
                   ON pm.[project_id] = c.[project_id]
                  AND pm.[user_id] = target.[reviewer_id]
+                LEFT JOIN [Role] reviewer_role
+                  ON reviewer_role.[id] = pm.[role_id]
                 JOIN [Performance_Reviewee] reviewee
                   ON reviewee.[cycle_id] = c.[id] AND reviewee.[user_id] = target.[reviewee_id]
                 LEFT JOIN [Performance_Peer_Assignment] peer
                   ON peer.[cycle_id] = c.[id] AND peer.[reviewee_id] = target.[reviewee_id]
                  AND peer.[reviewer_id] = target.[reviewer_id]
                 WHERE c.[status] <> 'completed' AND reviewee.[excluded] = 0
+                  AND LOWER(ISNULL(reviewer_role.[name], '')) <> 'manager'
                   AND (
                     (target.[review_type] = 'self'
                      AND target.[reviewee_id] = target.[reviewer_id]
@@ -917,6 +949,10 @@ class PerformanceReviewRepository:
             recipient_count = int(cursor.fetchone()[0])
             conn.commit()
             return SendReminderResponse(sentCount=recipient_count, cycleId=str(cycle_uid))
+
+    @staticmethod
+    def _is_manager_role(role: Any) -> bool:
+        return bool(role) and str(role).strip().lower() == "manager"
 
     @staticmethod
     def _cycle_status(cycle_row) -> str:
@@ -984,11 +1020,16 @@ class PerformanceReviewRepository:
                     403, "Members can only update self weights for their own tasks."
                 )
 
+            start_dt = datetime.combine(date.fromisoformat(self._fmt_date(cycle_row[4])), time(0, 0, 0))
+            end_dt = datetime.combine(date.fromisoformat(self._fmt_date(cycle_row[5])), time(23, 59, 59))
             cursor.execute(
-                "SELECT 1 FROM [Task] WHERE [id] = ? AND [project_id] = ? AND [user_id] = ?",
+                """SELECT 1 FROM [Task] t JOIN [Performance_Reviewee] r ON r.user_id = t.user_id
+                   WHERE t.id = ? AND t.project_id = ? AND t.user_id = ? AND t.personal = 0
+                     AND t.status = 'done' AND r.cycle_id = ? AND r.excluded = 0
+                     AND ((t.due_date >= ? AND t.due_date <= ?) OR (t.assigned_time >= ? AND t.assigned_time <= ?))""",
                 body.taskId,
                 project_id,
-                target_uid,
+                target_uid, cycle_uid, start_dt, end_dt, start_dt, end_dt,
             )
             if cursor.fetchone() is None:
                 raise PerformanceReviewError(
@@ -1022,9 +1063,10 @@ class PerformanceReviewRepository:
             )
             existing = cursor.fetchone()
             col = "self_weight" if body.role == "self" else "manager_weight"
+            stored = "normal_checked" if body.weight == "normal" else body.weight
             if existing is None:
-                self_w = body.weight if body.role == "self" else "normal"
-                mgr_w = body.weight if body.role == "manager" else "normal"
+                self_w = stored if body.role == "self" else "normal"
+                mgr_w = stored if body.role == "manager" else "normal"
                 cursor.execute(
                     """
                     INSERT INTO [Performance_Task_Weight]
@@ -1040,7 +1082,7 @@ class PerformanceReviewRepository:
             else:
                 self.update_performance_task_weight_record(
                     cursor,
-                    {col: body.weight},
+                    {col: stored},
                     {"id": int(existing[0])},
                 )
 
@@ -1060,6 +1102,18 @@ class PerformanceReviewRepository:
                 if t.status != "Pending"
             )
             return UpdateWeightResponse(calibratedPoints=points)
+
+    def _require_weights(self, cursor, project_id, cycle_uid, target_uid, cycle_row, role):
+        tasks, _ = self._fetch_reviewee_tasks(
+            cursor, project_id, cycle_uid, target_uid,
+            self._fmt_date(cycle_row[4]), self._fmt_date(cycle_row[5]),
+        )
+        missing = sum(
+            1 for task in tasks if task.status != "Pending"
+            and not (task.selfWeightReviewed if role == "self" else task.managerWeightReviewed)
+        )
+        if missing:
+            raise PerformanceReviewError(409, f"Review all task weights first ({missing} remaining).")
 
     def upsert_review(
         self,
@@ -1084,6 +1138,7 @@ class PerformanceReviewRepository:
             if kind == "self":
                 updates = {"self_markdown": body.markdown}
                 if body.submit:
+                    self._require_weights(cursor, project_id, cycle_uid, target_uid, cycle_row, "self")
                     updates["self_submitted"] = 1
                 updated = self.update_performance_reviewee_record(
                     cursor,
@@ -1169,9 +1224,16 @@ class PerformanceReviewRepository:
         with self.connection() as conn:
             cursor = conn.cursor()
             cycle_row = self._load_cycle_row(cursor, project_id, cycle_uid)
-            if self._cycle_status(cycle_row) == "completed":
+            cycle_status = self._cycle_status(cycle_row)
+            if cycle_status == "peer_reviewing":
+                raise PerformanceReviewError(
+                    409,
+                    "Final reviews can only be published during Manager Reviewing.",
+                )
+            if cycle_status == "completed":
                 raise PerformanceReviewError(409, "Completed cycles cannot be edited.")
 
+            self._require_weights(cursor, project_id, cycle_uid, target_uid, cycle_row, "manager")
             now_utc = datetime.now(timezone.utc).replace(tzinfo=None)
             updated = self.update_performance_reviewee_record(
                 cursor,
@@ -1217,7 +1279,7 @@ class PerformanceReviewRepository:
             if remaining > 0:
                 raise PerformanceReviewError(
                     400,
-                    f"Cannot finalize cycle: {remaining} reviewee(s) still need an official manager review.",
+                    f"Cannot finalize cycle: {remaining} reviewee(s) still need task weights or a final review.",
                 )
 
             self.update_performance_cycle_record(

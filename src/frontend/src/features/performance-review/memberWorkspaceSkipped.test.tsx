@@ -67,7 +67,7 @@ it('keeps assignments editable during peer_reviewing regardless of skipped and a
   expect(editor.queryByRole('button', { name: 'Save Draft' })).not.toBeInTheDocument();
   expect(screen.queryByText('2 remaining')).not.toBeInTheDocument();
 
-  await user.click(screen.getByRole('button', { name: /Sam.*Peer Review/ }));
+  await user.click(screen.getByRole('button', { name: /Sam/ }));
   expect(editor.getByText('All changes saved · Auto-save on')).toBeInTheDocument();
   const validPeerDraft =
     'Peer draft covering sprint deliverables, code reviews, and team collaboration.';
@@ -288,7 +288,7 @@ it('renders Review Workspace header inside ws-sheet and uses official Avatar', (
   expect(avatars[1]).toHaveTextContent('HP');
 });
 
-it('renders tasks as chips initially without details and expands details + weight calibration on click', async () => {
+it('opens evidence immediately and hides all weight controls on peer review', async () => {
   const user = userEvent.setup();
   const onUpdateSelfWeight = vi.fn().mockResolvedValue(undefined);
   const snapshot: CycleTrackingSnapshot = {
@@ -361,27 +361,23 @@ it('renders tasks as chips initially without details and expands details + weigh
     />,
   );
 
-  // Initially chip is rendered, no details or weight bar shown
-  expect(screen.getByRole('heading', { name: 'Assigned Tasks: 1 Task' })).toBeInTheDocument();
-  expect(screen.getByRole('combobox', { name: 'Sort tasks' })).toHaveTextContent('Oldest to newest');
+  expect(screen.getByRole('heading', { name: 'Assigned tasks (1)' })).toBeInTheDocument();
+  expect(screen.getByRole('combobox', { name: 'Sort tasks' })).toHaveTextContent('On-time first');
   const selfChip = screen.getByRole('button', { name: /Implement OAuth flow/ });
-  expect(selfChip).toHaveAttribute('aria-pressed', 'false');
-  expect(screen.queryByText('Clean implementation.')).not.toBeInTheDocument();
-  expect(screen.queryByRole('group', { name: 'Self scope weight' })).not.toBeInTheDocument();
-
-  // Clicking chip opens task details and self weight calibration
-  await user.click(selfChip);
   expect(selfChip).toHaveAttribute('aria-pressed', 'true');
   expect(screen.getByText('Clean implementation.')).toBeInTheDocument();
   const weightGroup = screen.getByRole('group', { name: 'Self scope weight' });
   await user.click(within(weightGroup).getByRole('button', { name: /Heavy/ }));
   expect(onUpdateSelfWeight).toHaveBeenCalledWith('10', 101, 'heavy');
 
-  // Switching to peer shows chip without weight calibration
-  await user.click(screen.getByRole('button', { name: /Sam.*Peer Review/ }));
+  // A peer can inspect evidence, including with keyboard navigation.
+  await user.click(screen.getByRole('button', { name: /Sam/ }));
   const peerChip = screen.getByRole('button', { name: /Refactor API client/ });
-  expect(screen.queryByText('Solid refactor.')).not.toBeInTheDocument();
+  expect(screen.getByText('Solid refactor.')).toBeVisible();
   await user.click(peerChip);
+  await user.keyboard('3');
+  expect(onUpdateSelfWeight).toHaveBeenCalledTimes(1);
+  expect(screen.getByText('Task Points')).toBeInTheDocument();
   expect(screen.getByText('Solid refactor.')).toBeInTheDocument();
   expect(screen.queryByRole('group', { name: 'Self scope weight' })).not.toBeInTheDocument();
 });
@@ -464,7 +460,7 @@ it('disables Submit Review and Update Review when review markdown is empty or wh
   await user.click(redoBtn);
   expect(editor.getByRole('button', { name: 'Submit Review' })).toBeEnabled();
 
-  await user.click(screen.getByRole('button', { name: /Sam.*Peer Review/ }));
+  await user.click(screen.getByRole('button', { name: /Sam/ }));
   await user.click(editor.getByRole('button', { name: 'Edit Review' }));
   await user.clear(editor.getByRole('textbox'));
   await user.type(editor.getByRole('textbox'), 'Too short');
@@ -472,7 +468,7 @@ it('disables Submit Review and Update Review when review markdown is empty or wh
   expect(onSaveReport).not.toHaveBeenCalledWith(expect.objectContaining({ submit: true }));
 });
 
-it('shakes and warns when trying to change task weight while submitted or in manager reviewing', async () => {
+it('disables changes to task weight while submitted or in manager reviewing', async () => {
   const user = userEvent.setup();
   const onUpdateSelfWeight = vi.fn().mockResolvedValue(undefined);
   const submittedSnapshot: CycleTrackingSnapshot = {
@@ -530,10 +526,7 @@ it('shakes and warns when trying to change task weight while submitted or in man
   await user.click(within(weightGroup).getByRole('button', { name: /Heavy/ }));
 
   expect(onUpdateSelfWeight).not.toHaveBeenCalled();
-  expect(weightGroup).toHaveClass('is-shaking');
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'Enable edit mode ("Edit Review") to adjust task weights.',
-  );
+  expect(within(weightGroup).getByRole('button', { name: /Heavy/ })).toBeDisabled();
 
   rerender(
     <MemberWorkspace
@@ -547,7 +540,66 @@ it('shakes and warns when trying to change task weight while submitted or in man
 
   await user.click(within(screen.getByRole('group', { name: 'Self scope weight' })).getByRole('button', { name: /Light/ }));
   expect(onUpdateSelfWeight).not.toHaveBeenCalled();
-  expect(screen.getByRole('alert')).toHaveTextContent(
-    'This cycle is already in Manager Reviewing — task weights can no longer be edited.',
+  expect(screen.getByRole('button', { name: /Light/ })).toBeDisabled();
+});
+
+it('transitions cleanly from empty memberAssignments to populated assignments without hook-order crash', () => {
+  const emptySnapshot: CycleTrackingSnapshot = {
+    cycle: {
+      id: 'cycle-hydrate',
+      projectId: 1,
+      name: 'First Session Cycle',
+      timeSpan: 'Jan – Mar',
+      startDate: '2027-01-01',
+      endDate: '2027-03-31',
+      deadline: '2027-04-10T16:59:00Z',
+      status: 'peer_reviewing',
+      targetCount: 1,
+      memberSubmitted: false,
+      hasPending: true,
+    },
+    reviewees: [],
+    pendingReviewers: [],
+    memberAssignments: [],
+  };
+
+  const populatedSnapshot: CycleTrackingSnapshot = {
+    ...emptySnapshot,
+    memberAssignments: [
+      {
+        id: '10',
+        name: 'Hoang Duc Hung Phat',
+        isSelf: true,
+        submitted: false,
+        stats: { completion: '100%', onTime: '100%' },
+        tasks: [],
+        draftMarkdown: '',
+      },
+    ],
+  };
+
+  const { rerender } = render(
+    <MemberWorkspace
+      snapshot={emptySnapshot}
+      onReturnOverview={vi.fn()}
+      onUpdateSelfWeight={vi.fn()}
+      onSaveReport={vi.fn()}
+      onGenerateAiReport={vi.fn()}
+    />,
   );
+
+  expect(screen.getByText('No review assignments found for this cycle.')).toBeInTheDocument();
+
+  rerender(
+    <MemberWorkspace
+      snapshot={populatedSnapshot}
+      onReturnOverview={vi.fn()}
+      onUpdateSelfWeight={vi.fn()}
+      onSaveReport={vi.fn()}
+      onGenerateAiReport={vi.fn()}
+    />,
+  );
+
+  expect(screen.getByRole('heading', { name: 'Hoang Duc Hung Phat' })).toBeInTheDocument();
+  expect(screen.getByRole('region', { name: 'Markdown Report Editor' })).toBeInTheDocument();
 });

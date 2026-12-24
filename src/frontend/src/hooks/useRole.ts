@@ -1,5 +1,7 @@
+import { useEffect } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { api } from '@/services/api';
+import { readNavCache, writeNavCache } from '@/stores/projectScopeStore';
 import { useProjectScope } from './useProjectScope';
 import { useSession } from './useSession';
 
@@ -32,12 +34,23 @@ export function useRole() {
   });
 
   // Handles both raw string ("manager") and object ({ role: "manager" }) responses
-  const roleString = typeof roleData === 'string' ? roleData : (roleData?.role ?? '');
+  const liveRoleString = typeof roleData === 'string' ? roleData : (roleData?.role ?? '');
+  const cachedRole =
+    !isAll && !Number.isNaN(numericProjectId)
+      ? (readNavCache(user_id)?.rolesByProject?.[numericProjectId] ?? '')
+      : '';
+  const roleString = liveRoleString || cachedRole;
   const isManager = roleString.toLowerCase() === 'manager';
+
+  useEffect(() => {
+    if (liveRoleString && !isAll && !Number.isNaN(numericProjectId)) {
+      writeNavCache(user_id, { rolesByProject: { [numericProjectId]: liveRoleString } });
+    }
+  }, [user_id, numericProjectId, isAll, liveRoleString]);
 
   return {
     isManager,
-    isLoading: projectsLoading || isLoading,
+    isLoading: (projectsLoading || isLoading) && !cachedRole,
     project_id: scope,
     member: session.member,
     role: roleString,

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Avatar, EmptyState, Icon, Panel, type IconName } from '@/components/ui';
+import { Avatar, EmptyState, Icon, LoadingState, Panel, type IconName } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useMemberLookup, useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
 import type { ExtractedTask } from '@/types';
@@ -39,7 +39,13 @@ export function ExtractedTaskList() {
           Approved assignments are available on the task board.
         </EmptyState>
       )}
-      {isLoading && <div className="text-muted">Loading…</div>}
+      {isLoading && (
+        <LoadingState
+          size="lg"
+          title="Loading extracted tasks…"
+          description="Checking candidates waiting for review."
+        />
+      )}
       {isError && <p role="alert">Could not load the extraction candidates.</p>}
       {isManager && !isLoading && !isError && tasks.length === 0 && (
         <EmptyState title="No tasks waiting for review" />

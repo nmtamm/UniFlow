@@ -1,5 +1,6 @@
-import { useEffect, useRef, useState } from 'react';
-import { Avatar, Button, EmptyState, Icon, Select, Tag } from '@/components/ui';
+import { TaskWeightReview, weightProgress } from "./TaskWeightReview";
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Avatar, Button, LoadingState, Tag } from '@/components/ui';
 import type {
   CycleTrackingSnapshot,
   Member,
@@ -10,20 +11,16 @@ import type {
 import { avatarColorFor, initialsFor } from '@/utils/account';
 import {
   MIN_REVIEW_NON_WHITESPACE_CHARS,
-  TASK_SORT_OPTIONS,
-  WEIGHT_POINTS,
   calculateTaskPoints,
   countNonWhitespaceChars,
-  formatCycleDeadline,
-  formatCycleTimeSpan,
-  sortMemberTasks,
   sortMemberWorkspaceTargets,
-  type TaskSortMode,
 } from './logic';
 import { MarkdownPreview } from './MarkdownPreview';
+import { RevieweeMetricsHeader } from './RevieweeMetricsHeader';
 import { useDraftHistory } from './useDraftHistory';
 
 interface MemberWorkspaceProps {
+  isManager?: boolean;
   snapshot: CycleTrackingSnapshot;
   members?: Member[];
   onReturnOverview: () => void;
@@ -37,13 +34,8 @@ interface MemberWorkspaceProps {
   }) => Promise<string>;
 }
 
-const WEIGHT_OPTIONS: Array<{ key: TaskWeight; label: string }> = [
-  { key: 'light', label: `Light (${WEIGHT_POINTS.light} pt)` },
-  { key: 'normal', label: `Normal (${WEIGHT_POINTS.normal} pts)` },
-  { key: 'heavy', label: `Heavy (${WEIGHT_POINTS.heavy} pts)` },
-];
-
 export function MemberWorkspace({
+  isManager = false,
   snapshot,
   members,
   onReturnOverview,
@@ -52,10 +44,11 @@ export function MemberWorkspace({
   onGenerateAiReport,
 }: MemberWorkspaceProps) {
   const { cycle, memberAssignments } = snapshot;
-  const sortedTargets = sortMemberWorkspaceTargets(memberAssignments);
-  const [selectedId, setSelectedId] = useState<string>(sortedTargets[0]?.id ?? '');
-  const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
-  const [taskSort, setTaskSort] = useState<TaskSortMode>('oldest');
+  const sortedTargets = useMemo(
+    () => (isManager ? [] : sortMemberWorkspaceTargets(memberAssignments)),
+    [isManager, memberAssignments],
+  );
+  const [selectedId, setSelectedId] = useState<string>(() => sortedTargets.find(t => t.isSelf && !t.submitted)?.id ?? sortedTargets[0]?.id ?? '');
   const [editorMode, setEditorMode] = useState<ReviewEditorMode>('write');
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [editingSubmitted, setEditingSubmitted] = useState<Record<string, boolean>>({});
@@ -64,33 +57,13 @@ export function MemberWorkspace({
   >({});
   const [savedDrafts, setSavedDrafts] = useState<Record<string, string>>({});
   const [lastSavedAt, setLastSavedAt] = useState<Record<string, string>>({});
-  const [aiBusy, setAiBusy] = useState<'generate' | 'polish' | null>(null);
-  const [weightLockNotice, setWeightLockNotice] = useState<string | null>(null);
-  const [isWeightShaking, setIsWeightShaking] = useState(false);
-  const weightShakeTimerRef = useRef<number | null>(null);
+  const [aiBusy, setAiBusy] = useState<{ mode: 'generate' | 'polish'; targetId: string } | null>(
+    null,
+  );
+  const [submittingTargetId, setSubmittingTargetId] = useState<string | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSaveReportRef = useRef(onSaveReport);
   onSaveReportRef.current = onSaveReport;
-
-  useEffect(() => {
-    return () => {
-      if (weightShakeTimerRef.current !== null) {
-        window.clearTimeout(weightShakeTimerRef.current);
-      }
-    };
-  }, []);
-
-  const triggerWeightLockShake = (message: string) => {
-    setWeightLockNotice(message);
-    if (weightShakeTimerRef.current !== null) {
-      window.clearTimeout(weightShakeTimerRef.current);
-    }
-    setIsWeightShaking(true);
-    weightShakeTimerRef.current = window.setTimeout(() => {
-      setIsWeightShaking(false);
-      weightShakeTimerRef.current = null;
-    }, 550);
-  };
 
   const clearAutoSaveTimer = () => {
     if (autoSaveTimerRef.current !== null) {
@@ -105,11 +78,6 @@ export function MemberWorkspace({
     }
   }, [sortedTargets, selectedId]);
 
-  useEffect(() => {
-    setWeightLockNotice(null);
-    setIsWeightShaking(false);
-  }, [selectedId, selectedTaskId]);
-
   const resolveAvatarMember = (target: { id: string; name: string }) => {
     const matched = members?.find(
       (m) => String(m.id) === target.id || m.fullName === target.name || m.name === target.name,
@@ -122,46 +90,18 @@ export function MemberWorkspace({
   };
 
   const activeTarget = sortedTargets.find((t) => t.id === selectedId) ?? sortedTargets[0];
-  if (!activeTarget) {
-    return (
-      <div className="pr-scope">
-        <div className="ws-sheet">
-          <div className="ws-sheet-header">
-            <h1 className="pr-page-title">
-              Review Workspace: <span className="ws-cycle-name-accent">{cycle.name}</span>
-            </h1>
-            <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
-              Return to cycle overview
-            </Button>
-          </div>
-          <div className="ws-band-context">No review assignments found for this cycle.</div>
-        </div>
-      </div>
-    );
-  }
-
+  const activeTargetId = activeTarget?.id ?? '';
+  const activeTargetIsSelf = activeTarget?.isSelf ?? false;
   const isManagerReviewing = cycle.status === 'manager_reviewing' || cycle.status === 'completed';
-  const totalAssigned = sortedTargets.length;
-  const doneAssigned = sortedTargets.filter((t) => t.submitted).length;
-  const selfTarget = sortedTargets.find((t) => t.isSelf);
-  const peerTargets = sortedTargets.filter((t) => !t.isSelf);
-  const peerDoneCount = peerTargets.filter((t) => t.submitted).length;
-  const memberPct = totalAssigned > 0 ? Math.round((doneAssigned / totalAssigned) * 100) : 0;
+  const isEditingSubmitted = Boolean(activeTarget && editingSubmitted[activeTarget.id]);
+  const isEditorLocked =
+    !activeTarget || isManagerReviewing || (activeTarget.submitted && !isEditingSubmitted);
 
-  const isEditingSubmitted = Boolean(editingSubmitted[activeTarget.id]);
-  const isEditorLocked = isManagerReviewing || (activeTarget.submitted && !isEditingSubmitted);
-
-  useEffect(() => {
-    if (!isEditorLocked) {
-      setWeightLockNotice(null);
-      setIsWeightShaking(false);
-    }
-  }, [isEditorLocked]);
-  const currentText = isManagerReviewing
-    ? activeTarget.draftMarkdown
-    : (drafts[activeTarget.id] ?? activeTarget.draftMarkdown);
-  const nonWhitespaceCount = countNonWhitespaceChars(currentText);
-  const isReviewTooShort = nonWhitespaceCount < MIN_REVIEW_NON_WHITESPACE_CHARS;
+  const currentText = activeTarget
+    ? isManagerReviewing
+      ? activeTarget.draftMarkdown
+      : (drafts[activeTarget.id] ?? activeTarget.draftMarkdown)
+    : '';
   const {
     canUndo,
     canRedo,
@@ -170,25 +110,27 @@ export function MemberWorkspace({
     handleUndo,
     handleRedo,
     handleEditorKeyDown,
-  } = useDraftHistory(activeTarget.id, currentText, isEditorLocked, setDrafts);
-  const currentDraftValue = drafts[activeTarget.id];
-  const savedBaseline = savedDrafts[activeTarget.id] ?? activeTarget.draftMarkdown;
-  const hasUnsavedDraftChanges =
-    !isManagerReviewing &&
-    !activeTarget.submitted &&
-    currentDraftValue !== undefined &&
-    currentDraftValue !== savedBaseline;
-  const currentAutoSaveStatus = autoSaveStatus[activeTarget.id] ?? 'idle';
-  const currentLastSavedAt = lastSavedAt[activeTarget.id];
+  } = useDraftHistory(activeTargetId, currentText, isEditorLocked, setDrafts);
+  const currentDraftValue = activeTarget ? drafts[activeTarget.id] : undefined;
+  const savedBaseline = activeTarget
+    ? (savedDrafts[activeTarget.id] ?? activeTarget.draftMarkdown)
+    : '';
+  const hasUnsavedDraftChanges = Boolean(
+    activeTarget &&
+      !isManagerReviewing &&
+      !activeTarget.submitted &&
+      currentDraftValue !== undefined &&
+      currentDraftValue !== savedBaseline,
+  );
 
   useEffect(() => {
     clearAutoSaveTimer();
-    if (!hasUnsavedDraftChanges || currentDraftValue === undefined) {
+    if (!activeTargetId || !hasUnsavedDraftChanges || currentDraftValue === undefined) {
       return;
     }
 
-    const targetId = activeTarget.id;
-    const kind = activeTarget.isSelf ? 'self' : 'peer';
+    const targetId = activeTargetId;
+    const kind = activeTargetIsSelf ? 'self' : 'peer';
     const markdownToSave = currentDraftValue;
 
     autoSaveTimerRef.current = setTimeout(() => {
@@ -217,15 +159,51 @@ export function MemberWorkspace({
     return () => {
       clearAutoSaveTimer();
     };
-  }, [activeTarget.id, activeTarget.isSelf, currentDraftValue, hasUnsavedDraftChanges]);
-  const points = activeTarget.isSelf
-    ? calculateTaskPoints(activeTarget.tasks, 'selfWeight')
-    : calculateTaskPoints(activeTarget.tasks, 'managerWeight');
+  }, [activeTargetId, activeTargetIsSelf, currentDraftValue, hasUnsavedDraftChanges]);
+
+  if (!activeTarget) {
+    return (
+      <div className="pr-scope">
+        <div className="ws-sheet">
+          <div className="ws-sheet-header">
+            <h1 className="pr-page-title">
+              Review Workspace: <span className="ws-cycle-name-accent">{cycle.name}</span>
+            </h1>
+            <Button variant="ghost" size="sm" icon="chevronLeft" onClick={onReturnOverview}>
+              Return to cycle overview
+            </Button>
+          </div>
+          <div className="ws-band-context">No review assignments found for this cycle.</div>
+        </div>
+      </div>
+    );
+  }
+
+  const totalAssigned = sortedTargets.length;
+  const doneAssigned = sortedTargets.filter((t) => t.submitted).length;
+  const selfTarget = sortedTargets.find((t) => t.isSelf);
+  const peerTargets = sortedTargets.filter((t) => !t.isSelf);
+  const peerDoneCount = peerTargets.filter((t) => t.submitted).length;
+  const memberPct = totalAssigned > 0 ? Math.round((doneAssigned / totalAssigned) * 100) : 0;
+
+  const missing = activeTarget.isSelf ? weightProgress(activeTarget.tasks, 'self').missing : 0;
+  const nonWhitespaceCount = countNonWhitespaceChars(currentText);
+  const isReviewTooShort = nonWhitespaceCount < MIN_REVIEW_NON_WHITESPACE_CHARS;
+  const currentAutoSaveStatus = autoSaveStatus[activeTarget.id] ?? 'idle';
+  const currentLastSavedAt = lastSavedAt[activeTarget.id];
+  const points = calculateTaskPoints(
+    activeTarget.tasks.filter((t) => t.selfWeightReviewed),
+    'selfWeight',
+  );
+
+  const isAnyAiBusy = aiBusy !== null;
+  const isTargetAiBusy = aiBusy !== null && aiBusy.targetId === activeTarget.id;
 
   const handleAiAction = async (mode: 'generate' | 'polish') => {
+    if (aiBusy !== null) return;
     const targetId = activeTarget.id;
     const baseline = currentText;
-    setAiBusy(mode);
+    setAiBusy({ mode, targetId });
     try {
       const markdown = await onGenerateAiReport({
         targetUserId: targetId,
@@ -237,27 +215,37 @@ export function MemberWorkspace({
     } catch {
       // The mutation shows the API error and the draft stays in the editor.
     } finally {
-      setAiBusy(null);
+      setAiBusy((prev) => (prev?.targetId === targetId ? null : prev));
     }
   };
 
+  const isTargetSubmitting = submittingTargetId === activeTarget.id;
+
   const handleSave = async (submit: boolean) => {
-    if (submit && countNonWhitespaceChars(currentText) < MIN_REVIEW_NON_WHITESPACE_CHARS) {
+    if (submit && (missing > 0 || isReviewTooShort || isTargetSubmitting)) {
       return;
     }
+    const targetId = activeTarget.id;
     clearAutoSaveTimer();
+    if (submit) {
+      setSubmittingTargetId(targetId);
+    }
     try {
       await onSaveReport({
-        targetUserId: activeTarget.id,
+        targetUserId: targetId,
         kind: activeTarget.isSelf ? 'self' : 'peer',
         markdown: currentText,
         submit,
       });
       if (submit) {
-        setEditingSubmitted((prev) => ({ ...prev, [activeTarget.id]: false }));
+        setEditingSubmitted((prev) => ({ ...prev, [targetId]: false }));
       }
     } catch {
       // The mutation shows the API error.
+    } finally {
+      if (submit) {
+        setSubmittingTargetId((prev) => (prev === targetId ? null : prev));
+      }
     }
   };
 
@@ -273,52 +261,30 @@ export function MemberWorkspace({
           </Button>
         </header>
         <section className="ws-band-top" aria-label="Cycle and Reviewees">
-          <div className="pr-card-header">
-            <div className="ws-cycle-meta">
-              <div className="ws-meta-pill">
-                <Icon name="calendarRange" size={14} className="ws-meta-icon" />
-                <span className="ws-meta-label">Time Span</span>
-                <span className="ws-meta-value">{formatCycleTimeSpan(cycle.timeSpan)}</span>
-              </div>
-              <div className="ws-meta-pill is-deadline">
-                <Icon name="clock" size={14} className="ws-meta-icon" />
-                <span className="ws-meta-label">Deadline</span>
-                <span className="ws-meta-value">{formatCycleDeadline(cycle.deadline)}</span>
-              </div>
-            </div>
-            <div className="ws-cycle-tracking-summary">
-              <span>
-                Self: <strong>{selfTarget?.submitted ? '1/1' : '0/1'}</strong>
-              </span>
-              <span>·</span>
-              <span>
-                Peers:{' '}
-                <strong>
-                  {peerDoneCount}/{peerTargets.length}
-                </strong>
-              </span>
-              <span>·</span>
-              <span>
-                Completed:{' '}
-                <strong>
-                  {doneAssigned}/{totalAssigned}
-                </strong>
-              </span>
-              <div
-                className="ws-cycle-progress-track"
-                title={`${memberPct}% of your assigned reviews submitted`}
-              >
-                <div className="ws-cycle-progress-fill" style={{ width: `${memberPct}%` }} />
-              </div>
-              <span style={{ fontWeight: 700, fontFamily: 'var(--mono)', color: 'var(--primary)' }}>
-                {memberPct}%
-              </span>
-            </div>
-          </div>
-
           <div>
             <div className="ws-reviewees-bar">
-              <div className="ws-section-label">Assigned Reviewees</div>
+              <div className="ws-section-label">Assigned reviewees</div>
+              <div className="ws-cycle-tracking-summary">
+                <span>
+                  Self <strong>{selfTarget?.submitted ? '1/1' : '0/1'}</strong>
+                </span>
+                <span>·</span>
+                <span>
+                  Peers{' '}
+                  <strong>
+                    {peerDoneCount}/{peerTargets.length}
+                  </strong>
+                </span>
+                <div
+                  className="ws-cycle-progress-track"
+                  title={`${memberPct}% of your assigned reviews submitted`}
+                >
+                  <div className="ws-cycle-progress-fill" style={{ width: `${memberPct}%` }} />
+                </div>
+                <span style={{ fontWeight: 700, fontFamily: 'var(--mono)', fontVariantNumeric: 'tabular-nums', color: 'var(--primary)' }}>
+                  {memberPct}%
+                </span>
+              </div>
             </div>
             <div className="ws-reviewee-card-grid">
               {sortedTargets.map((target) => {
@@ -332,13 +298,11 @@ export function MemberWorkspace({
                     className={`ws-reviewee-card ${isSelected ? 'active' : ''}`}
                     onClick={() => {
                       setSelectedId(target.id);
-                      setSelectedTaskId(null);
                     }}
                     onKeyDown={(ev) => {
                       if (ev.key === 'Enter' || ev.key === ' ') {
                         ev.preventDefault();
                         setSelectedId(target.id);
-                        setSelectedTaskId(null);
                       }
                     }}
                   >
@@ -349,24 +313,20 @@ export function MemberWorkspace({
                           alignItems: 'center',
                           gap: '0.5rem',
                           minWidth: 0,
+                          width: '100%',
                         }}
                       >
                         <Avatar member={resolveAvatarMember(target)} size="sm" />
-                        <span className="ws-reviewee-card-name">{target.name}</span>
+                        <span className="ws-reviewee-card-name" title={target.name}>
+                          {target.name}
+                        </span>
                       </div>
-                      <Tag tone={target.isSelf ? 'klein' : 'ghost'}>
-                        {target.isSelf ? 'Self-Review' : 'Peer Review'}
-                      </Tag>
                     </div>
                     <div className="ws-reviewee-meta-row">
-                      <div className="ws-status-chips">
-                        <span className={`ws-status-chip ${target.submitted ? 'done' : 'pending'}`}>
-                          {target.submitted ? 'Submitted' : 'Pending'}
-                        </span>
-                        <span className="ws-status-chip">
-                          {target.tasks.length} tasks · {target.stats.completion}
-                        </span>
-                      </div>
+                      <span className={`ws-status-chip ${target.submitted ? 'done' : 'pending'}`}>
+                        {target.submitted ? 'Submitted' : 'Pending'}
+                      </span>
+                      {target.isSelf && <Tag tone="klein">Self-Review</Tag>}
                     </div>
                   </div>
                 );
@@ -376,220 +336,18 @@ export function MemberWorkspace({
         </section>
 
         <section className="ws-band-context" aria-label="Evidence and Context">
-          <div className="pr-card-header">
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
-              <Avatar member={resolveAvatarMember(activeTarget)} size="lg" />
-              <div>
-                <h3 className="pr-card-title">{activeTarget.name}</h3>
-              </div>
-            </div>
-            <div className="kpi-grid compact">
-              <div className="kpi-card">
-                <div className="kpi-value">{activeTarget.stats.completion}</div>
-                <div className="kpi-label">Completion</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-value">{activeTarget.stats.onTime}</div>
-                <div className="kpi-label">On-Time</div>
-              </div>
-              <div className="kpi-card">
-                <div className="kpi-value" style={{ color: 'var(--primary)' }}>
-                  {points} pts
-                </div>
-                <div className="kpi-label">Task Points</div>
-              </div>
-            </div>
-          </div>
+          <RevieweeMetricsHeader
+            member={resolveAvatarMember(activeTarget)}
+            completion={activeTarget.stats.completion}
+            onTime={activeTarget.stats.onTime}
+            points={points}
+            pointsLabel="Task Points"
+          />
 
-          {(() => {
-            const sortedTasks = sortMemberTasks(activeTarget.tasks, taskSort);
-            const selectedTask = sortedTasks.find((task) => task.id === selectedTaskId) ?? null;
-            return (
-              <div className="ws-tasks-panel">
-                <div className="ws-reviewees-bar">
-                  <h4 className="ws-tasks-heading">
-                    Assigned Tasks:{' '}
-                    <span className="ws-cycle-name-accent">
-                      {sortedTasks.length} {sortedTasks.length === 1 ? 'Task' : 'Tasks'}
-                    </span>
-                  </h4>
-                  {sortedTasks.length > 0 && (
-                    <div className="ws-task-sort-wrap">
-                      <label htmlFor="ws-task-sort-select" className="ws-task-sort-label">
-                        Sort:
-                      </label>
-                      <Select
-                        id="ws-task-sort-select"
-                        size="sm"
-                        ariaLabel="Sort tasks"
-                        className="ws-task-sort-select"
-                        value={taskSort}
-                        onValueChange={(value) => setTaskSort(value as TaskSortMode)}
-                        options={TASK_SORT_OPTIONS}
-                      />
-                    </div>
-                  )}
-                </div>
-
-                {sortedTasks.length === 0 ? (
-                  <EmptyState
-                    mascot="gigi"
-                    size="sm"
-                    title="No tasks logged yet."
-                    className="ws-tasks-empty-state"
-                  />
-                ) : (
-                  <div className="ws-task-chip-grid" role="list" aria-label="Task evidence chips">
-                    {sortedTasks.map((task) => {
-                      const isSelected = selectedTask?.id === task.id;
-                      const statusTone =
-                        task.status === 'On-Time'
-                          ? 'is-green'
-                          : task.status === 'Pending'
-                            ? 'is-neutral'
-                            : 'is-amber';
-                      const weightLabel =
-                        task.status === 'Pending'
-                          ? '0 pts'
-                          : `${WEIGHT_POINTS[task.selfWeight]} pt${WEIGHT_POINTS[task.selfWeight] === 1 ? '' : 's'}`;
-                      return (
-                        <button
-                          key={task.id}
-                          type="button"
-                          aria-pressed={isSelected}
-                          className={`ws-task-chip ${statusTone} ${isSelected ? 'active' : ''}`}
-                          onClick={() => setSelectedTaskId(isSelected ? null : task.id)}
-                        >
-                          <span className="ws-task-chip-title">{task.title}</span>
-                          {activeTarget.isSelf && (
-                            <span className="ws-task-chip-weight">{weightLabel}</span>
-                          )}
-                          <Icon name="chevronDown" size={14} className="ws-task-chip-caret" />
-                        </button>
-                      );
-                    })}
-                  </div>
-                )}
-
-                {selectedTask && (
-                  <div
-                    className="ws-task-detail-card"
-                    role="region"
-                    aria-label={selectedTask.title}
-                  >
-                    <div className="task-mini-header">
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          gap: '0.5rem',
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span className="task-title">{selectedTask.title}</span>
-                        <Tag
-                          tone={
-                            selectedTask.status === 'On-Time'
-                              ? 'green'
-                              : selectedTask.status === 'Pending'
-                                ? 'ghost'
-                                : 'amber'
-                          }
-                        >
-                          {selectedTask.status}
-                        </Tag>
-                      </div>
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        icon="close"
-                        onClick={() => setSelectedTaskId(null)}
-                      >
-                        Close
-                      </Button>
-                    </div>
-
-                    {activeTarget.isSelf &&
-                      (selectedTask.status === 'Pending' ? (
-                        <div className="weight-pills">
-                          <span style={{ fontSize: '0.76rem', color: 'var(--muted)' }}>
-                            Weight: <strong>0 pts</strong> (Pending)
-                          </span>
-                        </div>
-                      ) : (
-                        <>
-                          <div className="ws-task-weight-bar">
-                            <span className="ws-section-label">Calibrate Weight</span>
-                            <div
-                              className={`weight-pills ${isWeightShaking ? 'is-shaking' : ''}`}
-                              role="group"
-                              aria-label="Self scope weight"
-                            >
-                              {WEIGHT_OPTIONS.map((opt) => (
-                                <button
-                                  key={opt.key}
-                                  type="button"
-                                  className={`weight-pill ${selectedTask.selfWeight === opt.key ? 'selected' : ''} ${isEditorLocked ? 'is-locked' : ''}`}
-                                  aria-disabled={isEditorLocked}
-                                  onClick={async () => {
-                                    if (isEditorLocked) {
-                                      triggerWeightLockShake(
-                                        isManagerReviewing
-                                          ? 'This cycle is already in Manager Reviewing — task weights can no longer be edited.'
-                                          : 'Enable edit mode ("Edit Review") to adjust task weights.',
-                                      );
-                                      return;
-                                    }
-                                    try {
-                                      await onUpdateSelfWeight(
-                                        activeTarget.id,
-                                        selectedTask.id,
-                                        opt.key,
-                                      );
-                                    } catch {
-                                      // The mutation shows the API error.
-                                    }
-                                  }}
-                                >
-                                  {opt.label}
-                                </button>
-                              ))}
-                            </div>
-                          </div>
-                          {weightLockNotice && (
-                            <p className="ws-weight-lock-alert" role="alert">
-                              <Icon name="alert" size={14} />
-                              <span>{weightLockNotice}</span>
-                            </p>
-                          )}
-                        </>
-                      ))}
-
-                    <div className="task-detail-panel">
-                      <div className="task-detail-meta-grid">
-                        <div className="task-detail-meta-item">
-                          <span className="task-detail-meta-label">Deadline</span>
-                          <span className="task-detail-meta-val">{selectedTask.deadline}</span>
-                        </div>
-                        <div className="task-detail-meta-item">
-                          <span className="task-detail-meta-label">Completion Time</span>
-                          <span className="task-detail-meta-val">
-                            {selectedTask.completionTime}
-                          </span>
-                        </div>
-                      </div>
-                      <div className="task-detail-review-box">
-                        <div className="task-detail-meta-label">Manager Review</div>
-                        <p style={{ margin: 0, fontSize: '0.8rem' }}>
-                          {selectedTask.managerReview}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-            );
-          })()}
+          <TaskWeightReview key={activeTarget.id} tasks={activeTarget.tasks}
+            role={activeTarget.isSelf ? 'self' : 'peer'} locked={isEditorLocked}
+            historical={isEditorLocked && activeTarget.submitted}
+            onChange={activeTarget.isSelf ? (id,w) => onUpdateSelfWeight(activeTarget.id,id,w) : undefined} />
         </section>
 
         <section className="ws-band-editor" aria-label="Markdown Report Editor">
@@ -618,14 +376,18 @@ export function MemberWorkspace({
                     size="sm"
                     icon="wand"
                     className="ws-ai-btn-generate"
-                    disabled={aiBusy !== null}
+                    disabled={isAnyAiBusy}
                     aria-describedby="ws-ai-tip-generate"
                     onClick={() => void handleAiAction('generate')}
                   >
-                    {aiBusy === 'generate' ? 'Generating...' : 'Generate new report'}
+                    {isTargetAiBusy && aiBusy?.mode === 'generate'
+                      ? 'Generating...'
+                      : 'Generate new report'}
                   </Button>
                   <span id="ws-ai-tip-generate" role="tooltip" className="ws-ai-tooltip-bubble">
-                    Generate a draft based on past tasks and manager reviews.
+                    {isAnyAiBusy && !isTargetAiBusy
+                      ? 'Another AI review request is currently running.'
+                      : 'Generate a draft based on past tasks and manager reviews.'}
                   </span>
                 </span>
                 <span className="ws-ai-btn-tooltip">
@@ -634,14 +396,18 @@ export function MemberWorkspace({
                     size="sm"
                     icon="feather"
                     className="ws-ai-btn-polish"
-                    disabled={aiBusy !== null}
+                    disabled={isAnyAiBusy}
                     aria-describedby="ws-ai-tip-polish"
                     onClick={() => void handleAiAction('polish')}
                   >
-                    {aiBusy === 'polish' ? 'Polishing...' : 'Polish my report'}
+                    {isTargetAiBusy && aiBusy?.mode === 'polish'
+                      ? 'Polishing...'
+                      : 'Polish my report'}
                   </Button>
                   <span id="ws-ai-tip-polish" role="tooltip" className="ws-ai-tooltip-bubble">
-                    Refine and polish your current draft ideas.
+                    {isAnyAiBusy && !isTargetAiBusy
+                      ? 'Another AI review request is currently running.'
+                      : 'Refine and polish your current draft ideas.'}
                   </span>
                 </span>
               </div>
@@ -662,7 +428,7 @@ export function MemberWorkspace({
                       className="ws-history-btn"
                       aria-label="Undo"
                       aria-describedby="ws-tip-undo"
-                      disabled={!canUndo}
+                      disabled={!canUndo || isTargetAiBusy}
                       onClick={handleUndo}
                     />
                     <span id="ws-tip-undo" role="tooltip" className="ws-ai-tooltip-bubble is-left">
@@ -677,7 +443,7 @@ export function MemberWorkspace({
                       className="ws-history-btn"
                       aria-label="Redo"
                       aria-describedby="ws-tip-redo"
-                      disabled={!canRedo}
+                      disabled={!canRedo || isTargetAiBusy}
                       onClick={handleRedo}
                     />
                     <span id="ws-tip-redo" role="tooltip" className="ws-ai-tooltip-bubble is-left">
@@ -691,6 +457,7 @@ export function MemberWorkspace({
                       key={mode}
                       type="button"
                       className={`editor-mode-btn ${editorMode === mode ? 'active' : ''}`}
+                      disabled={isTargetAiBusy}
                       onClick={() => setEditorMode(mode)}
                     >
                       {mode === 'write'
@@ -704,7 +471,23 @@ export function MemberWorkspace({
                 <span className="ws-editor-frame-spacer" aria-hidden="true" />
               </div>
 
-              {editorMode === 'preview' ? (
+              {isTargetAiBusy ? (
+                <div className="ws-editor-ai-loading">
+                  <LoadingState
+                    size="md"
+                    title={
+                      aiBusy?.mode === 'generate'
+                        ? `Drafting review for ${activeTarget.name}…`
+                        : 'Polishing your review draft…'
+                    }
+                    description={
+                      aiBusy?.mode === 'generate'
+                        ? 'Analyzing completed tasks and recorded manager feedback.'
+                        : 'Refining clarity and structure while keeping your original points.'
+                    }
+                  />
+                </div>
+              ) : editorMode === 'preview' ? (
                 <MarkdownPreview text={currentText} />
               ) : editorMode === 'write' ? (
                 <textarea
@@ -764,6 +547,7 @@ export function MemberWorkspace({
                           : 'All changes saved · Auto-save on'}
                 </span>
               )}
+              {!isEditorLocked && missing > 0 && <span>Weights left to review: {missing}</span>}
               {!isEditorLocked && isReviewTooShort && (
                 <span className="ws-autosave-status" role="status">
                   {nonWhitespaceCount}/{MIN_REVIEW_NON_WHITESPACE_CHARS} non-space chars minimum
@@ -778,6 +562,7 @@ export function MemberWorkspace({
                       <Button
                         variant="ghost"
                         size="sm"
+                        disabled={isTargetSubmitting}
                         onClick={() => {
                           setDrafts((prev) => ({
                             ...prev,
@@ -794,10 +579,10 @@ export function MemberWorkspace({
                         size="md"
                         icon="check"
                         className="ws-commit-btn"
-                        disabled={isReviewTooShort}
+                        disabled={isReviewTooShort || missing > 0 || isTargetSubmitting || isTargetAiBusy}
                         onClick={() => void handleSave(true)}
                       >
-                        Update Review
+                        {isTargetSubmitting ? 'Updating...' : 'Update Review'}
                       </Button>
                     </>
                   ) : (
@@ -819,10 +604,10 @@ export function MemberWorkspace({
                     size="md"
                     icon="check"
                     className="ws-commit-btn"
-                    disabled={isReviewTooShort}
+                    disabled={isReviewTooShort || missing > 0 || isTargetSubmitting || isTargetAiBusy}
                     onClick={() => void handleSave(true)}
                   >
-                    Submit Review
+                    {isTargetSubmitting ? 'Submitting...' : 'Submit Review'}
                   </Button>
                 )}
               </div>

@@ -39,7 +39,7 @@ export async function listProjects(user_id: number): Promise<Project[]> {
 export async function listMembers(user_id: number, project_id: number): Promise<Member[]> {
   const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/members`);
   const refined_members = response.data.map((member: {
-    user_id: number; username: string; fullname: string | null;
+    user_id: number; username: string; fullname: string | null; role?: string | null;
   }) => {
     const name = member.fullname || member.username;
     return {
@@ -48,6 +48,7 @@ export async function listMembers(user_id: number, project_id: number): Promise<
       fullName: name,
       initials: initialsFor(name),
       avatarColor: avatarColorFor(member.username),
+      ...(member.role ? { role: member.role } : {}),
     };
   });
   return refined_members;

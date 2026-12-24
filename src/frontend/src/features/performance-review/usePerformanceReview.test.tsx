@@ -112,6 +112,8 @@ describe('usePerformanceReview hooks & mutations', () => {
     const { wrapper } = makeWrapper();
     vi.spyOn(api.performanceReview, 'listPerformanceCycles').mockResolvedValue([]);
     vi.spyOn(api.performanceReview, 'getPerformanceCycleTracking').mockResolvedValue(sampleSnapshot);
+    vi.spyOn(api.projects, 'listMembers').mockResolvedValue([]);
+    vi.spyOn(api.tasks, 'listTasks').mockResolvedValue([]);
 
     const cycles = renderHook(() => usePerformanceCycles(7, 1), { wrapper });
     const tracking = renderHook(() => useCycleTracking(7, 1, 'c1'), { wrapper });
@@ -196,7 +198,23 @@ describe('usePerformanceReview hooks & mutations', () => {
     expect(invalidateSpy).toHaveBeenCalled();
   });
 
-  it('optimistically updates task weight and rolls back on error', async () => {
+  it('records explicit Normal without confirming the other role', async () => {
+    const { client, wrapper } = makeWrapper();
+    const key = queryKeys.performanceTracking(1, 'c1');
+    client.setQueryData(key, sampleSnapshot);
+    vi.spyOn(api.performanceReview, 'updateReviewTaskWeight').mockResolvedValue({ calibratedPoints: 2 });
+    const { result } = renderHook(() => usePerformanceReviewMutations(7, 1, 'c1'), { wrapper });
+    await act(async () => {
+      await result.current.updateWeight.mutateAsync({
+        revieweeId: '10', input: { taskId: 101, role: 'self', weight: 'normal' },
+      });
+    });
+    const snapshot = client.getQueryData<CycleTrackingSnapshot>(key)!;
+    expect(snapshot.memberAssignments[0].tasks[0].selfWeightReviewed).toBe(true);
+    expect(snapshot.reviewees[0].tasks[0].managerWeightReviewed).toBeFalsy();
+  });
+
+  it('keeps previous weight on error', async () => {
     const { client, wrapper } = makeWrapper();
     client.setQueryData(queryKeys.performanceTracking(1, 'c1'), sampleSnapshot);
     vi.spyOn(api.performanceReview, 'updateReviewTaskWeight').mockRejectedValueOnce(
@@ -221,16 +239,15 @@ describe('usePerformanceReview hooks & mutations', () => {
     expect(mockShowToast).toHaveBeenCalledWith('Weight locked', 'warn');
   });
 
-  it('handles exportReport for pdf print and markdown download', async () => {
+  it('handles exportReport for pdf and markdown downloads from backend', async () => {
     const { wrapper } = makeWrapper();
-    const printSpy = vi.spyOn(window, 'print').mockImplementation(() => {});
     const createUrlSpy = vi.fn(() => 'blob:mock');
     const revokeUrlSpy = vi.fn();
     Object.defineProperty(URL, 'createObjectURL', { value: createUrlSpy, writable: true, configurable: true });
     Object.defineProperty(URL, 'revokeObjectURL', { value: revokeUrlSpy, writable: true, configurable: true });
-    vi.spyOn(api.performanceReview, 'exportFinalPerformanceReport').mockResolvedValue(
-      new Blob(['# Report'], { type: 'text/markdown' }),
-    );
+    const exportSpy = vi
+      .spyOn(api.performanceReview, 'exportFinalPerformanceReport')
+      .mockResolvedValue(new Blob(['# Report'], { type: 'text/markdown' }));
 
     const { result } = renderHook(() => usePerformanceReviewMutations(7, 1, 'c1'), { wrapper });
 
@@ -239,8 +256,9 @@ describe('usePerformanceReview hooks & mutations', () => {
       await result.current.exportReport.mutateAsync({ revieweeId: '10', format: 'markdown' });
     });
 
-    expect(printSpy).toHaveBeenCalledTimes(1);
-    expect(createUrlSpy).toHaveBeenCalledTimes(1);
+    expect(exportSpy).toHaveBeenNthCalledWith(1, 7, 1, 'c1', '10', 'pdf');
+    expect(exportSpy).toHaveBeenNthCalledWith(2, 7, 1, 'c1', '10', 'markdown');
+    expect(createUrlSpy).toHaveBeenCalledTimes(2);
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:mock');
   });
 });

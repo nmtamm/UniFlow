@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 
-import { Button, EmptyState, Icon, Mascot, Panel, Segmented } from '@/components/ui';
+import { Button, EmptyState, Icon, LoadingState, Panel, Segmented } from '@/components/ui';
 import type { IconName } from '@/components/ui';
 import type { SummaryFailure } from '@/types';
 
@@ -207,17 +207,11 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
       {failure && <FailureCallout failure={failure} />}
 
       {isLoading ? (
-        <div className="summary-skeleton" role="status">
-          <div className="summary-skeleton-head">
-            <Mascot name="momo" size="sm" />
-            <span className="summary-empty">Loading the saved summary…</span>
-          </div>
-
-          <div className="summary-skeleton-line w-2/5 h-5" aria-hidden="true" />
-          <div className="summary-skeleton-line w-full h-3.5" aria-hidden="true" />
-          <div className="summary-skeleton-line w-11/12 h-3.5" aria-hidden="true" />
-          <div className="summary-skeleton-line w-3/4 h-3.5" aria-hidden="true" />
-        </div>
+        <LoadingState
+          size="lg"
+          title="Loading the saved summary…"
+          description="Fetching the latest AI summary and checkpoints."
+        />
       ) : hasUnmatchedSearch ? null : !showDocument ? (
         <EmptyState mascot="momo" size="lg" title="No summary yet" className="summary-empty-panel">
           <p className="summary-empty">

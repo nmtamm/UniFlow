@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import * as Tooltip from '@radix-ui/react-tooltip';
-import { Button } from '@/components/ui';
+import { Button, LoadingState } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { settingsError } from '@/services/api/projectSettings';
 import type { Project, ProjectSettings } from '@/types';
@@ -56,9 +56,11 @@ export function ProjectSettingsScreen({
 
   if (isPending) {
     return (
-      <p role="status" className="setting-hint">
-        Loading project settings…
-      </p>
+      <LoadingState
+        size="lg"
+        title="Loading project settings…"
+        description="Fetching project configuration, AI limits, and members."
+      />
     );
   }
 
