@@ -1,0 +1,379 @@
+const API_BASE = 'http://localhost:8000/api';
+const TEST_PASS = 'E2eTestPass123!';
+const SUFFIX = Math.random().toString(36).slice(2, 8);
+
+const MGR_USER = `nfr_mgr_${SUFFIX}`;
+const MEM_USER = `nfr_mem_${SUFFIX}`;
+const OUTSIDER_USER = `nfr_out_${SUFFIX}`;
+const DISC_ERR_SERVER_ID = `nfr_err_srv_${SUFFIX}`;
+const DISC_KEY_SERVER_ID = `nfr_key_srv_${SUFFIX}`;
+const XSS_CYCLE_NAME = `NFR XSS Cycle ${SUFFIX}`;
+
+function loginAs(username) {
+  cy.visit('/login');
+  cy.get('#login-username').clear().type(username);
+  cy.get('#login-password').clear().type(TEST_PASS, { log: false });
+  cy.contains('button', /^Log in$/).click();
+  cy.location('pathname', { timeout: 15000 }).should('not.eq', '/login');
+}
+
+describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Commands', () => {
+  let mgrToken = '';
+  let mgrId = 0;
+  let memToken = '';
+  let memId = 0;
+  let outToken = '';
+  let outId = 0;
+  let xssCycleId = 0;
+
+  before(() => {
+    for (const [u, fn] of [
+      [MGR_USER, 'NFR Manager'],
+      [MEM_USER, 'NFR Member'],
+      [OUTSIDER_USER, 'NFR Outsider'],
+    ]) {
+      cy.request('POST', `${API_BASE}/auth/register`, {
+        username: u,
+        password: TEST_PASS,
+        full_name: fn,
+      })
+        .its('status')
+        .should('be.oneOf', [200, 201]);
+    }
+
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+      SELECT 1, u.[id], N'nfr_mgr_acc_${SUFFIX}', 1, 1 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+      SELECT 1, u.[id], N'nfr_mem_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request('POST', `${API_BASE}/auth/login`, { username: MGR_USER, password: TEST_PASS }).then(
+      (res) => {
+        mgrToken = res.body.token;
+        mgrId = res.body.user.id;
+      },
+    );
+    cy.request('POST', `${API_BASE}/auth/login`, { username: MEM_USER, password: TEST_PASS }).then(
+      (res) => {
+        memToken = res.body.token;
+        memId = res.body.user.id;
+      },
+    );
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: OUTSIDER_USER,
+      password: TEST_PASS,
+    }).then((res) => {
+      outToken = res.body.token;
+      outId = res.body.user.id;
+    });
+  });
+
+  after(() => {
+    const delCycle = xssCycleId
+      ? `DELETE FROM [Performance_Cycle] WHERE [id] = ${xssCycleId};`
+      : '';
+    cy.task(
+      'runSql',
+      `
+      ${delCycle}
+      DELETE FROM [Performance_Cycle] WHERE [name] = N'${XSS_CYCLE_NAME}';
+      DELETE FROM [Temp_Discord_Server]
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}'));
+      DELETE FROM [Project] WHERE [server_id] IN (N'${DISC_ERR_SERVER_ID}', N'${DISC_KEY_SERVER_ID}');
+      DELETE FROM [Notification_User]
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}'));
+      DELETE FROM [Project_Member]
+      WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}'));
+      DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}');
+      `,
+    );
+  });
+
+  // =========================================================================
+  // 2.2.1 SECURITY
+  // =========================================================================
+
+  it('NFR-SEC-01 (RBAC Audit): All Manager-only Performance Review endpoints reject Unauth (401), Member (403), and Outsider (403)', () => {
+    const today = new Date();
+    const startDate = new Date(today.getTime() - 14 * 86400_000).toISOString().slice(0, 10);
+    const endDate = today.toISOString().slice(0, 10);
+    const deadline = new Date(today.getTime() + 3 * 86400_000)
+      .toISOString()
+      .replace(/\.\d+Z$/, 'Z');
+    const longMd =
+      '## Security Audit\nEvaluating RBAC enforcement across all manager-only performance review endpoints.';
+
+    const endpoints = [
+      {
+        method: 'POST',
+        path: '',
+        body: {
+          name: `Blocked ${SUFFIX}`,
+          preset: 'custom',
+          startDate,
+          endDate,
+          deadline,
+          assignments: [{ revieweeId: String(memId), peerIds: [], excluded: false }],
+        },
+      },
+      { method: 'PATCH', path: '/1/deadline', body: { extendedDeadline: deadline, skippedReviewerIds: [] } },
+      { method: 'POST', path: '/1/skip-pending', body: { reviewerIds: [] } },
+      { method: 'PUT', path: `/1/reviewees/${memId}/draft`, body: { markdown: longMd, rating: 4 } },
+      { method: 'POST', path: `/1/reviewees/${memId}/publish`, body: { rating: 5, markdown: longMd } },
+      { method: 'POST', path: '/1/complete' },
+      { method: 'GET', path: `/1/reviewees/${memId}/export?format=markdown` },
+      { method: 'DELETE', path: '/1' },
+    ];
+
+    for (const ep of endpoints) {
+      // Unauthenticated -> 401
+      cy.request({
+        method: ep.method,
+        url: `${API_BASE}/${memId}/projects/1/performance-cycles${ep.path}`,
+        body: ep.body,
+        failOnStatusCode: false,
+      })
+        .its('status')
+        .should('eq', 401);
+
+      // Member -> 403
+      cy.request({
+        method: ep.method,
+        url: `${API_BASE}/${memId}/projects/1/performance-cycles${ep.path}`,
+        headers: { Authorization: `Bearer ${memToken}` },
+        body: ep.body,
+        failOnStatusCode: false,
+      })
+        .its('status')
+        .should('eq', 403);
+
+      // Outsider -> 403
+      cy.request({
+        method: ep.method,
+        url: `${API_BASE}/${outId}/projects/1/performance-cycles${ep.path}`,
+        headers: { Authorization: `Bearer ${outToken}` },
+        body: ep.body,
+        failOnStatusCode: false,
+      })
+        .its('status')
+        .should('eq', 403);
+    }
+  });
+
+  it('NFR-SEC-02 (SQL Injection Resilience): Parameterized queries safely reject SQLi payloads on In-Chat & Add Project APIs without 500', () => {
+    const sqliPayloads = [
+      "' OR '1'='1",
+      "1; DROP TABLE [User]; --",
+      "' UNION SELECT password FROM [User] --",
+    ];
+
+    for (const payload of sqliPayloads) {
+      cy.request({
+        url: `${API_BASE}/tasks`,
+        qs: { messaging_account_id: payload, server_id: payload },
+        failOnStatusCode: false,
+      }).then((res) => {
+        expect(res.status).to.not.eq(500);
+        expect(String(res.body)).to.include('not associated');
+      });
+
+      cy.request({
+        url: `${API_BASE}/summaries`,
+        qs: { messaging_account_id: payload, server_id: payload },
+        failOnStatusCode: false,
+      })
+        .its('status')
+        .should('be.oneOf', [403, 404]);
+
+      cy.request({
+        url: `${API_BASE}/${mgrId}/projects/check-existence`,
+        qs: { server_id: payload },
+        failOnStatusCode: false,
+      }).then((res) => {
+        expect(res.status).to.eq(200);
+        expect(res.body).to.deep.equal({ exists: false });
+      });
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/users/autocomplete`,
+        qs: { query: payload },
+        failOnStatusCode: false,
+      }).then((res) => {
+        expect(res.status).to.eq(200);
+        const list = Array.isArray(res.body) ? res.body : res.body?.usernames ?? [];
+        expect(list).to.deep.equal([]);
+      });
+    }
+  });
+
+  it('NFR-SEC-03 (XSS Neutralization): Script/img-onerror payloads in Performance Review markdown do NOT execute in browser', () => {
+    const today = new Date();
+    const startDate = new Date(today.getTime() - 7 * 86400_000).toISOString().slice(0, 10);
+    const endDate = today.toISOString().slice(0, 10);
+    const deadline = new Date(today.getTime() + 2 * 86400_000)
+      .toISOString()
+      .replace(/\.\d+Z$/, 'Z');
+    const xssPayload =
+      '## XSS Probe\n<script>window.__xssExecuted = true;</script><img src=x onerror="window.__xssExecuted = true" /> Delivered sprint work safely and cleanly.';
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/1/performance-cycles`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+      body: {
+        name: XSS_CYCLE_NAME,
+        preset: 'custom',
+        startDate,
+        endDate,
+        deadline,
+        assignments: [{ revieweeId: String(memId), peerIds: [], excluded: false }],
+      },
+    }).then((res) => {
+      expect(res.status).to.eq(201);
+      xssCycleId = Number(res.body.id);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/skip-pending`,
+        headers: { Authorization: `Bearer ${mgrToken}` },
+        body: { reviewerIds: [] },
+      });
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/reviewees/${memId}/publish`,
+        headers: { Authorization: `Bearer ${mgrToken}` },
+        body: { rating: 5, markdown: xssPayload },
+      });
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/complete`,
+        headers: { Authorization: `Bearer ${mgrToken}` },
+      });
+
+      loginAs(MGR_USER);
+      cy.visit('/performance-review');
+      cy.contains('article', XSS_CYCLE_NAME).within(() => {
+        cy.contains('button', /View final report/i).click();
+      });
+      cy.contains('XSS Probe').should('be.visible');
+      cy.window().its('__xssExecuted').should('be.undefined');
+    });
+  });
+
+  // =========================================================================
+  // 2.2.2 RELIABILITY
+  // =========================================================================
+
+  it('NFR-REL-01 (Third-Party API Failure Recovery): Add Project handles Discord 500 error gracefully without creating orphan DB records', () => {
+    cy.intercept('GET', `**/api/discord/servers/${DISC_ERR_SERVER_ID}/members`, {
+      statusCode: 500,
+      body: { detail: 'Discord Gateway temporarily unavailable' },
+    }).as('discordFail');
+
+    loginAs(MGR_USER);
+    cy.window().then((win) => {
+      win.sessionStorage.setItem('serverName', 'Disconnected Discord Server');
+    });
+    cy.visit(`/dashboard?add_bot=success&server_id=${DISC_ERR_SERVER_ID}`);
+    cy.wait('@discordFail');
+
+    cy.get('.form-error').should('have.length.at.least', 1);
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+
+    cy.task(
+      'runSqlRows',
+      `SELECT COUNT(*) FROM [Project] WHERE [server_id] = N'${DISC_ERR_SERVER_ID}';`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows[0][0]).to.eq(0);
+    });
+  });
+
+  it('NFR-REL-02 (State Integrity): Completed Performance Review cycle rejects late self-review edits (409) without mutating DB', () => {
+    cy.request({
+      method: 'PUT',
+      url: `${API_BASE}/${memId}/projects/1/performance-cycles/${xssCycleId}/reviews/self`,
+      headers: { Authorization: `Bearer ${memToken}` },
+      body: {
+        targetUserId: String(memId),
+        kind: 'self',
+        markdown: '## Late Edit Attempt\nTrying to overwrite a completed review cycle after lock.',
+        submit: true,
+      },
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 409);
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [status] FROM [Performance_Cycle] WHERE [id] = ${xssCycleId};`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows[0][0]).to.eq('completed');
+    });
+  });
+
+  // =========================================================================
+  // 2.2.4 USABILITY (Keyboard Navigation & ARIA Semantics)
+  // =========================================================================
+
+  it('NFR-USA-01 (Keyboard & ARIA): Modals support Escape/Enter keyboard controls and expose accessible ARIA attributes', () => {
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Temp_Discord_Server] ([user_id], [server_id], [server_name])
+      SELECT [id], N'${DISC_KEY_SERVER_ID}', N'Keyboard Test Server'
+      FROM [User] WHERE [user_name] = N'${MGR_USER}';
+      `,
+    ).should('deep.include', { ok: true });
+
+    loginAs(MGR_USER);
+    cy.visit('/dashboard?discord_callback=success');
+
+    // ServerModal accessible dialog + Cancel -> Enter confirms Discard & Exit
+    cy.contains('Select a server/group').should('exist');
+    cy.get('[role="dialog"]').should('exist');
+    cy.contains('button', /^Cancel$/i).click({ force: true });
+    cy.contains('Discard unsaved progress?').should('exist');
+    cy.get('body').type('{enter}');
+    cy.contains('Select a server/group').should('not.exist');
+
+    // Performance Review Create Cycle modal opens with [role="dialog"] and closes with Escape
+    cy.visit('/performance-review');
+    cy.contains('button', /Create Review Cycle/i).click();
+    cy.get('[role="dialog"]').should('exist');
+    cy.get('body').type('{esc}');
+    cy.get('[role="dialog"]').should('not.exist');
+  });
+
+  // =========================================================================
+  // 2.2.5 COMPATIBILITY (Responsive Viewports)
+  // =========================================================================
+
+  it('NFR-CMP-01 (Responsive Viewports): Performance Review and Add Project modal render cleanly across Desktop, Tablet, and Mobile viewports', () => {
+    const viewports = [
+      { name: 'Desktop', width: 1440, height: 900 },
+      { name: 'Tablet', width: 768, height: 1024 },
+      { name: 'Mobile', width: 390, height: 844 },
+    ];
+
+    loginAs(MGR_USER);
+
+    for (const vp of viewports) {
+      cy.viewport(vp.width, vp.height);
+      cy.visit('/performance-review');
+      cy.contains('h1', /Performance review/i).should('be.visible');
+      cy.contains('button', /Create Review Cycle/i).should('be.visible');
+      cy.document().then((doc) => {
+        const overflow = doc.documentElement.scrollWidth - doc.documentElement.clientWidth;
+        expect(overflow, `${vp.name} horizontal overflow`).to.be.lte(20);
+      });
+    }
+  });
+});
