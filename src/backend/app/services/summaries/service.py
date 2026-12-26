@@ -11,6 +11,7 @@ from ...schemas.summary import (
     ProjectSummary,
 )
 from ...schemas.project import AutoServiceStatus
+from ...error.summary import SummaryError
 
 # Import necessary services
 from ..messaging.service import MessagingService
@@ -97,9 +98,12 @@ class SummaryService:
         return checkpoints
 
     async def get_status(self, project_id: int):
-        return await asyncio.to_thread(
+        project = await asyncio.to_thread(
             self.database_services.projects.get_project, project_id
-        ).summarization_status
+        )
+        if project is None:
+            raise SummaryError(404, f"Project with ID {project_id} not found.")
+        return project.summarization_status
 
     async def summarize(self, client, project_id):
         # Get project
