@@ -51,7 +51,10 @@ async def get_summary_checkpoints(
     project_id: int,
 ):
     """Retrieve all historical summary checkpoints in chronological order."""
-    return await SummaryService().get_checkpoints(project_id)
+    try:
+        return await SummaryService().get_checkpoints(project_id)
+    except SummaryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.post(
@@ -132,11 +135,18 @@ async def legacy_summarize_project(
                         message="Summarization completed successfully.",
                     )
             except SummaryError as exc:
-                if exc.status_code == 503 and index < len(GEMINI_API_KEYS) - 1:
-                    logger.warning(
-                        "Gemini API key %d failed with 503, trying next key.", index + 1
-                    )
-                    continue
+                if exc.status_code == 503:
+                    if index < len(GEMINI_API_KEYS) - 1:
+                        logger.warning(
+                            "Gemini API key %d failed with 503, trying next key.",
+                            index + 1,
+                        )
+                        continue
+                    break
+                raise HTTPException(
+                    status_code=exc.status_code,
+                    detail=exc.detail,
+                ) from exc
         return SummaryStatusResponse(
             project_id=project_id,
             status=AutoServiceStatus.FAILED,
@@ -176,6 +186,9 @@ async def get_telegram_summary_checkpoint(messaging_account_id: str, server_id: 
             detail=f"User with ID {messaging_account_id} is not a member of the project.",
         )
 
-    checkpoints = await SummaryService().get_checkpoints(project.id)
+    try:
+        checkpoints = await SummaryService().get_checkpoints(project.id)
+    except SummaryError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     return checkpoints
