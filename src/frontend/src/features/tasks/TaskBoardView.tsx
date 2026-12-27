@@ -293,7 +293,6 @@ export function TaskBoardView() {
                 isAll={isAll}
                 isManager={isManager}
                 member={member}
-                tasks={tasks}
                 loading={isLoading}
               />
             </>
@@ -597,7 +596,6 @@ export function TaskBoardView() {
           isManager={isManager}
           personalEnabled={false}
           member={member}
-          tasks={tasks}
           reworkFrom={reworkTask}
           onReworkCreated={(id, projectId) => {
             setReworkTarget(undefined);

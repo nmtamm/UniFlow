@@ -92,10 +92,10 @@ describe('Request rework', () => {
       await user.clear(titleField);
       await user.type(titleField, 'Fix mobile layout');
       expect(create).toBeEnabled();
-      // Rework picks its parent; the reviewed task is the default.
+      // The reviewed task is the fixed parent of the rework.
       const parentField = form.getByLabelText(/^Parent Task/);
-      expect(parentField).toBeEnabled();
-      expect(parentField).toHaveTextContent('#4 · Review prototype');
+      expect(parentField).toBeDisabled();
+      expect(parentField).toHaveValue('#4 · Review prototype');
       expect(form.getByLabelText('Personal task')).not.toBeChecked();
       expect(form.getByLabelText('Personal task')).toBeDisabled();
 

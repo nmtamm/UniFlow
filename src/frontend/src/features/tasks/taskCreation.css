@@ -144,6 +144,7 @@
   background: var(--clay-surface);
 }
 
+.task-creation-section input.task-parent:disabled,
 .task-edit-form .task-creation-section :is(input, textarea, select):disabled {
   color: var(--muted);
   background: var(--clay-bg);
