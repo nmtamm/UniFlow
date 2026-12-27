@@ -66,20 +66,81 @@
   font-weight: 600;
 }
 
+.modal-card.checkin-modal .modal-body {
+  background: #eef1f8;
+  box-shadow: inset 0 2px 5px rgba(34, 48, 86, 0.05);
+}
+
+.checkin-count {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.checkin-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
 .checkin-task {
   background: var(--clay-card);
-  padding: 14px 18px;
-  border-radius: 16px;
-  border: 1px solid var(--border);
-  box-shadow: var(--shadow-subtle);
+  padding: 14px 16px;
+  border-radius: 14px;
+  border: 1px solid rgba(34, 48, 86, 0.09);
+  box-shadow:
+    inset 0 -2px 3px rgba(34, 48, 86, 0.045),
+    0 2px 5px -2px rgba(34, 48, 86, 0.07);
+}
+
+.checkin-task-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
 }
 
 .checkin-task-title {
-  font-weight: 800;
-  font-size: 16px;
-  line-height: 1.35;
+  font-weight: 700;
+  font-size: 14.5px;
+  line-height: 1.4;
   color: var(--ink);
-  margin: 8px 0 5px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.checkin-task-due {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--red);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  flex-shrink: 0;
+  padding-top: 2px;
+}
+
+.checkin-task-desc {
+  margin: 6px 0 0;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--muted);
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.checkin-task-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 8px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--ink-secondary);
 }
 
 /* Facts about the task, kept inside its card and under its description. */
@@ -103,7 +164,20 @@
 .checkin-actions {
   display: flex;
   flex-wrap: wrap;
+  justify-content: flex-end;
   gap: 8px;
+}
+
+.checkin-cta {
+  box-shadow: inset 0 -3px 2px rgba(15, 23, 42, 0.24);
+}
+
+.checkin-cta:hover:not(:disabled) {
+  box-shadow: inset 0 -3px 2px rgba(15, 23, 42, 0.32);
+}
+
+.checkin-cta:active:not(:disabled) {
+  box-shadow: inset 0 3px 2px rgba(15, 23, 42, 0.28);
 }
 
 /* Shown when the scheduler had to send the prompt again (UC 2.13, alt. flows 1 and 2). */

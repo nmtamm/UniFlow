@@ -25,7 +25,6 @@ export function NewTaskModal({
   isAll,
   isManager,
   member,
-  tasks,
   reworkFrom,
   onReworkCreated,
   onClose,
@@ -35,7 +34,6 @@ export function NewTaskModal({
   isManager: boolean;
   personalEnabled: boolean;
   member: Member;
-  tasks: Task[];
   reworkFrom?: Task;
   onReworkCreated?: (parentId: number, projectId: number) => void;
   onClose: () => void;
@@ -56,11 +54,8 @@ export function NewTaskModal({
   const [assigneeId, setAssigneeId] = useState(
     reworkFrom?.assigneeId ?? defaultAssignee(target?.members ?? [], member.id),
   );
-  const [purposeId, setPurposeId] = useState(
-    reworkFrom?.purpose_id ?? target?.purposes[0]?.id ?? 0,
-  );
-  const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? target?.sprints[0]?.id ?? 0);
-  const [parentId, setParentId] = useState(reworkFrom?.id ?? 0);
+  const [purposeId, setPurposeId] = useState(reworkFrom?.purpose_id ?? 0);
+  const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? 0);
   const [dueDate, setDueDate] = useState(() => {
     if (reworkFrom?.dueDate) {
       const parentDate = reworkFrom.dueDate.slice(0, 10);
@@ -77,17 +72,6 @@ export function NewTaskModal({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
   const isTargetManager = target?.role === 'manager';
-  // A parent may hold one rework child at a time, so a task that already has one is
-  // not offered. The task the request came from stays listed as the default choice.
-  const parentOptions = tasks
-    .filter(
-      (task) =>
-        task.projectId === target?.project.id &&
-        !task.isPersonal &&
-        task.status === 'in-review' &&
-        (task.childId === null || task.id === reworkFrom?.id),
-    )
-    .map((task) => ({ value: String(task.id), label: `#${task.id} · ${task.title}` }));
   const canCreateSetup = sprintManagementEnabled();
 
   // Shared title and description across Personal / Official / Rework modes
@@ -112,7 +96,7 @@ export function NewTaskModal({
 
   const canSubmit = Boolean(
     title.trim() &&
-    (!isReworkMode || (description.trim() && parentId)) &&
+    (!reworkFrom || (description.trim() && reworkFrom.id)) &&
     target &&
     dueDate &&
     !isDateInvalid &&
@@ -127,9 +111,8 @@ export function NewTaskModal({
     if (!next) return;
     setProjectId(id);
     setAssigneeId(defaultAssignee(next.members, member.id));
-    setPurposeId(next.purposes[0]?.id ?? 0);
+    setPurposeId(0);
     setSprintId(0);
-    setParentId(0);
   };
 
   const addLink = () => {
@@ -184,7 +167,7 @@ export function NewTaskModal({
           isRework: isReworkMode,
           purposeId: purposeId || null,
           sprintId: sprintId || null,
-          parentId: isReworkMode ? parentId || null : null,
+          parentId: reworkFrom?.id ?? null,
           resources,
           files: attachedFiles.map((item) => item.file),
         });
@@ -198,12 +181,12 @@ export function NewTaskModal({
           'success',
         );
 
-        if (isReworkMode && reworkFrom) {
+        if (reworkFrom) {
           useModalsStore.getState().clearReworkReview(reworkFrom.id);
         }
-        await refresh(projectId, { taskIds: isReworkMode ? [parentId] : [] });
-        if (isReworkMode && onReworkCreated) {
-          onReworkCreated(parentId, projectId);
+        await refresh(projectId, { taskIds: reworkFrom ? [reworkFrom.id] : [] });
+        if (reworkFrom && onReworkCreated) {
+          onReworkCreated(reworkFrom.id, projectId);
         } else {
           onClose();
         }
@@ -588,27 +571,20 @@ export function NewTaskModal({
                 />
               </div>
               <div>
-                <span id={`${formId}-parent-label`} className="field-label">
-                  Parent Task{isReworkMode && <span aria-hidden="true">*</span>}
-                </span>
-                <Select
+                <label htmlFor={`${formId}-parent`} className="field-label">
+                  Parent Task
+                </label>
+                <input
                   id={`${formId}-parent`}
-                  ariaLabelledBy={`${formId}-parent-label`}
-                  ariaDescribedBy={`${formId}-parent-hint`}
-                  value={String(parentId)}
-                  disabled={!isReworkMode}
-                  onValueChange={(value) => {
-                    if (isReworkMode) setParentId(Number(value));
-                  }}
-                  options={
-                    isReworkMode
-                      ? parentOptions
-                      : [{ value: '0', label: 'None' }]
-                  }
+                  type="text"
+                  className="task-parent"
+                  aria-describedby={`${formId}-parent-hint`}
+                  value={reworkFrom ? `#${reworkFrom.id} · ${reworkFrom.title}` : 'None'}
+                  disabled
                 />
                 <p id={`${formId}-parent-hint`} className="task-field-hint">
                   {isReworkMode
-                    ? 'The task this rework answers. Only tasks in review that have no rework task yet.'
+                    ? 'The task you requested rework for is the parent.'
                     : 'Set only when a task is sent back for rework.'}
                 </p>
               </div>

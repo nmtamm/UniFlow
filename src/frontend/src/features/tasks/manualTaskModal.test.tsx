@@ -23,9 +23,12 @@ describe('Task board creation', () => {
     await user.click(await screen.findByRole('button', { name: 'Create task' }));
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByLabelText(/^Target Project/)).toBeDisabled();
+    expect(within(dialog).getByLabelText('Purpose')).toHaveTextContent('No purpose');
+    expect(within(dialog).getByLabelText('Sprint')).toHaveTextContent('Unsprinted');
     await user.type(within(dialog).getByLabelText(/^Task title/), 'Add acceptance checklist');
     await user.type(within(dialog).getByLabelText('Description'), 'List review criteria.');
     await selectOption(user, dialog, /^Assignee/, 'Robin Tran');
+    await selectOption(user, dialog, 'Purpose', 'Backend');
     await selectOption(user, dialog, 'Sprint', 'Sprint 1');
     await user.type(
       within(dialog).getByLabelText('Relevant resources and documents'),
@@ -73,6 +76,27 @@ describe('Task board creation', () => {
     expect(form.getByLabelText(/^Assignee/)).toHaveAttribute('readonly');
     await user.click(toggle);
     expect(form.getByLabelText(/^Assignee/)).toHaveTextContent('Robin Tran');
+  });
+
+  it('resets Purpose and Sprint to defaults when switching Target Project', async () => {
+    const user = userEvent.setup();
+    renderBoard({ scope: 'ALL' });
+    await screen.findByText('Build project board');
+    await user.click(await screen.findByRole('button', { name: 'Create task' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Create task' });
+    const form = within(dialog);
+
+    expect(form.getByLabelText('Purpose')).toHaveTextContent('No purpose');
+    expect(form.getByLabelText('Sprint')).toHaveTextContent('Unsprinted');
+
+    await selectOption(user, dialog, 'Purpose', 'Backend');
+    await selectOption(user, dialog, 'Sprint', 'Sprint 1');
+    expect(form.getByLabelText('Purpose')).toHaveTextContent('Backend');
+    expect(form.getByLabelText('Sprint')).toHaveTextContent('Sprint 1');
+
+    await selectOption(user, dialog, /^Target Project/, 'Second Project');
+    expect(form.getByLabelText('Purpose')).toHaveTextContent('No purpose');
+    expect(form.getByLabelText('Sprint')).toHaveTextContent('Unsprinted');
   });
 
   it('opens the personal form for a member and keeps that mode locked', async () => {

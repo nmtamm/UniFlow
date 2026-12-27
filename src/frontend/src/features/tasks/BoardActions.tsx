@@ -53,14 +53,12 @@ export function NewTaskButton({
   isAll,
   isManager,
   member,
-  tasks,
   loading,
 }: {
   projects: BoardProject[];
   isAll: boolean;
   isManager: boolean;
   member: Member;
-  tasks: Task[];
   loading: boolean;
 }) {
   const [open, setOpen] = useState(false);
@@ -83,7 +81,6 @@ export function NewTaskButton({
           isManager={isManager}
           personalEnabled={personalEnabled}
           member={member}
-          tasks={tasks}
           onClose={() => setOpen(false)}
         />
       )}

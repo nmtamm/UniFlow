@@ -67,7 +67,11 @@ export function TaskFeedbackSection({
   );
 
   return (
-    <CollapsibleCard title="Feedback" defaultExpanded={!defaultCollapsed}>
+    <CollapsibleCard
+      title="Feedback"
+      count={orderedFeedback.length}
+      defaultExpanded={!defaultCollapsed}
+    >
       <div className="feedback-thread">
         {unavailable && (
           <p role="status" className="feedback-empty">

@@ -22,13 +22,13 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     parser.add_argument(
         "--component",
         choices=COMPONENT_CHOICES,
-        default="ai-summary",
-        help="Component scope to test (default: ai-summary).",
+        default="all",
+        help="Component scope to test (default: all).",
     )
     parser.add_argument(
         "--all",
         action="store_true",
-        help="Shorthand for --component all (runs all backend, telegram, and frontend unit tests).",
+        help="Explicitly select --component all (default; runs all backend, telegram, and frontend unit tests).",
     )
     parser.add_argument(
         "--target",

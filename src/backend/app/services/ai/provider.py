@@ -89,13 +89,21 @@ class GeminiProvider:
     def generate(self, key, model, operation, messages, purposes, sprints) -> Attempt:
         try:
             with self._client(key) as client:
+                if operation == "performance_review":
+                    return Attempt(value=messages.generate(client, model))
                 service = GeminiService([model], strict=True)
                 if operation == "summary":
                     value = service.summarize(client, messages, None)
-                else:
+                elif operation == "sprint":
+                    value = service.sprint_propose(client, sprints, messages)
+                elif operation == "purpose":
+                    value = service.purpose_propose(client, purposes, messages)
+                elif operation == "extract":
                     value = service.extract_task(client, purposes, sprints, messages)
                     if value is not None and value.tasks and value.no_task_reason is not None:
                         return Attempt(failure=Failure.INVALID_OUTPUT)
+                else:
+                    return Attempt(failure=Failure.REQUEST)
             if value is None:
                 return Attempt(failure=Failure.INVALID_OUTPUT)
             return Attempt(value=value)

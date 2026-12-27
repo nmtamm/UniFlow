@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, Depends, HTTPException, Query, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Response
 
 from ..schemas.performance_review import (
     AiReportRequest,
@@ -28,8 +28,10 @@ from ..schemas.performance_review import (
     UpsertReviewResponse,
 )
 from ..services.performance_review.repository import PerformanceReviewError
-from ..services.performance_review.service import PerformanceReviewService
+from ..services.performance_review.service import PerformanceReviewService, ReviewAIError
+from ..services.ai.feature import project_byo_enabled
 from ..utils.auth_token import get_current_user_id
+from .project_ai_run_routes import get_project_ai_caller
 
 logger = logging.getLogger(__name__)
 
@@ -47,9 +49,19 @@ Service = Annotated[PerformanceReviewService, Depends(get_performance_review_ser
 CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 
 
+def get_review_ai_user(authorization: str | None = Header(default=None)) -> int:
+    caller = get_project_ai_caller(authorization)
+    return caller if caller is not None else get_current_user_id(authorization)
+
+
 def execute(operation):
     try:
         return operation()
+    except ReviewAIError as exc:
+        raise HTTPException(
+            status_code=exc.status_code, detail=exc.detail,
+            headers={"Retry-After": str(exc.retry_after)},
+        ) from exc
     except PerformanceReviewError as exc:
         raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     except HTTPException:
@@ -275,10 +287,12 @@ def generate_ai_report(
     project_id: int,
     cycle_id: int,
     body: AiReportRequest,
-    caller_id: CurrentUserId,
+    caller_id: Annotated[int, Depends(get_review_ai_user)],
     service: Service,
     user_id: int,
 ):
+    if project_byo_enabled() and caller_id != user_id:
+        raise HTTPException(403, "You cannot start an AI request as another user.")
     return execute(
         lambda: service.generate_ai_report(project_id, cycle_id, caller_id, body)
     )

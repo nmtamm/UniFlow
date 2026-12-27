@@ -74,9 +74,15 @@ export function TaskModalFrame({
         // Where the task is, and nothing the grid below already says: a fact shown twice in
         // one dialog reads as two different fields, and is ambiguous to point at.
         <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
-          <span className="font-mono">#{view.id}</span>
+          <span className="font-mono tabular-nums">#{view.id}</span>
           <span aria-hidden>·</span>
           <span>{projectName ?? `Project ${view.projectId}`}</span>
+          {!view.isPersonal && (
+            <>
+              <span aria-hidden>·</span>
+              <span>Team task</span>
+            </>
+          )}
           {note && <Tag tone={note.tone}>{note.label}</Tag>}
         </span>
       }
@@ -131,7 +137,7 @@ export function TaskModalFrame({
                     <span className="flex items-center gap-1.5">
                       <Avatar member={assignee} />
                       {assignee?.fullName || assignee?.name || 'Unknown member'}
-                      <span className="font-mono text-[12px] font-normal text-muted">
+                      <span className="font-mono text-[12px] font-normal tabular-nums text-muted">
                         #{view.assigneeId}
                       </span>
                     </span>
@@ -143,15 +149,11 @@ export function TaskModalFrame({
                 <Fact term="Sprint" icon="refresh">
                   {view.sprint ?? 'No sprint'}
                 </Fact>
-                <Fact term="Personal" icon="lock">
-                  {view.isPersonal ? (
-                    'Yes'
-                  ) : (
-                    <>
-                      No <span className="sub">· visible to team</span>
-                    </>
-                  )}
-                </Fact>
+                {view.isPersonal && (
+                  <Fact term="Visibility" icon="lock">
+                    Personal
+                  </Fact>
+                )}
                 {view.parentId !== null && (
                   // A board task's parent is a task id. A candidate's is the reference the
                   // extractor used to tie two proposals together in one batch, which is not

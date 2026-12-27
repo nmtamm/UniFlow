@@ -44,6 +44,8 @@ OPERATIONS = {
     ),
 }
 LEASE_SECONDS = 120
+PROPOSAL_KINDS = ("sprint", "purpose")
+MANUAL_KINDS = (*PROPOSAL_KINDS, "performance_review")
 
 
 @dataclass(frozen=True)
@@ -135,12 +137,15 @@ class RunRepository(ProjectRepository):
             return [(due, name) for due, _, name in ordered]
 
     def claim(self, project_id, kind, now, *, user_id=None):
-        operation = OPERATIONS[kind]
+        # Manual AI requests share the project lease and cooldown without a chat job.
+        operation = None if kind in MANUAL_KINDS else OPERATIONS[kind]
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
             row = self._take_row(cursor, project_id)
-            status = row[operation.status_column]
-            if user_id is None:
+            status = row[operation.status_column] if operation else "idle"
+            if kind in PROPOSAL_KINDS:
+                self._require_project_manager(cursor, project_id, user_id)
+            elif operation is not None and user_id is None:
                 if not row[operation.enabled_column]:
                     return Claim(status, reason="disabled")
                 due = self._due(row, operation, now)
@@ -159,11 +164,12 @@ class RunRepository(ProjectRepository):
                 self._defer(cursor, project_id, operation, expires, scheduled=user_id is None)
                 return Claim("processing", retry_at=expires, reason="busy")
 
-            for existing in OPERATIONS.values():
-                if row[existing.status_column] == "processing":
-                    cursor.execute(f"UPDATE Project SET {existing.status_column} = 'idle' WHERE id = ?", project_id)
-                    if existing == operation:
-                        status = "idle"
+            if operation:
+                for existing in OPERATIONS.values():
+                    if row[existing.status_column] == "processing":
+                        cursor.execute(f"UPDATE Project SET {existing.status_column} = 'idle' WHERE id = ?", project_id)
+                        if existing == operation:
+                            status = "idle"
 
             previous = max(
                 filter(None, (row["last_llm_run_at"], row["ai_run_called_at"])), default=None
@@ -181,11 +187,13 @@ class RunRepository(ProjectRepository):
                     return Claim(status, retry_at=due, reason="cooldown")
 
             token = str(uuid4())
+            job_status = f", {operation.status_column} = 'processing'" if operation else ""
             cursor.execute(
-                f"""UPDATE Project SET ai_run_token = ?, ai_run_expires_at = ?,
-                    {operation.status_column} = 'processing' WHERE id = ?""",
+                f"UPDATE Project SET ai_run_token = ?, ai_run_expires_at = ?{job_status} WHERE id = ?",
                 token, now + timedelta(seconds=LEASE_SECONDS), project_id,
             )
+            if operation is None:
+                return Claim("processing", token=token, previous_run_at=previous)
             return Claim(
                 "processing", token=token, previous_run_at=previous,
                 server_id=row["server_id"], platform=row["platform"],
@@ -266,18 +274,22 @@ class RunRepository(ProjectRepository):
                 cursor.execute("UPDATE Project SET ai_run_called_at = ? WHERE id = ?", now, project_id)
             return True, None
 
+    @staticmethod
+    def _unlock_limits(cursor, project_id, key_id):
+        if key_id is not None:
+            cursor.execute(
+                """UPDATE Project SET ai_limits_unlocked = 1 WHERE id = ? AND ai_limits_unlocked = 0
+                AND EXISTS (SELECT 1 FROM Project_Api_Key WHERE id = ? AND project_id = ?)""",
+                project_id, key_id, project_id,
+            )
+
     def commit_batch(self, project_id, kind, token, key_id, position, save_batch, now):
         operation = OPERATIONS[kind]
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
             self._check_owner(self._take_row(cursor, project_id), token, now)
             save_batch(cursor)
-            if key_id is not None:
-                cursor.execute(
-                    """UPDATE Project SET ai_limits_unlocked = 1 WHERE id = ? AND ai_limits_unlocked = 0
-                    AND EXISTS (SELECT 1 FROM Project_Api_Key WHERE id = ? AND project_id = ?)""",
-                    project_id, key_id, project_id,
-                )
+            self._unlock_limits(cursor, project_id, key_id)
             prefix = operation.cursor_prefix
             cursor.execute(
                 f"""UPDATE Project SET {prefix}_cursor_time = ?, {prefix}_cursor_id = ?,
@@ -285,8 +297,10 @@ class RunRepository(ProjectRepository):
                 *position, now, project_id,
             )
 
-    def finish(self, project_id, kind, token, status, now, *, called_at=None, retry_at=None):
-        operation = OPERATIONS[kind]
+    def finish(
+        self, project_id, kind, token, status, now, *, called_at=None, retry_at=None, key_id=None
+    ):
+        operation = None if kind in MANUAL_KINDS else OPERATIONS[kind]
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
             row = self._take_row(cursor, project_id)
@@ -294,7 +308,15 @@ class RunRepository(ProjectRepository):
             called_at = max(filter(None, (called_at, row["ai_run_called_at"])), default=None)
             if retry_at is not None and called_at is not None:
                 retry_at = max(retry_at, after_minutes(called_at, row["llm_cooldown_minutes"]))
-            if retry_at is None or status != "idle":
+            if operation is None:
+                self._unlock_limits(cursor, project_id, key_id)
+                cursor.execute(
+                    """UPDATE Project SET last_llm_run_at = COALESCE(?, last_llm_run_at),
+                        ai_run_called_at = NULL, ai_run_token = NULL, ai_run_expires_at = NULL
+                        WHERE id = ?""",
+                    called_at, project_id,
+                )
+            elif retry_at is None or status != "idle":
                 cursor.execute(
                     f"""UPDATE Project SET {operation.status_column} = ?, {operation.latest_column} = ?,
                         {operation.cursor_prefix}_retry_at = CASE WHEN {operation.enabled_column} = 1

@@ -5,7 +5,7 @@ import unittest
 from contextlib import nullcontext
 from datetime import datetime, timedelta
 from types import SimpleNamespace
-from unittest.mock import Mock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 from cryptography.fernet import Fernet
 from fastapi import FastAPI
@@ -21,6 +21,7 @@ from app.services.ai.key_service import ProjectKeyService
 from app.services.ai.project_runs import ProjectRuns, RunResult
 from app.services.ai.provider import Attempt, Failure, GeminiProvider, classify
 from app.services.ai.run_repository import CandidateKey, Claim, KeySnapshot, RunRepository
+from app.services.organization.proposals import ProposalPlan
 from app.services.organization.service import OrganizationService
 from app.services.projects.ai_policy import shared_settings
 from app.services.projects.repository import ProjectSettingsError
@@ -189,6 +190,134 @@ class RunTests(unittest.IsolatedAsyncioTestCase):
             models=["m1", "m2"], shared_keys=["shared"],
         )
 
+    def proposal_plan(self, kind):
+        service = AsyncMock()
+        task = SimpleNamespace(id=7, project_id=1, personal=False, sprint_id=None, purpose_id=None)
+        group = SimpleNamespace(id=8, project_id=1)
+        return ProposalPlan(1, kind, service, Mock(), {8: group}, {7: task}, {}, set(), set())
+
+    async def test_proposals_use_project_keys_without_chat_or_checkpoints(self):
+        for kind in ("sprint", "purpose"):
+            plan = self.proposal_plan(kind)
+            group = plan.targets[8]
+            result = SimpleNamespace(proposals=[SimpleNamespace(task_ids=[7], **{kind: group})])
+            self.provider.generate.side_effect = [
+                Attempt(failure=Failure.QUOTA), Attempt(value=result)
+            ]
+            outcome = await self.runs.run_proposal(plan, user_id=5)
+            self.assertEqual(outcome.status, "completed")
+            self.assertEqual(self.provider.generate.call_args.args, (
+                "own", "m2", kind, plan.remaining(),
+                [group] if kind == "purpose" else [], [group] if kind == "sprint" else [],
+            ))
+            save = getattr(plan.service, f"save_{kind}_proposal")
+            save.assert_awaited_once_with(1, plan.remaining(), [group], result)
+            self.assertEqual(self.repository.finish.call_args.kwargs["key_id"], 10)
+        self.repository.shared_gate.assert_not_called()
+        self.repository.commit_batch.assert_not_called()
+        self.source.get_telegram_ai_messages.assert_not_called()
+        self.source.get_discord_ai_messages.assert_not_called()
+
+    async def test_proposal_quota_rechecks_shared_limits_before_fallback(self):
+        plan = self.proposal_plan("purpose")
+        self.provider.generate.return_value = Attempt(failure=Failure.QUOTA)
+        self.repository.shared_gate.return_value = (True, NOW + timedelta(minutes=20))
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual(outcome.reason, "cooldown")
+        self.assertEqual(self.provider.generate.call_count, 2)
+        plan.service.save_purpose_proposal.assert_not_awaited()
+        self.repository.shared_gate.return_value = (True, None)
+        result = SimpleNamespace(proposals=[SimpleNamespace(task_ids=[7], purpose=plan.targets[8])])
+        self.provider.generate.side_effect = [
+            Attempt(failure=Failure.QUOTA), Attempt(failure=Failure.QUOTA), Attempt(value=result)
+        ]
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual(outcome.status, "completed")
+        self.assertEqual(self.provider.generate.call_args.args[0], "shared")
+        plan.service.save_purpose_proposal.assert_awaited_once()
+        self.assertIsNone(self.repository.finish.call_args.kwargs["key_id"])
+
+    async def test_proposal_handles_missing_keys_and_rejected_keys_differently(self):
+        plan = self.proposal_plan("purpose")
+        self.provider.generate.return_value = Attempt(failure=Failure.CREDENTIAL)
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual(outcome.reason, "ai_key_rejected")
+        self.repository.shared_gate.assert_not_called()
+        plan.service.save_purpose_proposal.assert_not_awaited()
+
+        self.repository.keys.return_value = KeySnapshot(False, 2, [], {})
+        result = SimpleNamespace(proposals=[SimpleNamespace(task_ids=[7], purpose=plan.targets[8])])
+        self.provider.generate.return_value = Attempt(value=result)
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual(outcome.status, "completed")
+        self.assertEqual(self.provider.generate.call_args.args[0], "shared")
+        plan.service.save_purpose_proposal.assert_awaited_once()
+
+    async def test_proposal_rejects_invalid_results_and_changed_keys_before_writes(self):
+        plan = self.proposal_plan("sprint")
+        group = plan.targets[8]
+        valid = SimpleNamespace(task_ids=[7], sprint=group)
+        self.provider.generate.return_value = Attempt(value=SimpleNamespace(
+            proposals=[valid, SimpleNamespace(task_ids=[99], sprint=group)]
+        ))
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual(outcome.reason, "invalid_output")
+        self.provider.generate.return_value = Attempt(value=SimpleNamespace(proposals=[valid]))
+        self.repository.key_revision_matches.side_effect = [True, False]
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual(outcome.reason, "ai_keys_changed")
+        self.repository.shared_gate.assert_not_called()
+        self.assertEqual(self.repository.finish.call_count, 2)
+        plan.service.save_sprint_proposal.assert_not_awaited()
+
+    async def test_proposal_skips_keys_in_cooldown_and_rejects_foreign_groups(self):
+        plan = self.proposal_plan("purpose")
+        self.repository.keys.return_value = KeySnapshot(
+            True, 1, [CandidateKey(10, b"limited"), CandidateKey(11, b"available")],
+            {(10, model): NOW + timedelta(minutes=5) for model in ("m1", "m2")},
+        )
+        foreign = SimpleNamespace(id=8, project_id=2)
+        self.provider.generate.return_value = Attempt(value=SimpleNamespace(
+            proposals=[SimpleNamespace(task_ids=[7], purpose=foreign)]
+        ))
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual(outcome.reason, "invalid_output")
+        self.provider.generate.assert_called_once_with(
+            "available", "m1", "purpose", plan.remaining(), [plan.targets[8]], []
+        )
+        self.repository.shared_gate.assert_not_called()
+        self.repository.finish.assert_called_once()
+        plan.service.save_purpose_proposal.assert_not_awaited()
+
+    async def test_proposal_rejects_duplicates_and_invalid_new_groups_before_saving(self):
+        plan = self.proposal_plan("sprint")
+        valid = SimpleNamespace(task_ids=[7], sprint=plan.targets[8])
+        bad_dates = SimpleNamespace(
+            id=None, project_id=1, name="Sprint", start_date="2027-01-08", end_date="2027-01-01"
+        )
+        for proposals in ([], [valid, valid], [SimpleNamespace(task_ids=[7], sprint=bad_dates)]):
+            with self.subTest(proposals=proposals):
+                self.provider.generate.return_value = Attempt(value=SimpleNamespace(proposals=proposals))
+                result = await self.runs.run_proposal(plan, user_id=5)
+                self.assertEqual(result.reason, "invalid_output")
+                self.assertEqual(self.repository.finish.call_args.kwargs["called_at"], NOW)
+        plan.service.save_sprint_proposal.assert_not_awaited()
+        self.repository.shared_gate.assert_not_called()
+
+    async def test_proposal_releases_lease_when_saving_fails_without_retrying_ai(self):
+        plan = self.proposal_plan("sprint")
+        plan.service.save_sprint_proposal.side_effect = RuntimeError("Storage failed")
+        self.provider.generate.return_value = Attempt(value=SimpleNamespace(
+            proposals=[SimpleNamespace(task_ids=[7], sprint=plan.targets[8])]
+        ))
+        outcome = await self.runs.run_proposal(plan, user_id=5)
+        self.assertEqual((outcome.status, outcome.reason), ("failed", "ai_run_failed"))
+        self.provider.generate.assert_called_once()
+        self.repository.shared_gate.assert_not_called()
+        self.repository.finish.assert_called_once()
+        self.assertEqual(self.repository.finish.call_args.args[:4], (1, "sprint", "lease", "failed"))
+        self.assertEqual(self.repository.finish.call_args.kwargs["called_at"], NOW)
+
     async def test_wait_never_fetches_messages_or_calls_a_provider(self):
         self.repository.claim.return_value = Claim("idle", retry_at=NOW, reason="cooldown")
         result = await self.runs.run(1, "summary", user_id=5)
@@ -339,6 +468,54 @@ class SharedGateTests(unittest.TestCase):
             "last_llm_run_at": NOW - timedelta(minutes=10),
         }
 
+    def test_performance_review_uses_member_access_and_no_chat_state(self):
+        self.repository._take_row = Mock(return_value={
+            **self.row, "ai_run_called_at": None, "ai_run_token": None,
+        })
+        self.repository._require_project_manager = Mock()
+        self.cursor.fetchone.return_value = None
+        with self.assertRaises(ProjectSettingsError) as denied:
+            self.repository.claim(1, "performance_review", NOW, user_id=5)
+        self.assertEqual(denied.exception.status_code, 403)
+        self.cursor.fetchone.return_value = (1,)
+        claim = self.repository.claim(1, "performance_review", NOW, user_id=5)
+        self.assertIsNotNone(claim.token)
+        self.repository._require_project_manager.assert_not_called()
+        self.repository._take_row.return_value["ai_run_token"] = claim.token
+        self.repository.finish(1, "performance_review", claim.token, "completed", NOW, called_at=NOW)
+        self.assertEqual(self.cursor.execute.call_args.args[1:], (NOW, 1))
+
+    def test_manual_proposal_uses_only_project_lease_and_cooldown(self):
+        self.repository._take_row = Mock(return_value={**self.row, "ai_run_called_at": None})
+        self.repository._require_project_manager = Mock()
+        busy = self.repository.claim(1, "sprint", NOW, user_id=5)
+        self.assertEqual(busy.reason, "busy")
+        self.cursor.execute.assert_not_called()
+        self.repository._take_row.return_value["ai_run_token"] = None
+        claim = self.repository.claim(1, "purpose", NOW, user_id=5)
+        self.repository._require_project_manager.assert_called_with(self.cursor, 1, 5)
+        self.repository._take_row.return_value["ai_run_token"] = claim.token
+        self.repository.finish(1, "purpose", claim.token, "completed", NOW, called_at=NOW, key_id=10)
+        for call in self.cursor.execute.call_args_list:
+            sql = call.args[0]
+            self.assertNotIn("summar", sql)
+            self.assertNotIn("extract", sql)
+        self.assertEqual(self.cursor.execute.call_args.args[1:], (NOW, 1))
+
+    def test_manual_operations_share_the_project_cooldown(self):
+        self.repository._take_row = Mock(return_value={
+            **self.row, "ai_run_called_at": None, "ai_run_token": None, "last_llm_run_at": NOW,
+        })
+        self.repository._require_project_manager = Mock()
+        self.cursor.fetchone.return_value = (1,)
+        for kind in ("sprint", "purpose", "performance_review"):
+            with self.subTest(kind=kind):
+                claim = self.repository.claim(1, kind, NOW + timedelta(minutes=1), user_id=5)
+                self.assertIsNone(claim.token)
+                self.assertEqual(claim.reason, "cooldown")
+                self.assertEqual(claim.retry_at, NOW + timedelta(minutes=5))
+        self.assertFalse(any("UPDATE" in call.args[0] for call in self.cursor.execute.call_args_list))
+
     def test_recheck_uses_new_cooldown_and_does_not_reserve_early_dispatch(self):
         self.repository._take_row = Mock(side_effect=[
             self.row, {**self.row, "ai_limits_unlocked": False, "llm_cooldown_minutes": 30},
@@ -358,6 +535,20 @@ class SharedGateTests(unittest.TestCase):
 
 
 class PolicyTests(unittest.TestCase):
+    def test_proposal_provider_preserves_quota_and_invalid_output_classification(self):
+        provider = GeminiProvider()
+        with patch.object(provider, "_client") as factory:
+            client = factory.return_value.__enter__.return_value
+            generate = client.models.generate_content
+            generate.side_effect = ClientError(429, {"error": {"details": [{"retryDelay": "12s"}]}})
+            result = provider.generate(KEY, "m1", "sprint", [], [], [])
+            self.assertEqual(result, Attempt(failure=Failure.QUOTA, retry_seconds=12))
+            generate.side_effect = None
+            generate.return_value.text = "not JSON"
+            result = provider.generate(KEY, "m1", "purpose", [], [], [])
+            self.assertEqual(result.failure, Failure.INVALID_OUTPUT)
+            self.assertEqual(generate.call_count, 2)
+
     def test_defaults_keep_allowed_cadences_and_cap_the_reset_cooldown(self):
         for enabled, interval, expected in ((True, 30, 30), (True, 45, 45), (False, 45, 60)):
             with self.subTest(interval=interval, enabled=enabled):

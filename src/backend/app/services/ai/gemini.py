@@ -232,6 +232,8 @@ class GeminiService:
                 return result
 
             except Exception as exc:
+                if self.strict:
+                    raise
                 logger.warning(
                     "Model %s failed for sprint proposal: %s",
                     model,
@@ -289,6 +291,8 @@ class GeminiService:
                 return result
 
             except Exception as exc:
+                if self.strict:
+                    raise
                 logger.warning(
                     "Model %s failed for purpose proposal: %s",
                     model,

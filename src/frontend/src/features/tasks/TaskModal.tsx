@@ -11,7 +11,7 @@ import { TaskEditPanel } from './TaskEditPanel';
 import { TaskEvaluation } from './TaskEvaluation';
 import { TaskFeedbackSection } from './TaskFeedbackSection';
 import { TaskModalFrame, TASK_MODAL_WIDTH } from './TaskModalFrame';
-import { canDeleteTask, hasEvaluation, type BoardViewer } from './logic';
+import { canDeleteTask, canMoveTask, getTaskDropTarget, hasEvaluation, type BoardViewer, type TaskDropTarget } from './logic';
 import { taskFromView, viewFromManagedTask, viewFromTask, type TaskView } from './taskView';
 import type { BoardProject } from './useBoard';
 import { useTaskEditDraft } from './useTaskEditDraft';
@@ -38,6 +38,7 @@ export function TaskModal({
   project,
   viewer,
   onComplete,
+  onMove,
   busy,
   open,
   focusFeedbackId,
@@ -54,6 +55,7 @@ export function TaskModal({
   project?: BoardProject;
   viewer: BoardViewer;
   onComplete?: (review?: string) => Promise<void>;
+  onMove?: (task: Task, target: TaskDropTarget) => void;
   busy: boolean;
   open: boolean;
   focusFeedbackId?: number | null;
@@ -88,11 +90,12 @@ export function TaskModal({
   const assigneeId = view?.assigneeId ?? null;
   const isProjectTask = Boolean(view && !view.isPersonal);
   const isOwnTask = assigneeId === memberId;
-  const { data: assigneeRole, isSuccess: hasAssigneeRole } = useProjectRoles(
-    assigneeId ?? memberId,
-    detailProjectId,
-    isProjectTask && assigneeId !== null && !isOwnTask,
-  );
+  const checkingAssigneeRole = isProjectTask && assigneeId !== null && !isOwnTask;
+  const {
+    data: assigneeRole,
+    isSuccess: hasAssigneeRole,
+    isPending: isAssigneeRolePending,
+  } = useProjectRoles(assigneeId ?? memberId, detailProjectId, checkingAssigneeRole);
   const isManagerAssignee =
     assigneeId !== null && (isOwnTask ? isManager : isManagerRole(assigneeRole));
   const assigneeRoleKnown = isOwnTask ? Boolean(project) || hasProjectRole : hasAssigneeRole;
@@ -101,6 +104,12 @@ export function TaskModal({
     view?.status !== 'done' &&
     !isManagerAssignee &&
     (assigneeId === null || assigneeRoleKnown);
+  const feedbackPending =
+    isProjectTask &&
+    view?.status !== 'done' &&
+    !isManagerAssignee &&
+    !isError &&
+    (!data || (checkingAssigneeRole && !hasAssigneeRole && isAssigneeRolePending));
 
   if (!view) {
     return (
@@ -134,12 +143,14 @@ export function TaskModal({
       memberId={memberId}
       isManager={isManager}
       showFeedback={showFeedback}
-      compact={view.isPersonal || isManagerAssignee}
+      feedbackPending={feedbackPending}
+      preferCompact={view.isPersonal || isManagerAssignee}
       projectName={projectName}
       allTasks={allTasks}
       project={project}
       viewer={viewer}
       onComplete={onComplete}
+      onMove={onMove}
       busy={busy}
       open={open}
       focusFeedbackId={focusFeedbackId}
@@ -165,12 +176,14 @@ function TaskModalDetail({
   memberId,
   isManager,
   showFeedback,
-  compact,
+  feedbackPending,
+  preferCompact,
   projectName,
   allTasks,
   project,
   viewer,
   onComplete,
+  onMove,
   busy,
   open,
   focusFeedbackId,
@@ -185,12 +198,14 @@ function TaskModalDetail({
   memberId: number;
   isManager: boolean;
   showFeedback: boolean;
-  compact: boolean;
+  feedbackPending: boolean;
+  preferCompact: boolean;
   projectName?: string;
   allTasks: Task[];
   project?: BoardProject;
   viewer: BoardViewer;
   onComplete?: (review?: string) => Promise<void>;
+  onMove?: (task: Task, target: TaskDropTarget) => void;
   busy: boolean;
   open: boolean;
   focusFeedbackId?: number | null;
@@ -202,7 +217,23 @@ function TaskModalDetail({
   const edit = useTaskEditDraft(task, viewer, memberId, project);
   const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
   const evaluation = hasEvaluation(task);
+  const compact = preferCompact && !evaluation;
   const isAssignee = task.assigneeId === memberId;
+  const nextTarget = getTaskDropTarget(task, viewer, allTasks);
+  const advanceTarget =
+    onMove && nextTarget && nextTarget !== 'done' && canMoveTask(task, nextTarget, viewer, allTasks)
+      ? nextTarget
+      : undefined;
+  const advanceMeta:
+    | { label: string; icon: 'check' | 'arrowRight' }
+    | undefined =
+    advanceTarget === 'to-do'
+      ? { label: 'Accept task', icon: 'check' }
+      : advanceTarget === 'on-going'
+        ? { label: 'Start task', icon: 'arrowRight' }
+        : advanceTarget === 'in-review'
+          ? { label: 'Send to review', icon: 'arrowRight' }
+          : undefined;
 
   if (open && edit.editing && project) {
     return <TaskEditModal task={task} project={project} edit={edit} />;
@@ -217,15 +248,13 @@ function TaskModalDetail({
       open={open}
       onClose={onClose}
       note={
-        task.status === 'pending-accept'
-          ? view.memberReady
-            ? { label: 'Accepted', tone: 'green' }
-            : { label: 'Waiting for the assignee', tone: 'amber' }
+        task.status === 'pending-accept' && view.memberReady
+          ? { label: 'Accepted', tone: 'green' }
           : undefined
       }
       plan={project && <TaskEditPanel edit={edit} />}
       aside={
-        (evaluation || (data && showFeedback) || isError) && (
+        (evaluation || showFeedback || feedbackPending || isError) && (
           <>
             {evaluation && (
               <TaskEvaluation
@@ -238,7 +267,7 @@ function TaskModalDetail({
                 onRework={onRework}
               />
             )}
-            {data && showFeedback && (
+            {showFeedback && data ? (
               <TaskFeedbackSection
                 key={`${task.id}-${task.status}`}
                 task={data.task}
@@ -253,6 +282,32 @@ function TaskModalDetail({
                 defaultCollapsed={task.status === 'in-review' && !focusFeedbackId}
                 onClose={onClose}
               />
+            ) : (
+              feedbackPending && (
+                <div
+                  className={`manage-section${task.status === 'in-review' && !focusFeedbackId ? ' is-collapsed' : ''}`}
+                  aria-busy="true"
+                >
+                  <div className="flex w-full items-center justify-between text-left text-ink">
+                    <h3 className="m-0">Feedback</h3>
+                    <Icon
+                      name={
+                        task.status === 'in-review' && !focusFeedbackId
+                          ? 'chevronDown'
+                          : 'chevronUp'
+                      }
+                      size={16}
+                    />
+                  </div>
+                  {!(task.status === 'in-review' && !focusFeedbackId) && (
+                    <div className="mt-2.5">
+                      <p role="status" className="feedback-empty">
+                        Loading feedback…
+                      </p>
+                    </div>
+                  )}
+                </div>
+              )
             )}
             {isError && (
               <p role="status" className="text-muted">
@@ -263,7 +318,7 @@ function TaskModalDetail({
         )
       }
       footer={
-        canDelete || edit.canEdit ? (
+        canDelete || edit.canEdit || advanceMeta ? (
           <>
             {canDelete ? (
               <Button
@@ -289,6 +344,17 @@ function TaskModalDetail({
               {edit.canEdit && (
                 <Button size="sm" icon="edit" disabled={busy} onClick={edit.startEditing}>
                   Edit
+                </Button>
+              )}
+              {advanceMeta && advanceTarget && (
+                <Button
+                  size="sm"
+                  icon={advanceMeta.icon}
+                  disabled={busy}
+                  className="task-advance-btn"
+                  onClick={() => onMove?.(task, advanceTarget)}
+                >
+                  {advanceMeta.label}
                 </Button>
               )}
             </div>

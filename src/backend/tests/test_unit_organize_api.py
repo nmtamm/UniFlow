@@ -1,6 +1,9 @@
 """Contract tests for project organization router, service, and repository."""
 
+import json
+import os
 import unittest
+from datetime import datetime, timedelta
 from types import SimpleNamespace
 from unittest.mock import AsyncMock, Mock, patch
 
@@ -9,6 +12,7 @@ from fastapi.testclient import TestClient
 
 from app.error.organization import OrganizationError
 from app.routers import organize_router
+from app.routers.project_ai_run_routes import get_project_runs
 from app.schemas.purpose import (
     GeneratedPurpose,
     GeneratedPurposeProposal,
@@ -21,7 +25,12 @@ from app.schemas.sprint import (
     GeneratedSprintProposals,
     Sprint,
 )
+from app.schemas.task import TaskResponse
 from app.services.organization.service import OrganizationService
+from app.services.ai.project_runs import ProjectRuns, RunResult
+from app.services.ai.provider import GeminiProvider
+from app.services.ai.run_repository import CandidateKey, Claim, KeySnapshot
+from app.utils.auth_token import create_access_token
 
 
 def make_client() -> TestClient:
@@ -32,6 +41,9 @@ def make_client() -> TestClient:
 
 class OrganizeApiTests(unittest.TestCase):
     def setUp(self):
+        feature = patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"})
+        feature.start()
+        self.addCleanup(feature.stop)
         self.org_service = Mock()
         self.org_service.require_manager = AsyncMock(return_value=None)
         self.org_service.validate_sprint_dates.side_effect = (
@@ -78,6 +90,120 @@ class OrganizeApiTests(unittest.TestCase):
 
         self.client = make_client()
         self.addCleanup(self.client.close)
+
+    @patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"})
+    def test_proposal_generation_requires_signed_manager_before_loading_project(self):
+        path = "/api/1/projects/1/sprint-proposals"
+        headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+        self.assertEqual(self.client.post(path, json={}).status_code, 401)
+        demo = {"Authorization": "Bearer sprint-demo-user-1"}
+        self.assertEqual(self.client.post(path, headers=demo, json={}).status_code, 401)
+        forged = self.client.post(path.replace("/1/projects/", "/2/projects/"), headers=headers, json={})
+        self.assertEqual(forged.status_code, 403)
+        self.org_service.require_manager.assert_not_awaited()
+        self.org_service.require_manager.side_effect = OrganizationError(403, "Manager required")
+        self.assertEqual(self.client.post(path, headers=headers, json={}).status_code, 403)
+        self.task_service.get_project_tasks.assert_not_awaited()
+
+    @patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"})
+    def test_byo_generation_filters_candidates_and_returns_reloaded_assignments(self):
+        backend = Mock()
+        service = OrganizationService(backend)
+        service.database_services = Mock()
+        service.database_services.projects.get_role.return_value = "Manager"
+        task = TaskResponse(
+            id=10, project_id=1, user_id=2, status="to-do", personal=False,
+            parent_task_id=None, sprint_id=None, purpose_id=None, resources=[],
+        )
+        tasks = [
+            task,
+            task.model_copy(update={"id": 12, "personal": True}),
+            task.model_copy(update={"id": 13, "project_id": 2}),
+        ]
+        self.task_service.get_project_tasks.return_value = tasks
+        service.database_services.tasks.get_project_tasks.return_value = tasks[:2]
+        self.enterContext(patch.object(organize_router, "OrganizationService", return_value=service))
+        repository = Mock()
+        repository.claim.return_value = Claim("processing", "lease")
+        repository.keys.return_value = KeySnapshot(True, 1, [CandidateKey(5, b"project")], {})
+        repository.key_revision_matches.return_value = True
+        repository.finish.return_value = None
+        runs = ProjectRuns(
+            repository=repository, models=["model"], shared_keys=["shared"],
+            key_protection=lambda: SimpleNamespace(reveal=lambda value: value.decode()),
+        )
+        self.client.app.dependency_overrides[get_project_runs] = lambda: runs
+        factory = self.enterContext(patch.object(GeminiProvider, "_client"))
+        generate = factory.return_value.__enter__.return_value.models.generate_content
+        headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+        sprint = Sprint(
+            id=11, project_id=1, name="Sprint", description=None, is_proposed=True,
+            start_date="2027-01-01", end_date="2027-01-08",
+        )
+        purpose = Purpose(id=21, project_id=1, description="Testing", is_proposed=True)
+        for kind, group in (("sprint", sprint), ("purpose", purpose)):
+            with self.subTest(kind=kind):
+                backend.reset_mock()
+                factory.reset_mock()
+                getattr(backend, f"get_project_{kind}s").side_effect = [[], [group]]
+                getattr(backend, f"create_{kind}").return_value = group
+                generated = group.model_dump(exclude={"is_proposed"})
+                generated["id"] = None
+                generate.return_value = SimpleNamespace(
+                    text=json.dumps({"proposals": [{kind: generated, "task_ids": [10]}]})
+                )
+
+                backend.get_proposal_assignments.side_effect = [
+                    [], [], [{"task_id": 10, f"{kind}_id": group.id}],
+                ]
+                response = self.client.post(
+                    f"/api/1/projects/1/{kind}-proposals", headers=headers, json={}
+                )
+                self.assertEqual(response.status_code, 200)
+                self.assertEqual(response.json()["remaining_task_count"], 0)
+                self.assertEqual(
+                    response.json()["proposal"]["assignments"],
+                    [{"task_id": 10, f"{kind}_key": str(group.id)}],
+                )
+                factory.assert_called_once_with("project")
+                prompt = generate.call_args.kwargs["contents"]
+                inputs = json.loads(prompt.rsplit("# Input\n", 1)[1])
+                candidates = inputs["unsprinted_tasks" if kind == "sprint" else "unpurposed_tasks"]
+                self.assertEqual([candidate["id"] for candidate in candidates], [10])
+                backend.add_or_update_proposal.assert_called_once_with(
+                    sprint_id=group.id if kind == "sprint" else None,
+                    purpose_id=group.id if kind == "purpose" else None,
+                    task_ids=[10],
+                )
+
+    @patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"})
+    def test_byo_generation_preserves_draft_shape_and_surfaces_wait(self):
+        runs = Mock()
+        runs.now.return_value = datetime(2026, 1, 1)
+        runs.run_proposal = AsyncMock(return_value=RunResult("completed", "Generated"))
+        self.client.app.dependency_overrides[get_project_runs] = lambda: runs
+        headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+        for kind in ("sprint", "purpose"):
+            path = f"/api/1/projects/1/{kind}-proposals"
+            response = self.client.post(path, headers=headers, json={})
+            self.assertEqual(response.status_code, 200)
+            self.assertEqual(response.json(), {"proposal": None, "remaining_task_count": 2})
+            plan = runs.run_proposal.await_args.args[0]
+            self.assertEqual((plan.kind, plan.project_id), (kind, 1))
+            self.assertEqual(runs.run_proposal.await_args.kwargs, {"user_id": 1})
+        self.org_service.create_sprint_proposal.assert_not_awaited()
+        self.org_service.create_purpose_proposal.assert_not_awaited()
+        runs.run_proposal.return_value = RunResult(
+            "idle", "Please wait.", "cooldown", runs.now() + timedelta(seconds=10.5)
+        )
+        response = self.client.post(path, headers=headers, json={})
+        self.assertEqual(response.status_code, 429)
+        self.assertEqual(response.headers["Retry-After"], "11")
+        self.assertEqual(response.json(), {"detail": "Please wait.", "code": "cooldown"})
+        runs.run_proposal.reset_mock()
+        self.task_service.get_project_tasks.return_value = []
+        self.assertEqual(self.client.post(path, headers=headers, json={}).status_code, 200)
+        runs.run_proposal.assert_not_awaited()
 
     def test_personal_only_draft_get_is_read_only_and_generate_cleans_without_ai(self):
         self.task_service.get_project_tasks.return_value = [

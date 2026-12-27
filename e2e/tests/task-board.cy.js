@@ -993,6 +993,7 @@ describe('System Test (Cypress): Task Board Features', () => {
             .scrollIntoView()
             .click({ force: true });
           dialog().within(() => {
+            cy.contains('button', 'Rework').click();
             cy.get('textarea[aria-label="Review"]').type('Needs additional validation checks.');
             cy.contains('button', 'Continue to rework').should('be.enabled').click();
           });

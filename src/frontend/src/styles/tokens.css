@@ -38,6 +38,11 @@
   --purple-light: #f3e8ff;
   --purple-border: rgba(124, 58, 237, 0.2);
 
+  /* Personal tasks: cool cyan-teal clay tint distinct from all 5 Kanban status lanes. */
+  --personal: #0e7490;
+  --personal-light: #dff3f9;
+  --personal-border: rgba(14, 116, 144, 0.26);
+
   /* Spotlight: marks the tasks someone arrived on the board to see. Magenta sits in the one gap
      the status colours leave, so a marked card is never mistaken for an overdue or personal one. */
   --spotlight: #da0bb1;

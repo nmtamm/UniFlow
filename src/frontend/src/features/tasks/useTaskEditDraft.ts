@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { UpdateTaskMetadataInput } from '@/services/api';
+import { deadlineWithOffset } from '@/services/api/inbox';
 import { taskEditEnabled } from '@/services/api/tasks';
 import type { Task } from '@/types';
 import { isWebLink, type AttachmentMode, type StagedFile } from './editFields';
@@ -15,6 +16,9 @@ import type { BoardProject } from './useBoard';
 import { useSaveTaskEdits, useTaskResources, type TaskEditCommit } from './useTaskEdit';
 
 interface Draft {
+  title: string;
+  description: string;
+  dueDate: string;
   purposeId: number | null;
   sprintId: number | null;
   /** Links typed but not sent yet. */
@@ -23,7 +27,12 @@ interface Draft {
   removals: number[];
 }
 
+const dayOf = (value: string | null | undefined) => (value ? value.slice(0, 10) : '');
+
 const emptyDraft = (task: Task): Draft => ({
+  title: task.title,
+  description: task.description ?? '',
+  dueDate: dayOf(task.dueDate),
   purposeId: task.purpose_id ?? null,
   sprintId: task.sprint_id ?? null,
   adds: [],
@@ -38,6 +47,11 @@ export interface TaskEditDraft extends TaskEditAccess {
   /** How many unsaved changes the draft holds; 0 disables Save. */
   dirty: number;
   busy: boolean;
+  title: string;
+  description: string;
+  dueDate: string;
+  titleError: string;
+  dueDateError: string;
   purposeId: number | null;
   sprintId: number | null;
   link: string;
@@ -47,12 +61,16 @@ export interface TaskEditDraft extends TaskEditAccess {
   linkRows: LinkRow[];
   loadingLinks: boolean;
   /**
-   * Ref for the field that takes focus when editing starts: the purpose select, or the link
-   * input for a viewer who never reaches the plan fields.
+   * Ref for the field that takes focus when editing starts: the title input for personal tasks,
+   * the purpose select for managers editing project tasks, or the link input for attachment-only
+   * viewers.
    */
   registerFirstField: (node: HTMLSelectElement | HTMLInputElement | null) => void;
   startEditing: () => void;
   stopEditing: () => void;
+  setTitle: (value: string) => void;
+  setDescription: (value: string) => void;
+  setDueDate: (value: string) => void;
   setPurpose: (id: number | null) => void;
   setSprint: (id: number | null) => void;
   setLink: (value: string) => void;
@@ -76,11 +94,13 @@ export function useTaskEditDraft(
     enabled: taskEditEnabled() && Boolean(project),
     managerOfProject: project?.role === 'manager',
   });
-  const { canPlan, canEditLinks } = access;
+  const { canEditDetails, canPlan, canEditLinks } = access;
   // Read-only viewers also need signed URLs when the board supplies storage keys.
   const needsFileUrls = task.resources?.some((link) => link.startsWith('tasks/'));
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(task));
+  const [titleError, setTitleError] = useState('');
+  const [dueDateError, setDueDateError] = useState('');
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
   const [mode, setMode] = useState<AttachmentMode>('link');
@@ -109,17 +129,36 @@ export function useTaskEditDraft(
 
   // Only the fields that actually moved: a PATCH should not restate what it is not changing.
   const planPatch: UpdateTaskMetadataInput = {};
+  const trimmedTitle = draft.title.trim();
+  const trimmedDescription = draft.description.trim();
+  const initialDueDate = dayOf(task.dueDate);
+  const dueDateChanged = canEditDetails && draft.dueDate !== initialDueDate;
+
+  if (canEditDetails && trimmedTitle !== task.title.trim()) {
+    planPatch.title = trimmedTitle;
+  }
+  if (canEditDetails && trimmedDescription !== (task.description ?? '').trim()) {
+    planPatch.description = trimmedDescription || null;
+  }
+  if (dueDateChanged) {
+    const formatted = deadlineWithOffset(draft.dueDate);
+    if (formatted) planPatch.due_date = formatted;
+  }
   if (canPlan && draft.purposeId !== (task.purpose_id ?? null))
     planPatch.purpose_id = draft.purposeId;
   if (canPlan && draft.sprintId !== (task.sprint_id ?? null)) planPatch.sprint_id = draft.sprintId;
+
   // A staged file is an unsaved change like any other, so Save turns on for a draft whose
   // only change is an attached file.
   const dirty =
     Object.keys(planPatch).length +
+    (dueDateChanged && !draft.dueDate ? 1 : 0) +
     (canEditLinks ? draft.adds.length + files.length + draft.removals.length : 0);
 
   const clearDraft = () => {
     setDraft(emptyDraft(task));
+    setTitleError('');
+    setDueDateError('');
     setLink('');
     setLinkError('');
     setMode('link');
@@ -153,6 +192,21 @@ export function useTaskEditDraft(
 
   const commit = async () => {
     if (dirty === 0 || save.isPending) return;
+    if (canEditDetails) {
+      if (!trimmedTitle) {
+        setTitleError('A task needs a title.');
+        return;
+      }
+      if (!draft.dueDate) {
+        setDueDateError('A task needs a deadline.');
+        return;
+      }
+      const assignedDay = dayOf(task.assignedDate);
+      if (dueDateChanged && assignedDay && draft.dueDate < assignedDay) {
+        setDueDateError('Deadline cannot be earlier than the task’s created date.');
+        return;
+      }
+    }
     // Same guard as the creation modal: a link typed but never added would otherwise be
     // dropped without a word when Save goes through.
     if (canEditLinks && link.trim()) {
@@ -176,6 +230,9 @@ export function useTaskEditDraft(
     // rows once the upload landed or they would show twice.
     if (outcome.uploaded > 0) setFiles([]);
     setDraft((current) => ({
+      title: outcome.savedFields > 0 ? task.title : current.title,
+      description: outcome.savedFields > 0 ? (task.description ?? '') : current.description,
+      dueDate: outcome.savedFields > 0 ? initialDueDate : current.dueDate,
       purposeId: outcome.savedFields > 0 ? (task.purpose_id ?? null) : current.purposeId,
       sprintId: outcome.savedFields > 0 ? (task.sprint_id ?? null) : current.sprintId,
       adds: current.adds.filter((value) => !outcome.added.includes(value)),
@@ -189,6 +246,11 @@ export function useTaskEditDraft(
     hidden: taskEditSectionHidden(task, access, readOnlyLinks.length),
     dirty,
     busy: save.isPending,
+    title: draft.title,
+    description: draft.description,
+    dueDate: draft.dueDate,
+    titleError,
+    dueDateError,
     purposeId: draft.purposeId,
     sprintId: draft.sprintId,
     link,
@@ -205,6 +267,15 @@ export function useTaskEditDraft(
     },
     startEditing,
     stopEditing,
+    setTitle: (value) => {
+      setDraft((current) => ({ ...current, title: value }));
+      if (titleError) setTitleError('');
+    },
+    setDescription: (value) => setDraft((current) => ({ ...current, description: value })),
+    setDueDate: (value) => {
+      setDraft((current) => ({ ...current, dueDate: value }));
+      if (dueDateError) setDueDateError('');
+    },
     setPurpose: (id) => setDraft((current) => ({ ...current, purposeId: id })),
     setSprint: (id) => setDraft((current) => ({ ...current, sprintId: id })),
     setLink: (value) => {

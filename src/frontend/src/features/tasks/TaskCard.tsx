@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { DraggableProvided } from '@hello-pangea/dnd';
-import { Avatar } from '@/components/ui';
+import { Avatar, Icon } from '@/components/ui';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, today } from '@/utils/date';
@@ -82,8 +82,9 @@ export function TaskCard({
           onOpen();
         }
       }}
+      data-personal={task.isPersonal ? 'true' : undefined}
       className={cn(
-        'task-board-card h-[120px] min-w-0 shrink-0 cursor-pointer rounded-[14px] shadow-card-sm border border-border bg-clay-card p-3 text-ink',
+        'task-board-card relative h-[120px] min-w-0 shrink-0 cursor-pointer rounded-[14px] shadow-card-sm border border-border bg-clay-card p-3 text-ink',
         'transition-[border-color,box-shadow,scale] duration-150 hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-primary',
         !isDragging && 'motion-safe:hover:[scale:1.02]',
         isSpotlit && 'task-spotlight',
@@ -91,12 +92,20 @@ export function TaskCard({
         isDragging && 'border-primary shadow-card',
       )}
     >
+      {task.isPersonal && (
+        <>
+          <span className="task-personal-watermark" aria-hidden="true">
+            <Icon name="user" size={144} strokeWidth={1.4} />
+          </span>
+          <span className="sr-only">Personal</span>
+        </>
+      )}
       <div
         {...dragHandle}
         aria-label={dragHandle ? `Drag handle for task ${task.id}` : undefined}
         title={dragHandle ? 'Drag to move card' : undefined}
         className={cn(
-          'flex h-full flex-col rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary',
+          'relative flex h-full flex-col rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-primary',
           dragHandle && (isDragging ? 'cursor-grabbing' : 'cursor-grab'),
         )}
       >
@@ -110,14 +119,11 @@ export function TaskCard({
           <Avatar member={assignee} size="md" className="shrink-0" />
         </div>
 
-        <div className="mt-1 flex items-baseline gap-2 text-[13px] font-medium leading-4 text-ink">
-          {task.isPersonal && <span className="shrink-0">Personal</span>}
-          {showSprint && task.sprint && (
-            <span className="truncate" title={task.sprint}>
-              {task.sprint}
-            </span>
-          )}
-        </div>
+        {showSprint && task.sprint && (
+          <div className="mt-1 truncate text-[13px] font-medium leading-4 text-ink" title={task.sprint}>
+            {task.sprint}
+          </div>
+        )}
         {showProject && (
           <div className="truncate text-xs leading-4 text-ink-secondary" title={project.project.name}>
             {project.project.name}
