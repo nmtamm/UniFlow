@@ -129,6 +129,31 @@ describe('Extraction to task board handoff', () => {
     ).toBeEnabled();
   });
 
+  it('keeps Confirm disabled after changing only the assignee of an overdue candidate', async () => {
+    const overdue = '2020-01-01T16:59:00+00:00';
+    const { post } = renderBoard({
+      path: '/extraction',
+      showExtraction: true,
+      candidateDueDate: overdue,
+    });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const form = await openEditForm(user, await screen.findByRole('dialog'));
+    await selectOption(user, form, /^Assignee/, 'Robin Tran');
+    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+
+    const detail = await screen.findByRole('dialog', { name: /Prepare release notes/ });
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/extracted-tasks\/15$/),
+      expect.objectContaining({ user_id: 8, due_date: overdue }),
+      expect.anything(),
+    );
+    expect(
+      within(detail).getByRole('button', { name: 'Confirm Prepare release notes' }),
+    ).toBeDisabled();
+    expect(screen.getByText('Overdue').closest('li')).not.toHaveClass('is-confirmable');
+  });
+
   it('refuses to confirm a candidate the chat gave no deadline', async () => {
     // This was the bug behind the green border: a candidate with no deadline at all passed
     // the overdue check, so the card looked ready while a field was still missing.
