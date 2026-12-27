@@ -48,3 +48,6 @@ htmlcov_*/
 
 # OS metadata
 .DS_Store
+
+# Temporary downloaded attachments
+src/backend/attachments/
