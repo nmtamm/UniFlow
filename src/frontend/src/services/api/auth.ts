@@ -30,12 +30,14 @@ export type * from './dto/auth.dto';
 
 /** Log in user via Backend */
 export async function login(input: LoginInput): Promise<Session> {
+  const username = input.username.trim();
+  if (!username) throw new ApiError('Username cannot be empty.', 400);
   const error = validatePassword(input.password);
   if (error) throw new ApiError(error, 400);
   const data = await request<AuthBackendResponse>('/api/auth/login', {
     method: 'POST',
     body: JSON.stringify({
-      username: input.username,
+      username,
       password: normalizePassword(input.password),
     }),
   });

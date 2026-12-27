@@ -1,5 +1,5 @@
 import { onlineManager } from '@tanstack/react-query';
-import { screen } from '@testing-library/react';
+import { screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/services/api';
@@ -276,6 +276,8 @@ describe('role-based views', () => {
 
     await userEvent.click(screen.getByRole('button', { name: 'Summarize' }));
     expect(await screen.findByText(/Summary queued/i)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Summarizing…' })).toBeDisabled();
+    expect(screen.getByText('Summarizing new messages…')).toBeInTheDocument();
     expect(trigger).toHaveBeenCalledWith(7, 1);
   });
 
@@ -285,8 +287,10 @@ describe('role-based views', () => {
     expect(await screen.findByRole('heading', { name: 'Task board' })).toBeInTheDocument();
     expect(screen.queryByText(/Manager view/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'AI auto-assign' })).not.toBeInTheDocument();
-    expect(await screen.findByText('Manager')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Organize tasks/ })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /Organize tasks/ })).toBeInTheDocument();
+    const sidebar = () => within(screen.getByTitle('Account settings'));
+    expect(sidebar().getByText('Manager')).toBeInTheDocument();
+    expect(sidebar().queryByText('CS300_Project')).not.toBeInTheDocument();
     expect(await screen.findByText('Review interactive prototype HTML draft')).toBeInTheDocument();
 
     // Switch project scope to AI_Research_Lab
@@ -294,17 +298,19 @@ describe('role-based views', () => {
     await userEvent.click(switcher);
     const aiLabOption = await screen.findByRole('menuitemradio', { name: /AI_Research_Lab/ });
     await userEvent.click(aiLabOption);
+    expect(screen.getByText('Switched workspace scope to: AI_Research_Lab')).toBeInTheDocument();
 
     // Tam's view in AI_Research_Lab must be non-manager (member)
     expect(screen.queryByText(/Member view/)).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /Organize tasks/ })).not.toBeInTheDocument();
     expect(screen.queryByText('Data & AI (Manager)')).not.toBeInTheDocument();
-    expect(await screen.findByText('Member')).toBeInTheDocument();
 
     // Board displays only Tam's task, not Tuan Anh's task
     expect(
       await screen.findByText('Curate Vietnamese dialogue dataset for fine-tuning'),
     ).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Organize tasks/ })).not.toBeInTheDocument();
+    expect(await sidebar().findByText('Member')).toBeInTheDocument();
+    expect(sidebar().queryByText('Manager')).not.toBeInTheDocument();
     expect(
       screen.queryByText('Evaluate LoRA rank hyperparameters on Qwen2.5'),
     ).not.toBeInTheDocument();
@@ -312,6 +318,11 @@ describe('role-based views', () => {
     // Filter dropdown defaults to Minh Tam (you)
     const filterSelect = screen.getByLabelText('Filter by member');
     expect(filterSelect).toHaveTextContent('Minh Tam (you)');
+    await userEvent.click(switcher);
+    await userEvent.click(await screen.findByRole('menuitemradio', { name: /All Projects/ }));
+    expect(screen.getByText('Switched workspace scope to: All Projects')).toBeInTheDocument();
+    expect(sidebar().queryByText(/^(Manager|Member|All Projects)$/)).not.toBeInTheDocument();
+    expect(sidebar().getByText(MEMBERS[0].name)).toBeInTheDocument();
   });
 
   it('shows extracted candidates to a manager and hides Task extraction after switching to a member project', async () => {

@@ -260,16 +260,19 @@ describe('Account management', () => {
 
   it('login with non-existent account', () => {
     loginAs(`missing_${SUFFIX}`, TEST_PASS, false);
-    cy.get('[role="alert"]').should('contain.text', 'does not exist');
+    cy.get('[role="alert"]').should('have.text', 'Username or password is incorrect.');
   });
 
   it('login with incorrect password', () => {
     loginAs(USERS.login, 'WrongPassword123!', false);
-    cy.get('[role="alert"]').should('contain.text', 'Incorrect password');
+    cy.get('[role="alert"]').should('have.text', 'Username or password is incorrect.');
   });
 
   it('login with blank input fields', () => {
     cy.visit('/login');
+    cy.contains('button', 'Log in').click();
+    cy.get('[role="alert"]').should('contain.text', 'Username cannot be empty');
+    cy.get('#login-username').type(USERS.login);
     cy.contains('button', 'Log in').click();
     cy.get('[role="alert"]').should('contain.text', 'Password cannot be empty');
   });
@@ -358,8 +361,9 @@ describe('Account management', () => {
     loginAs(USERS.account);
     openAccountPage();
     cy.get('#account-name').clear();
-    cy.contains('button', 'Save changes').click();
-    cy.get('[role="alert"]').should('contain.text', 'cannot be empty');
+    cy.contains('button', 'Save changes').should('be.disabled');
+    cy.get('#account-name').type('   ');
+    cy.contains('button', 'Save changes').should('be.disabled');
   });
 
   it('enter full name identical to current name', () => {
@@ -471,7 +475,10 @@ describe('Account management', () => {
     cy.get('#delete-confirm-name').clear().type(USERS.project);
     cy.get('#delete-password').clear().type(TEST_PASS);
     cy.contains('button', 'Delete permanently').click();
-    cy.get('[role="alert"]').should('contain.text', 'tasks are still assigned');
+    cy.get('[role="alert"]')
+      .should('contain.text', 'you still belong to this project')
+      .and('contain.text', AM_PROJECT_NAME)
+      .and('contain.text', 'Ask each project manager to remove you');
   });
 
   it('user cancels account deletion progress', () => {

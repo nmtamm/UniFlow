@@ -179,6 +179,26 @@ it('sets selectedCheckpointId to null and hasSummary to false when checkpoints a
   expect(result.current.hasSummary).toBe(false);
 });
 
+it('starts loading before the POST resolves and refreshes on completion without SSE', async () => {
+  const checkpoints = vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
+  let finish!: () => void;
+  const trigger = vi.spyOn(api.summary, 'triggerSummarize').mockImplementation(
+    () => new Promise((resolve) => {
+      finish = () => resolve({ projectId: 1, status: 'completed' });
+    }),
+  );
+  const { result, showToast } = setupSummaryHookTest();
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+  act(() => result.current.summarize());
+  await waitFor(() => expect(result.current.summaryStatus).toBe('processing'));
+  act(() => result.current.summarize());
+  expect(trigger).toHaveBeenCalledTimes(1);
+  act(() => finish());
+  await waitFor(() => expect(result.current.summaryStatus).toBe('completed'));
+  expect(checkpoints).toHaveBeenCalledTimes(2);
+  expect(showToast).toHaveBeenCalledTimes(1);
+});
+
 it('triggers summarize mutation, shows info toast, and blocks duplicate calls while processing', async () => {
   vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
   const triggerSpy = vi.spyOn(api.summary, 'triggerSummarize').mockResolvedValue({
@@ -195,6 +215,7 @@ it('triggers summarize mutation, shows info toast, and blocks duplicate calls wh
 
   await waitFor(() => expect(triggerSpy).toHaveBeenCalledWith(7, 1));
   expect(showToast).toHaveBeenCalledWith('Summary queued.', 'info');
+  await waitFor(() => expect(result.current.summaryStatus).toBe('processing'));
 
   act(() => {
     queryClient.setQueryData<SummaryStatus>(queryKeys.summaryStatus(1), {
@@ -231,6 +252,7 @@ it('maps rejected triggerSummarize errors to failure state without duplicating a
     }),
   );
   expect(showToast).not.toHaveBeenCalled();
+  expect(result.current.summaryStatus).not.toBe('processing');
 });
 
 it('invalidates checkpoints, selects newest checkpoint, and shows success toast on SSE processing -> completed', async () => {

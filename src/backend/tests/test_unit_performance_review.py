@@ -317,10 +317,10 @@ class PerformanceReviewSchedulerAndListenerTests(unittest.IsolatedAsyncioTestCas
         loop = asyncio.new_event_loop()
         try:
             with patch(
-                "app.services.performance_review.listener.get_db_connection",
+                "app.database.service_broker.pyodbc.connect",
                 return_value=conn,
             ), patch(
-                "app.services.performance_review.listener.asyncio.run_coroutine_threadsafe",
+                "app.database.service_broker.asyncio.run_coroutine_threadsafe",
                 side_effect=lambda coro, _loop: (coro.close(), future)[1],
             ):
                 performance_review_scheduler_worker(loop, stop_event, Mock())

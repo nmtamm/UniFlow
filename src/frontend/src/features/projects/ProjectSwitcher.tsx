@@ -34,11 +34,11 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
     };
   }, [open]);
 
-  const select = (next: ProjectScope) => {
+  const select = (next: ProjectScope, nextLabel: string) => {
     setOpen(false);
     if (next === scope) return;
     setScope(next);
-    showToast(`Switched workspace scope to: ${next === 'ALL' ? 'All Projects' : next}`, 'info');
+    showToast(`Switched workspace scope to: ${nextLabel}`, 'info');
     onSwitched?.();
   };
 
@@ -82,7 +82,7 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
               role="menuitemradio"
               aria-checked={scope === project.id}
               className="project-option"
-              onClick={() => select(project.id)}
+              onClick={() => select(project.id, project.name)}
             >
               <span>{project.name}</span>
               <Tag tone={project.platform === 'Discord' ? 'klein' : 'purple'}>
@@ -95,7 +95,7 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
             role="menuitemradio"
             aria-checked={isAll}
             className="project-option"
-            onClick={() => select('ALL')}
+            onClick={() => select('ALL', 'All Projects')}
           >
             <span>All Projects (Unified)</span>
             <Tag tone="green">{projects.length} Active</Tag>

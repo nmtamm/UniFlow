@@ -3,15 +3,11 @@
 from __future__ import annotations
 
 import asyncio
-import json
-import logging
 from datetime import datetime, timezone
 from typing import Any
 
-from ...database.database_connection import get_db_connection
+from ...database.service_broker import run_broker_worker
 from .scheduler import PerformanceReviewScheduler
-
-logger = logging.getLogger(__name__)
 
 
 def _parse_utc_deadline(raw_deadline: Any) -> datetime | None:
@@ -64,73 +60,10 @@ def performance_review_scheduler_worker(
     pr_scheduler: PerformanceReviewScheduler,
 ) -> None:
     """Dedicated Service Broker worker for Performance Review cycle scheduling."""
-    connection = get_db_connection()
-
-    try:
-        while not stop_event.is_set():
-            try:
-                cursor = connection.cursor()
-                cursor.execute(
-                    """
-                    WAITFOR
-                    (
-                        RECEIVE TOP (1)
-                            conversation_handle,
-                            message_type_name,
-                            message_body
-                        FROM dbo.UniFlowPerformanceReviewSchedulerQueue
-                    ), TIMEOUT 5000;
-                    """
-                )
-                message = cursor.fetchone()
-                cursor.close()
-
-                if message is None:
-                    continue
-
-                conversation_handle = message.conversation_handle
-                message_type = message.message_type_name
-
-                if message_type == "//UniFlow/PerformanceReviewScheduler":
-                    payload = json.loads(
-                        bytes(message.message_body).decode("utf-16-le")
-                    )
-                    future = asyncio.run_coroutine_threadsafe(
-                        handle_performance_review_scheduler_event(
-                            payload, pr_scheduler
-                        ),
-                        loop,
-                    )
-                    future.result()
-
-                elif message_type.endswith("/EndDialog"):
-                    cursor = connection.cursor()
-                    cursor.execute(
-                        "END CONVERSATION CAST(? AS UNIQUEIDENTIFIER)",
-                        (str(conversation_handle),),
-                    )
-                    cursor.close()
-
-                elif message_type.endswith("/Error"):
-                    logger.error(
-                        "Performance Review Service Broker error: %s",
-                        message.message_body,
-                    )
-                    cursor = connection.cursor()
-                    cursor.execute(
-                        "END CONVERSATION CAST(? AS UNIQUEIDENTIFIER)",
-                        (str(conversation_handle),),
-                    )
-                    cursor.close()
-
-                connection.commit()
-
-            except Exception:
-                connection.rollback()
-                logger.exception(
-                    "Error processing Performance Review Service Broker event"
-                )
-                stop_event.wait(2)
-    finally:
-        connection.close()
-        logger.info("Performance Review Service Broker worker stopped.")
+    run_broker_worker(
+        loop,
+        stop_event,
+        "PerformanceReviewScheduler",
+        lambda events: handle_performance_review_scheduler_event(events, pr_scheduler),
+        batch=True,
+    )

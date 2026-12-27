@@ -36,6 +36,9 @@ from ...error.auth import AuthError, AuthRepositoryUnavailable, DuplicateUsernam
 
 logger = logging.getLogger(__name__)
 
+# Random, non-account hash with the same bcrypt cost as newly registered users.
+_DUMMY_LOGIN_HASH = "$2b$12$rEn.yjEVtk6HIU/24zLVTeTarAwMg0CRIrfsHlUlFaNq1Q5IbbZZ2"
+
 
 class AuthBackend(Protocol):
     """Persistence operations required by authentication use cases."""
@@ -142,12 +145,16 @@ class AuthService:
             raise AuthError(400, error)
         user = self._translate_backend_errors(self.backend.get_login_user, username)
 
-        if not user or user.user_name != username:
-            raise AuthError(401, "Account does not exist.")
-        if not self.verify_password(password, user.password):
-            raise AuthError(401, "Incorrect password.")
+        if user is not None and user.user_name != username:
+            user = None
+        uses_bcrypt = user is not None and user.password.startswith(("$2a$", "$2b$", "$2y$"))
+        if user is None or not self.verify_password(password, user.password):
+            # Avoid a fast failure for unknown usernames or legacy plaintext records.
+            if not uses_bcrypt:
+                self.verify_password(password, _DUMMY_LOGIN_HASH)
+            raise AuthError(401, "Username or password is incorrect.")
 
-        if not user.password.startswith(("$2a$", "$2b$", "$2y$")):
+        if not uses_bcrypt:
             self._translate_backend_errors(
                 self.backend.update_user,
                 user.id,
@@ -325,9 +332,12 @@ class AuthService:
             projects = self.database_services.projects.get_projects(db_user_id)
 
             if projects:
+                names = ", ".join(project["name"] for project in projects)
+                membership = "this project" if len(projects) == 1 else "these projects"
                 raise AuthError(
                     409,
-                    "Cannot delete account while projects are still associated with this user.",
+                    f"Your account could not be deleted because you still belong to {membership}: {names}. "
+                    "Ask each project manager to remove you, then come back here and try again.",
                 )
 
             # Step 3: Delete account

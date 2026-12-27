@@ -101,7 +101,7 @@ export function useSummaryScreen(): SummaryScreen {
   const enabled = Number.isFinite(projectId) && projectId > 0;
 
   // --------------------------------------------------
-  // 1. Summary status (SSE cache only)
+  // 1. Project status shared by the manual request and SSE.
   // --------------------------------------------------
 
   const statusKey = useMemo(() => queryKeys.summaryStatus(projectId), [projectId]);
@@ -130,7 +130,7 @@ export function useSummaryScreen(): SummaryScreen {
   });
 
   // --------------------------------------------------
-  // 3. Handle SSE status transitions
+  // 3. Handle status transitions from either source
   // --------------------------------------------------
 
   const previousStatus = useRef<{
@@ -217,10 +217,35 @@ export function useSummaryScreen(): SummaryScreen {
   const summarizeMutation = useMutation({
     mutationFn: (id: ProjectId) => api.summary.triggerSummarize(user_id, id),
 
-    onSuccess: (response, id) => {
-      if (id !== projectId) return;
-
+    onMutate: (id) => {
       setFailure(null);
+      // Fast responses can be batched into the same render as the start.
+      previousStatus.current = { projectId: id, status: 'processing' };
+      // The POST may stay open for the entire generation, before any SSE arrives.
+      return queryClient.setQueryData<SummaryStatus>(queryKeys.summaryStatus(id), {
+        projectId: id,
+        status: 'processing',
+        reason: null,
+        latestCheckpointId: null,
+        message: null,
+        updatedAt: null,
+      });
+    },
+
+    onSuccess: (response, id, pending) => {
+      const key = queryKeys.summaryStatus(id);
+      const current = queryClient.getQueryData<SummaryStatus>(key);
+      // A terminal SSE event may already have finished this request.
+      if (!pending || current?.status !== 'processing') return;
+      const { status, message } = response;
+      if (status === 'completed' || status === 'failed') {
+        queryClient.setQueryData<SummaryStatus>(key, { ...current, status, message: message ?? null });
+        return;
+      }
+      if (status !== 'processing' && current === pending) {
+        queryClient.setQueryData(key, null);
+      }
+      if (id !== lastProjectId.current) return;
 
       showToast(
         response.message || 'Summarization request accepted. The summary will be updated shortly.',
@@ -228,8 +253,13 @@ export function useSummaryScreen(): SummaryScreen {
       );
     },
 
-    onError: (error, id) => {
-      if (id !== projectId) return;
+    onError: (error, id, pending) => {
+      const key = queryKeys.summaryStatus(id);
+      // Clear only our optimistic state, never a newer status from the server.
+      if (pending && queryClient.getQueryData(key) === pending) {
+        queryClient.setQueryData(key, null);
+      }
+      if (id !== lastProjectId.current) return;
       setFailure(toSummaryFailure(error));
     },
   });
@@ -254,8 +284,9 @@ export function useSummaryScreen(): SummaryScreen {
   // 7. Actions
   // --------------------------------------------------
 
+  const requestPending = summarizeMutation.isPending && summarizeMutation.variables === projectId;
   const summarize = () => {
-    if (!enabled || jobStatus?.status === 'processing' || summarizeMutation.isPending) {
+    if (!enabled || requestPending || jobStatus?.status === 'processing') {
       return;
     }
 
@@ -295,7 +326,7 @@ export function useSummaryScreen(): SummaryScreen {
 
     isLoading: enabled && isCheckpointsPending,
 
-    summaryStatus: jobStatus?.status ?? null,
+    summaryStatus: requestPending ? 'processing' : jobStatus?.status ?? null,
     failure,
 
     summarize,

@@ -62,15 +62,28 @@ describe('ExtractionActions, FetchMessagesButton, ExtractionDemoBar, and hooks',
   it('ExtractTasksButton triggers extraction for manager and refreshes for member', async () => {
     const user = userEvent.setup();
     const { client, wrapper } = makeWrapper();
-    const extractSpy = vi
-      .spyOn(api.extraction, 'extractTaskRequest')
-      .mockResolvedValue({ project_id: 1, status: 'processing', message: 'Queued' });
+    let accept!: () => void;
+    const extractSpy = vi.spyOn(api.extraction, 'extractTaskRequest').mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          accept = () => resolve({ project_id: 1, status: 'processing', message: 'Queued' });
+        }),
+    );
 
     const { rerender } = render(<ExtractTasksButton />, { wrapper });
     await user.click(screen.getByRole('button', { name: 'Extract new tasks' }));
 
     await waitFor(() => expect(extractSpy).toHaveBeenCalledWith(7, 1));
-    expect(mockShowToast).toHaveBeenCalledWith('Queued', 'info');
+    // No POST response or SSE event yet.
+    const loading = await screen.findByRole('button', { name: 'Extracting…' });
+    expect(loading).toBeDisabled();
+    expect(loading.querySelector('.spin')).toBeInTheDocument();
+    await user.click(loading);
+    expect(extractSpy).toHaveBeenCalledTimes(1);
+
+    act(() => accept());
+    await waitFor(() => expect(mockShowToast).toHaveBeenCalledWith('Queued', 'info'));
+    expect(screen.getByRole('button', { name: 'Extracting…' })).toBeDisabled();
 
     // Simulate SSE completion transition
     act(() => {
@@ -83,6 +96,7 @@ describe('ExtractionActions, FetchMessagesButton, ExtractionDemoBar, and hooks',
     await waitFor(() =>
       expect(mockShowToast).toHaveBeenCalledWith('Done extracting!', 'success'),
     );
+    expect(screen.getByRole('button', { name: 'Extract new tasks' })).toBeEnabled();
 
     // Simulate member view
     mockRole.isManager = false;

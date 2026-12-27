@@ -23,6 +23,7 @@ const SAMPLE_MARKDOWN = [
   '# Sprint 1 Summary',
   '',
   'Sprint scope agreed with the team.',
+  'Enter username $\\rightarrow$ backend verification',
   '',
   '## Key Decisions',
   '- **Architecture:** adopt view 1',
@@ -80,6 +81,36 @@ describe('SummaryCard', () => {
     expect(within(doc).getByText('Who owns deploys?')).toBeVisible();
     expect(within(doc).getByRole('table')).toBeVisible();
     expect(within(doc).getByRole('cell', { name: 'Task board' })).toBeVisible();
+  });
+
+  it('renders an inline LaTeX arrow and preserves the source in Raw mode', async () => {
+    const user = userEvent.setup();
+    render(<SummaryCard screen={createMockScreen()} />);
+    const doc = screen.getByRole('article', { name: 'AI summary document' });
+    expect(doc.querySelector('p .katex-html')).toHaveTextContent('→');
+    await user.click(screen.getByRole('button', { name: 'Raw' }));
+    expect(screen.getByLabelText('Raw markdown').textContent).toBe(SAMPLE_MARKDOWN);
+  });
+
+  it('renders a multiline display formula with a fraction', () => {
+    const markdown = '$$\n\\frac{a}{b}\n$$';
+    const { container } = render(<SummaryCard screen={createMockScreen({ markdown })} />);
+    expect(container.querySelector('.katex-display math mfrac')).toHaveTextContent('ab');
+  });
+
+  it('keeps malformed LaTeX readable and renders the next formula', () => {
+    const markdown = '$\\frac{a$ then $x^2$';
+    const { container } = render(<SummaryCard screen={createMockScreen({ markdown })} />);
+    expect(container.querySelector('.katex-error')).toHaveTextContent('\\frac{a');
+    expect(container.querySelector('math msup')).toHaveTextContent('x2');
+  });
+
+  it('keeps dollar expressions literal in inline and fenced code', () => {
+    const markdown = '`$x$`\n\n```text\n$y$\n```';
+    const { container } = render(<SummaryCard screen={createMockScreen({ markdown })} />);
+    expect(container.querySelector('p code')).toHaveTextContent('$x$');
+    expect(container.querySelector('pre code')).toHaveTextContent('$y$');
+    expect(container.querySelector('.katex')).toBeNull();
   });
 
   it('switches between Rendered and Raw markdown modes', async () => {

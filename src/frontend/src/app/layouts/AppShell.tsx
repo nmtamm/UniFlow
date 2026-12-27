@@ -28,13 +28,14 @@ export function AppShell() {
 }
 
 function ShellLayout() {
-  const { isManager, member } = useRole();
+  const { isManager, member, role } = useRole();
   const { signOut } = useSession();
   const user_id = member.id;
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
   const { activeProject, label } = useProjectScope(user_id);
+  const showRole = activeProject && (isManager || role?.toLowerCase() === 'member');
   const showToast = useToast();
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();
@@ -91,9 +92,12 @@ function ShellLayout() {
               <Avatar member={member} size="md" />
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div className="user-name">{member.name}</div>
-                <div className="user-meta">{label}</div>
+                {showRole && (
+                  <div className="user-meta">
+                    <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
+                  </div>
+                )}
               </div>
-              <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
             </Link>
             <Button
               variant="red"

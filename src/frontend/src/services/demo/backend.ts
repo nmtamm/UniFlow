@@ -566,15 +566,20 @@ export function createDemoBackend() {
       return reply(200, { user, token: token(user.id) });
     }
 
-    const deleteAccount = /^\/api\/auth\/users\/(\d+)$/.exec(path);
+    const deleteAccount = /^\/api\/(?:auth\/)?users\/(\d+)$/.exec(path);
     if (deleteAccount && req.method === 'DELETE') {
       const user = accounts.find(({ id }) => id === Number(deleteAccount[1]));
       if (!user) return problem(404, 'User not found.');
       const { password } = await req.json();
       if (typeof password !== 'string') return problem(422, 'Password is required.');
       if (password.trim() !== DEMO_BACKEND_PASSWORD) return problem(401, 'Password is incorrect.');
-      if (tasks.some(({ user_id }) => user_id === user.id)) {
-        return problem(409, 'Cannot delete account while tasks are still assigned to this user.');
+      if (user.id !== accountDeletionDemoUser.id && projects.length) {
+        const names = projects.map(({ name }) => name).join(', ');
+        return problem(
+          409,
+          `Your account could not be deleted because you still belong to these projects: ${names}. ` +
+            'Ask each project manager to remove you, then come back here and try again.',
+        );
       }
       // A successful demo lets the frontend sign out while keeping the account available.
       return reply(200, { success: true });
