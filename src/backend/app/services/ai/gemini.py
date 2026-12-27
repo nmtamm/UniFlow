@@ -139,10 +139,7 @@ class GeminiService:
         messages: list[Message],
         previous: Optional[str],
     ) -> GeneratedSummary | None:
-        depth_guidance = {
-            "concise": "Keep it concise (3-5 bullet points covering only key decisions and blockers).",
-            "detailed": "Provide a thorough Markdown summary with Overview, Key Decisions, Task Updates, Open Questions, and Action Items.",
-        }.get("Provide a clear, structured Markdown summary.")
+        depth_guidance = "Provide a clear, structured Markdown summary."
 
         transcript = "\n".join(
             f"- [{m.get('timestamp', '')}] {m.get('content', '').strip()}"

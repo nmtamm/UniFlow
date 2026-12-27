@@ -57,5 +57,19 @@ export default defineConfig(({ mode }) => ({
     setupFiles: ['./src/test/setup.ts'],
     css: false,
     testTimeout: 15000,
+    coverage: {
+      include: ['src/**/*.{ts,tsx}'],
+      exclude: [
+        'src/test/**',
+        'src/main.tsx',
+        '**/*.d.ts',
+        '**/*.test.*',
+        '**/*.spec.*',
+        '**/*.mock.ts',
+        '**/index.ts',
+        'src/services/mock/**',
+        'src/services/demo/**',
+      ],
+    },
   },
 }));

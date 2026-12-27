@@ -268,9 +268,13 @@ class SummaryApiTests(unittest.TestCase):
         self.assertEqual(client_cls.call_count, 2)
 
     def test_invalid_project_id_is_rejected(self):
+        headers = {"Authorization": f"Bearer {create_access_token(5)}"}
         for project_id in ("abc", "0", "-1", "2147483648"):
             self.assertEqual(
-                self.client.post(f"/api/5/projects/{project_id}/summarize").status_code,
+                self.client.post(
+                    f"/api/5/projects/{project_id}/summarize",
+                    headers=headers,
+                ).status_code,
                 422,
             )
 

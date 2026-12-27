@@ -270,6 +270,65 @@ class TelegramServerModulesTests(unittest.IsolatedAsyncioTestCase):
         )
         self.assertEqual(await message_services.create_topic(fake_bot, -1001, "t"), 888)
 
+    async def test_additional_message_and_database_branches(self):
+        import requests
+        from app.services import database_services, message_services
+
+        # migration RequestException branch
+        mig_update = SimpleNamespace(
+            effective_message=SimpleNamespace(migrate_to_chat_id=-100999),
+            effective_chat=SimpleNamespace(id=-1001, title="Team"),
+        )
+        with patch(
+            "app.services.message_services.requests.post",
+            side_effect=requests.RequestException("network down"),
+        ):
+            await message_services.handle_group_message(mig_update, MagicMock())
+
+        # document, video, and audio attachments
+        tg_file = MagicMock()
+        tg_file.download_to_drive = AsyncMock()
+        ctx = MagicMock()
+        ctx.bot.get_file = AsyncMock(return_value=tg_file)
+        for field in ("document", "video", "audio"):
+            att = SimpleNamespace(file_id=f"f_{field}", file_unique_id=f"u_{field}")
+            msg_kwargs = {
+                "migrate_to_chat_id": None,
+                "photo": [],
+                "document": att if field == "document" else None,
+                "video": att if field == "video" else None,
+                "audio": att if field == "audio" else None,
+                "message_id": 6,
+                "from_user": None,
+                "text": None,
+                "caption": f"{field} cap",
+                "date": datetime(2026, 12, 1, tzinfo=timezone.utc),
+            }
+            update = SimpleNamespace(
+                effective_message=SimpleNamespace(**msg_kwargs),
+                effective_chat=SimpleNamespace(id=-1001, title="Team"),
+            )
+            with (
+                patch("app.services.message_services.save_message"),
+                patch("app.services.message_services.backblaze_upload", return_value=f"bb_{field}"),
+                patch("app.services.message_services.save_attachment"),
+            ):
+                await message_services.handle_group_message(update, ctx)
+
+        # database_services error paths (conn is None, query exceptions, rollback)
+        with patch("app.services.database_services.get_db_connection", return_value=None):
+            self.assertIsNone(database_services.save_message(1, 1, 2, "x", "t"))
+            self.assertIsNone(database_services.save_attachment(1, "u"))
+
+        bad_conn = MagicMock()
+        bad_conn.cursor.return_value.execute.side_effect = RuntimeError("sql boom")
+        with patch("app.services.database_services.get_db_connection", return_value=bad_conn):
+            database_services.save_message(1, 1, 2, "x", "t")
+            database_services.save_attachment(1, "u")
+            with self.assertRaises(RuntimeError):
+                database_services.replace_cached_telegram_admins(1, "Team", [])
+            bad_conn.rollback.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

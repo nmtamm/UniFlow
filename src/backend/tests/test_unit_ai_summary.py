@@ -114,7 +114,7 @@ class GeminiSummarizeUnitTests(unittest.TestCase):
         self.assertIn("## Previous Summary\nNone (first summary).", prompt)
 
     def test_summarize_prompt_includes_valid_style_instruction(self):
-        """Known Defect #1: gemini.py calls .get() with 1 arg, producing 'Style instruction: None'."""
+        """The default summary prompt must contain an explicit style instruction."""
         service = GeminiService(models=["gemini-test"])
         client = Mock()
         client.models.generate_content.return_value = SimpleNamespace(
@@ -126,6 +126,7 @@ class GeminiSummarizeUnitTests(unittest.TestCase):
 
         prompt = client.models.generate_content.call_args.kwargs["contents"]
         self.assertNotIn("Style instruction: None", prompt)
+        self.assertIn("Style instruction: Provide a clear, structured Markdown summary.", prompt)
 
     def test_summarize_falls_back_to_next_model_when_non_strict(self):
         service = GeminiService(models=["m1", "m2"], strict=False)
@@ -277,7 +278,7 @@ class SummaryServiceUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(backend.saves, [(1, "Batch 2")])
 
     async def test_get_status_returns_project_summarization_status(self):
-        """Known Defect #2: service.get_status accesses .summarization_status on unawaited coroutine."""
+        """Await the repository lookup before reading the summarization status."""
         service = SummaryService(backend=_DummyBackend(), clock=lambda: NOW)
         service.database_services = Mock()
         service.database_services.projects.get_project.return_value = _sample_project(
@@ -287,6 +288,18 @@ class SummaryServiceUnitTests(unittest.IsolatedAsyncioTestCase):
         status_value = await service.get_status(1)
 
         self.assertEqual(status_value, AutoServiceStatus.IDLE)
+        service.database_services.projects.get_project.assert_called_once_with(1)
+
+    async def test_get_status_raises_404_when_project_not_found(self):
+        service = SummaryService(backend=_DummyBackend(), clock=lambda: NOW)
+        service.database_services = Mock()
+        service.database_services.projects.get_project.return_value = None
+
+        with self.assertRaises(SummaryError) as ctx:
+            await service.get_status(999)
+
+        self.assertEqual(ctx.exception.status_code, 404)
+        service.database_services.projects.get_project.assert_called_once_with(999)
 
     async def test_summarize_resets_status_on_mid_run_exception(self):
         """Known Defect #3: status remains PROCESSING if gemini.summarize raises mid-run."""

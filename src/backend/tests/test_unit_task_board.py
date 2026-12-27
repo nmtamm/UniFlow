@@ -324,6 +324,116 @@ class TaskRouterBoardUnitTests(unittest.TestCase):
             res = self.client.delete("/api/7/projects/1/tasks/10")
         self.assertEqual(res.status_code, 409)
 
+    def test_legacy_extract_project_and_router_error_paths(self):
+        # legacy_extract_project branches under PROJECT_BYO_LLM_ENABLED=false
+        proj_idle = SimpleNamespace(extraction_status="idle")
+        proj_proc = SimpleNamespace(extraction_status="processing")
+        proj_svc = MagicMock()
+        org_svc = MagicMock()
+        org_svc.get_project_sprint_names = AsyncMock(return_value=["S1"])
+        org_svc.get_project_purpose_descriptions = AsyncMock(return_value=["P1"])
+        ext_svc = MagicMock()
+
+        with (
+            patch.dict("os.environ", {"PROJECT_BYO_LLM_ENABLED": "false"}),
+            patch("app.routers.task_router.ProjectService", return_value=proj_svc),
+            patch("app.routers.task_router.OrganizationService", return_value=org_svc),
+            patch("app.routers.task_router.ExtractionService", return_value=ext_svc),
+            patch("app.routers.task_router.GEMINI_API_KEYS", ["k1", "k2"]),
+            patch("app.routers.task_router.genai.Client"),
+        ):
+            # 404 when project missing
+            proj_svc.get_project = AsyncMock(return_value=None)
+            self.assertEqual(self.client.post("/api/7/projects/1/extracted-tasks").status_code, 404)
+
+            # LLM disabled skip
+            proj_svc.get_project = AsyncMock(return_value=proj_idle)
+            proj_svc.llm_call_enabled = AsyncMock(return_value=False)
+            r_skip = self.client.post("/api/7/projects/1/extracted-tasks")
+            self.assertEqual(r_skip.status_code, 200)
+            self.assertIn("skipped", r_skip.json()["message"])
+
+            # Already processing skip
+            proj_svc.llm_call_enabled = AsyncMock(return_value=True)
+            proj_svc.get_project = AsyncMock(return_value=proj_proc)
+            r_proc = self.client.post("/api/7/projects/1/extracted-tasks")
+            self.assertEqual(r_proc.json()["status"], "processing")
+
+            # Retry across keys then succeed
+            proj_svc.get_project = AsyncMock(side_effect=[proj_idle, SimpleNamespace(extraction_status="completed")])
+            ext_svc.auto_extract_task = AsyncMock(side_effect=[RuntimeError("k1 err"), ["t1"]])
+            r_ok = self.client.post("/api/7/projects/1/extracted-tasks")
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertEqual(r_ok.json()["status"], "completed")
+
+            # All keys fail -> status failed
+            proj_svc.get_project = AsyncMock(return_value=proj_idle)
+            ext_svc.auto_extract_task = AsyncMock(side_effect=RuntimeError("boom"))
+            r_fail = self.client.post("/api/7/projects/1/extracted-tasks")
+            self.assertEqual(r_fail.json()["status"], "failed")
+
+        # Resource routes 403 mismatch & TaskError mapping
+        self.assertEqual(self.client.get("/api/8/projects/1/tasks/10/resources").status_code, 403)
+        self.assertEqual(self.client.delete("/api/8/projects/1/tasks/10/resources/20").status_code, 403)
+        with patch(
+            "app.routers.task_router.TaskService.list_resources",
+            new=AsyncMock(side_effect=TaskError(404, "Task not found.")),
+        ):
+            self.assertEqual(self.client.get("/api/7/projects/1/tasks/10/resources").status_code, 404)
+        with patch(
+            "app.routers.task_router.TaskService.add_resource",
+            new=AsyncMock(side_effect=TaskError(409, "Conflict.")),
+        ):
+            self.assertEqual(
+                self.client.post("/api/7/projects/1/tasks/10/resources", json={"link": "https://example.com"}).status_code,
+                409,
+            )
+        with patch(
+            "app.routers.task_router.TaskService.remove_resource",
+            new=AsyncMock(side_effect=TaskError(403, "Forbidden.")),
+        ):
+            self.assertEqual(self.client.delete("/api/7/projects/1/tasks/10/resources/20").status_code, 403)
+
+        # Error branches in get_task, update_task_status, edit_task
+        with patch(
+            "app.routers.task_router.TaskService.get_project_tasks",
+            new=AsyncMock(side_effect=RuntimeError("boom")),
+        ):
+            self.assertEqual(self.client.get("/api/7/projects/1/tasks/10").status_code, 500)
+        with patch(
+            "app.routers.task_router.TaskService.update_task_status_service",
+            new=AsyncMock(side_effect=RuntimeError("boom")),
+        ):
+            self.assertEqual(
+                self.client.patch(
+                    "/api/7/projects/1/tasks/10/status",
+                    json={"expected_status": "to-do", "status": "on-going"},
+                ).status_code,
+                500,
+            )
+        with (
+            patch("app.routers.task_router.TaskService.get_task_by_id", new=AsyncMock(return_value=_sample_task())),
+            patch("app.routers.task_router.FeedbackService.update_assignment_feedback", new=AsyncMock(return_value=False)),
+        ):
+            payload = {"task": _sample_task().model_dump(mode="json"), "feedback": {"id": 1, "task_id": 10, "project_id": 1, "requester_id": 7, "reason": "scope", "member_feedback": "x", "status": "open"}}
+            self.assertEqual(self.client.post("/api/7/projects/1/tasks/10", json=payload).status_code, 500)
+        with (
+            patch("app.routers.task_router.TaskService.get_task_by_id", new=AsyncMock(return_value=_sample_task())),
+            patch("app.routers.task_router.TaskService.update", new=AsyncMock(return_value=False)),
+        ):
+            self.assertEqual(
+                self.client.post("/api/7/projects/1/tasks/10", json={"task": _sample_task().model_dump(mode="json")}).status_code,
+                500,
+            )
+        with (
+            patch("app.routers.task_router.TaskService.get_task_by_id", new=AsyncMock(return_value=_sample_task())),
+            patch("app.routers.task_router.TaskService.update", new=AsyncMock(side_effect=ValueError("bad"))),
+        ):
+            self.assertEqual(
+                self.client.post("/api/7/projects/1/tasks/10", json={"task": _sample_task().model_dump(mode="json")}).status_code,
+                400,
+            )
+
 
 class TaskRepositoryUnitTests(unittest.TestCase):
     def test_connection_raises_503_when_unavailable_and_rolls_back_on_error(self):

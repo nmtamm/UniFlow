@@ -30,18 +30,21 @@ if (typeof Element !== 'undefined') {
 }
 
 afterEach(() => {
-  cleanup();
-  vi.unstubAllEnvs();
-  resetMockDb();
-  resetSummaryMock();
-  resetRemindersMock();
-  resetProjectSettingsMock();
-  resetProjectApiKeyMock();
-  localStorage.clear();
-  sessionStorage.clear();
-  useSessionStore.getState().setSession(null);
-  useModalsStore.getState().resetModals();
-  useToastStore.getState().clearToasts();
-  useProjectScopeStore.getState().resetScope();
-  useTaskBoardStore.getState().resetTaskBoard();
+  try {
+    cleanup();
+  } finally {
+    vi.unstubAllEnvs();
+    resetMockDb();
+    resetSummaryMock();
+    resetRemindersMock();
+    resetProjectSettingsMock();
+    resetProjectApiKeyMock();
+    localStorage.clear();
+    sessionStorage.clear();
+    useSessionStore.getState().setSession(null);
+    useModalsStore.getState().resetModals();
+    useToastStore.getState().clearToasts();
+    useProjectScopeStore.getState().resetScope();
+    useTaskBoardStore.getState().resetTaskBoard();
+  }
 });
