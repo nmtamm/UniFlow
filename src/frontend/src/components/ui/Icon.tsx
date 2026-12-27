@@ -1,5 +1,6 @@
 import type { LucideProps } from 'lucide-react';
 import {
+  ArrowRight,
   ArrowUpRight,
   Bell,
   Calendar,
@@ -119,6 +120,7 @@ function PlanningListIcon({ size = 14, className, ...rest }: LucideProps) {
 const ICON_MAP = {
   alert: CircleAlert,
   alertTriangle: TriangleAlert,
+  arrowRight: ArrowRight,
   arrowUpRight: ArrowUpRight,
   bell: Bell,
   calendar: Calendar,

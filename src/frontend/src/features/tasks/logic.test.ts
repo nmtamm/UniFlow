@@ -3,6 +3,7 @@ import type { Task } from '@/types';
 import {
   DEFAULT_FILTERS,
   canDeleteTask,
+  canEditTaskDetails,
   canEditTaskMetadata,
   canEditTaskResources,
   canMoveTask,
@@ -195,8 +196,34 @@ describe('task board rules', () => {
     }
     // Managing project 1 says nothing about project 2.
     expect(canEditTaskMetadata(task({ projectId: 2 }), manager)).toBe(false);
-    // Sprint and purpose are project planning; a personal task has neither.
-    expect(canEditTaskMetadata(task({ isPersonal: true, assigneeId: 1 }), manager)).toBe(false);
+    // A personal task's sprint and purpose belong to its owner alone, before review.
+    expect(canEditTaskMetadata(task({ isPersonal: true, assigneeId: 1 }), manager)).toBe(true);
+    expect(canEditTaskMetadata(task({ isPersonal: true, assigneeId: 1 }), member)).toBe(true);
+    expect(canEditTaskMetadata(task({ isPersonal: true, assigneeId: 2 }), manager)).toBe(false);
+    for (const status of ['in-review', 'done'] as const) {
+      expect(canEditTaskMetadata(task({ isPersonal: true, assigneeId: 1, status }), member)).toBe(
+        false,
+      );
+    }
+  });
+
+  it('lets only a personal task owner edit title, description, and deadline before review', () => {
+    for (const status of OPEN_STATUSES) {
+      expect(canEditTaskDetails(task({ isPersonal: true, assigneeId: 1, status }), member)).toBe(
+        true,
+      );
+      expect(canEditTaskDetails(task({ isPersonal: true, assigneeId: 2, status }), manager)).toBe(
+        false,
+      );
+      expect(canEditTaskDetails(task({ isPersonal: false, assigneeId: 1, status }), manager)).toBe(
+        false,
+      );
+    }
+    for (const status of ['in-review', 'done'] as const) {
+      expect(canEditTaskDetails(task({ isPersonal: true, assigneeId: 1, status }), member)).toBe(
+        false,
+      );
+    }
   });
 
   it('lets the assignee change resources too, until the task reaches review', () => {
@@ -282,8 +309,16 @@ describe('taskEditAccess', () => {
       taskEditAccess(task({ assigneeId: 1 }), member, { enabled: true, managerOfProject: false })
         .heading,
     ).toBe('Attachments');
-    // A personal task has no purpose or sprint to govern, even for a manager.
-    expect(taskEditAccess(task({ isPersonal: true }), manager, on).heading).toBe('Attachments');
+    // A personal task owner can plan its purpose and sprint; a non-owner manager cannot.
+    expect(
+      taskEditAccess(task({ isPersonal: true, assigneeId: 1 }), member, {
+        enabled: true,
+        managerOfProject: false,
+      }).heading,
+    ).toBe('Plan and attachments');
+    expect(taskEditAccess(task({ isPersonal: true, assigneeId: 2 }), manager, on).heading).toBe(
+      'Attachments',
+    );
   });
 
   it('freezes a task in review, and says so only to someone who could have edited it', () => {

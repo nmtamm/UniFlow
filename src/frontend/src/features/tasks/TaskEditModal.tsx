@@ -1,3 +1,4 @@
+import { useId } from 'react';
 import { Icon, Tag } from '@/components/ui';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
@@ -22,6 +23,7 @@ export function TaskEditModal({
   project: BoardProject;
   edit: TaskEditDraft;
 }) {
+  const formId = useId();
   const memberOf = useMemberLookup(task.projectId);
   const assignee = memberOf(task.assigneeId);
 
@@ -44,12 +46,34 @@ export function TaskEditModal({
       </p>
       <div className="task-creation-section">
         <label>
-          <span className="field-label">Task title</span>
-          <input type="text" value={task.title} disabled />
+          <span className="field-label">
+            Task title{edit.canEditDetails && <span aria-hidden="true">*</span>}
+          </span>
+          <input
+            ref={edit.canEditDetails ? edit.registerFirstField : undefined}
+            type="text"
+            value={edit.canEditDetails ? edit.title : task.title}
+            maxLength={100}
+            required={edit.canEditDetails}
+            disabled={!edit.canEditDetails}
+            aria-invalid={Boolean(edit.titleError)}
+            aria-describedby={edit.titleError ? `${formId}-title-error` : undefined}
+            onChange={(event) => edit.setTitle(event.target.value)}
+          />
+          {edit.titleError && (
+            <p id={`${formId}-title-error`} className="form-error" role="alert">
+              {edit.titleError}
+            </p>
+          )}
         </label>
         <label>
           <span className="field-label">Description</span>
-          <textarea value={task.description ?? ''} rows={3} disabled />
+          <textarea
+            value={edit.canEditDetails ? edit.description : (task.description ?? '')}
+            rows={3}
+            disabled={!edit.canEditDetails}
+            onChange={(event) => edit.setDescription(event.target.value)}
+          />
         </label>
       </div>
 
@@ -73,7 +97,7 @@ export function TaskEditModal({
         <label>
           <span className="field-label">Purpose</span>
           <select
-            ref={edit.canPlan ? edit.registerFirstField : undefined}
+            ref={!edit.canEditDetails && edit.canPlan ? edit.registerFirstField : undefined}
             value={edit.purposeId ?? ''}
             disabled={!edit.canPlan}
             onChange={(event) =>
@@ -93,8 +117,26 @@ export function TaskEditModal({
           </select>
         </label>
         <label>
-          <span className="field-label">Deadline</span>
-          <input type="date" value={task.dueDate.slice(0, 10)} disabled />
+          <span className="field-label">
+            Deadline{edit.canEditDetails && <span aria-hidden="true">*</span>}
+          </span>
+          <input
+            type="date"
+            value={edit.canEditDetails ? edit.dueDate : task.dueDate.slice(0, 10)}
+            min={
+              edit.canEditDetails && task.assignedDate ? task.assignedDate.slice(0, 10) : undefined
+            }
+            required={edit.canEditDetails}
+            disabled={!edit.canEditDetails}
+            aria-invalid={Boolean(edit.dueDateError)}
+            aria-describedby={edit.dueDateError ? `${formId}-deadline-error` : undefined}
+            onChange={(event) => edit.setDueDate(event.target.value)}
+          />
+          {edit.dueDateError && (
+            <p id={`${formId}-deadline-error`} className="form-error" role="alert">
+              {edit.dueDateError}
+            </p>
+          )}
         </label>
         <label>
           <span className="field-label">Sprint</span>
@@ -156,7 +198,7 @@ export function TaskEditModal({
             value={edit.link}
             error={edit.linkError}
             busy={edit.busy || !edit.canEditLinks}
-            inputRef={edit.canPlan ? undefined : edit.registerFirstField}
+            inputRef={!edit.canEditDetails && !edit.canPlan ? edit.registerFirstField : undefined}
             onChange={edit.setLink}
             onAdd={edit.stageLink}
           />

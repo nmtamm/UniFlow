@@ -59,7 +59,7 @@
 }
 
 .task-creation-mode button.personal[aria-pressed='true'] {
-  color: var(--purple);
+  color: var(--personal);
 }
 
 .task-creation-mode button:enabled {
@@ -75,10 +75,10 @@
   align-items: flex-start;
   gap: 8px;
   padding: 9px 12px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--personal-border);
   border-radius: 10px;
-  background: var(--purple-light);
-  color: var(--purple);
+  background: var(--personal-light);
+  color: var(--personal);
   font-size: 13px;
   line-height: 1.4;
 }
@@ -98,8 +98,8 @@
 }
 
 .task-creation-badge.personal {
-  background: var(--purple-light);
-  color: var(--purple);
+  background: var(--personal-light);
+  color: var(--personal);
 }
 
 .task-creation-badge.rework {

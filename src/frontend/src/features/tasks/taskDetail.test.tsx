@@ -727,4 +727,71 @@ describe('Editing a saved task', () => {
       within(dialog).getByText(/A task in review or done can no longer be edited/),
     ).toBeVisible();
   });
+
+  it('lets a personal task owner edit title, description, purpose, deadline, sprint, and resources while keeping project, assignee, and personal locked', async () => {
+    const { patch } = renderBoard({
+      role: 'member',
+      path: '/tasks?taskId=99&projectId=1',
+      extraTasks: [
+        {
+          id: 99,
+          title: 'Test personal task',
+          status: 'to-do',
+          project_id: 1,
+          user_id: 7,
+          description: 'Initial notes',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-12-16T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+          review: null,
+        },
+      ],
+    });
+    const editor = await openEditor(await screen.findByRole('dialog', { name: 'Test personal task' }));
+
+    for (const label of ['Project', 'Assignee', 'Personal']) {
+      expect(within(editor).getByLabelText(label)).toBeDisabled();
+    }
+
+    const titleInput = within(editor).getByRole('textbox', { name: /Task title/ });
+    const descriptionInput = within(editor).getByRole('textbox', { name: 'Description' });
+    const purposeSelect = within(editor).getByRole('combobox', { name: 'Purpose' });
+    const deadlineInput = within(editor).getByLabelText(/Deadline/);
+    const sprintSelect = within(editor).getByRole('combobox', { name: 'Sprint' });
+
+    expect(titleInput).toBeEnabled();
+    expect(descriptionInput).toBeEnabled();
+    expect(purposeSelect).toBeEnabled();
+    expect(deadlineInput).toBeEnabled();
+    expect(sprintSelect).toBeEnabled();
+    expect(within(editor).getByRole('textbox', { name: 'Link to add' })).toBeEnabled();
+
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'Updated personal task');
+    await userEvent.clear(descriptionInput);
+    await userEvent.selectOptions(purposeSelect, '21');
+    await userEvent.clear(deadlineInput);
+    await userEvent.type(deadlineInput, '2026-12-20');
+    await userEvent.selectOptions(sprintSelect, '11');
+
+    expect(within(editor).getByText('5 unsaved changes')).toBeVisible();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save changes' }));
+
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/99$/),
+      {
+        title: 'Updated personal task',
+        description: null,
+        due_date: expect.stringMatching(/^2026-12-20T23:59:00[+-]\d{2}:\d{2}$/),
+        purpose_id: 21,
+        sprint_id: 11,
+      },
+      expect.anything(),
+    );
+    expect(await screen.findByText('Saved 5 changes.')).toBeVisible();
+  });
 });

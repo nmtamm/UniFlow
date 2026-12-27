@@ -68,10 +68,22 @@ export function canDeleteTask(task: Task, viewer: BoardViewer): boolean {
  */
 const EDIT_LOCKED: TaskStatus[] = ['in-review', 'done'];
 
-/** Sprint and purpose are the manager's call, until the task reaches review. */
+/**
+ * Sprint and purpose are the manager's call for project tasks, and the owner's call for
+ * personal tasks — in both cases until the task reaches review.
+ */
 export function canEditTaskMetadata(task: Task, viewer: BoardViewer): boolean {
-  if (task.isPersonal || EDIT_LOCKED.includes(task.status)) return false;
-  return viewer.roles.get(task.projectId) === 'manager';
+  const role = viewer.roles.get(task.projectId);
+  if (!role || EDIT_LOCKED.includes(task.status)) return false;
+  if (task.isPersonal) return task.assigneeId === viewer.memberId;
+  return role === 'manager';
+}
+
+/** Title, description, and deadline are editable by the owner of a personal task before review. */
+export function canEditTaskDetails(task: Task, viewer: BoardViewer): boolean {
+  const role = viewer.roles.get(task.projectId);
+  if (!role || !task.isPersonal || EDIT_LOCKED.includes(task.status)) return false;
+  return task.assigneeId === viewer.memberId;
 }
 
 /** Resources belong to the work, so the assignee may change them as well. */
@@ -84,6 +96,8 @@ export function canEditTaskResources(task: Task, viewer: BoardViewer): boolean {
 
 /** What one viewer may do to one task's editable half, and what the section is called. */
 export interface TaskEditAccess {
+  /** Title, description, and deadline (personal task owner only). */
+  canEditDetails: boolean;
   /** Sprint and purpose. */
   canPlan: boolean;
   /** Links and files. */
@@ -109,13 +123,17 @@ export function taskEditAccess(
   viewer: BoardViewer,
   { enabled, managerOfProject }: { enabled: boolean; managerOfProject: boolean },
 ): TaskEditAccess {
+  const canEditDetails = enabled && canEditTaskDetails(task, viewer);
   const canPlan = enabled && canEditTaskMetadata(task, viewer);
   const canEditLinks = enabled && canEditTaskResources(task, viewer);
-  const canEdit = canPlan || canEditLinks;
+  const canEdit = canEditDetails || canPlan || canEditLinks;
   // Only tell someone the task is frozen when they would otherwise have been able to edit it.
-  const wouldEdit = managerOfProject || task.assigneeId === viewer.memberId;
+  const wouldEdit = task.isPersonal
+    ? task.assigneeId === viewer.memberId
+    : managerOfProject || task.assigneeId === viewer.memberId;
   const locked = enabled && wouldEdit && EDIT_LOCKED.includes(task.status);
   return {
+    canEditDetails,
     canPlan,
     canEditLinks,
     canEdit,
@@ -126,10 +144,9 @@ export function taskEditAccess(
      * the name does not change under the reader when they click Edit. Purpose and sprint are
      * read in the modal's fact grid and changed in the section; the attachments — links and
      * files alike — are both read and changed there. It drops back to "Attachments" when
-     * there is no plan to govern at all: a personal task has no purpose or sprint, and a
-     * viewer who may only edit attachments never reaches those fields.
+     * the viewer may only edit attachments and never reaches the plan fields.
      */
-    heading: !task.isPersonal && canPlan ? 'Plan and attachments' : 'Attachments',
+    heading: canPlan ? 'Plan and attachments' : 'Attachments',
   };
 }
 
