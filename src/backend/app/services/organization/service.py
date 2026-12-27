@@ -100,7 +100,7 @@ class OrganizationService:
         role = await asyncio.to_thread(
             self.database_services.projects.get_role, user_id, project_id
         )
-        if role.lower() != "manager":
+        if not role or role.lower() != "manager":
             raise OrganizationError(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail=f"User {user_id} is not a manager of project {project_id}.",
@@ -237,6 +237,10 @@ class OrganizationService:
         if result is None:
             return None
 
+        await self.save_sprint_proposal(project_id, unsprinted_tasks, existing_sprints, result)
+        return result
+
+    async def save_sprint_proposal(self, project_id, unsprinted_tasks, existing_sprints, result):
         available = await self._remaining_ids(project_id, unsprinted_tasks, sprint=True)
         valid_ids = {item.id for item in existing_sprints}
         for proposal in result.proposals:
@@ -269,8 +273,6 @@ class OrganizationService:
                 purpose_id=None,
                 task_ids=task_ids,
             )
-
-        return result
 
     async def get_proposal_assignments(
         self, sprint_id: Optional[bool] = None, purpose_id: Optional[bool] = None
@@ -348,6 +350,10 @@ class OrganizationService:
         if result is None:
             return None
 
+        await self.save_purpose_proposal(project_id, unpurposed_tasks, existing_purposes, result)
+        return result
+
+    async def save_purpose_proposal(self, project_id, unpurposed_tasks, existing_purposes, result):
         available = await self._remaining_ids(
             project_id, unpurposed_tasks, sprint=False
         )
@@ -379,8 +385,6 @@ class OrganizationService:
                 purpose_id=purpose_id,
                 task_ids=task_ids,
             )
-
-        return result
 
     async def update_purpose_proposed_status(self, purpose_id: int, is_proposed: bool):
         """Update the is_proposed status of a purpose."""

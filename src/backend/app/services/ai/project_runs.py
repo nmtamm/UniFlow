@@ -2,17 +2,20 @@
 
 import asyncio
 import logging
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta, timezone
+
+from fastapi import HTTPException
 
 from ...utils.config import GEMINI_API_KEYS, GEMINI_MODELS
 from ..extraction.repository import ExtractionRepository
 from ..messaging.service import MessagingService
+from ..organization.proposals import ProposalPlan
 from ..organization.service import OrganizationService
 from ..summaries.repository import SummaryRepository
 from .key_crypto import KeyProtection, KeyProtectionError
 from .provider import Failure, GeminiProvider
-from .run_repository import RunRepository, utc_naive
+from .run_repository import MANUAL_KINDS, RunRepository, utc_naive
 
 logger = logging.getLogger(__name__)
 
@@ -27,6 +30,7 @@ class RunResult:
     message: str
     reason: str | None = None
     retry_at: datetime | None = None
+    value: object = field(default=None, repr=False)
 
 
 @dataclass(frozen=True)
@@ -37,6 +41,8 @@ class BatchResult:
     credentials: bool = False
     changed: bool = False
     retry_seconds: int | None = None
+    revision: int | None = None
+    invalid_output: bool = False
 
 
 class ProjectRuns:
@@ -83,6 +89,7 @@ class ProjectRuns:
         saw_quota = False
         saw_non_quota = False
         saw_credentials = False
+        invalid_output = False
         protection = self.key_protection()
         now = self.now()
         for row in snapshot.keys:
@@ -120,16 +127,20 @@ class ProjectRuns:
                     )
                 elif result.failure != Failure.MODEL:
                     key_hit_non_quota = True
+                    if kind in MANUAL_KINDS and result.failure == Failure.INVALID_OUTPUT:
+                        invalid_output = True
             if not key_rejected:
                 saw_quota |= key_hit_quota
                 saw_non_quota |= key_hit_non_quota
         return BatchResult(
             quota=saw_quota and not saw_non_quota,
             credentials=saw_credentials and not saw_quota and not saw_non_quota,
+            invalid_output=invalid_output,
         )
 
     async def _shared_batch(self, project_id, kind, batch, purposes, sprints):
         outcomes = []
+        invalid_output = False
         for key in self.shared_keys:
             for model in self.models:
                 result = await asyncio.to_thread(
@@ -143,7 +154,9 @@ class ProjectRuns:
                     break
                 if result.failure == Failure.QUOTA:
                     outcomes.append(result.retry_seconds or DEFAULT_QUOTA_RETRY)
-        return BatchResult(retry_seconds=min(outcomes, default=None))
+                elif kind in MANUAL_KINDS and result.failure == Failure.INVALID_OUTPUT:
+                    invalid_output = True
+        return BatchResult(retry_seconds=min(outcomes, default=None), invalid_output=invalid_output)
 
     @staticmethod
     def _save_batch(cursor, project_id, kind, result):
@@ -155,6 +168,15 @@ class ProjectRuns:
                 repository.insert_candidate(cursor, task, project_id)
 
     async def run(self, project_id, kind, *, user_id=None):
+        return await self._run(project_id, kind, user_id)
+
+    async def run_proposal(self, plan: ProposalPlan, *, user_id: int):
+        return await self._run(plan.project_id, plan.kind, user_id, manual_input=plan)
+
+    async def run_review(self, project_id: int, prompt, *, user_id: int):
+        return await self._run(project_id, "performance_review", user_id, manual_input=prompt)
+
+    async def _run(self, project_id, kind, user_id, *, manual_input=None):
         claim = await asyncio.to_thread(
             self.repository.claim, project_id, kind, self.now(), user_id=user_id
         )
@@ -170,9 +192,23 @@ class ProjectRuns:
         heartbeat = asyncio.create_task(self._keep_lease(project_id, claim.token))
         result = RunResult("failed", "The AI request did not complete.", "ai_run_failed")
         called_at = None
+        key_id = None
         try:
             async with asyncio.timeout(300):
-                result, called_at = await self._process(project_id, kind, claim, heartbeat)
+                if manual_input is None:
+                    result, called_at = await self._process(project_id, kind, claim, heartbeat)
+                else:
+                    output = await self._dispatch_manual(project_id, kind, claim.token, manual_input)
+                    if isinstance(output, RunResult):
+                        result = output
+                    else:
+                        # The provider already ran, even if the result cannot be used or saved.
+                        called_at = self.now()
+                        result = await self._accept_manual_result(
+                            project_id, kind, claim, heartbeat, manual_input, output
+                        )
+                        if result.status == "completed":
+                            key_id = output.key_id
         except KeyProtectionError:
             result = RunResult("failed", "A saved project AI key could not be read.", "ai_key_storage")
         except Exception as exc:
@@ -185,6 +221,7 @@ class ProjectRuns:
                 self.repository.finish, project_id, kind, claim.token, result.status, self.now(),
                 called_at=called_at,
                 retry_at=result.retry_at,
+                key_id=key_id,
             )
             if retry_at is not None:
                 result = replace(result, retry_at=retry_at)
@@ -192,6 +229,37 @@ class ProjectRuns:
         logger.info("project_ai_run project=%s operation=%s status=%s reason=%s",
                     project_id, kind, result.status, result.reason)
         return result
+
+    async def _dispatch_manual(self, project_id, kind, token, manual_input):
+        if kind == "performance_review":
+            return await self._dispatch(project_id, kind, token, manual_input, [], [])
+        targets = list(manual_input.targets.values())
+        return await self._dispatch(
+            project_id, kind, token, manual_input.remaining(),
+            targets if kind == "purpose" else [], targets if kind == "sprint" else [],
+        )
+
+    async def _accept_manual_result(self, project_id, kind, claim, heartbeat, manual_input, output):
+        if heartbeat.done():
+            heartbeat.result()
+        current = await asyncio.to_thread(
+            self.repository.key_revision_matches, project_id, claim.token,
+            output.revision, self.now(),
+        )
+        if not current:
+            return RunResult("failed", "Project AI keys changed during the request.", "ai_keys_changed")
+        if kind == "performance_review":
+            return RunResult("completed", "Review generated successfully.", value=output.value)
+        try:
+            manual_input.validate_generated(output.value)
+        except HTTPException:
+            return RunResult("failed", "AI returned invalid suggestions.", "invalid_output")
+        save = (
+            manual_input.service.save_sprint_proposal
+            if kind == "sprint" else manual_input.service.save_purpose_proposal
+        )
+        await save(project_id, manual_input.remaining(), list(manual_input.targets.values()), output.value)
+        return RunResult("completed", "Suggestions generated successfully.")
 
     async def _process(self, project_id, kind, claim, heartbeat):
         messages = await self._messages(project_id, kind, claim)
@@ -207,60 +275,19 @@ class ProjectRuns:
                 raise ValueError("Project organization data is unavailable.")
 
         shared_revision = None
-        can_dispatch_shared = bool(self.shared_keys and self.models)
         called_at = None
         for start in range(0, len(messages), BATCH_SIZE):
             if heartbeat.done():
                 heartbeat.result()
             batch = messages[start:start + BATCH_SIZE]
-            for _ in range(MAX_KEY_REVISIONS):
-                snapshot = await asyncio.to_thread(
-                    self.repository.keys, project_id, claim.token, self.now()
-                )
-                if snapshot.keys and snapshot.revision != shared_revision:
-                    output = await self._project_batch(
-                        project_id, claim.token, snapshot, kind, batch, purposes, sprints
-                    )
-                    if output.changed:
-                        continue
-                    if output.value is not None:
-                        called_at = self.now()
-                        break
-                    if not output.quota:
-                        reason = "ai_key_rejected" if output.credentials else "ai_provider_failed"
-                        message = (
-                            "Google no longer accepts the project's AI keys."
-                            if output.credentials else "Project keys could not complete the AI request."
-                        )
-                        return RunResult("failed", message, reason), called_at
-
-                dispatch_at = self.now()
-                current, retry_at = await asyncio.to_thread(
-                    self.repository.shared_gate, project_id, claim.token, snapshot.revision,
-                    dispatch_at, reserve_dispatch=can_dispatch_shared,
-                )
-                if not current:
-                    continue
-                if retry_at is not None:
-                    logger.info("project_ai_wait project=%s operation=%s source=shared", project_id, kind)
-                    return RunResult("idle", "Shared AI limits apply. Wait for the project cooldown.",
-                                     "cooldown", retry_at), called_at
-                shared_revision = snapshot.revision
-                if can_dispatch_shared:
-                    called_at = dispatch_at
-                output = await self._shared_batch(project_id, kind, batch, purposes, sprints)
-                if output.value is None:
-                    retry_at = (
-                        self.now() + timedelta(seconds=output.retry_seconds)
-                        if output.retry_seconds is not None else None
-                    )
-                    return RunResult("failed", "Shared AI could not complete the request.",
-                                     "shared_ai_unavailable", retry_at), called_at
-                called_at = self.now()
-                break
-            else:
-                return RunResult("failed", "Project AI keys changed during the request.",
-                                 "ai_keys_changed"), called_at
+            output = await self._dispatch(
+                project_id, kind, claim.token, batch, purposes, sprints, shared_revision
+            )
+            if isinstance(output, RunResult):
+                return output, called_at
+            if output.key_id is None:
+                shared_revision = output.revision
+            called_at = self.now()
 
             end = batch[-1]
             position = (utc_naive(end["timestamp"]), int(end.get("message_id", end.get("id"))))
@@ -273,3 +300,48 @@ class ProjectRuns:
                 position, save, self.now(),
             )
         return RunResult("completed", "AI request completed successfully."), called_at
+
+    async def _dispatch(self, project_id, kind, token, batch, purposes, sprints, shared_revision=None):
+        """Use project keys first. Only quota exhaustion allows a switch to shared keys."""
+        for _ in range(MAX_KEY_REVISIONS):
+            snapshot = await asyncio.to_thread(
+                self.repository.keys, project_id, token, self.now()
+            )
+            if snapshot.keys and snapshot.revision != shared_revision:
+                output = await self._project_batch(
+                    project_id, token, snapshot, kind, batch, purposes, sprints
+                )
+                if output.changed:
+                    continue
+                if output.value is not None:
+                    return replace(output, revision=snapshot.revision)
+                if not output.quota:
+                    if output.credentials:
+                        return RunResult(
+                            "failed", "Google no longer accepts the project's AI keys.", "ai_key_rejected"
+                        )
+                    reason = "invalid_output" if output.invalid_output else "ai_provider_failed"
+                    return RunResult("failed", "Project keys could not complete the AI request.", reason)
+
+            current, retry_at = await asyncio.to_thread(
+                self.repository.shared_gate, project_id, token, snapshot.revision,
+                self.now(), reserve_dispatch=bool(self.shared_keys and self.models),
+            )
+            if not current:
+                continue
+            if retry_at is not None:
+                logger.info("project_ai_wait project=%s operation=%s source=shared", project_id, kind)
+                return RunResult("idle", "Shared AI limits apply. Wait for the project cooldown.",
+                                 "cooldown", retry_at)
+            output = await self._shared_batch(project_id, kind, batch, purposes, sprints)
+            if output.value is not None:
+                return replace(output, revision=snapshot.revision)
+            if output.invalid_output:
+                return RunResult("failed", "AI returned invalid suggestions.", "invalid_output")
+            retry_at = (
+                self.now() + timedelta(seconds=output.retry_seconds)
+                if output.retry_seconds is not None else None
+            )
+            return RunResult("failed", "Shared AI could not complete the request.",
+                             "shared_ai_unavailable", retry_at)
+        return RunResult("failed", "Project AI keys changed during the request.", "ai_keys_changed")

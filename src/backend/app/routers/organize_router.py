@@ -1,7 +1,9 @@
 import logging
-from typing import Literal
+from math import ceil
+from typing import Annotated, Literal
 
-from fastapi import APIRouter, HTTPException, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
+from fastapi.responses import JSONResponse
 from google import genai
 from pydantic import BaseModel, ConfigDict, Field, PositiveInt
 
@@ -20,6 +22,10 @@ from ..schemas.sprint import (
 from ..services.organization.service import OrganizationService
 from ..services.tasks.service import TaskService
 from ..services.organization.proposals import Kind, ProposalPlan
+from ..services.ai.feature import project_byo_enabled
+from ..services.ai.project_runs import ProjectRuns
+from ..services.projects.repository import ProjectSettingsError
+from .project_ai_run_routes import get_project_ai_caller, get_project_runs
 from ..error.organization import OrganizationError
 from ..error.task import TaskError
 from ..utils.config import GEMINI_API_KEYS
@@ -70,12 +76,50 @@ async def _load_plan(project_id: int, kind: Kind):
         raise HTTPException(exc.status_code, exc.detail) from exc
 
 
-async def _generate(project_id: int, kind: Kind):
+async def _generate(
+    project_id: int, kind: Kind, user_id: int, caller_id: int | None, runs: ProjectRuns
+):
+    byo = project_byo_enabled()
+    if byo and caller_id != user_id:
+        raise HTTPException(403, "You cannot start an AI request as another user.")
+    await _require_manager(user_id, project_id)
     plan = await _load_plan(project_id, kind)
     await plan.clear_personal_pending()
     candidates = plan.remaining()
     if not candidates:
         return plan.response()
+    if byo:
+        try:
+            outcome = await runs.run_proposal(plan, user_id=user_id)
+        except ProjectSettingsError as exc:
+            raise HTTPException(exc.status_code, exc.detail) from exc
+        except Exception:
+            raise HTTPException(503, "Project AI is temporarily unavailable.") from None
+        if outcome.status == "completed":
+            return (await _load_plan(project_id, kind)).response()
+        headers = {}
+        if outcome.retry_at is not None:
+            seconds = max(1, ceil((outcome.retry_at - runs.now()).total_seconds()))
+            headers["Retry-After"] = str(seconds)
+        if outcome.reason in ("busy", "cooldown") or (
+            outcome.reason == "shared_ai_unavailable" and outcome.retry_at is not None
+        ):
+            status_code = 429
+        elif outcome.reason in ("ai_key_rejected", "ai_provider_failed", "invalid_output"):
+            status_code = 502
+        else:
+            status_code = 503
+        return JSONResponse(
+            status_code=status_code,
+            content={"detail": outcome.message, "code": outcome.reason},
+            headers=headers,
+        )
+
+    return await _generate_legacy(plan, candidates)
+
+
+async def _generate_legacy(plan: ProposalPlan, candidates):
+    project_id, kind = plan.project_id, plan.kind
     for api_key in GEMINI_API_KEYS:
         try:
             client = genai.Client(api_key=api_key)
@@ -226,9 +270,10 @@ async def create_sprint_proposal_endpoint(
     project_id: int,
     payload: GenerateProposal,
     user_id: int,
+    caller_id: Annotated[int | None, Depends(get_project_ai_caller)],
+    runs: Annotated[ProjectRuns, Depends(get_project_runs)],
 ):
-    await _require_manager(user_id, project_id)
-    return await _generate(project_id, "sprint")
+    return await _generate(project_id, "sprint", user_id, caller_id, runs)
 
 
 @router.post(
@@ -281,9 +326,10 @@ async def create_purpose_proposal_endpoint(
     project_id: int,
     payload: GenerateProposal,
     user_id: int,
+    caller_id: Annotated[int | None, Depends(get_project_ai_caller)],
+    runs: Annotated[ProjectRuns, Depends(get_project_runs)],
 ):
-    await _require_manager(user_id, project_id)
-    return await _generate(project_id, "purpose")
+    return await _generate(project_id, "purpose", user_id, caller_id, runs)
 
 
 @router.post(

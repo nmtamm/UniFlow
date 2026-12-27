@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import logging
 import os
 import threading
 import time
 from collections import deque
 from contextlib import nullcontext
+from dataclasses import dataclass
+from math import ceil
 from typing import Any, ContextManager, Optional, Protocol
 
 from fastapi import status
@@ -44,7 +47,10 @@ from .exporter import (
     render_pdf_report,
 )
 from ...utils.config import GEMINI_API_KEYS, GEMINI_MODELS
+from ..ai.feature import project_byo_enabled
+from ..ai.project_runs import ProjectRuns
 from ..database_services import DatabaseServices
+from ..projects.repository import ProjectSettingsError
 from .repository import PerformanceReviewError
 
 logger = logging.getLogger(__name__)
@@ -87,6 +93,29 @@ def _parse_ai_gate_result(raw_text: str, parsed_obj: Any = None) -> _AiReviewGat
         if start != -1 and end > start:
             return _AiReviewGateResult.model_validate_json(candidate[start : end + 1])
         raise
+
+
+@dataclass(frozen=True, repr=False)
+class _ReviewPrompt:
+    contents: str
+    config: genai_types.GenerateContentConfig
+
+    def generate(self, client, model: str) -> _AiReviewGateResult:
+        response = client.models.generate_content(
+            model=model, contents=self.contents, config=self.config
+        )
+        parsed = _parse_ai_gate_result(
+            getattr(response, "text", None) or "", getattr(response, "parsed", None)
+        )
+        if parsed.is_valid_review and not parsed.markdown.strip():
+            raise ValueError("Empty performance review.")
+        return parsed
+
+
+class ReviewAIError(PerformanceReviewError):
+    def __init__(self, detail: str, *, retry_after: int):
+        super().__init__(429, detail)
+        self.retry_after = retry_after
 
 
 def _reset_ai_rate_limits() -> None:
@@ -233,6 +262,7 @@ class PerformanceReviewService:
         self,
         backend: Optional[PerformanceReviewBackend] = None,
         ai_client=None,
+        project_runs: ProjectRuns | None = None,
     ):
         self.database_services = DatabaseServices()
         self.backend = (
@@ -241,6 +271,7 @@ class PerformanceReviewService:
             else self.database_services.performance_review
         )
         self.ai_client = ai_client
+        self.project_runs = project_runs
 
     def require_manager(self, user_id: int, project_id: int) -> None:
         role = self.database_services.projects.get_role(user_id, project_id)
@@ -551,6 +582,8 @@ class PerformanceReviewService:
             )
             if assignment is None:
                 raise PerformanceReviewError(403, "You are not assigned to this review.")
+            if assignment.skipped:
+                raise PerformanceReviewError(409, "This review assignment was skipped.")
             if snapshot.cycle.status in ("manager_reviewing", "completed"):
                 raise PerformanceReviewError(
                     409, "This cycle is now in Manager Reviewing and is read-only."
@@ -567,8 +600,8 @@ class PerformanceReviewService:
         if body.mode == "polish" and not body.draftText.strip():
             raise PerformanceReviewError(422, "Please write a review draft before polishing.")
 
-        api_keys = GEMINI_API_KEYS if self.ai_client is None else [None]
-        if not api_keys:
+        byo = project_byo_enabled()
+        if not byo and self.ai_client is None and not GEMINI_API_KEYS:
             raise PerformanceReviewError(503, "Gemini is not configured for performance reviews.")
 
         _enforce_ai_rate_limit(caller_id, project_id)
@@ -633,20 +666,6 @@ class PerformanceReviewService:
                 f"<task_evidence>\n{safe_evidence}\n</task_evidence>"
             )
 
-        markdown = self._generate_review_markdown(
-            contents=contents,
-            system_instruction=system_instruction,
-            api_keys=api_keys,
-        )
-        return AiReportResponse(markdown=markdown)
-
-    def _generate_review_markdown(
-        self,
-        contents: str,
-        system_instruction: str,
-        api_keys: list[str | None],
-    ) -> str:
-        request_error = "Gemini could not complete the request. Please try again."
         config = genai_types.GenerateContentConfig(
             system_instruction=system_instruction,
             response_mime_type="application/json",
@@ -654,6 +673,44 @@ class PerformanceReviewService:
             max_output_tokens=_AI_MAX_OUTPUT_TOKENS,
             temperature=_AI_TEMPERATURE,
         )
+        prompt = _ReviewPrompt(contents, config)
+        if byo:
+            parsed = self._generate_project_review(project_id, caller_id, prompt)
+        else:
+            parsed = self._generate_legacy_review(prompt)
+        if not parsed.is_valid_review:
+            reason = (
+                (parsed.rejection_reason or "").strip()
+                or "Draft does not appear to be a valid performance review."
+            )
+            raise PerformanceReviewError(422, reason)
+        markdown = parsed.markdown.strip()
+        if not markdown:
+            raise PerformanceReviewError(502, "Gemini returned no report. Please try again.")
+        return AiReportResponse(markdown=markdown)
+
+    def _generate_project_review(
+        self, project_id: int, caller_id: int, prompt: _ReviewPrompt
+    ) -> _AiReviewGateResult:
+        runs = self.project_runs or ProjectRuns()
+        try:
+            outcome = asyncio.run(runs.run_review(project_id, prompt, user_id=caller_id))
+        except ProjectSettingsError as exc:
+            raise PerformanceReviewError(exc.status_code, exc.detail) from exc
+        except Exception:
+            raise PerformanceReviewError(503, "Project AI is temporarily unavailable.") from None
+        if outcome.status == "completed":
+            return outcome.value
+        if outcome.retry_at is not None:
+            seconds = max(1, ceil((outcome.retry_at - runs.now()).total_seconds()))
+            raise ReviewAIError(outcome.message, retry_after=seconds)
+        if outcome.reason in ("ai_key_rejected", "ai_provider_failed", "invalid_output"):
+            raise PerformanceReviewError(502, outcome.message)
+        raise PerformanceReviewError(503, outcome.message)
+
+    def _generate_legacy_review(self, prompt: _ReviewPrompt) -> _AiReviewGateResult:
+        request_error = "Gemini could not complete the request. Please try again."
+        api_keys = GEMINI_API_KEYS if self.ai_client is None else [None]
         usable_keys = dict(enumerate(api_keys, start=1))
         for model in GEMINI_MODELS:
             if not usable_keys:
@@ -670,8 +727,8 @@ class PerformanceReviewService:
                     ) as client:
                         response = client.models.generate_content(
                             model=model,
-                            contents=contents,
-                            config=config,
+                            contents=prompt.contents,
+                            config=prompt.config,
                         )
                         raw_text = (getattr(response, "text", None) or "").strip()
                         parsed_obj = getattr(response, "parsed", None)
@@ -703,7 +760,7 @@ class PerformanceReviewService:
                     raise PerformanceReviewError(502, "Gemini returned no report. Please try again.")
 
                 try:
-                    parsed = _parse_ai_gate_result(raw_text, parsed_obj)
+                    return _parse_ai_gate_result(raw_text, parsed_obj)
                 except Exception as exc:
                     candidates = getattr(response, "candidates", None) or []
                     finish_reason = (
@@ -713,28 +770,15 @@ class PerformanceReviewService:
                     )
                     logger.warning(
                         "Gemini performance review model %s, key attempt %d returned unparseable JSON "
-                        "(finish_reason=%s, len=%d): %s",
+                        "(finish_reason=%s, len=%d)",
                         model,
                         position,
                         finish_reason,
                         len(raw_text),
-                        raw_text[:200],
                     )
                     raise PerformanceReviewError(
                         502, "Gemini returned an invalid report format. Please try again."
                     ) from exc
-
-                if not parsed.is_valid_review:
-                    reason = (
-                        (parsed.rejection_reason or "").strip()
-                        or "Draft does not appear to be a valid performance review."
-                    )
-                    raise PerformanceReviewError(422, reason)
-
-                markdown = parsed.markdown.strip()
-                if not markdown:
-                    raise PerformanceReviewError(502, "Gemini returned no report. Please try again.")
-                return markdown
 
         raise PerformanceReviewError(502, request_error)
 

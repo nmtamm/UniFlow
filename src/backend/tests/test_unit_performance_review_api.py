@@ -2,11 +2,12 @@
 
 import io
 import json
+import os
 import unittest
 import zipfile
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
-from unittest.mock import MagicMock, patch
+from unittest.mock import MagicMock, call, patch
 
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
@@ -47,6 +48,9 @@ from app.services.performance_review.repository import (
 )
 from app.services.performance_review import service as performance_review_service
 from app.services.performance_review.service import PerformanceReviewService
+from app.services.ai.project_runs import ProjectRuns
+from app.services.ai.provider import GeminiProvider
+from app.services.ai.run_repository import CandidateKey, Claim, KeySnapshot
 from app.utils.auth_token import create_access_token
 
 
@@ -825,6 +829,7 @@ def _ai_gate_json(
 
 class PerformanceReviewAiReportTest(unittest.TestCase):
     def setUp(self):
+        self.enterContext(patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"}))
         performance_review_service._reset_ai_rate_limits()
         self.snapshot = _sample_snapshot()
         self.repo = MagicMock()
@@ -848,8 +853,141 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
             body=body,
             caller_id=caller_id,
             service=self.service,
-            user_id=1,
+            user_id=user_id,
         )
+
+    def enable_project_ai(self):
+        self.enterContext(patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"}))
+        self.now = datetime(2026, 1, 1)
+        self.runs_repo = MagicMock()
+        self.runs_repo.claim.return_value = Claim("processing", "lease")
+        self.runs_repo.keys.return_value = KeySnapshot(
+            True, 1, [CandidateKey(10, b"own")], {}
+        )
+        self.runs_repo.key_revision_matches.return_value = True
+        self.runs_repo.shared_gate.return_value = (True, None)
+        self.runs_repo.finish.return_value = None
+        self.service.project_runs = ProjectRuns(
+            repository=self.runs_repo, clock=lambda: self.now,
+            key_protection=lambda: SimpleNamespace(reveal=lambda value: value.decode()),
+            models=["model"], shared_keys=["shared"],
+        )
+        self.factory = self.enterContext(patch.object(GeminiProvider, "_client"))
+        return self.factory.return_value.__enter__.return_value.models.generate_content
+
+    def test_byo_review_uses_project_key_for_generate_and_polish(self):
+        generate = self.enable_project_ai()
+        generate.return_value = SimpleNamespace(text=_ai_gate_json("# Review"))
+        for mode in ("generate", "polish"):
+            result = self.request_ai_report(mode, "My draft")
+            self.assertEqual(result.markdown, "# Review")
+            self.assertIn(f"Mode: {mode}", generate.call_args.kwargs["contents"])
+            self.assertIn("Solid schema and endpoints.", generate.call_args.kwargs["contents"])
+            self.assertIn("<untrusted_draft>", generate.call_args.kwargs["config"].system_instruction)
+        self.assertEqual(self.factory.call_args_list, [call("own"), call("own")])
+        self.runs_repo.claim.assert_called_with(1, "performance_review", self.now, user_id=4)
+        self.assertEqual(self.runs_repo.finish.call_args.kwargs["key_id"], 10)
+        self.runs_repo.commit_batch.assert_not_called()
+        self.runs_repo.shared_gate.assert_not_called()
+        self.ai_client.models.generate_content.assert_not_called()
+
+    def test_byo_peer_review_uses_assigned_member_and_omits_manager_weights(self):
+        generate = self.enable_project_ai()
+        generate.return_value = SimpleNamespace(text=_ai_gate_json("# Peer"))
+        self.service.database_services.projects.get_role.return_value = "Member"
+        self.snapshot.memberAssignments[0].isSelf = False
+        result = self.request_ai_report(
+            "polish", "Helpful teammate", kind="peer", caller_id=2, user_id=2
+        )
+        self.assertEqual(result.markdown, "# Peer")
+        self.runs_repo.claim.assert_called_once_with(1, "performance_review", self.now, user_id=2)
+        prompt = generate.call_args.kwargs["contents"]
+        self.assertIn("Review kind: peer", prompt)
+        self.assertIn("<untrusted_draft>\nHelpful teammate", prompt)
+        self.assertNotIn("weight=", prompt)
+        self.assertNotIn("Checked task points", prompt)
+
+    def test_byo_review_discards_result_if_project_keys_change(self):
+        generate = self.enable_project_ai()
+        generate.return_value = SimpleNamespace(text=_ai_gate_json("# Stale report"))
+        self.runs_repo.key_revision_matches.side_effect = [True, False]
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report()
+        self.assertEqual(error.exception.status_code, 503)
+        self.assertNotIn("Stale report", error.exception.detail)
+        self.runs_repo.finish.assert_called_once()
+        self.assertEqual(self.runs_repo.finish.call_args.args[3], "failed")
+        self.assertEqual(self.runs_repo.finish.call_args.kwargs["called_at"], self.now)
+        self.assertIsNone(self.runs_repo.finish.call_args.kwargs["key_id"])
+        self.runs_repo.shared_gate.assert_not_called()
+
+    def test_byo_review_without_project_keys_returns_shared_quota_retry(self):
+        generate = self.enable_project_ai()
+        self.runs_repo.keys.return_value = KeySnapshot(False, 2, [], {})
+        generate.side_effect = APIError(429, {"error": {"details": [{"retryDelay": "7.5s"}]}})
+        with self.assertRaises(HTTPException) as error:
+            self.request_ai_report()
+        self.assertEqual(error.exception.status_code, 429)
+        self.assertEqual(error.exception.headers["Retry-After"], "8")
+        self.factory.assert_called_once_with("shared")
+        self.runs_repo.record_quota.assert_not_called()
+        self.runs_repo.finish.assert_called_once()
+
+    def test_byo_review_fallback_and_cooldown(self):
+        generate = self.enable_project_ai()
+        generate.side_effect = [
+            APIError(429, {"status": "RESOURCE_EXHAUSTED"}),
+            SimpleNamespace(text=_ai_gate_json("# Shared")),
+        ]
+        self.assertEqual(self.request_ai_report().markdown, "# Shared")
+        self.assertEqual(self.factory.call_args_list, [call("own"), call("shared")])
+        self.runs_repo.record_quota.assert_called_once()
+        self.runs_repo.shared_gate.assert_called_once()
+        self.runs_repo.claim.return_value = Claim(
+            "idle", reason="cooldown", retry_at=self.now + timedelta(seconds=30)
+        )
+        with self.assertRaises(HTTPException) as wait:
+            self.request_ai_report()
+        self.assertEqual(wait.exception.status_code, 429)
+        self.assertEqual(wait.exception.headers["Retry-After"], "30")
+        self.assertEqual(generate.call_count, 2)
+
+    def test_byo_review_rejects_invalid_draft_and_malformed_output_without_fallback(self):
+        generate = self.enable_project_ai()
+        generate.side_effect = [
+            SimpleNamespace(text=_ai_gate_json("", is_valid_review=False, rejection_reason="Off topic")),
+            SimpleNamespace(text="invalid"),
+        ]
+        for status in (422, 502):
+            with self.assertRaises(HTTPException) as error:
+                self.request_ai_report("polish", "Draft")
+            self.assertEqual(error.exception.status_code, status)
+        self.runs_repo.shared_gate.assert_not_called()
+        self.assertEqual(self.runs_repo.finish.call_count, 2)
+
+    def test_byo_review_checks_signed_identity_and_assignment_before_using_keys(self):
+        generate = self.enable_project_ai()
+        self.service.database_services.projects.get_role.return_value = "Member"
+        self.enterContext(patch.dict(
+            app.dependency_overrides, {get_performance_review_service: lambda: self.service}
+        ))
+        client = TestClient(app)
+        self.addCleanup(client.close)
+        path = "/api/1/projects/1/performance-cycles/1/ai/report"
+        payload = {"kind": "self", "mode": "generate", "targetUserId": "1"}
+        demo = {"Authorization": "Bearer sprint-demo-user-1"}
+        headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+        self.assertEqual(client.post(path, json=payload, headers=demo).status_code, 401)
+        forged = client.post(path.replace("/1/projects/", "/2/projects/"), json=payload, headers=headers)
+        self.assertEqual(forged.status_code, 403)
+        self.snapshot.memberAssignments[0].skipped = True
+        self.assertEqual(client.post(path, json=payload, headers=headers).status_code, 409)
+        self.runs_repo.claim.assert_not_called()
+        self.snapshot.memberAssignments[0].skipped = False
+        generate.return_value = SimpleNamespace(text=_ai_gate_json("# Self"))
+        response = client.post(path, json=payload, headers=headers)
+        self.assertEqual(response.json(), {"markdown": "# Self"})
+        self.runs_repo.claim.assert_called_once_with(1, "performance_review", self.now, user_id=1)
 
     def mock_configured_gemini(self, outcomes, *, key_count=None):
         self.service.ai_client = None

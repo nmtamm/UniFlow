@@ -98,6 +98,24 @@ class ProposalPlan:
     def remaining(self):
         return [task for i, task in self.eligible.items() if i not in self.pending]
 
+    def validate_generated(self, result):
+        """Check all generated groups before the first draft write."""
+        available = {task.id for task in self.remaining()}
+        if not result.proposals:
+            raise HTTPException(422, "Empty proposal.")
+        for proposal in result.proposals:
+            group = proposal.sprint if self.kind == "sprint" else proposal.purpose
+            if group.project_id is not None and group.project_id != self.project_id:
+                raise HTTPException(422, "Proposal belongs to another project.")
+            if group.id is None:
+                self._validate_group(group)
+            elif group.id not in self.targets:
+                raise HTTPException(422, "Unknown proposal group.")
+            task_ids = set(proposal.task_ids)
+            if not task_ids or len(task_ids) != len(proposal.task_ids) or not task_ids <= available:
+                raise HTTPException(422, "Invalid or duplicate task in proposal.")
+            available.difference_update(task_ids)
+
     def response(self):
         key = f"{self.kind}_key"
         assignments = [
