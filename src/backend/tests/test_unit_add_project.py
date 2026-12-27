@@ -528,11 +528,13 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         # _read_project_settings & get_settings
         cursor.fetchone.side_effect = [
             (1, "Manager"),  # _require_project_manager
-            (1, "Alpha", "Discord", None, 2, False, 30, False, 60, 200, 30, 1440, "srv-1", False, 0),
+            (1, "Alpha", "srv-1", "Discord", False, 30, False, 60, 200, 30, 1440, 2),
         ]
         settings = repo.get_settings(1, 5)
         self.assertEqual(settings["name"], "Alpha")
-        self.assertIn("member_count", settings)
+        self.assertEqual(settings["member_count"], 2)
+        self.assertEqual(settings["server_id"], "srv-1")
+        self.assertEqual(settings["platform"], "Discord")
 
         # _require_project_manager 404 & 403
         cursor.fetchone.side_effect = [None]
@@ -548,20 +550,33 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         # lock_ai_policy & reset_ai_policy
         cursor.fetchone.side_effect = [
             (True, 2),
-            (1, "Alpha", "Discord", None, 2, False, 30, False, 60, 200, 30, 1440, "srv-1", True, 1),
+            (1, "Alpha", "srv-1", "Discord", False, 30, False, 60, 200, 30, 1440, 2),
         ]
         self.assertEqual(repo.lock_ai_policy(cursor, 1), (True, 2))
         repo.reset_ai_policy(cursor, 1)
 
-        # update_settings
-        cursor.fetchone.side_effect = [
-            (1, "Manager"),  # _require_project_manager
-            None,  # duplicate name check
-            (1, "Beta", "Discord", None, 2, False, 30, False, 60, 200, 30, 1440, "srv-1", False, 0),  # updated settings
-        ]
-        cursor.rowcount = 1
-        updated = repo.update_settings(1, 5, {"name": "Beta"})
-        self.assertEqual(updated["name"], "Beta")
+        # update_settings: cover both feature-flag paths without depending on .env.
+        for byo_enabled in (False, True):
+            with self.subTest(byo_enabled=byo_enabled), patch(
+                "app.services.projects.repository.project_byo_enabled",
+                return_value=byo_enabled,
+            ):
+                repo, conn, cursor = self._make_repo()
+                cursor.fetchone.side_effect = (
+                    [(False, 0)] if byo_enabled else []  # lock_ai_policy
+                ) + [
+                    (1, "Manager"),  # _require_project_manager
+                    None,  # duplicate name check
+                    (1, "Beta", "srv-1", "Discord", False, 30, False, 60, 200, 30, 1440, 2),
+                ]
+                cursor.rowcount = 1
+                updated = repo.update_settings(1, 5, {"name": "Beta"})
+                self.assertEqual(updated["name"], "Beta")
+                self.assertEqual(updated["platform"], "Discord")
+                self.assertEqual(updated["member_count"], 2)
+                self.assertEqual(cursor.fetchone.call_count, 4 if byo_enabled else 3)
+                conn.commit.assert_called_once()
+                conn.rollback.assert_not_called()
 
 
 if __name__ == "__main__":

@@ -22,8 +22,10 @@ FRONTEND_ALL_COV_INCLUDES = ["src/**/*.{ts,tsx}"]
 
 FRONTEND_ALL_COV_EXCLUDES = [
     "src/test/**",
+    "src/types/**",
     "src/services/mock/**",
     "src/services/demo/**",
+    "**/*.mock.*",
     "**/*.d.ts",
     "src/main.tsx",
     "**/index.ts",
@@ -56,6 +58,7 @@ COMPONENT_SUITES: dict[str, dict[str, list[str]]] = {
             "src/features/account/profileFullName.test.tsx",
             "src/components/ui/PasswordInput.test.tsx",
             "src/pages/Auth/AuthPage.test.tsx",
+            "src/pages/Auth/LogoutPage.test.tsx",
             "src/services/api/auth.registration.test.ts",
             "src/utils/account.test.ts",
         ],

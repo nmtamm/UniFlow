@@ -11,6 +11,7 @@ from ...schemas.summary import (
     ProjectSummary,
 )
 from ...schemas.project import AutoServiceStatus
+from ...error.summary import SummaryError
 
 # Import necessary services
 from ..messaging.service import MessagingService
@@ -97,9 +98,12 @@ class SummaryService:
         return checkpoints
 
     async def get_status(self, project_id: int):
-        return await asyncio.to_thread(
+        project = await asyncio.to_thread(
             self.database_services.projects.get_project, project_id
-        ).summarization_status
+        )
+        if project is None:
+            raise SummaryError(404, f"Project with ID {project_id} not found.")
+        return project.summarization_status
 
     async def summarize(self, client, project_id):
         # Get project
@@ -110,62 +114,70 @@ class SummaryService:
             raise ValueError(f"Project with ID {project_id} not found.")
 
         with self.backend.connection() as conn:
-            # Update the project summarization status to "processing"
-            await asyncio.to_thread(
-                self.database_services.projects.update_project_summarization_status,
-                project_id,
-                AutoServiceStatus.PROCESSING,
-            )
             with self.backend.locked(conn, project_id):
-                # Step 1: Get project platform
-                platform = project.platform
-
-                if platform is None:
-                    raise ValueError(f"Server with ID {project_id} not found.")
-
-                server_id = project.server_id
-                latestTimestamp = project.latest_summarization_time
-                if platform == "Discord":
-                    messages = await MessagingService().get_discord_messages(
-                        server_id, latestTimestamp
-                    )
-                elif platform == "Telegram":
-                    messages = MessagingService().get_telegram_messages(
-                        server_id, latestTimestamp
-                    )
-                else:
-                    raise ValueError(f"Unsupported messaging platform: {platform}")
-
-                batch_size = project.max_messages_per_llm_run
-                total_summaries = []
-                for start in range(0, len(messages), batch_size):
-                    batch_messages = messages[start : start + batch_size]
-                    summary = await asyncio.to_thread(
-                        self.external_services.gemini.summarize,
-                        client,
-                        batch_messages,
-                        None,  # previous summary
-                    )
-                    if summary is None:
-                        continue
-
-                    await asyncio.to_thread(
-                        self.backend.save, project_id, summary.text
-                    )
-
-                    # Extend the total summaries list
-                    total_summaries.append(summary)
-
-                # Update the latest summarization time for the project
-                await asyncio.to_thread(
-                    self.database_services.projects.update_latest_summarization_time,
-                    server_id,
-                )
-
-                # Update the project summarization status to "completed"
+                # Update the project summarization status to "processing"
                 await asyncio.to_thread(
                     self.database_services.projects.update_project_summarization_status,
                     project_id,
-                    AutoServiceStatus.COMPLETED,
+                    AutoServiceStatus.PROCESSING,
                 )
-                return total_summaries
+                try:
+                    # Step 1: Get project platform
+                    platform = project.platform
+
+                    if platform is None:
+                        raise ValueError(f"Server with ID {project_id} not found.")
+
+                    server_id = project.server_id
+                    latestTimestamp = project.latest_summarization_time
+                    if platform == "Discord":
+                        messages = await MessagingService().get_discord_messages(
+                            server_id, latestTimestamp
+                        )
+                    elif platform == "Telegram":
+                        messages = MessagingService().get_telegram_messages(
+                            server_id, latestTimestamp
+                        )
+                    else:
+                        raise ValueError(f"Unsupported messaging platform: {platform}")
+
+                    batch_size = project.max_messages_per_llm_run
+                    total_summaries = []
+                    for start in range(0, len(messages), batch_size):
+                        batch_messages = messages[start : start + batch_size]
+                        summary = await asyncio.to_thread(
+                            self.external_services.gemini.summarize,
+                            client,
+                            batch_messages,
+                            None,  # previous summary
+                        )
+                        if summary is None:
+                            continue
+
+                        await asyncio.to_thread(
+                            self.backend.save, project_id, summary.text
+                        )
+
+                        # Extend the total summaries list
+                        total_summaries.append(summary)
+
+                    # Update the latest summarization time for the project
+                    await asyncio.to_thread(
+                        self.database_services.projects.update_latest_summarization_time,
+                        server_id,
+                    )
+
+                    # Update the project summarization status to "completed"
+                    await asyncio.to_thread(
+                        self.database_services.projects.update_project_summarization_status,
+                        project_id,
+                        AutoServiceStatus.COMPLETED,
+                    )
+                    return total_summaries
+                except Exception:
+                    await asyncio.to_thread(
+                        self.database_services.projects.update_project_summarization_status,
+                        project_id,
+                        AutoServiceStatus.FAILED,
+                    )
+                    raise

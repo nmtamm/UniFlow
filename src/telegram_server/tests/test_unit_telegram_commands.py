@@ -112,6 +112,38 @@ class TelegramCommandUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertTrue(sent.startswith("Summary 2: "))
         self.assertIn("Summary Two", sent)
 
+        # /summaries and /summary API error (500) + /summary empty list + setupCommands
+        resp_err = MagicMock(status_code=500)
+        for handler, args in (
+            (tg_cmds.get_summaries, []),
+            (tg_cmds.get_summary, ["1"]),
+        ):
+            u_err = _fake_update()
+            with patch("app.services.commands.requests.get", return_value=resp_err):
+                await handler(u_err, _fake_context(args))
+            self.assertIn("Failed to retrieve summaries", u_err.message.reply_text.await_args.args[0])
+
+        u_empty = _fake_update()
+        with patch("app.services.commands.requests.get", return_value=resp_empty):
+            await tg_cmds.get_summary(u_empty, _fake_context(["1"]))
+        u_empty.message.reply_text.assert_awaited_once_with(
+            "No summaries available for this project."
+        )
+
+        # /tasks with status arg branch
+        u_tasks = _fake_update()
+        resp_ok = MagicMock(status_code=200)
+        resp_ok.json.return_value = "Your tasks"
+        with patch("app.services.commands.requests.get", return_value=resp_ok):
+            await tg_cmds.get_tasks(u_tasks, _fake_context(["to-do"]))
+        u_tasks.message.reply_text.assert_awaited_once_with("Your tasks")
+
+        # setupCommands registers bot commands
+        fake_app = MagicMock()
+        fake_app.bot.set_my_commands = AsyncMock()
+        await tg_cmds.setupCommands(fake_app)
+        fake_app.bot.set_my_commands.assert_awaited_once()
+
 
 if __name__ == "__main__":
     unittest.main()

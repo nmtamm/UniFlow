@@ -1,23 +1,24 @@
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSessionStore } from '@/stores/sessionStore';
 import { renderApp } from '@/test/renderApp';
 import type { Session } from '@/types';
 
-describe('account management', () => {
-  beforeEach(() => {
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-    vi.spyOn(axios, 'get').mockResolvedValue({ data: [] });
-  });
-
-  afterEach(() => {
+beforeEach(({ onTestFinished }) => {
+  // Keep media and network mocks active while React flushes effects during cleanup.
+  onTestFinished(() => {
     vi.restoreAllMocks();
     vi.unstubAllGlobals();
   });
 
+  vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
+  vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
+  vi.spyOn(axios, 'get').mockResolvedValue({ data: [] });
+});
+
+describe('account management', () => {
   it('refuses a wrong password at log in', async () => {
     vi.stubGlobal(
       'fetch',
@@ -89,17 +90,6 @@ describe('account deletion', () => {
     },
   };
   const password = 'test-password';
-
-  beforeEach(() => {
-    vi.spyOn(HTMLMediaElement.prototype, 'play').mockResolvedValue(undefined);
-    vi.spyOn(HTMLMediaElement.prototype, 'pause').mockImplementation(() => {});
-    vi.spyOn(axios, 'get').mockResolvedValue({ data: [] });
-  });
-
-  afterEach(() => {
-    vi.restoreAllMocks();
-    vi.unstubAllGlobals();
-  });
 
   async function fillDeleteConfirmation() {
     const user = userEvent.setup();

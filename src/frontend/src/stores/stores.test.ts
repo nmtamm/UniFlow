@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   useModalsStore,
   useProjectScopeStore,
@@ -53,6 +53,29 @@ describe('Zustand Client State Stores', () => {
 
     useToastStore.getState().clearToasts();
     expect(useToastStore.getState().toasts.length).toBe(0);
+  });
+
+  it('marks a toast as leaving on closeToast and removes it after the fade delay', () => {
+    vi.useFakeTimers();
+    try {
+      useToastStore.getState().clearToasts();
+      useToastStore.getState().showToast('Manual dismiss test', 'info');
+      const [toast] = useToastStore.getState().toasts;
+      expect(toast.leaving).toBe(false);
+
+      useToastStore.getState().closeToast(toast.id);
+      expect(useToastStore.getState().toasts[0]?.leaving).toBe(true);
+
+      // Calling closeToast again while already leaving should be a no-op.
+      useToastStore.getState().closeToast(toast.id);
+      expect(useToastStore.getState().toasts).toHaveLength(1);
+
+      vi.advanceTimersByTime(220);
+      expect(useToastStore.getState().toasts).toHaveLength(0);
+    } finally {
+      useToastStore.getState().clearToasts();
+      vi.useRealTimers();
+    }
   });
 
   it('manages project scope state', () => {

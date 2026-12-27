@@ -61,6 +61,7 @@ class ReviewAndReworkRouteTests(unittest.TestCase):
         self.addCleanup(self.client.close)
 
     def test_accept_route_returns_assigned_task_status(self):
+        self.app.dependency_overrides[get_current_user_id] = lambda: MEMBER_ID
         response = self.client.post(
             f"/api/{MEMBER_ID}/projects/1/tasks/10/accept"
         )

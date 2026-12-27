@@ -68,9 +68,7 @@ describe('Request rework', () => {
       await waitFor(() =>
         expect(get).toHaveBeenCalledWith(expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/4$/), auth),
       );
-      if (source === 'drop onto Done') {
-        await user.click(detail.getByRole('button', { name: 'Rework' }));
-      }
+      await user.click(detail.getByRole('button', { name: 'Rework' }));
       expect(
         detail.queryByText('Opens the Create a rework task form linked to this task.'),
       ).not.toBeInTheDocument();
@@ -200,6 +198,7 @@ describe('Request rework', () => {
     );
     await user.click(within(await card('Review prototype')).getByRole('heading'));
     const detail = modal('Review prototype');
+    await user.click(detail.getByRole('button', { name: 'Rework' }));
     expect(detail.getByRole('textbox', { name: 'Review' })).toHaveAttribute(
       'placeholder',
       'What needs to change?',
@@ -245,6 +244,7 @@ describe('Request rework', () => {
     renderBoard({ legacyTaskApi: true });
     await user.click(within(await card('Review prototype')).getByRole('heading'));
     const detail = modal('Review prototype');
+    await user.click(detail.getByRole('button', { name: 'Rework' }));
     await user.type(detail.getByRole('textbox', { name: 'Review' }), 'Align cards on tablet.');
     await user.click(detail.getByRole('button', { name: 'Continue to rework' }));
 

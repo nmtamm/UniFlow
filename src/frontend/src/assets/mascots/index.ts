@@ -1,17 +1,22 @@
 import elephantCutoutImg from './elephant-cutout.png';
+import elephantIdleImg from './elephant-idle.png';
 import elephantImg from './elephant.png';
 import elephantLoadingVideo from './elephant-loading.mp4';
 import elephantVideo from './elephant.mp4';
 import giraffeCutoutImg from './giraffe-cutout.png';
+import giraffeIdleImg from './giraffe-idle.png';
 import giraffeImg from './giraffe.png';
 import giraffeVideo from './giraffe.mp4';
 import lionCutoutImg from './lion-cutout.png';
+import lionIdleImg from './lion-idle.png';
 import lionImg from './lion.png';
 import lionVideo from './lion.mp4';
 import monkeyCutoutImg from './monkey-cutout.png';
+import monkeyIdleImg from './monkey-idle.png';
 import monkeyImg from './monkey.png';
 import monkeyVideo from './monkey.mp4';
 import turtleCutoutImg from './turtle-cutout.png';
+import turtleIdleImg from './turtle-idle.png';
 import turtleImg from './turtle.png';
 import turtleVideo from './turtle.mp4';
 import uniflowLogoImg from './uniflow-logo.png';
@@ -41,6 +46,7 @@ export interface MascotInfo {
   tintBg: string;
   image: string;
   cutout: string;
+  idle: string;
   video: string;
   alt: string;
   isPrimary?: boolean;
@@ -55,6 +61,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     tintBg: '#e8eefc',
     image: elephantImg,
     cutout: elephantCutoutImg,
+    idle: elephantIdleImg,
     video: elephantVideo,
     alt: 'UniFlow 3D clay elephant mascot',
     isPrimary: true,
@@ -67,6 +74,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     tintBg: '#fef6e4',
     image: giraffeImg,
     cutout: giraffeCutoutImg,
+    idle: giraffeIdleImg,
     video: giraffeVideo,
     alt: 'UniFlow 3D clay giraffe mascot',
   },
@@ -78,6 +86,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     tintBg: '#ffeef2',
     image: lionImg,
     cutout: lionCutoutImg,
+    idle: lionIdleImg,
     video: lionVideo,
     alt: 'UniFlow 3D clay lion cub mascot',
   },
@@ -89,6 +98,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     tintBg: '#f3ecff',
     image: monkeyImg,
     cutout: monkeyCutoutImg,
+    idle: monkeyIdleImg,
     video: monkeyVideo,
     alt: 'UniFlow 3D clay monkey mascot',
   },
@@ -100,6 +110,7 @@ export const MASCOTS: readonly MascotInfo[] = [
     tintBg: '#e8fbf3',
     image: turtleImg,
     cutout: turtleCutoutImg,
+    idle: turtleIdleImg,
     video: turtleVideo,
     alt: 'UniFlow 3D clay turtle mascot',
   },

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import turtleStill from '@/assets/mascots/turtle-cutout.png';
+import turtleStill from '@/assets/mascots/turtle-idle.png';
 import turtleBlink from '@/assets/mascots/turtle-blink.mp4';
 // Use the still until the blink has a transparent, matching crop.
 const transparentBlinkReady = false;

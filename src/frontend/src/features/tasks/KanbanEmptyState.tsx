@@ -32,7 +32,7 @@ export function KanbanEmptyState({
         {status === 'on-going' ? (
           <ToriEmptyState />
         ) : (
-          <Mascot name={EMPTY_MASCOTS[status]} size="fill" className="aspect-square" />
+          <Mascot name={EMPTY_MASCOTS[status]} variant="idle" size="fill" className="aspect-square" />
         )}
       </div>
     </div>

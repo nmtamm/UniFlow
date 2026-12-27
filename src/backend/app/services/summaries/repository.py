@@ -5,15 +5,8 @@ from typing import Optional
 
 from ...database.database_connection import get_db_connection
 
+from ...error.summary import SummaryError
 from ...schemas.summary import ProjectSummary
-
-
-class SummaryError(Exception):
-    def __init__(self, status_code, detail, retry_after=None):
-        super().__init__(detail)
-        self.status_code = status_code
-        self.detail = detail
-        self.retry_after = retry_after
 
 
 def utc(value):
@@ -72,8 +65,7 @@ class SummaryRepository:
             )
 
     def get_project_summaries(self, project_id) -> list[ProjectSummary]:
-        conn = self.connection_factory()
-        if conn:
+        with self.connection() as conn:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
@@ -92,6 +84,8 @@ class SummaryRepository:
                     )
                     for row in rows
                 ]
+            except SummaryError:
+                raise
             except Exception as exc:
                 raise SummaryError(500, "Unable to fetch project summaries.") from exc
 

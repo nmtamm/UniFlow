@@ -16,24 +16,35 @@ import './taskCreation.css';
  */
 export function CollapsibleCard({
   title,
+  count,
   defaultExpanded = true,
   children,
 }: {
   title: string;
+  count?: number;
   defaultExpanded?: boolean;
   children: ReactNode;
 }) {
   const [expanded, setExpanded] = useState(defaultExpanded);
 
   return (
-    <section className="manage-feedback" aria-label={title}>
+    <section
+      className={cn('manage-feedback', !expanded && 'is-collapsed')}
+      aria-label={title}
+    >
       <button
         type="button"
         onClick={() => setExpanded((value) => !value)}
         aria-expanded={expanded}
+        aria-label={title}
         className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent p-0 text-left text-ink"
       >
-        <h3 className="m-0">{title}</h3>
+        <span className="flex items-baseline gap-2">
+          <h3 className="m-0">{title}</h3>
+          {typeof count === 'number' && count > 0 && (
+            <span className="manage-feedback-count">{count}</span>
+          )}
+        </span>
         <Icon name={expanded ? 'chevronUp' : 'chevronDown'} size={16} />
       </button>
       {expanded && <div className="mt-2.5">{children}</div>}

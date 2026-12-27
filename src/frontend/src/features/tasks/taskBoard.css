@@ -124,6 +124,24 @@
   color: var(--lane-ink);
 }
 
+.task-personal-watermark {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-content: center;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+  color: var(--personal);
+  opacity: 0.13;
+}
+
+.task-personal-watermark svg {
+  max-width: none;
+  fill: currentColor;
+  fill-opacity: 0.35;
+}
+
 .task-board-group-heading {
   position: sticky;
   inset-inline-start: calc(var(--page-gutter, 16px) + 14px);

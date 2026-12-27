@@ -86,8 +86,19 @@ export function TaskBoardView() {
   const confirmPendingMove = async () => {
     if (!pendingMove || !pendingMoveTask) return;
     const { target } = pendingMove;
-    setPendingMove(undefined);
-    await move(pendingMoveTask, target);
+    const keepOpenUntilSettled =
+      selectedTask?.id === pendingMoveTask.id &&
+      selectedTask.projectId === pendingMoveTask.projectId;
+    if (!keepOpenUntilSettled) {
+      setPendingMove(undefined);
+      await move(pendingMoveTask, target);
+      return;
+    }
+    try {
+      await move(pendingMoveTask, target);
+    } finally {
+      setPendingMove(undefined);
+    }
   };
   const openRework = (task: Task) => {
     if (!reworkTarget && !optimistic[task.id] && canRequestRework(task, viewer, tasks)) {
@@ -425,7 +436,7 @@ export function TaskBoardView() {
               tabIndex={0}
               title={
                 isManager
-                  ? 'Drag cards one column forward. Drop onto Done to submit a review, or open task details to request rework.'
+                  ? 'Drag cards one column forward. Drop onto Done or open an In Review task to accept or request rework.'
                   : 'Drag your cards one column forward to accept them or send them to review. Personal tasks can also be dragged to Done.'
               }
             >
@@ -542,10 +553,11 @@ export function TaskBoardView() {
           project={detailProject}
           viewer={viewer}
           onComplete={
-            completionTask
-              ? (review) => move(completionTask, 'done', review ? { review } : undefined)
+            detailTask
+              ? (review) => move(detailTask, 'done', review ? { review } : undefined)
               : undefined
           }
+          onMove={requestMove}
           busy={Boolean(optimistic[detailTaskId])}
           open={!reworkTask && (!pendingMoveTask || Boolean(completionTask)) && !deleteTask}
           focusFeedbackId={completionTask ? null : feedbackId}

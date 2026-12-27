@@ -498,7 +498,13 @@ async def accept_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
+    current_user_id: int = Depends(get_current_user_id),
 ):
+    if user_id != current_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The user in the task URL must match the authenticated user.",
+        )
     try:
         return await TaskService().accept_task_service(
             task_id=task_id, user_id=user_id, project_id=project_id
@@ -568,7 +574,13 @@ async def create_manual_task(
     user_id: int,
     task: str = Form(...),
     files: Annotated[list[UploadFile] | None, File()] = None,
+    current_user_id: int = Depends(get_current_user_id),
 ):
+    if user_id != current_user_id:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="The user in the task URL must match the authenticated user.",
+        )
     try:
         task_data = TaskCreate.model_validate_json(task)
         logger.info("Task data received for creation: %s", task_data)
@@ -608,7 +620,10 @@ async def update_task_metadata(
     """Update an owner's personal task or a Manager's editable project task."""
     if user_id != actor_user_id:
         raise HTTPException(403, "user_id must match the authenticated user.")
-    return await TaskService().update(task_id, request, user_id, project_id)
+    try:
+        return await TaskService().update(task_id, request, user_id, project_id)
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.get(
@@ -625,7 +640,10 @@ async def list_task_resources(
     """List a task's resource links, each with the id required to remove it."""
     if user_id != actor_user_id:
         raise HTTPException(403, "user_id must match the authenticated user.")
-    return await TaskService().list_resources(task_id, user_id, project_id)
+    try:
+        return await TaskService().list_resources(task_id, user_id, project_id)
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 async def read_resource_create(
@@ -702,11 +720,14 @@ async def add_task_resource(
     if user_id != actor_user_id:
         raise HTTPException(403, "user_id must match the authenticated user.")
     link, files = await read_resource_create(request)
-    if files:
-        return await TaskService().add_resource_files(
-            task_id, files, user_id, project_id
-        )
-    return await TaskService().add_resource(task_id, link, user_id, project_id)
+    try:
+        if files:
+            return await TaskService().add_resource_files(
+                task_id, files, user_id, project_id
+            )
+        return await TaskService().add_resource(task_id, link, user_id, project_id)
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
 
 @router.delete(
@@ -724,7 +745,10 @@ async def remove_task_resource(
     """Remove a task's resource association without deleting an underlying file."""
     if user_id != actor_user_id:
         raise HTTPException(403, "user_id must match the authenticated user.")
-    await TaskService().remove_resource(task_id, resource_id, user_id, project_id)
+    try:
+        await TaskService().remove_resource(task_id, resource_id, user_id, project_id)
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
@@ -742,5 +766,8 @@ async def delete_pending_task(
     """Delete an owner's personal task or a Manager's pending project task."""
     if user_id != actor_user_id:
         raise HTTPException(403, "user_id must match the authenticated user.")
-    await TaskService().delete_task(user_id, project_id, task_id)
+    try:
+        await TaskService().delete_task(user_id, project_id, task_id)
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
     return Response(status_code=status.HTTP_204_NO_CONTENT)

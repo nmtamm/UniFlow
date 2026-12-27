@@ -42,13 +42,21 @@ describe('Task board details', () => {
     },
   );
 
-  it('only offers rework when opened directly on an official task in review', async () => {
+  it('offers both accept and rework when opened directly on an official task in review', async () => {
     const { patch } = renderBoard({ path: '/tasks?taskId=4&projectId=1' });
     const dialog = await screen.findByRole('dialog');
     expect(
-      await within(dialog).findByRole('button', { name: 'Continue to rework' }),
+      await within(dialog).findByRole('button', { name: 'Submit review' }),
     ).toBeDisabled();
-    expect(within(dialog).queryByRole('button', { name: 'Submit review' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Accept' })).toHaveAttribute(
+      'aria-pressed',
+      'true',
+    );
+    expect(within(dialog).getByRole('button', { name: 'Rework' })).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Rework' }));
+    expect(
+      within(dialog).getByRole('button', { name: 'Continue to rework' }),
+    ).toBeDisabled();
     expect(patch).not.toHaveBeenCalled();
   });
 
@@ -60,7 +68,7 @@ describe('Task board details', () => {
     const dialog = await screen.findByRole('dialog');
     expect(within(dialog).getByText('Assignee')).toBeVisible();
     expect(within(dialog).getByRole('region', { name: 'Evaluation' })).toBeVisible();
-    expect(within(dialog).queryByRole('button', { name: 'Submit review' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Submit review' })).toBeDisabled();
     expect(within(dialog).getByRole('button', { name: 'Feedback' })).toHaveAttribute(
       'aria-expanded',
       'false',
@@ -107,11 +115,11 @@ describe('Task board details', () => {
     expect(within(dialog).queryByRole('region', { name: 'Feedback' })).not.toBeInTheDocument();
   });
 
-  it('opens a pending notification in the correct project without an accept button', async () => {
+  it('opens a pending notification in the correct project and offers Accept task for the assignee', async () => {
     const { post } = renderBoard({ scope: 'ALL', path: '/tasks?taskId=1&projectId=2' });
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Second Project')).toBeVisible();
-    expect(within(dialog).queryByRole('button', { name: 'Accept task' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Accept task' })).toBeVisible();
     expect(post).not.toHaveBeenCalled();
   });
 
@@ -147,6 +155,103 @@ describe('Task board details', () => {
     const fileLink = await within(dialog).findByRole('link', { name: 'architecture spec.pdf' });
     expect(fileLink).toHaveAttribute('href', attachmentUrl);
     expect(within(dialog).getByRole('link', { name: webUrl })).toHaveAttribute('href', webUrl);
+  });
+
+  it('keeps the two-column layout with a Loading feedback placeholder while task details load', async () => {
+    const user = userEvent.setup();
+    const { get } = renderBoard({ role: 'member', memberId: 7, scope: 1 });
+    const card = (await screen.findByText('Build project board')).closest('article')!;
+
+    const baseGet = get.getMockImplementation()!;
+    let resolveFeedback!: (value: { data: unknown[] }) => void;
+    get.mockImplementation((url: string, config?: unknown) => {
+      if (new URL(url).pathname.endsWith('/feedbacks')) {
+        return new Promise((resolve) => {
+          resolveFeedback = resolve;
+        }) as ReturnType<typeof baseGet>;
+      }
+      return baseGet(url, config as never);
+    });
+
+    await user.click(card);
+    const dialog = await screen.findByRole('dialog', { name: 'Build project board' });
+    expect(dialog).toHaveStyle({ maxWidth: '880px' });
+    expect(within(dialog).getByText('Loading feedback…')).toBeVisible();
+    expect(within(dialog).queryByRole('region', { name: 'Feedback' })).not.toBeInTheDocument();
+
+    resolveFeedback({ data: [] });
+    expect(await within(dialog).findByRole('region', { name: 'Feedback' })).toBeVisible();
+    expect(within(dialog).queryByText('Loading feedback…')).not.toBeInTheDocument();
+  });
+
+  it('advances an ongoing task to In Review from Task Detail without stale-status flash', async () => {
+    const user = userEvent.setup();
+    const { get, patch } = renderBoard({
+      role: 'member',
+      memberId: 7,
+      scope: 1,
+      feedback: [
+        {
+          id: 31,
+          taskId: 3,
+          projectId: 1,
+          fromId: 7,
+          reason: 'scope',
+          message: 'Clarify API pagination',
+          proposedDueDate: null,
+          reply: 'Use cursor pagination.',
+          status: 'open',
+        },
+      ],
+    });
+
+    const card = (await screen.findByText('Connect APIs')).closest('article')!;
+    await user.click(card);
+    const detailDialog = await screen.findByRole('dialog', { name: 'Connect APIs' });
+    expect(await within(detailDialog).findByRole('region', { name: 'Feedback' })).toBeVisible();
+    expect(within(detailDialog).queryByRole('region', { name: 'Evaluation' })).not.toBeInTheDocument();
+
+    const basePatch = patch.getMockImplementation()!;
+    let resolvePatch!: () => void;
+    patch.mockImplementationOnce(
+      (url: string, body?: unknown, config?: unknown) =>
+        new Promise((resolve) => {
+          resolvePatch = () => resolve(basePatch(url, body, config as never));
+        }) as ReturnType<typeof basePatch>,
+    );
+
+    // Block background taskDetail refetch after the move so the test proves syncTaskDetailCache
+    // updates TaskModal synchronously without waiting on a fresh GET.
+    const baseGet = get.getMockImplementation()!;
+    let blockNextDetailGet = false;
+    get.mockImplementation((url: string, config?: unknown) => {
+      if (blockNextDetailGet && new URL(url).pathname.endsWith('/tasks/3')) {
+        return new Promise(() => {}) as ReturnType<typeof baseGet>;
+      }
+      return baseGet(url, config as never);
+    });
+
+    await user.click(within(detailDialog).getByRole('button', { name: 'Send to review' }));
+    const confirmDialog = await screen.findByRole('dialog', { name: 'Send task to review?' });
+    blockNextDetailGet = true;
+    await user.click(within(confirmDialog).getByRole('button', { name: 'Move to In Review' }));
+
+    // Confirmation modal remains open with a busy label while the move is in flight.
+    expect(within(confirmDialog).getByRole('button', { name: 'Moving…' })).toBeDisabled();
+
+    resolvePatch();
+    await waitFor(() =>
+      expect(screen.queryByRole('dialog', { name: 'Send task to review?' })).not.toBeInTheDocument(),
+    );
+
+    // TaskModal immediately displays Evaluation and collapsed Feedback with no stale flash.
+    expect(await screen.findByText('Moved "Connect APIs" to In Review.')).toBeVisible();
+    const reopenedDialog = await screen.findByRole('dialog', { name: 'Connect APIs' });
+    expect(within(reopenedDialog).getByRole('region', { name: 'Evaluation' })).toBeVisible();
+    expect(within(reopenedDialog).getByRole('button', { name: 'Feedback' })).toHaveAttribute(
+      'aria-expanded',
+      'false',
+    );
   });
 });
 
@@ -597,7 +702,7 @@ describe('Editing a saved task', () => {
     const detail = await screen.findByRole('dialog');
     const detailFooter = detail.querySelector('.modal-footer') as HTMLElement;
     expect(within(detailFooter).getByRole('button', { name: 'Edit' })).toBeVisible();
-    expect(within(detailFooter).queryByRole('button', { name: 'Start task' })).toBeNull();
+    expect(within(detailFooter).getByRole('button', { name: 'Start task' })).toBeVisible();
 
     const editor = await openEditor(detail);
     expect(detail).not.toBeInTheDocument();
@@ -627,5 +732,72 @@ describe('Editing a saved task', () => {
     expect(
       within(dialog).getByText(/A task in review or done can no longer be edited/),
     ).toBeVisible();
+  });
+
+  it('lets a personal task owner edit title, description, purpose, deadline, sprint, and resources while keeping project, assignee, and personal locked', async () => {
+    const { patch } = renderBoard({
+      role: 'member',
+      path: '/tasks?taskId=99&projectId=1',
+      extraTasks: [
+        {
+          id: 99,
+          title: 'Test personal task',
+          status: 'to-do',
+          project_id: 1,
+          user_id: 7,
+          description: 'Initial notes',
+          personal: true,
+          assigned_time: '2026-11-19T08:00:00',
+          due_date: '2026-12-16T17:00:00+07:00',
+          sprint_id: null,
+          purpose_id: null,
+          parent_task_id: null,
+          attachments: [],
+          review: null,
+        },
+      ],
+    });
+    const editor = await openEditor(await screen.findByRole('dialog', { name: 'Test personal task' }));
+
+    for (const label of ['Project', 'Assignee', 'Personal']) {
+      expect(within(editor).getByLabelText(label)).toBeDisabled();
+    }
+
+    const titleInput = within(editor).getByRole('textbox', { name: /Task title/ });
+    const descriptionInput = within(editor).getByRole('textbox', { name: 'Description' });
+    const purposeSelect = within(editor).getByRole('combobox', { name: 'Purpose' });
+    const deadlineInput = within(editor).getByLabelText(/Deadline/);
+    const sprintSelect = within(editor).getByRole('combobox', { name: 'Sprint' });
+
+    expect(titleInput).toBeEnabled();
+    expect(descriptionInput).toBeEnabled();
+    expect(purposeSelect).toBeEnabled();
+    expect(deadlineInput).toBeEnabled();
+    expect(sprintSelect).toBeEnabled();
+    expect(within(editor).getByRole('textbox', { name: 'Link to add' })).toBeEnabled();
+
+    await userEvent.clear(titleInput);
+    await userEvent.type(titleInput, 'Updated personal task');
+    await userEvent.clear(descriptionInput);
+    await userEvent.selectOptions(purposeSelect, '21');
+    await userEvent.clear(deadlineInput);
+    await userEvent.type(deadlineInput, '2026-12-20');
+    await userEvent.selectOptions(sprintSelect, '11');
+
+    expect(within(editor).getByText('5 unsaved changes')).toBeVisible();
+    await userEvent.click(within(editor).getByRole('button', { name: 'Save changes' }));
+
+    expect(patch).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\/api\/7\/projects\/1\/tasks\/99$/),
+      {
+        title: 'Updated personal task',
+        description: null,
+        due_date: expect.stringMatching(/^2026-12-20T23:59:00[+-]\d{2}:\d{2}$/),
+        purpose_id: 21,
+        sprint_id: 11,
+      },
+      expect.anything(),
+    );
+    expect(await screen.findByText('Saved 5 changes.')).toBeVisible();
   });
 });

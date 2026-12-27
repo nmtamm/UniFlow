@@ -85,6 +85,9 @@ export interface ProjectTaskScope {
  * extra="forbid", so resources and status must go through their own routes.
  */
 export interface UpdateTaskMetadataInput {
+  title?: string;
+  description?: string | null;
+  due_date?: string;
   sprint_id?: number | null;
   purpose_id?: number | null;
 }

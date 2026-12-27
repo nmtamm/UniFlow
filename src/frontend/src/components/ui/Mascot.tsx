@@ -6,8 +6,8 @@ export type MascotSize = 'sm' | 'md' | 'lg' | 'xl' | 'fill';
 export interface MascotProps {
   name: MascotKey;
   size?: MascotSize;
-  /** Prefer transparent cutouts by default; use "full" only when a solid backdrop is intended. */
-  variant?: 'cutout' | 'full';
+  /** Prefer transparent cutouts by default; use "idle" for empty-state poses and "full" only when a solid backdrop is intended. */
+  variant?: 'cutout' | 'idle' | 'full';
   /** Provide alt text when the mascot conveys meaning; omit for decorative use. */
   alt?: string;
   className?: string;
@@ -21,7 +21,8 @@ export function Mascot({
   className,
 }: MascotProps) {
   const mascot = resolveMascot(name);
-  const src = variant === 'full' ? mascot.image : mascot.cutout;
+  const src =
+    variant === 'full' ? mascot.image : variant === 'idle' ? mascot.idle : mascot.cutout;
   const decorative = alt === '';
 
   return (
