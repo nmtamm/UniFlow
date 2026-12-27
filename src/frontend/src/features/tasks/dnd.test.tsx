@@ -361,7 +361,7 @@ describe('Interactive Task Board', () => {
     await userEvent.keyboard('{Escape}');
     await userEvent.click(cardTitle);
     const dialog = await screen.findByRole('dialog', { name: 'Review prototype' });
-    expect(within(dialog).queryByRole('button', { name: 'Submit review' })).toBeNull();
+    expect(within(dialog).getByRole('button', { name: 'Submit review' })).toBeDisabled();
     expect(patch).not.toHaveBeenCalled();
   });
 

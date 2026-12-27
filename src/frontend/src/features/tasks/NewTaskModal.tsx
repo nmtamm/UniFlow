@@ -56,10 +56,8 @@ export function NewTaskModal({
   const [assigneeId, setAssigneeId] = useState(
     reworkFrom?.assigneeId ?? defaultAssignee(target?.members ?? [], member.id),
   );
-  const [purposeId, setPurposeId] = useState(
-    reworkFrom?.purpose_id ?? target?.purposes[0]?.id ?? 0,
-  );
-  const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? target?.sprints[0]?.id ?? 0);
+  const [purposeId, setPurposeId] = useState(reworkFrom?.purpose_id ?? 0);
+  const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? 0);
   const [parentId, setParentId] = useState(reworkFrom?.id ?? 0);
   const [dueDate, setDueDate] = useState(() => {
     if (reworkFrom?.dueDate) {
@@ -127,7 +125,7 @@ export function NewTaskModal({
     if (!next) return;
     setProjectId(id);
     setAssigneeId(defaultAssignee(next.members, member.id));
-    setPurposeId(next.purposes[0]?.id ?? 0);
+    setPurposeId(0);
     setSprintId(0);
     setParentId(0);
   };

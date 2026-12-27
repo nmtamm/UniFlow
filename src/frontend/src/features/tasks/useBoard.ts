@@ -3,7 +3,7 @@ import { useMutation, useQueries, useQueryClient } from '@tanstack/react-query';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
-import { api, queryKeys, type CreateTaskInput } from '@/services/api';
+import { api, queryKeys, type CreateTaskInput, type TaskDetail } from '@/services/api';
 import { taskApiError } from '@/services/api/tasks';
 import type { Member, Project, Purpose, Role, Sprint, Task, TaskStatus } from '@/types';
 import { TASK_STATUS_LABEL } from '@/utils/task';
@@ -132,6 +132,23 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
   const pending = useRef(new Set<number>());
   const [optimistic, setOptimistic] = useState<Record<number, TaskStatus>>({});
 
+  const syncTaskDetailCache = (updated: Task) => {
+    queryClient.setQueriesData<TaskDetail>(
+      { queryKey: queryKeys.taskDetail(updated.id) },
+      (previous) =>
+        previous
+          ? {
+              ...previous,
+              task: {
+                ...previous.task,
+                status: updated.status,
+                review: updated.review,
+              },
+            }
+          : previous,
+    );
+  };
+
   const move: MoveTask = async (task, status, options) => {
     if (pending.current.has(task.id) || !canMoveTask(task, status, viewer, tasks)) return;
     pending.current.add(task.id);
@@ -145,6 +162,9 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
             projectId: task.projectId,
           })
           : await api.tasks.updateTaskStatus(task, status, viewer.memberId, options?.review);
+
+      await queryClient.cancelQueries({ queryKey: queryKeys.taskDetail(saved.id) });
+      syncTaskDetailCache(saved);
 
       let autoCompletedParent: Task | undefined;
       if (saved.status === 'done' && task.parentId !== null) {
@@ -172,12 +192,16 @@ export function useBoardMoves(viewer: BoardViewer, tasks: Task[]) {
               'done',
               viewer.memberId,
             );
-            await queryClient.cancelQueries({ queryKey, exact: true });
+            await Promise.all([
+              queryClient.cancelQueries({ queryKey, exact: true }),
+              queryClient.cancelQueries({ queryKey: queryKeys.taskDetail(parent.id) }),
+            ]);
             queryClient.setQueryData<Task[]>(queryKey, (previous) =>
               previous?.map((item) =>
                 item.id === autoCompletedParent!.id ? autoCompletedParent! : item,
               ),
             );
+            syncTaskDetailCache(autoCompletedParent);
             await queryClient.invalidateQueries({ queryKey: queryKeys.taskDetail(parent.id) });
           }
         }

@@ -2,14 +2,13 @@ import { useNavigate } from 'react-router-dom';
 import { useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { Modal } from '@/components/modals';
-import { Button, EmptyState, LoadingState, Tag } from '@/components/ui';
+import { Button, EmptyState, LoadingState } from '@/components/ui';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import type { PendingCheckIn } from '@/types';
-import { TASK_STATUS_LABEL, TASK_STATUS_TONE, taskBoardSpotlightHref } from '@/utils/task';
+import { TASK_STATUS_LABEL, taskBoardSpotlightHref } from '@/utils/task';
 import { usePendingCheckIns } from './useNotifications';
 import { api, queryKeys } from '@/services/api';
-// import { relative } from 'path';
 
 /**
  * Read-only reminder modal showing all tasks in the user's current scope:
@@ -47,7 +46,6 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
         error instanceof Error ? error.message : 'Could not mark reminders as read.',
       );
     } finally {
-      console.log('Marking read complete');
       setMarkingRead(false);
     }
   };
@@ -58,26 +56,37 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
       onClose={onClose}
       closeDisabled
       hideCloseButton
+      className="checkin-modal"
       icon="alert"
       iconStyle="amber"
-      accent="amber"
-      maxWidth={600}
+      footerAlign="end"
+      maxWidth={540}
       title="Your reminders"
       badge={
-        <Tag tone={reminders.length > 0 ? 'amber' : 'klein'}>
+        <span className="checkin-count">
           {reminders.length} {reminders.length === 1 ? 'task' : 'tasks'}
-        </Tag>
+        </span>
       }
       footer={
         <div className="checkin-actions">
-          <Button variant="green" onClick={() => void openTasks()} disabled={markingRead}>
+          <Button
+            variant="primary"
+            size="sm"
+            className="checkin-cta"
+            onClick={() => void openTasks()}
+            disabled={markingRead}
+          >
             {markingRead ? 'Opening tasks…' : 'View task'}
           </Button>
         </div>
       }
     >
       {isLoading && <LoadingState size="sm" title="Loading check-ins…" />}
-      {markReadError && <div className="form-error" role="alert">{markReadError}</div>}
+      {markReadError && (
+        <div className="form-error" role="alert">
+          {markReadError}
+        </div>
+      )}
       {!isLoading && reminders.length === 0 && (
         <EmptyState title="No reminders waiting">
           No tasks in your current reminder window need attention right now.
@@ -89,27 +98,19 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
             const project = projects.find((p) => p.id === item.task.projectId);
 
             return (
-              <div key={`${item.audience}-${item.taskId}`} className="checkin-task" style={{ marginBottom: 10 }}>
-                <div className="row-between">
-                  <Tag tone={project?.tone ?? 'klein'}>
-                    {project?.name ?? `Project #${item.task.projectId}`}
-                  </Tag>
-                  <div className="row" style={{ gap: 6 }}>
-                    <Tag tone={TASK_STATUS_TONE[item.task.status]}>
-                      {TASK_STATUS_LABEL[item.task.status]}
-                    </Tag>
-                    <Tag tone="red">{item.dueLabel}</Tag>
-                  </div>
+              <div key={`${item.audience}-${item.taskId}`} className="checkin-task">
+                <div className="checkin-task-head">
+                  <div className="checkin-task-title">{item.task.title}</div>
+                  <span className="checkin-task-due">{item.dueLabel}</span>
                 </div>
-                <div className="checkin-task-title">{item.task.title}</div>
                 {item.task.description && (
-                  <div
-                    className="text-muted whitespace-pre-line break-words"
-                    style={{ fontSize: 12 }}
-                  >
-                    {item.task.description}
-                  </div>
+                  <p className="checkin-task-desc">{item.task.description}</p>
                 )}
+                <div className="checkin-task-meta">
+                  <span>{project?.name ?? `Project #${item.task.projectId}`}</span>
+                  <span aria-hidden="true">·</span>
+                  <span>{TASK_STATUS_LABEL[item.task.status]}</span>
+                </div>
               </div>
             );
           })}

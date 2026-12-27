@@ -167,6 +167,7 @@ describe('Review and Rework management', () => {
     cy.intercept('POST', '**/tasks').as('createRework');
 
     dialog().within(() => {
+      cy.contains('button', 'Rework').click();
       cy.get('textarea[aria-label="Review"]')
         .clear()
         .type('Please correct the deliverable and resubmit.');
@@ -239,6 +240,7 @@ describe('Review and Rework management', () => {
     openTaskByTitle(title);
 
     dialog().within(() => {
+      cy.contains('button', 'Rework').click();
       cy.get('textarea[aria-label="Review"]').clear();
       cy.contains('button', 'Continue to rework').should('be.disabled');
     });
