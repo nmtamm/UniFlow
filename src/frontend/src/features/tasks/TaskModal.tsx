@@ -134,7 +134,7 @@ export function TaskModal({
       memberId={memberId}
       isManager={isManager}
       showFeedback={showFeedback}
-      compact={view.isPersonal || isManagerAssignee}
+      preferCompact={view.isPersonal || isManagerAssignee}
       projectName={projectName}
       allTasks={allTasks}
       project={project}
@@ -165,7 +165,7 @@ function TaskModalDetail({
   memberId,
   isManager,
   showFeedback,
-  compact,
+  preferCompact,
   projectName,
   allTasks,
   project,
@@ -185,7 +185,7 @@ function TaskModalDetail({
   memberId: number;
   isManager: boolean;
   showFeedback: boolean;
-  compact: boolean;
+  preferCompact: boolean;
   projectName?: string;
   allTasks: Task[];
   project?: BoardProject;
@@ -202,6 +202,7 @@ function TaskModalDetail({
   const edit = useTaskEditDraft(task, viewer, memberId, project);
   const canDelete = Boolean(onDelete) && canDeleteTask(task, viewer);
   const evaluation = hasEvaluation(task);
+  const compact = preferCompact && !evaluation;
   const isAssignee = task.assigneeId === memberId;
 
   if (open && edit.editing && project) {

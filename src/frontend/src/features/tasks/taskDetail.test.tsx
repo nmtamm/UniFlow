@@ -33,6 +33,8 @@ describe('Task board details', () => {
       });
       const dialog = await screen.findByRole('dialog');
       const result = await within(dialog).findByRole('group', { name: 'Submitted evaluation' });
+      expect(dialog).toHaveStyle({ maxWidth: '880px' });
+      expect(result.closest('.manage-layout')).not.toHaveClass('is-single');
       expect(within(result).getByText('Rework requested')).toHaveClass('tag-red');
       expect(
         screen.queryByRole('region', { name: 'Rework requested column' }),
@@ -383,6 +385,10 @@ describe('Consolidated task feedback', () => {
       ],
     });
     const dialog = await screen.findByRole('dialog', { name: 'Personal checklist' });
+    const evaluation = await within(dialog).findByRole('region', { name: 'Evaluation' });
+    expect(dialog).toHaveStyle({ maxWidth: '880px' });
+    expect(evaluation.closest('.manage-layout')).not.toHaveClass('is-single');
+    expect(evaluation.closest('.manage-aside')).toBeInTheDocument();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Delete task' }));
 
     const confirmDialog = await screen.findByRole('dialog', { name: 'Delete personal task?' });
