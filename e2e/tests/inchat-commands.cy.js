@@ -7,9 +7,15 @@ const EMPTY_SERVER_ID = `999111${SUFFIX}`;
 const MEMBER_CHAT_ID = `888000${SUFFIX}`;
 const EMPTY_MEMBER_CHAT_ID = `888111${SUFFIX}`;
 const OUTSIDER_CHAT_ID = `777000${SUFFIX}`;
+const NUMERIC_SEED = parseInt(SUFFIX.slice(0, 5), 36) % 900000;
+const TG_INGEST_CHAT_ID = -(1003000000 + NUMERIC_SEED);
+const TG_INGEST_MSG_ID = 900000 + NUMERIC_SEED;
+const DISC_TMP_SERVER_ID = `disc_inchat_${SUFFIX}`;
 const SEEDED_STATUSES = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'];
 
-describe('System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)', () => {
+describe('System Test (Cypress): In-Chat Command Execution & Message Reception (TC 1 - TC 8)', () => {
+  let primaryUserId = 0;
+
   before(() => {
     cy.task(
       'runSql',
@@ -52,14 +58,35 @@ describe('System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)', () =>
       VALUES
         (DATEADD(hour, -2, GETUTCDATE()), N'Checkpoint 1: Kickoff decisions', @pid),
         (DATEADD(hour, -1, GETUTCDATE()), N'Checkpoint 2: API integration complete', @pid);
+
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES
+        (${TG_INGEST_MSG_ID}, ${TG_INGEST_CHAT_ID}, ${TG_INGEST_MSG_ID + 1}, N'Telegram ingested task note ${SUFFIX}', GETUTCDATE());
       `,
     ).should('deep.include', { ok: true });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [id] FROM [User] WHERE [user_name] = N'${USERNAME}';`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      primaryUserId = res.rows[0][0];
+      cy.task(
+        'runSql',
+        `
+        INSERT INTO [Temp_Discord_Server] ([user_id], [server_id], [server_name])
+        VALUES (${primaryUserId}, N'${DISC_TMP_SERVER_ID}', N'Discord InChat Guild ${SUFFIX}');
+        `,
+      ).should('deep.include', { ok: true });
+    });
   });
 
   after(() => {
     cy.task(
       'runSql',
       `
+      DELETE FROM [Telegram_Message] WHERE [chat_id] = ${TG_INGEST_CHAT_ID};
+      DELETE FROM [Temp_Discord_Server] WHERE [server_id] = N'${DISC_TMP_SERVER_ID}';
       DELETE FROM [Notification_User]
       WHERE [notification_id] IN (
         SELECT [id] FROM [Notification] WHERE [project_id] IN (
@@ -168,5 +195,44 @@ describe('System Test (Cypress): In-Chat Command Execution (TC 1 - TC 6)', () =>
     })
       .its('status')
       .should('eq', 404);
+  });
+
+  it('TC7: Telegram message ingestion & retrieval returns ingested messages from DB', () => {
+    cy.request({
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: String(TG_INGEST_CHAT_ID) },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.be.an('array').with.length(1);
+      expect(res.body[0].content).to.eq(`Telegram ingested task note ${SUFFIX}`);
+      expect(res.body[0].sender_id).to.eq(String(TG_INGEST_MSG_ID + 1));
+    });
+  });
+
+  it('TC8: Discord server discovery returns temp server and handles unknown/empty chats cleanly', () => {
+    cy.request({
+      url: `${API_BASE}/discord/servers`,
+      qs: { user_id: primaryUserId },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.servers).to.be.an('array');
+      expect(res.body.servers.map((s) => s.id)).to.include(DISC_TMP_SERVER_ID);
+    });
+
+    cy.request({
+      url: `${API_BASE}/tasks`,
+      qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: `missing_${SUFFIX}` },
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('not.eq', 500);
+
+    cy.request({
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: EMPTY_MEMBER_CHAT_ID, server_id: EMPTY_SERVER_ID },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.deep.equal([]);
+    });
   });
 });

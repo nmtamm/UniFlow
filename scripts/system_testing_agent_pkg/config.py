@@ -10,7 +10,7 @@ TESTS_DIR = E2E_DIR / "tests"
 DEFAULT_REPORT_DIR = ROOT / "reports" / "system-tests"
 
 SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
-    "account-management": {
+    "register": {
         "be_cov_include": [
             "app/routers/auth_router.py",
             "app/services/auth/*",
@@ -18,9 +18,84 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
             "app/error/auth.py",
         ],
         "fe_cov_include": [
-            "src/features/auth/*",
-            "src/features/account/*",
+            "src/features/auth/RegisterForm.tsx",
             "src/pages/Auth/*",
+            "src/services/api/auth.ts",
+            "src/utils/account.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "login": {
+        "be_cov_include": [
+            "app/routers/auth_router.py",
+            "app/services/auth/*",
+            "app/schemas/auth.py",
+            "app/error/auth.py",
+        ],
+        "fe_cov_include": [
+            "src/features/auth/LoginForm.tsx",
+            "src/pages/Auth/*",
+            "src/services/api/auth.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "forget-password": {
+        "be_cov_include": [
+            "app/routers/auth_router.py",
+            "app/services/auth/*",
+            "app/schemas/auth.py",
+            "app/error/auth.py",
+        ],
+        "fe_cov_include": [
+            "src/features/auth/ForgotPasswordModal.tsx",
+            "src/pages/Auth/*",
+            "src/services/api/auth.ts",
+            "src/utils/account.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "update-full-name": {
+        "be_cov_include": [
+            "app/routers/auth_router.py",
+            "app/services/auth/*",
+            "app/schemas/auth.py",
+            "app/error/auth.py",
+        ],
+        "fe_cov_include": [
+            "src/features/account/ProfileCard.tsx",
+            "src/features/account/useAccount.ts",
+            "src/pages/Account/*",
+            "src/services/api/auth.ts",
+            "src/utils/account.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "update-password": {
+        "be_cov_include": [
+            "app/routers/auth_router.py",
+            "app/services/auth/*",
+            "app/schemas/auth.py",
+            "app/error/auth.py",
+        ],
+        "fe_cov_include": [
+            "src/features/account/ChangePasswordForm.tsx",
+            "src/features/account/useAccount.ts",
+            "src/pages/Account/*",
+            "src/services/api/auth.ts",
+            "src/utils/account.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "delete-account": {
+        "be_cov_include": [
+            "app/routers/auth_router.py",
+            "app/services/auth/*",
+            "app/schemas/auth.py",
+            "app/error/auth.py",
+        ],
+        "fe_cov_include": [
+            "src/features/account/*",
+            "src/features/auth/*",
             "src/pages/Account/*",
             "src/services/api/auth.ts",
             "src/utils/account.ts",
@@ -94,7 +169,7 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         "fe_cov_include": [],
         "fe_cov_exclude": [],
     },
-    "manual-task-creation": {
+    "manual-task-assignment": {
         "be_cov_include": [
             "app/routers/task_router.py",
             "app/services/tasks/*",
@@ -106,6 +181,25 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
             "src/features/tasks/NewTaskModal.tsx",
             "src/features/tasks/TaskModal.tsx",
             "src/features/tasks/TaskFeedbackSection.tsx",
+            "src/features/tasks/DeleteTaskConfirmModal.tsx",
+            "src/features/tasks/ResendTaskModal.tsx",
+            "src/features/tasks/TaskBoardView.tsx",
+            "src/features/tasks/TaskCard.tsx",
+            "src/features/tasks/logic.ts",
+            "src/services/api/tasks.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*"],
+    },
+    "personal-task-creation": {
+        "be_cov_include": [
+            "app/routers/task_router.py",
+            "app/services/tasks/*",
+            "app/schemas/task.py",
+            "app/schemas/manual_tasks.py",
+            "app/error/task.py",
+        ],
+        "fe_cov_include": [
+            "src/features/tasks/NewTaskModal.tsx",
             "src/features/tasks/TaskBoardView.tsx",
             "src/features/tasks/TaskCard.tsx",
             "src/features/tasks/logic.ts",
@@ -155,7 +249,6 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         "fe_cov_include": [
             "src/features/tasks/TaskEvaluation.tsx",
             "src/features/tasks/TaskModal.tsx",
-            "src/features/tasks/TaskStatusActions.tsx",
             "src/features/tasks/StatusConfirmModal.tsx",
             "src/features/tasks/TaskBoardView.tsx",
             "src/features/tasks/logic.ts",
@@ -163,33 +256,86 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         ],
         "fe_cov_exclude": ["*.test.*"],
     },
-    "task-board": {
+    "edit-task-detail-and-delete-task": {
         "be_cov_include": [
             "app/routers/task_router.py",
-            "app/routers/organize_router.py",
             "app/services/tasks/*",
-            "app/services/organization/*",
             "app/schemas/task.py",
-            "app/schemas/manual_tasks.py",
-            "app/schemas/sprint.py",
-            "app/schemas/purpose.py",
             "app/error/task.py",
         ],
         "fe_cov_include": [
-            "src/features/tasks/*",
-            "src/pages/Tasks/*",
+            "src/features/tasks/TaskEditModal.tsx",
+            "src/features/tasks/TaskModal.tsx",
+            "src/features/tasks/DeleteTaskConfirmModal.tsx",
+            "src/features/tasks/TaskBoardView.tsx",
+            "src/features/tasks/logic.ts",
             "src/services/api/tasks.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*"],
+    },
+    "add-project-sprint-and-purpose": {
+        "be_cov_include": [
+            "app/routers/organize_router.py",
+            "app/services/organization/*",
+            "app/schemas/sprint.py",
+            "app/schemas/purpose.py",
+        ],
+        "fe_cov_include": [
+            "src/features/tasks/SprintSetupModals.tsx",
+            "src/features/tasks/organizeBench.tsx",
+            "src/features/tasks/TaskBoardView.tsx",
             "src/services/api/autoDivision.ts",
         ],
-        "fe_cov_exclude": [
-            "*.test.*",
-            "*TestUtils*",
-            "*/index.ts",
-            "src/features/tasks/ExtractedCandidatePanel.tsx",
-            "src/features/tasks/ExtractedTaskEditModal.tsx",
-            "src/features/tasks/NewTaskModal.tsx",
-            "src/features/tasks/ResendTaskModal.tsx",
-            "src/features/tasks/TaskFeedbackSection.tsx",
+        "fe_cov_exclude": ["*.test.*"],
+    },
+    "auto-division": {
+        "be_cov_include": [
+            "app/routers/organize_router.py",
+            "app/services/organization/*",
+            "app/services/ai/*",
+            "app/schemas/sprint.py",
+            "app/schemas/purpose.py",
         ],
+        "fe_cov_include": [
+            "src/features/tasks/SprintProposalPanel.tsx",
+            "src/features/tasks/PurposeProposalPanel.tsx",
+            "src/features/tasks/organizeBench.tsx",
+            "src/services/api/autoDivision.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*"],
+    },
+    "progress-tracking": {
+        "be_cov_include": [
+            "app/routers/task_router.py",
+            "app/services/tasks/*",
+            "app/schemas/task.py",
+        ],
+        "fe_cov_include": [
+            "src/features/tasks/TaskBoardView.tsx",
+            "src/features/tasks/KanbanColumns.tsx",
+            "src/features/tasks/TaskCard.tsx",
+            "src/features/tasks/logic.ts",
+            "src/pages/Tasks/*",
+            "src/services/api/tasks.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*"],
+    },
+    "task-status-update": {
+        "be_cov_include": [
+            "app/routers/task_router.py",
+            "app/services/tasks/*",
+            "app/schemas/task.py",
+            "app/error/task.py",
+        ],
+        "fe_cov_include": [
+            "src/features/tasks/StatusConfirmModal.tsx",
+            "src/features/tasks/TaskEvaluation.tsx",
+            "src/features/tasks/KanbanColumns.tsx",
+            "src/features/tasks/TaskCard.tsx",
+            "src/features/tasks/TaskBoardView.tsx",
+            "src/features/tasks/logic.ts",
+            "src/services/api/tasks.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*"],
     },
 }

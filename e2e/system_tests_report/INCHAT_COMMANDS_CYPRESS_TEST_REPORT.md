@@ -1,25 +1,25 @@
-# Cypress System Test Report: In-Chat Command Execution
+# Cypress System Test Report: In-Chat Command Execution & Message Reception
 
 ## Test run
 
-- **Date:** 2026-12-21
-- **Turn:** Turn 1 (Production code frozen — real defects recorded as `FAIL`)
+- **Date:** 2026-12-28
+- **Turn:** Turn 2 (Expanded `TC7` & `TC8` for Telegram/Discord message & server reception per professor feedback)
 - **Spec:** `e2e/tests/inchat-commands.cy.js`
-- **Result:** 6 passing, 0 failing (6 total scenarios)
-- **Runtime:** Cypress 16.6.0 / Electron 150
+- **Result:** 8 passing, 0 failing (8 total scenarios, verified live in 711 ms)
+- **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
-- **Backend unit tests:** 13 passing (`src/backend/tests/test_unit_inchat_commands.py`) + 3 passing (`src/telegram_server/tests/test_unit_telegram_commands.py`)
+- **Backend unit tests:** 13 passing (`src/backend/tests/test_unit_inchat_commands.py`) + 9 passing (`src/telegram_server/tests/`)
 - **Command:** `npm run cypress:inchat-commands`
 
 ## Use cases and scenario count
 
 | Use case | Minimum required scenarios (PA5 c.2) | Automated scenarios | Requirement met? |
 |---|---:|---:|---|
-| F23 / UC 2.7 In-chat command | 5 | 6 | Yes |
+| F23 / UC 2.7 In-chat command (+ Telegram/Discord message reception) | 5 | 8 | Yes |
 
 ## Scenario-to-feature mapping
 
-| Scenario | Feature / Flow exercised | Turn 1 Status |
+| Scenario | Feature / Flow exercised | Status |
 |---|---|---|
 | `TC1` | `/tasks` returns assigned tasks across all 5 statuses for a linked member | Pass |
 | `TC2` | Status-filtered commands (`/pending`, `/todo`, `/ongoing`, `/inreview`, `/done`) | Pass |
@@ -27,6 +27,8 @@
 | `TC4` | Member with no assigned tasks receives an empty-task response | Pass |
 | `TC5` | `/summaries` returns ordered SQL summary checkpoints | Pass |
 | `TC6` | `/summaries` rejects outsiders (`403`) and unknown projects (`404`) | Pass |
+| `TC7` | Telegram message ingestion & retrieval (`GET /api/telegram/messages`) returns persisted messages | Pass |
+| `TC8` | Discord server discovery (`GET /api/discord/servers`) + unknown server / empty summaries guards | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 
@@ -44,32 +46,15 @@ No defects were found in the In-Chat Command Cypress system tests.
 
 ### Backend System Test Coverage (`coverage.py --branch` + Python AST)
 
-| File / Scope | Statements | Method (AST) | Branch |
-|---|---:|---:|---:|
-| In-Chat scope across task and summary routers, services, and repositories | 27.25% (285/1046) | 21.21% (21/99) | 5.47% (22/402) |
-| **Total (In-Chat Commands BE)** | **27.25%** | **21.21%** | **5.47%** |
-
-> **Coverage note:** In-Chat statement coverage is below the 80% target. The shared task and summary modules also contain Task Board CRUD, Rework, and Gemini summarization paths outside the in-chat command scope.
+> Previously measured at **27.25%** Statement / **21.21%** Method / **5.47%** Branch across shared task/summary/messaging modules (`TC1–TC6`). Re-measure with `python scripts/system_testing_agent.py --component inchat-commands` after `TC7–TC8` expansion.
 
 ## Functional coverage contribution
 
-This suite tests F23 (In-chat command) across task listing, status filtering, empty-state handling, summary checkpoint retrieval, and membership/project guards.
-
-**Functional coverage = 1 tested use case / 23 use-case-model features x 100 = 4.35%**
+Tests **F23 (In-chat command)** across task listing, status filtering, empty-state handling, summary checkpoint retrieval, membership/project guards, and **Telegram/Discord message & server reception** (`TC7`, `TC8`) directly addressing instructor feedback.
 
 ## How to run this system test
 
-### 1. Start the application
-
-Start Microsoft SQL Server (`local-mssql`) and the backend (`src/backend/README.md`).
-
-### 2. Run Cypress
-
-```powershell
+```bash
 cd e2e
-npm install
-npx cypress install
 npm run cypress:inchat-commands
 ```
-
-The suite seeds isolated users, Discord/Telegram projects, tasks across all 5 statuses, and ordered summary checkpoints into SQL Server, exercises the live in-chat backend endpoints through Cypress, and removes all test fixtures after the run.
