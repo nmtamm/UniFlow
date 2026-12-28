@@ -135,7 +135,7 @@ class SummaryService:
                             server_id, latestTimestamp
                         )
                     elif platform == "Telegram":
-                        messages = MessagingService().get_telegram_messages(
+                        messages = await MessagingService().get_telegram_messages(
                             server_id, latestTimestamp
                         )
                     else:

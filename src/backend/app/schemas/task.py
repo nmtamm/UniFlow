@@ -21,10 +21,10 @@ class ExtractedTask(BaseModel):
     title: str = Field(..., description="Title of the task")
     description: str = Field(..., description="Description of the task")
     assigned_time: str = Field(..., description="Time assigned to the task")
-    due_date: str = Field(..., description="Due date of the task")
-    user_id: str = Field(..., description="ID of the user assigned to the task")
-    sprint: str = Field(..., description="ID of the sprint associated with the task")
-    purpose: str = Field(..., description="Purpose of the task")
+    due_date: str | None = Field(None, description="Due date of the task")
+    user_id: str | None = Field(None, description="ID of the user assigned to the task")
+    sprint: str | None = Field(None, description="ID of the sprint associated with the task")
+    purpose: str | None = Field(None, description="Purpose of the task")
     attachments: list[str] = Field(
         ..., description="List of attachment URLs associated with the task"
     )

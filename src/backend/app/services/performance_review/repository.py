@@ -89,6 +89,13 @@ class PerformanceReviewRepository:
             raise PerformanceReviewError(503, "Database is unavailable.")
         try:
             yield conn
+        except Exception:
+            if getattr(conn, "autocommit", True) is False:
+                try:
+                    conn.rollback()
+                except Exception:
+                    pass
+            raise
         finally:
             conn.close()
 

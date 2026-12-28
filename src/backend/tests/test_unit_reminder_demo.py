@@ -13,6 +13,7 @@ from fastapi.testclient import TestClient
 
 from app.routers.reminder_router import router
 from app.services.reminders.service import ReminderService
+from app.utils.auth_token import get_current_user_id
 
 USER = 7
 PROJECT_ID = 1
@@ -50,6 +51,7 @@ class ReminderDemoDataTests(unittest.TestCase):
         self.service.database_services = self.db
 
         self.app = FastAPI()
+        self.app.dependency_overrides[get_current_user_id] = lambda: USER
         self.app.include_router(router, prefix="/api")
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)

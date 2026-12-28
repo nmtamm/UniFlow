@@ -3,6 +3,8 @@ import pandas as pd
 import os
 from dotenv import load_dotenv
 
+pyodbc.pooling = False
+
 load_dotenv()
 CONNECTION_STRING = (
     "Driver={ODBC Driver 18 for SQL Server};"

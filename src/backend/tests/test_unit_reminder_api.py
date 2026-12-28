@@ -12,6 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.routers.reminder_router import router
+from app.utils.auth_token import get_current_user_id
 from app.services.reminders.service import (
     MANAGER_WINDOW,
     MEMBER_WINDOW,
@@ -52,9 +53,19 @@ class ReminderApiTests(unittest.TestCase):
         self.service.database_services = self.db
 
         self.app = FastAPI()
+        self.app.dependency_overrides[get_current_user_id] = lambda: 7
         self.app.include_router(router, prefix="/api")
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)
+
+    def test_rejects_mismatched_authenticated_user(self):
+        self.app.dependency_overrides[get_current_user_id] = lambda: 8
+        response = self.request(
+            "GET", "/api/7/reminders", params={"project_id": 1, "scope": "self"}
+        )
+        self.assertEqual(response.status_code, 403)
+        read_response = self.request("POST", "/api/7/projects/1/reminders/read")
+        self.assertEqual(read_response.status_code, 403)
 
     def request(self, method, path, **kwargs):
         with patch(

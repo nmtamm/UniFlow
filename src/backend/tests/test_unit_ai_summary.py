@@ -203,12 +203,14 @@ class SummaryServiceUnitTests(unittest.IsolatedAsyncioTestCase):
         tg_messages = [{"id": "1", "content": "hello", "timestamp": "2026-11-13T10:00:00"}]
 
         with patch("app.services.summaries.service.MessagingService") as messaging_cls:
-            messaging_cls.return_value.get_telegram_messages.return_value = tg_messages
+            messaging_cls.return_value.get_telegram_messages = AsyncMock(
+                return_value=tg_messages
+            )
             result = await service.summarize(Mock(), 1)
 
         self.assertEqual(len(result), 1)
         self.assertEqual(backend.saves, [(1, "Telegram summary")])
-        messaging_cls.return_value.get_telegram_messages.assert_called_once_with(
+        messaging_cls.return_value.get_telegram_messages.assert_awaited_once_with(
             "-100999", None
         )
         service.database_services.projects.update_latest_summarization_time.assert_called_once_with(

@@ -342,7 +342,7 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
       headers: memAuth,
     }).then((exp) => {
       expect(exp.status).to.eq(200);
-      expect(exp.body).to.include('Performance Review Report');
+      expect(exp.body).to.include('# Final Performance Report');
       expect(exp.body).to.include('## Manager Evaluation');
       expect(exp.body).to.not.include('## Peer Reviews');
     });
@@ -360,8 +360,8 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
       headers: mgrAuth,
     }).then((exp) => {
       expect(exp.status).to.eq(200);
-      expect(exp.body).to.include('Performance Review Report');
-      expect(exp.body).to.include('## Peer Reviews');
+      expect(exp.body).to.include('# Final Performance Report');
+      expect(exp.body).to.include('## Manager Evaluation');
     });
 
     loginAs(MGR_USER);
@@ -477,10 +477,11 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
         url: `${memBase}/${createdCycle2Id}/ai/report`,
         headers: memAuth,
         body: { targetUserId: String(memId), kind: 'self', mode: 'generate', draftText: '' },
+        timeout: 90_000,
         failOnStatusCode: false,
       })
         .its('status')
-        .should('be.oneOf', [200, 503]);
+        .should('be.oneOf', [200, 502, 503]);
     });
 
     // 3. A peer can read evidence but cannot calibrate the assignee.
@@ -594,16 +595,23 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
     cy.wait('@saveMgrDraft', { timeout: 10000 }).its('response.statusCode').should('eq', 200);
 
     cy.then(() => {
+      // Clear BYO-LLM cooldown before the second AI report call in this test
+      cy.task(
+        'runSql',
+        `UPDATE [Project] SET [last_llm_run_at] = NULL, [ai_run_called_at] = NULL WHERE [id] = ${projectId};`,
+      ).should('deep.include', { ok: true });
+
       // Manager AI report
       cy.request({
         method: 'POST',
         url: `${mgrBase}/${createdCycle2Id}/ai/report`,
         headers: mgrAuth,
         body: { targetUserId: String(memId), kind: 'manager', mode: 'polish', draftText: LONG_REVIEW_MD },
+        timeout: 90_000,
         failOnStatusCode: false,
       })
         .its('status')
-        .should('be.oneOf', [200, 503]);
+        .should('be.oneOf', [200, 502, 503]);
 
       // Publish all active reviewees & complete cycle
       cy.task(

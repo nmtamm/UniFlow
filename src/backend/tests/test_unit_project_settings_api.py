@@ -12,6 +12,7 @@ from starlette.responses import JSONResponse
 from app.routers import project_router
 from app.utils.auth_token import create_access_token
 from app.services.projects.repository import ProjectRepository, ProjectSettingsError
+from app.utils.auth_token import get_current_user_id
 
 SETTINGS = {
     "project_id": 1,
@@ -68,9 +69,28 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.addCleanup(messaging_patcher.stop)
 
         app = FastAPI()
+        app.dependency_overrides[get_current_user_id] = lambda: 5
         app.include_router(project_router.router, prefix="/api")
         self.client = TestClient(app, headers={"Authorization": f"Bearer {create_access_token(5)}"})
         self.addCleanup(self.client.close)
+
+    def test_patch_settings_maps_project_settings_error_and_rejects_mismatch(self):
+        self.project_service.update_settings.side_effect = ProjectSettingsError(
+            403, "Only project managers can update project settings."
+        )
+        forbidden = self.client.patch(
+            "/api/5/projects/1/settings",
+            json={"reminder_interval_minutes": 60},
+        )
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertIn("managers", forbidden.json()["detail"])
+
+        self.project_service.update_settings.side_effect = None
+        mismatch = self.client.patch(
+            "/api/99/projects/1/settings",
+            json={"reminder_interval_minutes": 60},
+        )
+        self.assertEqual(mismatch.status_code, 403)
 
     def test_get_settings_returns_the_contract_shape_for_the_path_user(self):
         response = self.client.get("/api/5/projects/1/settings")

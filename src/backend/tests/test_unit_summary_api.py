@@ -223,7 +223,10 @@ class SummaryApiTests(unittest.TestCase):
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.json()["status"], "completed")
-        client_cls.assert_called_once_with(api_key="key-1")
+        client_cls.assert_called_once_with(
+            api_key="key-1",
+            http_options={"timeout": 25000, "retry_options": {"attempts": 1}},
+        )
         self.summary_service.summarize.assert_awaited_once()
 
     def test_summarize_legacy_mode_skips_when_llm_restricted_or_processing(self):

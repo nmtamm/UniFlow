@@ -75,6 +75,11 @@ class TaskRepository:
                 conn.rollback()
             raise
         finally:
+            if transactional:
+                try:
+                    conn.autocommit = True
+                except Exception:
+                    pass
             conn.close()
 
     def create(
@@ -104,85 +109,89 @@ class TaskRepository:
         conn = self.connection_factory()
         if conn:
             cursor = conn.cursor()
-
-            # Convert due date to naive UTC datetime for database storage
             try:
-                due_utc = to_naive_utc_datetime(request.due_date)
-            except ValueError as exc:
-                raise TaskError(
-                    422, "Invalid due_date format. Must be ISO 8601."
-                ) from exc
-            if due_utc is None:
-                raise TaskError(422, "Invalid due_date format. Must be ISO 8601.")
-            task_title = (request.title or request.description.strip().splitlines()[0])[
-                :100
-            ]
-            personal_bit = 1 if request.personal else 0
-            # An assigned task waits for the member to accept it (UC 2.7); that status is also
-            # what the notification trigger watches for. A personal task or rework task starts directly in to-do.
-            task_status = (
-                "to-do" if (request.personal or request.is_rework) else "pending-accept"
-            )
-
-            cursor.execute(
-                "SELECT GETUTCDATE(), CAST(? AS DATETIME)",
-                due_utc,
-            )
-            assignment_row = cursor.fetchone()
-            if not assignment_row or assignment_row[0] is None:
-                raise TaskError(503, "Database is unavailable.")
-            assigned_time, stored_due_date = assignment_row
-            if stored_due_date < assigned_time:
-                raise TaskError(
-                    422, "due_date must be on or after the task assignment time."
+                # Convert due date to naive UTC datetime for database storage
+                try:
+                    due_utc = to_naive_utc_datetime(request.due_date)
+                except ValueError as exc:
+                    raise TaskError(
+                        422, "Invalid due_date format. Must be ISO 8601."
+                    ) from exc
+                if due_utc is None:
+                    raise TaskError(422, "Invalid due_date format. Must be ISO 8601.")
+                task_title = (
+                    request.title or request.description.strip().splitlines()[0]
+                )[:100]
+                personal_bit = 1 if request.personal else 0
+                # An assigned task waits for the member to accept it (UC 2.7); that status is also
+                # what the notification trigger watches for. A personal task or rework task starts directly in to-do.
+                task_status = (
+                    "to-do" if (request.personal or request.is_rework) else "pending-accept"
                 )
 
-            # Insert task with output table
-            cursor.execute(
-                """
-                SET NOCOUNT ON;
-                DECLARE @out TABLE (id INT);
-                INSERT INTO [Task] ([title],
-                    [description], [due_date],
-                    [status], [personal], [user_id], [project_id],
-                    [parent_task_id], [sprint_id], [purpose_id]
+                cursor.execute(
+                    "SELECT GETUTCDATE(), CAST(? AS DATETIME)",
+                    due_utc,
                 )
-                OUTPUT INSERTED.id INTO @out
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
-                SELECT id FROM @out;
-                """,
-                task_title,
-                request.description,
-                due_utc,
-                task_status,
-                personal_bit,
-                request.user_id,
-                project_id,
-                request.parent_task_id,
-                request.sprint_id,
-                request.purpose_id,
-            )
-            inserted = cursor.fetchone()
-            if not inserted:
-                raise TaskError(500, "Failed to insert task.")
+                assignment_row = cursor.fetchone()
+                if not assignment_row or assignment_row[0] is None:
+                    raise TaskError(503, "Database is unavailable.")
+                assigned_time, stored_due_date = assignment_row
+                if stored_due_date < assigned_time:
+                    raise TaskError(
+                        422, "due_date must be on or after the task assignment time."
+                    )
 
-            task_id = int(inserted[0])
-
-            if request.is_rework:
-                parent_updated = self.update_task_record(
-                    cursor,
-                    None,
-                    {"status": "rework-requested"},
-                    filters={
-                        "id": request.parent_task_id,
-                        "status": "in-review",
-                    },
-                    capture_updated_id=True,
+                # Insert task with output table
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    DECLARE @out TABLE (id INT);
+                    INSERT INTO [Task] ([title],
+                        [description], [due_date],
+                        [status], [personal], [user_id], [project_id],
+                        [parent_task_id], [sprint_id], [purpose_id]
+                    )
+                    OUTPUT INSERTED.id INTO @out
+                    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?);
+                    SELECT id FROM @out;
+                    """,
+                    task_title,
+                    request.description,
+                    due_utc,
+                    task_status,
+                    personal_bit,
+                    request.user_id,
+                    project_id,
+                    request.parent_task_id,
+                    request.sprint_id,
+                    request.purpose_id,
                 )
-                if not parent_updated:
-                    raise TaskError(409, "Parent task is no longer in review.")
+                inserted = cursor.fetchone()
+                if not inserted:
+                    raise TaskError(500, "Failed to insert task.")
 
-            conn.commit()  # Commit before uploading resources to avoid holding locks during potentially long uploads
+                task_id = int(inserted[0])
+
+                if request.is_rework:
+                    parent_updated = self.update_task_record(
+                        cursor,
+                        None,
+                        {"status": "rework-requested"},
+                        filters={
+                            "id": request.parent_task_id,
+                            "status": "in-review",
+                        },
+                        capture_updated_id=True,
+                    )
+                    if not parent_updated:
+                        raise TaskError(409, "Parent task is no longer in review.")
+
+                conn.commit()  # Commit before uploading resources to avoid holding locks during potentially long uploads
+            finally:
+                if hasattr(cursor, "close"):
+                    cursor.close()
+                conn.close()
 
             # Insert web links if provided
             task_resources = []
@@ -207,45 +216,49 @@ class TaskRepository:
         conn = self.connection_factory()
         if conn:
             cursor = conn.cursor()
+            try:
+                updates = request.model_dump(exclude_unset=True)
+                if not updates:
+                    raise TaskError(400, "At least one field must be provided to update.")
+                if "assigned_time" in updates:
+                    raise TaskError(
+                        400,
+                        "assigned_time is managed by the database and cannot be updated.",
+                    )
 
-            updates = request.model_dump(exclude_unset=True)
-            if not updates:
-                raise TaskError(400, "At least one field must be provided to update.")
-            if "assigned_time" in updates:
-                raise TaskError(
-                    400,
-                    "assigned_time is managed by the database and cannot be updated.",
+                for field, value in updates.items():
+                    if field == "due_date":
+                        # Convert due date to naive UTC datetime for database storage
+                        try:
+                            updates[field] = to_naive_utc_datetime(value)
+                        except ValueError as exc:
+                            raise TaskError(
+                                422, "Invalid due_date format. Must be ISO 8601."
+                            ) from exc
+
+                # Remove not supported fields from updates
+                for field in list(updates.keys()):
+                    if field not in _TASK_UPDATE_COLUMNS:
+                        del updates[field]
+
+                # Real update
+                self.update_task_record(cursor, task_id, updates)
+
+                # Re-read updated row
+                cursor.execute(
+                    """SELECT [id], [project_id], [title], [description], [assigned_time],
+                              [due_date], [user_id], [status], [personal], [parent_task_id],
+                              [sprint_id], [purpose_id], [review]
+                       FROM [Task] WHERE [id] = ?""",
+                    task_id,
                 )
-
-            for field, value in updates.items():
-                if field == "due_date":
-                    # Convert due date to naive UTC datetime for database storage
-                    try:
-                        updates[field] = to_naive_utc_datetime(value)
-                    except ValueError as exc:
-                        raise TaskError(
-                            422, "Invalid due_date format. Must be ISO 8601."
-                        ) from exc
-
-            # Remove not supported fields from updates
-            for field in list(updates.keys()):
-                if field not in _TASK_UPDATE_COLUMNS:
-                    del updates[field]
-
-            # Real update
-            self.update_task_record(cursor, task_id, updates)
-
-            # Re-read updated row
-            cursor.execute(
-                """SELECT [id], [project_id], [title], [description], [assigned_time],
-                          [due_date], [user_id], [status], [personal], [parent_task_id],
-                          [sprint_id], [purpose_id], [review]
-                   FROM [Task] WHERE [id] = ?""",
-                task_id,
-            )
-            updated = cursor.fetchone()
-            if not updated:
-                raise TaskError(409, "Task changed while being updated.")
+                updated = cursor.fetchone()
+                if not updated:
+                    raise TaskError(409, "Task changed while being updated.")
+            finally:
+                if hasattr(cursor, "close"):
+                    cursor.close()
+                conn.close()
 
     def add_resource(
         self, task_id: int, request: ResourceCreate
@@ -254,48 +267,63 @@ class TaskRepository:
 
         if conn:
             cursor = conn.cursor()
+            try:
+                cursor.execute(
+                    """
+                    SET NOCOUNT ON;
+                    DECLARE @out TABLE (id INT);
+                    INSERT INTO [Resource] ([url], [task_id])
+                    OUTPUT INSERTED.id INTO @out
+                    VALUES (?, ?);
+                    SELECT id FROM @out;
+                    """,
+                    request.link,
+                    task_id,
+                )
+                res_row = cursor.fetchone()
+                if not res_row:
+                    raise TaskError(500, "Failed to insert resource.")
 
-            cursor.execute(
-                """
-                SET NOCOUNT ON;
-                DECLARE @out TABLE (id INT);
-                INSERT INTO [Resource] ([url], [task_id])
-                OUTPUT INSERTED.id INTO @out
-                VALUES (?, ?);
-                SELECT id FROM @out;
-                """,
-                request.link,
-                task_id,
-            )
-            res_row = cursor.fetchone()
-            if not res_row:
-                raise TaskError(500, "Failed to insert resource.")
-
-            return TaskResource(id=int(res_row[0]), task_id=task_id, link=request.link)
+                return TaskResource(
+                    id=int(res_row[0]), task_id=task_id, link=request.link
+                )
+            finally:
+                if hasattr(cursor, "close"):
+                    cursor.close()
+                conn.close()
 
     def remove_resource(self, task_id: int, resource_id: int) -> None:
         conn = self.connection_factory()
         if conn:
             cursor = conn.cursor()
-
-            cursor.execute(
-                "DELETE FROM [Resource] WHERE [id] = ? AND [task_id] = ?",
-                resource_id,
-                task_id,
-            )
+            try:
+                cursor.execute(
+                    "DELETE FROM [Resource] WHERE [id] = ? AND [task_id] = ?",
+                    resource_id,
+                    task_id,
+                )
+            finally:
+                if hasattr(cursor, "close"):
+                    cursor.close()
+                conn.close()
 
     def list_resources(self, task_id: int) -> list[TaskResource]:
         conn = self.connection_factory()
         if conn:
             cursor = conn.cursor()
-            cursor.execute(
-                "SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?",
-                task_id,
-            )
-            return [
-                TaskResource(id=int(row[0]), link=row[1], task_id=int(row[2]))
-                for row in cursor.fetchall()
-            ]
+            try:
+                cursor.execute(
+                    "SELECT [id], [url], [task_id] FROM [Resource] WHERE [task_id] = ?",
+                    task_id,
+                )
+                return [
+                    TaskResource(id=int(row[0]), link=row[1], task_id=int(row[2]))
+                    for row in cursor.fetchall()
+                ]
+            finally:
+                if hasattr(cursor, "close"):
+                    cursor.close()
+                conn.close()
 
     def task_context(self, task_id: int) -> Optional[Dict[str, Any]]:
         """The facts TaskService needs to decide who may change this task."""
@@ -336,34 +364,39 @@ class TaskRepository:
         conn = self.connection_factory()
         if conn:
             cursor = conn.cursor()
-            if personal_owner_id is None:
-                delete_sql = """
-                    DELETE FROM [Task]
-                    OUTPUT DELETED.[id] INTO @deleted ([id])
-                    WHERE [id] = ? AND [project_id] = ?
-                      AND [personal] = 0 AND [status] = 'pending-accept';
-                """
-                delete_params = (task_id, project_id)
-            else:
-                delete_sql = """
-                    DELETE FROM [Task]
-                    OUTPUT DELETED.[id] INTO @deleted ([id])
-                    WHERE [id] = ? AND [project_id] = ?
-                      AND [personal] = 1 AND [user_id] = ?;
-                """
-                delete_params = (task_id, project_id, personal_owner_id)
+            try:
+                if personal_owner_id is None:
+                    delete_sql = """
+                        DELETE FROM [Task]
+                        OUTPUT DELETED.[id] INTO @deleted ([id])
+                        WHERE [id] = ? AND [project_id] = ?
+                          AND [personal] = 0 AND [status] = 'pending-accept';
+                    """
+                    delete_params = (task_id, project_id)
+                else:
+                    delete_sql = """
+                        DELETE FROM [Task]
+                        OUTPUT DELETED.[id] INTO @deleted ([id])
+                        WHERE [id] = ? AND [project_id] = ?
+                          AND [personal] = 1 AND [user_id] = ?;
+                    """
+                    delete_params = (task_id, project_id, personal_owner_id)
 
-            cursor.execute(
-                f"""
-                SET NOCOUNT ON;
-                DECLARE @deleted TABLE ([id] INT);
-                {delete_sql}
-                SELECT [id] FROM @deleted;
-                """,
-                *delete_params,
-            )
-            if not cursor.fetchone():
-                raise TaskError(409, "Task changed while being deleted.")
+                cursor.execute(
+                    f"""
+                    SET NOCOUNT ON;
+                    DECLARE @deleted TABLE ([id] INT);
+                    {delete_sql}
+                    SELECT [id] FROM @deleted;
+                    """,
+                    *delete_params,
+                )
+                if not cursor.fetchone():
+                    raise TaskError(409, "Task changed while being deleted.")
+            finally:
+                if hasattr(cursor, "close"):
+                    cursor.close()
+                conn.close()
 
     @staticmethod
     def update_task_record(
@@ -447,6 +480,7 @@ class TaskRepository:
         if not conn:
             return False
         conn.autocommit = False
+        cursor = None
         try:
             cursor = conn.cursor()
             if new_status == "done":
@@ -493,6 +527,15 @@ class TaskRepository:
             logger.error(f"Error atomically updating task {task_id} status: {e}")
             return False
         finally:
+            if cursor is not None:
+                try:
+                    cursor.close()
+                except Exception:
+                    pass
+            try:
+                conn.autocommit = True
+            except Exception:
+                pass
             conn.close()
 
     def get_project_tasks(self, project_id: int) -> list[TaskResponse]:

@@ -6,8 +6,10 @@ from unittest.mock import AsyncMock, Mock, patch
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from app.error.task import TaskError
 from app.routers.task_router import router
 from app.schemas.task import ExtractedTaskResponse
+from app.utils.auth_token import get_current_user_id
 
 
 URL = "/api/7/projects/1/extracted-tasks"
@@ -47,9 +49,22 @@ class ExtractionWorkflowApiTests(unittest.TestCase):
         self.addCleanup(task_patcher.stop)
 
         app = FastAPI()
+        app.dependency_overrides[get_current_user_id] = lambda: 7
         app.include_router(router, prefix="/api")
         self.client = TestClient(app)
         self.addCleanup(self.client.close)
+
+    def test_promote_maps_task_error_and_rejects_mismatch(self):
+        self.task_service.create.side_effect = TaskError(
+            403, "Only project managers can assign tasks."
+        )
+        forbidden = self.client.post(f"{URL}/31/promote")
+        self.assertEqual(forbidden.status_code, 403)
+        self.assertIn("managers", forbidden.json()["detail"])
+
+        self.task_service.create.side_effect = None
+        mismatch = self.client.post("/api/99/projects/1/extracted-tasks/31/promote")
+        self.assertEqual(mismatch.status_code, 403)
 
     def test_list_extracted_tasks_returns_candidates_and_empty_list(self):
         response = self.client.get(URL)

@@ -1151,7 +1151,8 @@ class PerformanceReviewAiReportTest(unittest.TestCase):
         self.assertEqual(self.request_ai_report().markdown, "# Report")
 
         client_factory.assert_called_once_with(
-            api_key="test-key-1", http_options={"retry_options": {"attempts": 1}}
+            api_key="test-key-1",
+            http_options={"timeout": 25000, "retry_options": {"attempts": 1}},
         )
         clients[0].models.generate_content.assert_called_once()
         clients[1].models.generate_content.assert_not_called()

@@ -213,6 +213,7 @@ export function usePendingCheckIns() {
   const projectId = Number(scope);
   return useQuery({
     queryKey: [...queryKeys.checkIn, role, member.id, scope],
+    enabled: Boolean(member.id) && Number.isInteger(projectId) && projectId > 0,
     queryFn: async () => {
       const mine = await api.reminders.listPendingCheckIns(member.id, {
         projectId,

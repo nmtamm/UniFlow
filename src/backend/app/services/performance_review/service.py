@@ -722,7 +722,10 @@ class PerformanceReviewService:
                         if self.ai_client is not None
                         else genai.Client(
                             api_key=api_key,
-                            http_options={"retry_options": {"attempts": 1}},
+                            http_options={
+                                "timeout": 25000,
+                                "retry_options": {"attempts": 1},
+                            },
                         )
                     ) as client:
                         response = client.models.generate_content(

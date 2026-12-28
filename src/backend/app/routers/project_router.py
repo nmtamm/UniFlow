@@ -186,7 +186,13 @@ async def get_project_settings_router(
     project_id: int,
     user_id: int,
 ):
-    return await ProjectService().get_settings(project_id, user_id)
+    try:
+        return await ProjectService().get_settings(project_id, user_id)
+    except ProjectSettingsError as exc:
+        content = {"detail": exc.detail}
+        if exc.code is not None:
+            content["code"] = exc.code
+        return JSONResponse(status_code=exc.status_code, content=content)
 
 
 @router.patch(
@@ -198,10 +204,22 @@ async def patch_project_settings_router(
     project_id: int,
     patch: ProjectSettingsPatch,
     user_id: int,
+    authenticated_user_id: Annotated[int, Depends(get_current_user_id)],
 ):
-    return await ProjectService().update_settings(
-        project_id, user_id, patch.model_dump(exclude_unset=True)
-    )
+    if authenticated_user_id != user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Authenticated user does not match path user_id.",
+        )
+    try:
+        return await ProjectService().update_settings(
+            project_id, user_id, patch.model_dump(exclude_unset=True)
+        )
+    except ProjectSettingsError as exc:
+        content = {"detail": exc.detail}
+        if exc.code is not None:
+            content["code"] = exc.code
+        return JSONResponse(status_code=exc.status_code, content=content)
 
 
 @router.get(
