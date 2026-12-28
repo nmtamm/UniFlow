@@ -171,7 +171,7 @@ class AuthRepository:
                 FROM [User] u
                 JOIN Project_Member pm ON u.id = pm.user_id
                 JOIN Project p ON pm.project_id = p.id
-                WHERE pm.messaging_account_id = ? AND p.server_id = ?
+                WHERE pm.messaging_account_id = ? AND p.server_id = ? AND pm.pending_accept = 0
                 """,
                 (social_account_id, server_id),
             )

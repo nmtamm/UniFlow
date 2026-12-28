@@ -31,7 +31,7 @@ class ProjectBackend(Protocol):
     def list_pending_invitations(self, project_id: int, user_id: int) -> list[dict]: ...
 
     def respond_to_invitation(
-        self, notification_id: int, user_id: int, decision: str
+        self, user_id: int, project_id: int, decision: str
     ) -> str: ...
 
     def get_roles(self) -> list[dict[str, Any]] | None: ...
@@ -142,25 +142,15 @@ class ProjectService:
         self, project_id: int, user_id: int
     ) -> list[dict]:
         return await asyncio.to_thread(
-            self.backend.get_pending_project_members, project_id
+            self.backend.list_pending_invitations, project_id, user_id
         )
 
     async def respond_to_invitation(
         self, user_id: int, project_id: int, decision: str
     ) -> str:
-        if decision not in ("accept", "decline"):
-            raise ProjectError(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="Decision must be 'accept' or 'decline'.",
-            )
-        elif decision == "accept":
-            return await asyncio.to_thread(
-                self.backend.accept_invitation, user_id, project_id
-            )
-        elif decision == "decline":
-            return await asyncio.to_thread(
-                self.backend.decline_invitation, user_id, project_id
-            )
+        return await asyncio.to_thread(
+            self.backend.respond_to_invitation, user_id, project_id, decision
+        )
 
     async def get_roles(self):
         return await asyncio.to_thread(self.backend.get_roles)

@@ -13,17 +13,21 @@ user gets 403. Only a project manager can send or list pending invitations.
 - `GET /api/{user_id}/notifications` includes invitations across project scopes,
   including for users with no projects. The notification ID identifies the invitation.
   `kind` and `event` are `project_invitation`, `task_id` is null, `actor_id` is the
-  inviter and `note` reads `<username> invited you to join <project> as a member.`
+  project's manager (only managers invite) and `note` reads `<username> invited you to join <project> as a member.`
   The pop-up takes both names from that sentence and shows any other wording as is,
   so change the two together. `invitation_status` is
   `pending`, `accepted` or `declined`. Reading a notification does not answer it.
 - `POST /api/{user_id}/projects/{project_id}/invitations/respond` accepts
-  `{"decision":"accept"}` or `{"decision":"decline"}`. Only the recipient can answer.
+  `{"decision":"accept"}` or `{"decision":"decline"}`. It answers the caller's latest
+  invitation to that project, so nobody can answer for someone else.
   Success returns 200 with `{"status":"accepted"}` or `{"status":"declined"}`.
-  Accept creates the member row and both decisions mark the notification read
-  in the same transaction. Repeating the same decision succeeds without a new
-  membership. A contrary decision returns 409. An unknown or foreign invitation
-  returns 404. Invalid decisions return 422.
+  Accept activates the membership and both decisions mark the notification read
+  in the same transaction. Repeating the same decision succeeds and changes nothing.
+  A contrary decision returns 409. A caller who was never invited gets 404. Invalid decisions return 422.
+
+A pending invitation is stored as a `Project_Member` row with `pending_accept = 1`, which
+grants no project access. Declining deletes the row. Removing a member also deletes their
+invitation notifications for that project.
 
 Pending invitations reserve both the UniFlow account and the messaging account
 within that project. Declining releases both. The manager can then invite again.

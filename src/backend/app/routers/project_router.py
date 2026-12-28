@@ -181,6 +181,7 @@ async def check_project_existence_router(
 
 @router.get(
     "/{user_id}/projects/{project_id}/settings",
+    dependencies=[Depends(require_project_user)],
     response_model=ProjectSettingsResponse,
     summary="Get settings of a project for a user",
 )
@@ -226,6 +227,7 @@ async def patch_project_settings_router(
 
 @router.get(
     "/{user_id}/projects/{project_id}/platform-members",
+    dependencies=[Depends(require_project_user)],
     summary="Get messaging platform members not yet assigned to a project account",
 )
 async def get_project_platform_members_router(
@@ -293,19 +295,17 @@ async def list_pending_invitations(
 )
 async def respond_to_invitation(
     user_id: int,
-    notification_id: int,
+    project_id: int,
     request: InvitationDecision,
     service: ProjectDependency,
-    project_id: int,
 ):
-    result = await service.respond_to_invitation(
-        notification_id, user_id, project_id, request.decision
-    )
+    result = await service.respond_to_invitation(user_id, project_id, request.decision)
     return {"status": result}
 
 
 @router.delete(
     "/{user_id}/projects/{project_id}/members/{target_user_id}",
+    dependencies=[Depends(require_project_user)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove a member from a project",
 )
@@ -324,6 +324,7 @@ async def remove_managed_project_member_router(
 
 @router.delete(
     "/{user_id}/projects/{project_id}",
+    dependencies=[Depends(require_project_user)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a managed project",
 )

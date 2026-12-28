@@ -6,6 +6,7 @@ from datetime import timezone
 from ...database.database_connection import get_db_connection
 from ...schemas.notification import Notification
 from ...utils.datetime import to_utc_isoformat
+from ..projects.repository import INVITATION_STATUS_SQL
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class NotificationRepository:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    """
+                    f"""
                     SELECT
                         nu.notification_id,
                         n.content,
@@ -69,12 +70,25 @@ class NotificationRepository:
                         t.due_date,
                         t.status,
                         af.id AS feedback_id,
-                        af.reason AS feedback_reason
+                        af.reason AS feedback_reason,
+                        {INVITATION_STATUS_SQL} AS invitation_status,
+                        inviter.user_id AS inviter_id
                     FROM Notification_User nu
                     JOIN Notification n
                         ON nu.notification_id = n.id
                     LEFT JOIN [Task] t
                         ON n.task_id = t.id
+                    LEFT JOIN [Project_Member] pm
+                        ON n.event = 'project_invitation'
+                        AND pm.project_id = n.project_id AND pm.user_id = nu.user_id
+                    OUTER APPLY (
+                        -- Only the project's manager can invite.
+                        SELECT TOP 1 m.user_id
+                        FROM [Project_Member] m
+                        JOIN [Role] r ON r.id = m.role_id
+                        WHERE n.event = 'project_invitation'
+                          AND m.project_id = n.project_id AND LOWER(r.name) = 'manager'
+                    ) inviter
                     OUTER APPLY (
                         SELECT TOP 1 af.id, af.reason
                         FROM Feedback af
@@ -101,16 +115,29 @@ class NotificationRepository:
                         if row[3] in projects_by_id
                         else None
                     )
+                    invitation_status = None
+                    if row[5] == "project_invitation":
+                        kind = "project_invitation"
+                        invitation_status = row[12]
+                        manager_id = row[13]
 
                     notification = Notification(
+                        invitation_status=invitation_status,
                         id=row[0],
                         user_id=user_id,
                         project_id=row[3],
                         task_id=row[4],
-                        created_at=row[2].isoformat() if row[2] else None,
+                        created_at=(
+                            row[2]
+                            .replace(tzinfo=timezone.utc)
+                            .isoformat()
+                            .replace("+00:00", "Z")
+                            if row[2]
+                            else None
+                        ),
                         unread=unread,
                         task_title=row[7],
-                        due_date=row[8].isoformat() if row[8] else None,
+                        due_date=to_utc_isoformat(row[8]),
                         kind=kind,
                         event=row[5],
                         actor_id=manager_id,

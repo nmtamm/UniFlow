@@ -139,7 +139,7 @@ class ExtractionRepository:
         if task.user_id:
             cursor.execute(
                 "SELECT user_id FROM Project_Member "
-                "WHERE project_id = ? AND messaging_account_id = ?",
+                "WHERE project_id = ? AND messaging_account_id = ? AND pending_accept = 0",
                 (project_id, task.user_id),
             )
             user_row = cursor.fetchone()

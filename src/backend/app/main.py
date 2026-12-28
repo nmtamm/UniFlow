@@ -5,8 +5,10 @@ import os
 import asyncio
 import threading
 
-from fastapi import FastAPI
+import pyodbc
+from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from dotenv import load_dotenv
 from contextlib import asynccontextmanager
 
@@ -249,6 +251,19 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(pyodbc.Error)
+async def database_error(request: Request, exc: pyodbc.Error):
+    # Left unhandled, a failure answers without CORS headers and browsers only report a
+    # network error.
+    logger.error(
+        "Database error on %s %s", request.method, request.url.path, exc_info=exc
+    )
+    return JSONResponse(
+        status_code=500,
+        content={"detail": "The server could not complete this request. Try again later."},
+    )
 
 
 # Include routers

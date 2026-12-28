@@ -59,7 +59,12 @@ class MessagingRepository:
 
         if conn:
             try:
+                conn.autocommit = False
                 cursor = conn.cursor()
+                # An earlier sign-in that never finished leaves its list behind.
+                cursor.execute(
+                    "DELETE FROM Temp_Discord_Server WHERE user_id = ?", (user_id,)
+                )
                 for server in servers:
                     cursor.execute(
                         "INSERT INTO Temp_Discord_Server (user_id, server_id, server_name) VALUES (?, ?, ?)",
