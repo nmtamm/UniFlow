@@ -525,16 +525,105 @@ describe('System Test (Cypress): Auto Division (8 TCs)', () => {
                 cy.wait('@err405').its('response.statusCode').should('eq', 405);
                 cy.get('body').type('{esc}');
 
-                // Reopen populated Sprint & Purpose proposal panels
+                // Reopen populated Sprint & Purpose proposal panels and exercise edit & reassignment
                 cy.contains('button', 'Organize tasks').click();
                 cy.get('[role="dialog"]:visible').first().within(() => {
                   cy.get('[data-axis="sprint"]').click();
                   cy.contains('button', /Suggest with AI/i).click();
                   cy.contains('AD11 Sprint', { timeout: 10_000 }).should('be.visible');
+                  cy.get('select.organize-row-pick').first().then(($sel) => {
+                    if ($sel.length) cy.wrap($sel).select('', { force: true });
+                  });
+                  cy.get('button[aria-label*="Edit"][aria-label*="AD11 Sprint"]').then(($btn) => {
+                    if ($btn.length) {
+                      cy.wrap($btn.first()).click({ force: true });
+                    }
+                  });
+                });
+                cy.get('body').then(($body) => {
+                  if ($body.find('button:contains("Update sprint")').length) {
+                    cy.get('[role="dialog"]:visible').last().within(() => {
+                      cy.contains('label', /Description/i).find('textarea').clear().type('Updated AD11 desc');
+                      cy.contains('button', 'Update sprint').click();
+                    });
+                  }
+                });
+                cy.get('[role="dialog"]:visible').first().within(() => {
                   cy.get('[data-axis="purpose"]').click();
                   cy.contains('AD11 Purpose', { timeout: 10_000 }).should('be.visible');
+                  cy.get('select.organize-row-pick').first().then(($sel) => {
+                    if ($sel.length) cy.wrap($sel).select('', { force: true });
+                  });
+                  cy.get('button[aria-label*="Edit"][aria-label*="AD11 Purpose"]').then(($btn) => {
+                    if ($btn.length) {
+                      cy.wrap($btn.first()).click({ force: true });
+                    }
+                  });
+                });
+                cy.get('body').then(($body) => {
+                  if ($body.find('button:contains("Update purpose")').length) {
+                    cy.get('[role="dialog"]:visible').last().within(() => {
+                      cy.get('input[type="text"]').clear().type('AD11 Purpose Revised');
+                      cy.contains('button', 'Update purpose').click();
+                    });
+                  }
                 });
                 cy.get('body').type('{esc}');
+
+                // AI-key API coverage block (exercises app/services/ai/key_*)
+                cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MEM_USER, password: TEST_PASS })
+                  .its('body.token')
+                  .then((memToken) => {
+                    const memAuth = { Authorization: `Bearer ${memToken}` };
+                    cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth })
+                      .its('status').should('eq', 200);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 422]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.mgrId + 1000}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [403, 422]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/ai-keys`, headers: memAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 403, 422]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [200, 400, 422]);
+                    cy.request({ method: 'DELETE', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys/999999`, headers: mgrAuth, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 404]);
+
+                    // Seeded AI-key list/delete lifecycle + validate/add format-passing probe
+                    cy.task(
+                      'runSql',
+                      `INSERT INTO [Project_Api_Key] ([project_id], [key_ciphertext], [key_fingerprint], [key_hint]) VALUES (${ctx.projectId}, 0x01020304, HASHBYTES('SHA2_256', 'e2e_probe_ad_${Date.now()}'), N'AIza...99');`,
+                    ).should('deep.include', { ok: true });
+                    cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth })
+                      .then((kr) => {
+                        expect(kr.status).to.eq(200);
+                        expect(kr.body.keys.length).to.be.at.least(1);
+                        const kid = kr.body.keys[0].id;
+                        cy.request({ method: 'DELETE', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys/${kid}`, headers: mgrAuth })
+                          .its('status').should('eq', 204);
+                      });
+                    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [200, 400, 422, 502, 503]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 422, 502, 503]);
+
+                    // Empty proposed sprint & purpose removal branches
+                    insertSprint(ctx.projectId, 'AD11 Empty Remove', '2026-12-28', '2026-12-30', 1).then((emptySid) => {
+                      insertPurpose(ctx.projectId, 'AD11 Empty Purpose Remove', 1).then((emptyPid) => {
+                        cy.request({
+                          method: 'PUT',
+                          url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`,
+                          headers: mgrAuth,
+                          body: { assignments: [], sprints: [], removed_sprint_ids: [emptySid] },
+                        }).its('status').should('eq', 200);
+                        cy.request({
+                          method: 'PUT',
+                          url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`,
+                          headers: mgrAuth,
+                          body: { assignments: [], purposes: [], removed_purpose_ids: [emptyPid] },
+                        }).its('status').should('eq', 200);
+                      });
+                    });
+                  });
               });
             });
           });

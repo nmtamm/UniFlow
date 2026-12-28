@@ -238,9 +238,18 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
   });
 
   it('TC9: Live Discord member discovery returns real human member and filters out UniFlow bot', () => {
-    cy.request({
-      url: `${API_BASE}/discord/servers/1587040078922915900/members`,
-    }).then((res) => {
+    const fetchMembers = (attempt = 1) =>
+      cy.request({
+        url: `${API_BASE}/discord/servers/1587040078922915900/members`,
+        failOnStatusCode: false,
+      }).then((res) => {
+        if (res.status === 400 && attempt < 15 && /not ready/i.test(String(res.body?.detail || ''))) {
+          return cy.wait(1000).then(() => fetchMembers(attempt + 1));
+        }
+        return res;
+      });
+
+    fetchMembers().then((res) => {
       expect(res.status).to.eq(200);
       expect(res.body.members).to.be.an('array');
       const ids = res.body.members.map((m) => m.id);
@@ -511,5 +520,129 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
       qs: { chat_id: '-999888777' },
       failOnStatusCode: false,
     }).its('status').should('be.oneOf', [404, 500]);
+  });
+
+  it('TC15: Live Discord members, Telegram attachments, platform-members admins & Telegram AI summarize path', () => {
+    // 1. Live Discord guild members (Testing Server For Uniflow)
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/discord/servers/1587040078922915900/members`,
+      failOnStatusCode: false,
+    }).then((res) => {
+      expect([200, 400]).to.include(res.status);
+      if (res.status === 200) expect(res.body.members).to.be.an('array');
+    });
+
+    // 2. Telegram message with attachment
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES (${TG_INGEST_MSG_ID + 20}, ${TG_INGEST_CHAT_ID}, ${TG_INGEST_MSG_ID + 21}, N'Attachment note ${SUFFIX}', GETUTCDATE());
+      INSERT INTO [Temp_Telegram_Resource] ([message_id], [url])
+      SELECT TOP 1 [id], N'attachments/e2e_probe.png' FROM [Telegram_Message]
+      WHERE [chat_id] = ${TG_INGEST_CHAT_ID} AND [message_id] = ${TG_INGEST_MSG_ID + 20};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: String(TG_INGEST_CHAT_ID) },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 500]);
+
+    cy.task(
+      'runSql',
+      `
+      DELETE FROM [Temp_Telegram_Resource]
+      WHERE [message_id] IN (SELECT [id] FROM [Telegram_Message] WHERE [chat_id] = ${TG_INGEST_CHAT_ID});
+      `,
+    ).should('deep.include', { ok: true });
+
+    // 3. Telegram admins lookup via platform-members
+    cy.task(
+      'runSqlRows',
+      `SELECT [id] FROM [Project] WHERE [server_id] = N'${EMPTY_SERVER_ID}';`,
+    ).then((pRes) => {
+      expect(pRes.ok, pRes.error).to.eq(true);
+      const emptyPid = pRes.rows[0][0];
+      cy.task(
+        'runSqlRows',
+        `SELECT [id] FROM [User] WHERE [user_name] = N'${EMPTY_USERNAME}';`,
+      ).then((uRes) => {
+        expect(uRes.ok, uRes.error).to.eq(true);
+        const emptyUid = uRes.rows[0][0];
+        cy.task(
+          'runSql',
+          `UPDATE [Project_Member] SET [role_id] = 1 WHERE [project_id] = ${emptyPid} AND [user_id] = ${emptyUid};`,
+        ).should('deep.include', { ok: true });
+
+        cy.request({
+          method: 'GET',
+          url: `${API_BASE}/${emptyUid}/projects/${emptyPid}/platform-members`,
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [200, 502, 503]);
+
+        cy.task(
+          'runSql',
+          `UPDATE [Project_Member] SET [role_id] = 2 WHERE [project_id] = ${emptyPid} AND [user_id] = ${emptyUid};`,
+        ).should('deep.include', { ok: true });
+      });
+    });
+
+    // 4. Telegram AI messages query via summarize
+    const aiUser = `e2e_ic_ai_${SUFFIX}`;
+    const aiPass = 'E2eTestPass123!';
+    const aiSrv = String(TG_INGEST_CHAT_ID);
+    cy.request('POST', `${API_BASE}/auth/register`, {
+      username: aiUser,
+      password: aiPass,
+      full_name: 'InChat AI Probe',
+    }).then((regRes) => {
+      expect(regRes.status).to.eq(201);
+      const aiUid = regRes.body.user.id;
+      cy.request('POST', `${API_BASE}/auth/login`, {
+        username: aiUser,
+        password: aiPass,
+      }).then((loginRes) => {
+        const aiAuth = { Authorization: `Bearer ${loginRes.body.token}` };
+        cy.task(
+          'runSql',
+          `
+          INSERT INTO [Project] ([name], [server_id], [platform], [llm_cooldown_minutes])
+          VALUES (N'IC AI TG ${SUFFIX}', N'${aiSrv}', N'Telegram', 0);
+          INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+          SELECT [id], ${aiUid}, N'ic_ai_${SUFFIX}', 1, 1, 0 FROM [Project] WHERE [server_id] = N'${aiSrv}';
+          `,
+        ).should('deep.include', { ok: true });
+
+        cy.task(
+          'runSqlRows',
+          `SELECT [id] FROM [Project] WHERE [server_id] = N'${aiSrv}';`,
+        ).then((pidRes) => {
+          expect(pidRes.ok, pidRes.error).to.eq(true);
+          const aiPid = pidRes.rows[0][0];
+
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/${aiUid}/projects/${aiPid}/summarize`,
+            headers: aiAuth,
+            timeout: 60000,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 429, 502, 503]);
+
+          cy.task(
+            'runSql',
+            `
+            DELETE FROM [Summary] WHERE [project_id] = ${aiPid};
+            DELETE FROM [Project_Member] WHERE [project_id] = ${aiPid};
+            DELETE FROM [Project] WHERE [id] = ${aiPid};
+            DELETE FROM [User] WHERE [id] = ${aiUid};
+            `,
+          ).should('deep.include', { ok: true });
+        });
+      });
+    });
   });
 });

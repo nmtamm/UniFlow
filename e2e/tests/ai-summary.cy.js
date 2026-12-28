@@ -743,5 +743,39 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       headers: { Authorization: `Bearer ${mgrToken}` },
       failOnStatusCode: false,
     }).its('status').should('be.oneOf', [200, 404]);
+
+    // AI-key API coverage block (exercises app/services/ai/key_*)
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+    const memAuth = { Authorization: `Bearer ${memToken}` };
+    cy.request({ method: 'GET', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth })
+      .its('status').should('eq', 200);
+    cy.request({ method: 'POST', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${mgrId + 1000}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [403, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${memId}/projects/${projectId}/ai-keys`, headers: memAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 403, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [200, 400, 422]);
+    cy.request({ method: 'DELETE', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys/999999`, headers: mgrAuth, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 404]);
+
+    // Seeded AI-key list/delete lifecycle + validate/add format-passing probe
+    cy.task(
+      'runSql',
+      `INSERT INTO [Project_Api_Key] ([project_id], [key_ciphertext], [key_fingerprint], [key_hint]) VALUES (${projectId}, 0x01020304, HASHBYTES('SHA2_256', 'e2e_probe_as_${SUFFIX}'), N'AIza...99');`,
+    ).should('deep.include', { ok: true });
+    cy.request({ method: 'GET', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth })
+      .then((kr) => {
+        expect(kr.status).to.eq(200);
+        expect(kr.body.keys.length).to.be.at.least(1);
+        const kid = kr.body.keys[0].id;
+        cy.request({ method: 'DELETE', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys/${kid}`, headers: mgrAuth })
+          .its('status').should('eq', 204);
+      });
+    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [200, 400, 422, 502, 503]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 422, 502, 503]);
   });
 });

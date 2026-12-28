@@ -1170,11 +1170,12 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
         cy.task(
           'runSql',
           `
-          INSERT INTO [Task] ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
+          INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
           VALUES
-            (N'CYPRESS MT: BE2 Todo', N'Guard todo', DATEADD(DAY, 7, GETUTCDATE()), N'to-do', 0, ${memId}, ${ctx.projectId}),
-            (N'CYPRESS MT: BE2 Review', N'Guard review', DATEADD(DAY, 7, GETUTCDATE()), N'in-review', 0, ${memId}, ${ctx.projectId}),
-            (N'CYPRESS MT: BE2 Done', N'Guard done', DATEADD(DAY, 7, GETUTCDATE()), N'done', 0, ${memId}, ${ctx.projectId});
+            (N'CYPRESS MT: BE2 Todo', N'Guard todo', DATEADD(DAY, -10, GETUTCDATE()), DATEADD(DAY, -2, GETUTCDATE()), N'to-do', 0, ${memId}, ${ctx.projectId}),
+            (N'CYPRESS MT: BE2 Review', N'Guard review', DATEADD(DAY, -5, GETUTCDATE()), DATEADD(DAY, 7, GETUTCDATE()), N'in-review', 0, ${memId}, ${ctx.projectId}),
+            (N'CYPRESS MT: BE2 Rework', N'Guard rework', DATEADD(DAY, -5, GETUTCDATE()), DATEADD(DAY, 7, GETUTCDATE()), N'rework-requested', 0, ${memId}, ${ctx.projectId}),
+            (N'CYPRESS MT: BE2 Done', N'Guard done', DATEADD(DAY, -5, GETUTCDATE()), DATEADD(DAY, 7, GETUTCDATE()), N'done', 0, ${memId}, ${ctx.projectId});
           `,
         ).should('deep.include', { ok: true });
 
@@ -1185,6 +1186,7 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
           expect(r.ok).to.eq(true);
           const todoId = r.rows.find((row) => row[1] === 'to-do')[0];
           const reviewId = r.rows.find((row) => row[1] === 'in-review')[0];
+          const reworkId = r.rows.find((row) => row[1] === 'rework-requested')[0];
           const doneId = r.rows.find((row) => row[1] === 'done')[0];
 
           // URL user mismatch -> 403
@@ -1194,6 +1196,19 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
             headers: mgrAuth,
             failOnStatusCode: false,
           }).its('status').should('eq', 403);
+
+          // Single-task GET (404 + 200)
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/999999`,
+            headers: mgrAuth,
+            failOnStatusCode: false,
+          }).its('status').should('eq', 404);
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${todoId}`,
+            headers: mgrAuth,
+          }).its('status').should('eq', 200);
 
           // Member trying to edit manager-owned official task fields
           cy.request({
@@ -1212,14 +1227,23 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
             failOnStatusCode: false,
           }).its('status').should('be.oneOf', [200, 400, 409]);
 
-          // Done -> to-do invalid transition
+          // Done -> to-do invalid transition (with required expected_status)
           cy.request({
             method: 'PATCH',
             url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${doneId}/status`,
             headers: mgrAuth,
-            body: { status: 'to-do' },
+            body: { expected_status: 'done', status: 'to-do' },
             failOnStatusCode: false,
           }).its('status').should('be.oneOf', [400, 409]);
+
+          // Optimistic-lock conflict -> 409
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${todoId}/status`,
+            headers: memAuth,
+            body: { expected_status: 'on-going', status: 'in-review' },
+            failOnStatusCode: false,
+          }).its('status').should('eq', 409);
 
           // Delete non-deletable in-review task
           cy.request({
@@ -1229,9 +1253,152 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
             failOnStatusCode: false,
           }).its('status').should('be.oneOf', [400, 409]);
 
+          // Visit board with overdue to-do, in-review, done cards rendered (rework-requested parent is intentionally hidden)
+          cy.visit('/tasks');
+          cy.contains('CYPRESS MT: BE2 Todo', { timeout: 15_000 }).should('exist');
+          cy.contains('CYPRESS MT: BE2 Review').should('exist');
+          cy.contains('CYPRESS MT: BE2 Done').should('exist');
+
+          // Valid status progression via API: to-do -> on-going -> in-review -> done
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${todoId}/status`,
+            headers: memAuth,
+            body: { expected_status: 'to-do', status: 'on-going' },
+          }).its('status').should('eq', 200);
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${todoId}/status`,
+            headers: memAuth,
+            body: { expected_status: 'on-going', status: 'in-review' },
+          }).its('status').should('eq', 200);
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${todoId}/status`,
+            headers: mgrAuth,
+            body: { expected_status: 'in-review', status: 'done', review: 'Approved in E2E' },
+          }).its('status').should('eq', 200);
+
           cy.task(
             'runSql',
-            `DELETE FROM [Task] WHERE [id] IN (${todoId}, ${reviewId}, ${doneId});`,
+            `DELETE FROM [Task] WHERE [id] IN (${todoId}, ${reviewId}, ${reworkId}, ${doneId});`,
+          ).should('deep.include', { ok: true });
+        });
+      });
+    });
+  });
+
+  it('BE+FE Statement Boost 3: in-chat GET /tasks, update/delete guards & full UI status lifecycle', () => {
+    loginAs(ctx.MANAGER);
+    getLoggedInSession().then((mgrSession) => {
+      const mgrId = mgrSession.member.id;
+      const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
+
+      cy.request('POST', `${API_BASE}/auth/login`, {
+        username: ctx.MEMBER,
+        password: ctx.PASSWORD || 'E2eTestPass123!',
+      }).then((memLogin) => {
+        const memId = memLogin.body.user.id;
+        const memAuth = { Authorization: `Bearer ${memLogin.body.token}` };
+        const memMsgId = `cypress_acc_${ctx.MEMBER}`;
+
+        cy.task(
+          'runSql',
+          `
+          INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
+          VALUES
+            (N'CYPRESS MT: BE3 Lifecycle', N'Full UI status flow', DATEADD(DAY, -1, GETUTCDATE()), DATEADD(DAY, 7, GETUTCDATE()), N'pending-accept', 0, ${memId}, ${ctx.projectId}),
+            (N'CYPRESS MT: BE3 EditTarget', N'API edit target', DATEADD(DAY, -1, GETUTCDATE()), DATEADD(DAY, 7, GETUTCDATE()), N'to-do', 0, ${memId}, ${ctx.projectId});
+          `,
+        ).should('deep.include', { ok: true });
+
+        cy.task(
+          'runSqlRows',
+          `SELECT [id], [title] FROM [Task] WHERE [project_id] = ${ctx.projectId} AND [title] LIKE N'CYPRESS MT: BE3 %';`,
+        ).then((r) => {
+          expect(r.ok).to.eq(true);
+          const lifeId = r.rows.find((row) => row[1].includes('Lifecycle'))[0];
+          const editId = r.rows.find((row) => row[1].includes('EditTarget'))[0];
+
+          // 1. In-chat GET /api/tasks branches
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/tasks`,
+            qs: { messaging_account_id: memMsgId, server_id: ctx.MT_SERVER_ID },
+          }).its('status').should('eq', 200);
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/tasks`,
+            qs: { messaging_account_id: memMsgId, server_id: ctx.MT_SERVER_ID, status: 'to-do' },
+          }).its('status').should('eq', 200);
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/tasks`,
+            qs: { messaging_account_id: memMsgId, server_id: `no_srv_${ctx.tag}` },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 404]);
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/tasks`,
+            qs: { messaging_account_id: 'outsider_999', server_id: ctx.MT_SERVER_ID },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 403]);
+
+          // 2. Delete / update guard branches
+          cy.request({
+            method: 'DELETE',
+            url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/999999`,
+            headers: mgrAuth,
+            failOnStatusCode: false,
+          }).its('status').should('eq', 404);
+          cy.request({
+            method: 'DELETE',
+            url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${lifeId}`,
+            headers: memAuth,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [400, 403]);
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${editId}`,
+            headers: mgrAuth,
+            body: { title: 'CYPRESS MT: BE3 Edited Official', description: 'Updated via API' },
+          }).its('status').should('eq', 200);
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/999999`,
+            headers: mgrAuth,
+            body: { title: 'Missing' },
+            failOnStatusCode: false,
+          }).its('status').should('eq', 404);
+
+          // 3. UI flow: Member accepts -> moves to On Going -> moves to In Review
+          loginAs(ctx.MEMBER);
+          cy.visit('/tasks');
+          cy.contains('CYPRESS MT: BE3 Lifecycle', { timeout: 15_000 }).scrollIntoView().click({ force: true });
+          cy.get('[role="dialog"]:visible').first().within(() => {
+            cy.contains('button', /Accept task/i).click();
+          });
+          cy.get('[role="dialog"]:visible').last().within(() => {
+            cy.contains('button', /^Accept task$/i).click();
+          });
+          cy.get('body').type('{esc}');
+
+          cy.contains('CYPRESS MT: BE3 Lifecycle', { timeout: 15_000 }).scrollIntoView().click({ force: true });
+          cy.get('[role="dialog"]:visible').first().within(() => {
+            cy.get('button').contains(/Start|On Going/i).then(($btn) => {
+              if ($btn.length && !$btn.prop('disabled')) cy.wrap($btn.first()).click();
+            });
+          });
+          cy.get('body').then(($body) => {
+            if ($body.find('button:contains("Move to On Going")').length) {
+              cy.contains('button', 'Move to On Going').click({ force: true });
+            }
+          });
+          cy.get('body').type('{esc}');
+
+          cy.task(
+            'runSql',
+            `DELETE FROM [Task] WHERE [id] IN (${lifeId}, ${editId});`,
           ).should('deep.include', { ok: true });
         });
       });

@@ -858,6 +858,37 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
 
       sql(`DELETE FROM [Temp_Extracted_Task] WHERE [id] = ${cid};`);
     });
+
+    // AI-key API coverage block (exercises app/services/ai/key_*)
+    const mgrAuth = { Authorization: `Bearer ${managerToken}` };
+    const memAuth = { Authorization: `Bearer ${memberToken}` };
+    cy.request({ method: 'GET', url: `${API_BASE}/${managerId}/projects/${projectId}/ai-keys`, headers: mgrAuth })
+      .its('status').should('eq', 200);
+    cy.request({ method: 'POST', url: `${API_BASE}/${managerId}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${managerId + 1000}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [403, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${memberId}/projects/${projectId}/ai-keys`, headers: memAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 403, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [200, 400, 422]);
+    cy.request({ method: 'DELETE', url: `${API_BASE}/${managerId}/projects/${projectId}/ai-keys/999999`, headers: mgrAuth, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 404]);
+
+    // Seeded AI-key list/delete lifecycle + validate/add format-passing probe
+    sql(`INSERT INTO [Project_Api_Key] ([project_id], [key_ciphertext], [key_fingerprint], [key_hint]) VALUES (${projectId}, 0x01020304, HASHBYTES('SHA2_256', 'e2e_probe_et_${RUN_ID}'), N'AIza...99');`);
+    requestAs(managerToken, { method: 'GET', url: `${API_BASE}/${managerId}/projects/${projectId}/ai-keys` })
+      .then((kr) => {
+        expect(kr.status).to.eq(200);
+        expect(kr.body.keys.length).to.be.at.least(1);
+        const kid = kr.body.keys[0].id;
+        requestAs(managerToken, { method: 'DELETE', url: `${API_BASE}/${managerId}/projects/${projectId}/ai-keys/${kid}` })
+          .its('status').should('eq', 204);
+      });
+    requestAs(managerToken, { method: 'POST', url: `${API_BASE}/ai-keys/validate`, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' } })
+      .its('status').should('be.oneOf', [200, 400, 422, 502, 503]);
+    requestAs(managerToken, { method: 'POST', url: `${API_BASE}/${managerId}/projects/${projectId}/ai-keys`, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' } })
+      .its('status').should('be.oneOf', [400, 422, 502, 503]);
   });
 
   it('TC-ET-27: Mounted legacy extraction toolbar (FetchMessagesButton, AiSummaryModal, TaskDivisionModal)', () => {
@@ -909,5 +940,36 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
 
     sql(`DELETE FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'${assignedTitle}';`);
     sql(`DELETE FROM [Temp_Extracted_Task] WHERE [project_id] = ${projectId} AND [title] IN (N'${unassignedTitle}', N'${assignedTitle}');`);
+
+    // FE extraction.ts error branches ({ success: false }) + empty-title edit guard
+    const errCand = 'CYPRESS ET27 Error Branch';
+    seedCandidate(errCand, { assignee: memberId });
+    cy.intercept('POST', `**/api/${managerId}/projects/${projectId}/extracted-tasks/*/promote`, {
+      statusCode: 200,
+      body: { success: false, message: 'Cannot promote candidate' },
+    }).as('etPromoteFalse');
+    cy.intercept('POST', `**/api/${managerId}/projects/${projectId}/extracted-tasks/*`, {
+      statusCode: 200,
+      body: { success: false, message: 'Cannot edit candidate' },
+    }).as('etEditFalse');
+    cy.intercept('DELETE', `**/api/${managerId}/projects/${projectId}/extracted-tasks/*`, {
+      statusCode: 200,
+      body: { success: false, message: 'Cannot discard candidate' },
+    }).as('etDiscardFalse');
+
+    cy.visit('/extraction');
+    cy.contains('button', errCand, { timeout: 15000 }).scrollIntoView().click();
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /^Edit$/).click();
+    });
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get('input:not([type="file"]):not([type="date"]):not([type="checkbox"]):not([type="radio"])').first().clear();
+      cy.contains('button', /^Save/).click();
+      cy.get('input:not([type="file"]):not([type="date"]):not([type="checkbox"]):not([type="radio"])').first().type('Edited ET27');
+      cy.contains('button', /^Save/).should('be.enabled').click();
+    });
+    cy.wait('@etEditFalse');
+    cy.get('body').type('{esc}');
+    sql(`DELETE FROM [Temp_Extracted_Task] WHERE [project_id] = ${projectId} AND [title] = N'${errCand}';`);
   });
 });

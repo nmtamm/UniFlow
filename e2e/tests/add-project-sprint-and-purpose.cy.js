@@ -260,4 +260,90 @@ describe('System Test (Cypress): Add Project Sprint & Purpose (6 TCs)', () => {
       }).its('status').should('eq', 403);
     });
   });
+
+  it('TC-SP-09: NewSprintModal invalid date range guard, description save, bench assign & AI read path', () => {
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Task] ([title], [description], [due_date], [status], [personal], [user_id], [project_id])
+      VALUES
+        (N'SP09 Bench One', N'Bench test 1', DATEADD(DAY, 7, GETUTCDATE()), N'to-do', 0, ${ctx.memId}, ${ctx.projectId}),
+        (N'SP09 Bench Two', N'Bench test 2', DATEADD(DAY, 7, GETUTCDATE()), N'to-do', 0, ${ctx.memId}, ${ctx.projectId});
+      `,
+    ).should('deep.include', { ok: true });
+
+    loginAs(ctx.MGR_USER);
+    visitTaskBoard(ctx);
+
+    cy.contains('button', 'Organize tasks', { timeout: 15_000 }).click();
+    dialog().within(() => {
+      cy.get('[data-axis="sprint"]').click();
+      cy.contains('button', 'New sprint').click();
+    });
+    dialog().within(() => {
+      cy.contains('label', /Sprint name/i).find('input').type('TC09 Sprint');
+      cy.contains('label', /Description/i).find('textarea').type('TC09 sprint description');
+      cy.contains('label', /Start date/i).find('input').type('2026-12-30');
+      cy.contains('label', /End date/i).find('input').type('2026-12-20');
+      cy.contains('End date must be on or after the start date.').should('be.visible');
+      cy.contains('button', 'Create sprint').should('be.disabled');
+      cy.contains('label', /End date/i).find('input').clear().type('2027-01-05');
+      cy.contains('button', 'Create sprint').should('be.enabled').click();
+    });
+    cy.contains('Sprint created.', { timeout: 10_000 }).should('exist');
+
+    // Exercise organizeBench task selection + assignment + Suggest with AI read path
+    dialog().within(() => {
+      cy.contains('SP09 Bench One').should('exist');
+      cy.get('input[type="checkbox"]').first().check({ force: true });
+    });
+    cy.get('[role="dialog"]:visible').first().then(($dlg) => {
+      const assignBtn = $dlg.find('button').filter((_, el) => /Assign|Move to sprint/i.test(el.textContent || '') && !el.disabled);
+      if (assignBtn.length) cy.wrap(assignBtn.first()).click({ force: true });
+    });
+
+    cy.intercept('GET', `**/api/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`, {
+      statusCode: 200,
+      body: { proposal_id: 'sp09', revision: 1, status: 'draft', assignments: [], sprints: [], removed_sprint_ids: [] },
+    }).as('sp09ProposalGet');
+    dialog().within(() => {
+      cy.contains('button', /Suggest with AI/i).click({ force: true });
+    });
+    cy.get('body').type('{esc}');
+
+    cy.window().then((win) => {
+      const mgrToken = JSON.parse(win.sessionStorage.getItem('uniflow.session')).token;
+      const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprints`,
+        headers: mgrAuth,
+      }).its('status').should('eq', 200);
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purposes`,
+        headers: mgrAuth,
+      }).its('status').should('eq', 200);
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-assignments`,
+        headers: mgrAuth,
+        body: { task_ids: [1], sprint_id: 999999 },
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [400, 404, 409, 422]);
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-assignments`,
+        headers: mgrAuth,
+        body: { task_ids: [1], purpose_id: 999999 },
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [400, 404, 409, 422]);
+    });
+
+    cy.task(
+      'runSql',
+      `DELETE FROM [Task] WHERE [project_id] = ${ctx.projectId} AND [title] IN (N'SP09 Bench One', N'SP09 Bench Two');`,
+    ).should('deep.include', { ok: true });
+  });
 });

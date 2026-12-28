@@ -312,7 +312,7 @@ describe('Project settings for a managed project', () => {
           url: `${api}/${mgrId}/projects/${ctx.projectId}/members`,
           headers: mgrAuth,
           body: {
-            members: [{ username: ctx.MEMBER, messaging_account_id: `dup_${ctx.tag}` }],
+            members: [{ username: ctx.MANAGER, messaging_account_id: `dup_${ctx.tag}` }],
           },
           failOnStatusCode: false,
         }).its('status').should('be.oneOf', [400, 409]);
@@ -383,6 +383,149 @@ describe('Project settings for a managed project', () => {
           body: { reminder_interval_hours: -5 },
           failOnStatusCode: false,
         }).its('status').should('eq', 422);
+
+        // 4. Real invitation lifecycle (invite -> list -> accept -> remove -> cleanup)
+        const invUser = `e2e_ps_inv_${ctx.tag}`;
+        cy.request('POST', `${api}/auth/register`, {
+          username: invUser,
+          password: ctx.TEST_PASS,
+          full_name: 'PS Invite Probe',
+        }).then((regRes) => {
+          expect(regRes.status).to.eq(201);
+          const invId = regRes.body.user.id;
+          cy.request('POST', `${api}/auth/login`, {
+            username: invUser,
+            password: ctx.TEST_PASS,
+          }).then((invLogin) => {
+            const invAuth = { Authorization: `Bearer ${invLogin.body.token}` };
+
+            cy.request({
+              method: 'POST',
+              url: `${api}/${mgrId}/projects/${ctx.projectId}/members`,
+              headers: mgrAuth,
+              body: { members: [{ username: invUser, messaging_account_id: `inv_${ctx.tag}` }] },
+            }).its('status').should('eq', 201);
+
+            cy.request({
+              method: 'GET',
+              url: `${api}/${mgrId}/projects/${ctx.projectId}/invitations`,
+              headers: mgrAuth,
+            }).its('status').should('eq', 200);
+
+            cy.task(
+              'runSqlRows',
+              `SELECT TOP 1 [notification_id] FROM [Project_Invitation] WHERE [project_id] = ${ctx.projectId} AND [user_id] = ${invId} ORDER BY [notification_id] DESC;`,
+            ).then((nRes) => {
+              expect(nRes.ok, nRes.error).to.eq(true);
+              expect(nRes.rows.length).to.eq(1);
+              const notifId = nRes.rows[0][0];
+
+              cy.request({
+                method: 'POST',
+                url: `${api}/${invId}/project-invitations/${notifId}/respond`,
+                headers: invAuth,
+                body: { decision: 'accept' },
+              }).its('status').should('eq', 200);
+
+              cy.request({
+                method: 'DELETE',
+                url: `${api}/${mgrId}/projects/${ctx.projectId}/members/${invId}`,
+                headers: mgrAuth,
+              }).its('status').should('eq', 204);
+
+              cy.task(
+                'runSql',
+                `
+                DELETE FROM [Notification_User] WHERE [user_id] = ${invId};
+                DELETE FROM [Project_Invitation] WHERE [user_id] = ${invId};
+                DELETE FROM [Project_Member] WHERE [user_id] = ${invId};
+                DELETE FROM [User] WHERE [id] = ${invId};
+                `,
+              ).should('deep.include', { ok: true });
+            });
+          });
+        });
+
+        // 5. AI keys API coverage
+        cy.request({
+          method: 'GET',
+          url: `${api}/${mgrId}/projects/${ctx.projectId}/ai-keys`,
+          headers: mgrAuth,
+        }).its('status').should('eq', 200);
+        cy.request({
+          method: 'POST',
+          url: `${api}/${mgrId}/projects/${ctx.projectId}/ai-keys`,
+          headers: mgrAuth,
+          body: { api_key: 'short' },
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [400, 422]);
+        cy.request({
+          method: 'POST',
+          url: `${api}/ai-keys/validate`,
+          headers: mgrAuth,
+          body: { api_key: 'short' },
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [200, 400, 422]);
+        cy.request({
+          method: 'DELETE',
+          url: `${api}/${mgrId}/projects/${ctx.projectId}/ai-keys/999999`,
+          headers: mgrAuth,
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [400, 404]);
+
+        // 6. Decline invitation lifecycle + project read routes
+        const decUser = `e2e_ps_dec_${ctx.tag}`;
+        cy.request('POST', `${api}/auth/register`, {
+          username: decUser,
+          password: ctx.TEST_PASS,
+          full_name: 'PS Decline Probe',
+        }).then((regRes) => {
+          expect(regRes.status).to.eq(201);
+          const decId = regRes.body.user.id;
+          cy.request('POST', `${api}/auth/login`, {
+            username: decUser,
+            password: ctx.TEST_PASS,
+          }).then((decLogin) => {
+            const decAuth = { Authorization: `Bearer ${decLogin.body.token}` };
+
+            cy.request({
+              method: 'POST',
+              url: `${api}/${mgrId}/projects/${ctx.projectId}/members`,
+              headers: mgrAuth,
+              body: { members: [{ username: decUser, messaging_account_id: `dec_${ctx.tag}` }] },
+            }).its('status').should('eq', 201);
+
+            cy.task(
+              'runSqlRows',
+              `SELECT TOP 1 [notification_id] FROM [Project_Invitation] WHERE [project_id] = ${ctx.projectId} AND [user_id] = ${decId} ORDER BY [notification_id] DESC;`,
+            ).then((nRes) => {
+              expect(nRes.ok, nRes.error).to.eq(true);
+              const notifId = nRes.rows[0][0];
+
+              cy.request({
+                method: 'POST',
+                url: `${api}/${decId}/project-invitations/${notifId}/respond`,
+                headers: decAuth,
+                body: { decision: 'decline' },
+              }).its('status').should('eq', 200);
+
+              cy.task(
+                'runSql',
+                `
+                DELETE FROM [Notification_User] WHERE [user_id] = ${decId};
+                DELETE FROM [Project_Invitation] WHERE [user_id] = ${decId};
+                DELETE FROM [Project_Member] WHERE [user_id] = ${decId};
+                DELETE FROM [User] WHERE [id] = ${decId};
+                `,
+              ).should('deep.include', { ok: true });
+            });
+          });
+        });
+
+        cy.request({ method: 'GET', url: `${api}/${mgrId}/projects`, headers: mgrAuth }).its('status').should('eq', 200);
+        cy.request({ method: 'GET', url: `${api}/${mgrId}/projects/${ctx.projectId}/role`, headers: mgrAuth }).its('status').should('eq', 200);
+        cy.request({ method: 'GET', url: `${api}/${mgrId}/projects/${ctx.projectId}/members`, headers: mgrAuth }).its('status').should('eq', 200);
+        cy.request({ method: 'GET', url: `${api}/${mgrId}/projects/${ctx.projectId}/member-ids`, headers: mgrAuth }).its('status').should('eq', 200);
       });
     });
   });
