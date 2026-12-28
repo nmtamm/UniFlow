@@ -2,18 +2,15 @@ import { useRef, useState, type SubmitEvent } from 'react';
 import { Modal } from '@/components/modals';
 import { Button, ConfirmPhrase, Icon, PasswordInput } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
-import { ApiError } from '@/services/api';
 import { useDeleteAccount } from './useAccount';
 
 const isPrototype = import.meta.env.MODE === 'prototype';
-const deletionRequirement = 'You can only delete your account when no tasks are assigned to you.';
-const CONSEQUENCES = isPrototype
-  ? ['You can sign in again with the same demo account.', deletionRequirement]
-  : [
-      'Your name and password are erased, so you can no longer sign in.',
-      'You are removed from every project you belong to.',
-      deletionRequirement,
-    ];
+const CONSEQUENCES = [
+  isPrototype
+    ? 'You can sign in again with the same demo account.'
+    : 'Your name and password are erased, so you can no longer sign in.',
+  'Your account can only be deleted when you no longer belong to any projects.',
+];
 
 /** Danger zone: deleting the account needs the exact name and the password. */
 export function DeleteAccountPanel() {
@@ -119,9 +116,7 @@ function DeleteAccountModal({
         </ul>
         {remove.error && (
           <div className="form-error" role="alert">
-            {remove.error instanceof ApiError && remove.error.status === 409
-              ? 'Your account could not be deleted because tasks are still assigned to you.'
-              : remove.error.message}
+            {remove.error.message}
           </div>
         )}
         <ConfirmPhrase

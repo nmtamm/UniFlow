@@ -130,17 +130,14 @@ class AccountManagementServiceTests(unittest.TestCase):
         self.assertEqual(response.user.id, 1)
         self.assertEqual(response.user.name, "alice")
 
-        self.backend.get_login_user.return_value = SimpleNamespace(
-            id=1,
-            user_name="alice",
-            password=hashed,
-            fullname="Alice Bob",
-        )
-        with self.assertRaises(AuthError) as exc:
-            self.service.login(
-                LoginRequest(username="alice", password="wrong-password")
-            )
-        self.assertEqual(exc.exception.status_code, 401)
+        account = self.backend.get_login_user.return_value
+        for username, record in [("alice", account), ("unknown", None)]:
+            with self.subTest(username=username):
+                self.backend.get_login_user.return_value = record
+                with self.assertRaises(AuthError) as exc:
+                    self.service.login(LoginRequest(username=username, password="wrong-password"))
+                self.assertEqual(exc.exception.status_code, 401)
+                self.assertEqual(exc.exception.detail, "Username or password is incorrect.")
 
     def test_registration_boundaries_and_duplicate_error(self):
         self.backend.username_exists.return_value = False
@@ -224,7 +221,8 @@ class AccountManagementServiceTests(unittest.TestCase):
         old_hash = AuthService.hash_password("old-password-123")
         self.backend.get_user_password.return_value = (1, old_hash)
         self.service.database_services.projects.get_projects.return_value = [
-            {"id": 10}
+            {"id": 10, "name": "Project A"},
+            {"id": 11, "name": "Project B"},
         ]
 
         with self.assertRaises(AuthError) as linked:
@@ -232,6 +230,12 @@ class AccountManagementServiceTests(unittest.TestCase):
                 "1", DeleteAccountRequest(password="old-password-123")
             )
         self.assertEqual(linked.exception.status_code, 409)
+        self.assertEqual(
+            linked.exception.detail,
+            "Your account could not be deleted because you still belong to these projects: "
+            "Project A, Project B. Ask each project manager to remove you, "
+            "then come back here and try again.",
+        )
         self.service.database_services.auth.delete_account.assert_not_called()
 
         self.service.database_services.projects.get_projects.return_value = []

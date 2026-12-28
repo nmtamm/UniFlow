@@ -51,13 +51,13 @@ class AuthApiTests(unittest.TestCase):
         self.assertNotIn("avatarColor", data["user"])
 
     def test_login_unauthorized(self):
-        self.mock_service.login.side_effect = AuthError(401, "Account does not exist.")
+        self.mock_service.login.side_effect = AuthError(401, "Username or password is incorrect.")
         response = self.client.post(
             "/api/auth/login",
             json={"username": "unknown", "password": "password123"},
         )
         self.assertEqual(response.status_code, 401)
-        self.assertEqual(response.json()["detail"], "Account does not exist.")
+        self.assertEqual(response.json(), {"detail": "Username or password is incorrect."})
 
     def test_register_success(self):
         user_info = MemberResponse(
@@ -158,6 +158,7 @@ class AuthServiceRulesTests(unittest.TestCase):
         with self.assertRaises(AuthError) as ctx:
             svc.login(LoginRequest(username="DTANH", password="Secret123!"))
         self.assertEqual(ctx.exception.status_code, 401)
+        self.assertEqual(ctx.exception.detail, "Username or password is incorrect.")
         sql, param = cursor.execute.call_args[0]
         self.assertIn("COLLATE SQL_Latin1_General_CP1_CS_AS", sql)
         self.assertEqual(param, "DTANH")
@@ -229,7 +230,7 @@ class AuthServiceRulesTests(unittest.TestCase):
 
         self.assertTrue(svc.check_username_exist("dtanh"))
 
-    def test_delete_account_blocks_when_user_has_tasks_and_deep_cleans(self):
+    def test_delete_account_blocks_one_project_then_deletes_after_removal(self):
         from app.schemas.auth import DeleteAccountRequest
         from app.services.auth.service import AuthError
 
@@ -245,10 +246,11 @@ class AuthServiceRulesTests(unittest.TestCase):
         svc.database_services.projects = MagicMock()
 
         # User still has associated projects -> 409 Conflict
-        svc.database_services.projects.get_projects.return_value = [{"id": 10}]
+        svc.database_services.projects.get_projects.return_value = [{"id": 10, "name": "Atlas"}]
         with self.assertRaises(AuthError) as ctx:
             svc.delete_account("1", DeleteAccountRequest(password="Pass1234!"))
         self.assertEqual(ctx.exception.status_code, 409)
+        self.assertIn("you still belong to this project: Atlas.", ctx.exception.detail)
 
         # No associated projects -> delete succeeds
         svc.database_services.projects.get_projects.return_value = []

@@ -102,11 +102,26 @@ export function registrationErrors(
   };
 }
 
+export function passwordGuidance(password: string, username: string, touched = false): FieldGuidance {
+  const error = validateNewPassword(password);
+  // A partial password is still in progress; forbidden input is already invalid.
+  if (error && (touched || (password && validatePassword(password))))
+    return { kind: 'error', message: error };
+  if (error) return { kind: 'required', message: 'Use at least 15 characters for your password.' };
+  const warning = commonPasswordWarning(password, username);
+  if (warning) return { kind: 'warning', message: warning };
+  return {
+    kind: 'suggestion',
+    message: 'Use a unique passphrase you do not use on other accounts.',
+  };
+}
+
 export function registrationGuidance(
   field: RegistrationField,
   values: RegistrationValues,
   touched = false,
 ): FieldGuidance {
+  if (field === 'password') return passwordGuidance(values.password, values.username, touched);
   const errors = registrationErrors(values);
   if (field === 'username') {
     const username = values.username.trim();
@@ -136,20 +151,6 @@ export function registrationGuidance(
     if (errors.fullName)
       return { kind: 'required', message: 'Use 8–50 characters for your full name.' };
     return { kind: 'suggestion', message: 'Use the name you want your team to see.' };
-  }
-  if (field === 'password') {
-    // A partial password is still in progress; forbidden input is already invalid.
-    const immediate = values.password && validatePassword(values.password);
-    if (errors.password && (touched || immediate))
-      return { kind: 'error', message: errors.password };
-    if (errors.password)
-      return { kind: 'required', message: 'Use at least 15 characters for your password.' };
-    const warning = commonPasswordWarning(values.password, values.username);
-    if (warning) return { kind: 'warning', message: warning };
-    return {
-      kind: 'suggestion',
-      message: 'Use a unique passphrase you do not use on other accounts.',
-    };
   }
   const password = normalizePassword(values.password);
   const confirmation = normalizePassword(values.confirmation);

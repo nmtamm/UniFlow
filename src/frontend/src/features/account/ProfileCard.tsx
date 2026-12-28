@@ -1,5 +1,5 @@
 import { useState, type SubmitEvent } from 'react';
-import { Avatar, Button, Icon, Panel, Tag } from '@/components/ui';
+import { Avatar, Button, Icon, Panel } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { FULL_NAME_MAX_LENGTH, normalizeFullName, validateFullName } from '@/utils/account';
@@ -7,7 +7,7 @@ import { useAccount, useUpdateProfile } from './useAccount';
 
 /** Who you are: avatar, user id and the editable name. */
 export function ProfileCard() {
-  const { member, isManager } = useRole();
+  const { member } = useRole();
   const { data: account } = useAccount(member.id);
   const update = useUpdateProfile();
   const showToast = useToast();
@@ -23,10 +23,12 @@ export function ProfileCard() {
   }
 
   const dirty = normalizeFullName(name) !== normalizeFullName(savedName);
+  const canSave = dirty && name.trim().length > 0 && !update.isPending;
   const userId = account?.id ?? member.id;
 
   const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
+    if (!canSave) return;
     const problem = validateFullName(name);
     setError(problem);
     if (!problem) update.mutate({ id: userId, full_name: normalizeFullName(name) });
@@ -60,8 +62,7 @@ export function ProfileCard() {
         />
         <div className="account-identity-text">
           <div className="account-identity-name">{savedName}</div>
-          <div className="row" style={{ gap: 6 }}>
-            <Tag tone={isManager ? 'klein' : 'green'}>{isManager ? 'Manager' : 'Member'}</Tag>
+          <div className="row">
             <button type="button" className="account-id-chip" onClick={copyId} title="Copy user ID">
               <span className="account-id-key">ID</span>
               <span className="account-id-value">{userId}</span>
@@ -122,7 +123,7 @@ export function ProfileCard() {
           >
             Cancel
           </Button>
-          <Button type="submit" variant="primary" disabled={!dirty || update.isPending}>
+          <Button type="submit" variant="primary" disabled={!canSave}>
             {update.isPending ? 'Saving…' : 'Save changes'}
           </Button>
         </div>

@@ -365,7 +365,7 @@
   font-weight: 400;
   line-height: 1.5;
 }
-.auth-form .registration-feedback {
+:is(.auth-form, .password-panel) .registration-feedback {
   display: flex;
   align-items: flex-start;
   gap: 6px;
@@ -383,10 +383,10 @@
 .registration-feedback strong {
   font-weight: 600;
 }
-.auth-form .registration-feedback--error {
+:is(.auth-form, .password-panel) .registration-feedback--error {
   color: var(--cd-danger-ink, #c73b4e);
 }
-.auth-form .registration-feedback--warning {
+:is(.auth-form, .password-panel) .registration-feedback--warning {
   color: var(--amber-ink);
 }
 .registration-feedback--suggestion svg,

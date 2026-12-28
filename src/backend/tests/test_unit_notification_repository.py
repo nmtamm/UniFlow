@@ -443,9 +443,9 @@ class NotificationDispatcherAndListenerTests(unittest.IsolatedAsyncioTestCase):
         future = Mock()
 
         with (
-            patch("app.services.notifications.listener.get_db_connection", return_value=conn),
+            patch("app.database.service_broker.pyodbc.connect", return_value=conn),
             patch("app.services.notifications.listener.handle_notification_event", return_value="coro"),
-            patch("app.services.notifications.listener.asyncio.run_coroutine_threadsafe", return_value=future),
+            patch("app.database.service_broker.asyncio.run_coroutine_threadsafe", return_value=future),
         ):
             listener.notification_worker(Mock(), stop_event)
 

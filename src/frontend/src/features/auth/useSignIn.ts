@@ -15,8 +15,7 @@ export function useSignIn<TInput>(call: (input: TInput) => Promise<Session>) {
     onSuccess: (session) => {
       signIn(session);
       queryClient.invalidateQueries();
-      const roleLabel = session.role === 'manager' ? 'Manager' : 'Member';
-      showToast(`Signed in as ${session.member.name} (${roleLabel}).`, 'success');
+      showToast(`Signed in as ${session.member.name}.`, 'success');
       navigate('/dashboard', { replace: true });
     },
   });

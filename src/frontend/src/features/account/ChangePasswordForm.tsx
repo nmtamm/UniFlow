@@ -1,7 +1,8 @@
 import { useState, type SubmitEvent } from 'react';
-import { Button, Icon, Panel, PasswordInput, PasswordStrengthMeter } from '@/components/ui';
+import { Button, Icon, Panel, PasswordInput } from '@/components/ui';
+import { passwordGuidance, RegistrationHint } from '@/features/auth';
 import { useRole } from '@/hooks/useRole';
-import { normalizePassword, validatePassword, validateNewPassword } from '@/utils/account';
+import { normalizePassword, validatePassword } from '@/utils/account';
 import { useChangePassword } from './useAccount';
 
 const EMPTY = { current: '', next: '', confirm: '' };
@@ -10,6 +11,8 @@ export function ChangePasswordForm() {
   const { member } = useRole();
   const change = useChangePassword();
   const [fields, setFields] = useState(EMPTY);
+  const [nextTouched, setNextTouched] = useState(false);
+  const hint = passwordGuidance(fields.next, member.name, nextTouched);
   const [error, setError] = useState<string | null>(null);
 
   const set = (key: keyof typeof EMPTY) => (value: string) => {
@@ -25,17 +28,25 @@ export function ChangePasswordForm() {
 
   const onSubmit = (event: SubmitEvent) => {
     event.preventDefault();
-    const problem =
-      validatePassword(fields.current) ??
-      validateNewPassword(fields.next) ??
-      (normalizePassword(fields.next) !== normalizePassword(fields.confirm)
-        ? 'Passwords do not match.'
-        : null);
-    setError(problem);
-    if (problem) return;
+    const currentError = validatePassword(fields.current);
+    setError(currentError);
+    if (currentError) return;
+    if (hint.kind === 'required' || hint.kind === 'error') {
+      setNextTouched(true);
+      return;
+    }
+    if (normalizePassword(fields.next) !== normalizePassword(fields.confirm)) {
+      setError('Passwords do not match.');
+      return;
+    }
     change.mutate(
       { userId: member.id, currentPassword: fields.current, newPassword: fields.next },
-      { onSuccess: () => setFields(EMPTY) },
+      {
+        onSuccess: () => {
+          setFields(EMPTY);
+          setNextTouched(false);
+        },
+      },
     );
   };
 
@@ -85,9 +96,11 @@ export function ChangePasswordForm() {
             autoComplete="new-password"
             value={fields.next}
             onChange={(e) => set('next')(e.target.value)}
+            onBlur={() => setNextTouched(true)}
+            aria-invalid={hint.kind === 'error' || undefined}
             aria-describedby="pw-new-meter"
           />
-          <PasswordStrengthMeter id="pw-new-meter" password={fields.next} />
+          <RegistrationHint id="pw-new-meter" guidance={hint} />
         </div>
         <div>
           <label className="field-label" htmlFor="pw-confirm">

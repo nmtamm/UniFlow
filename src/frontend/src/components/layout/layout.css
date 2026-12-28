@@ -137,13 +137,7 @@
   overflow-wrap: anywhere;
 }
 .user-meta {
-  font-size: 11px;
-  color: var(--muted);
-  margin-top: 1px;
-  font-weight: 500;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  margin-top: 4px;
 }
 
 /* Main canvas */
