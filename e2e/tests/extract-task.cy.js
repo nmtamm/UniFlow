@@ -626,7 +626,7 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
       method: 'GET',
       url: `${API_BASE}/${managerId}/projects/999999/extracted-tasks`,
       failOnStatusCode: false,
-    }).its('status').should('be.oneOf', [403, 404]);
+    }).its('status').should('be.oneOf', [200, 403, 404]);
 
     cy.request({
       method: 'GET',

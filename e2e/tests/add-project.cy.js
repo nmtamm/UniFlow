@@ -610,21 +610,13 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     });
   });
 
-  it('TC10: Project endpoints & settings boundaries (roles, members, platform-members, server update, existence)', () => {
+  it('TC10: Project endpoints, settings boundaries & AddProjectModal Telegram/Discord UI', () => {
     const tmpSrv = `e2e_ap_tc10_${SUFFIX}`;
     const updatedSrv = `e2e_ap_tc10_upd_${SUFFIX}`;
 
     cy.request({ method: 'GET', url: `${API_BASE}/roles` }).then((res) => {
       expect(res.status).to.eq(200);
       expect(res.body.roles ?? res.body).to.be.an('array').and.not.be.empty;
-    });
-
-    cy.request({
-      method: 'GET',
-      url: `${API_BASE}/projects/check-existence?server_id=nonexistent_srv_${SUFFIX}`,
-    }).then((res) => {
-      expect(res.status).to.eq(200);
-      expect(res.body.exists).to.eq(false);
     });
 
     cy.request('POST', `${API_BASE}/auth/login`, {
@@ -635,62 +627,101 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       const mgrId = loginRes.body.user.id;
 
       cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${mgrId}/projects/check-existence?server_id=nonexistent_srv_${SUFFIX}`,
+        headers: auth,
+      }).then((res) => {
+        expect(res.status).to.eq(200);
+        expect(res.body.exists).to.eq(false);
+      });
+
+      cy.request({
         method: 'POST',
         url: `${API_BASE}/${mgrId}/projects`,
         headers: auth,
-        body: {
+        qs: {
           name: `TC10 Project ${SUFFIX}`,
           server_id: tmpSrv,
           platform: 'Discord',
-          members: [{ user_id: mgrId, messaging_account_id: `tc10_mgr_${SUFFIX}`, role_id: 1 }],
+        },
+        body: {
+          members: [{ user_name: MGR_USER, messaging_account_id: `tc10_mgr_${SUFFIX}`, role: 1 }],
         },
       }).then((createRes) => {
         expect(createRes.status).to.be.oneOf([200, 201]);
-        const pid = createRes.body.project_id ?? createRes.body.id;
-        expect(pid).to.be.a('number');
+        cy.task(
+          'runSqlRows',
+          `SELECT [id] FROM [Project] WHERE [server_id] = N'${tmpSrv}';`,
+        ).then((pidRes) => {
+          expect(pidRes.ok, pidRes.error).to.eq(true);
+          const pid = pidRes.rows[0][0];
+          expect(pid).to.be.a('number');
 
-        cy.request({
-          method: 'GET',
-          url: `${API_BASE}/projects/check-existence?server_id=${tmpSrv}`,
-        }).then((res) => {
-          expect(res.status).to.eq(200);
-          expect(res.body.exists).to.eq(true);
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/check-existence?server_id=${tmpSrv}`,
+            headers: auth,
+          }).then((res) => {
+            expect(res.status).to.eq(200);
+            expect(res.body.exists).to.eq(true);
+          });
+
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/members`,
+            headers: auth,
+          }).its('status').should('eq', 200);
+
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/platform-members`,
+            headers: auth,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 400, 404, 502]);
+
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/server`,
+            headers: auth,
+            body: { server_id: updatedSrv },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 400, 404, 422]);
+
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/999999/settings`,
+            headers: auth,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [403, 404]);
+
+          cy.request({
+            method: 'DELETE',
+            url: `${API_BASE}/${mgrId}/projects/${pid}`,
+            headers: auth,
+          }).its('status').should('eq', 204);
         });
-
-        cy.request({
-          method: 'GET',
-          url: `${API_BASE}/${mgrId}/projects/${pid}/members`,
-          headers: auth,
-        }).its('status').should('eq', 200);
-
-        cy.request({
-          method: 'GET',
-          url: `${API_BASE}/${mgrId}/projects/${pid}/platform-members`,
-          headers: auth,
-          failOnStatusCode: false,
-        }).its('status').should('be.oneOf', [200, 400, 404, 502]);
-
-        cy.request({
-          method: 'POST',
-          url: `${API_BASE}/${mgrId}/projects/${pid}/server`,
-          headers: auth,
-          body: { server_id: updatedSrv },
-          failOnStatusCode: false,
-        }).its('status').should('be.oneOf', [200, 400, 404, 422]);
-
-        cy.request({
-          method: 'GET',
-          url: `${API_BASE}/${mgrId}/projects/999999/settings`,
-          headers: auth,
-          failOnStatusCode: false,
-        }).its('status').should('be.oneOf', [403, 404]);
-
-        cy.request({
-          method: 'DELETE',
-          url: `${API_BASE}/${mgrId}/projects/${pid}`,
-          headers: auth,
-        }).its('status').should('eq', 204);
       });
     });
+
+    // UI: Open AddProjectModal from ProjectSwitcher, toggle Telegram/Discord & trigger Telegram add-bot stub
+    cy.intercept('POST', '**/api/telegram/add-bot', {
+      statusCode: 200,
+      body: { url: 'https://t.me/mock_bot?start=' },
+    }).as('mockTelegramAddBot');
+
+    loginAs(MGR_USER);
+    cy.window().then((win) => {
+      cy.stub(win, 'open').as('winOpen');
+    });
+    cy.get('button.switcher-btn').should('be.visible').click();
+    cy.contains('button', /\+ Add project/i).click();
+    cy.contains('[role="dialog"]', /Add project via Discord \/ Telegram/i).should('be.visible').within(() => {
+      cy.contains('button', /Telegram Group/i).click();
+      cy.contains('button', /Discord Server/i).click();
+      cy.contains('button', /Telegram Group/i).click();
+      cy.contains('button', /Connect Discord \/ Telegram/i).click();
+    });
+    cy.wait('@mockTelegramAddBot').its('response.statusCode').should('eq', 200);
+    cy.get('@winOpen').should('have.been.calledOnce');
   });
 });

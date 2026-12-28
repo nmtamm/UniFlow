@@ -9,14 +9,14 @@ const PR_PROJECT_NAME = `Cypress PR ${SUFFIX}`;
 const CYCLE_NAME = `Cypress PR Cycle ${SUFFIX}`;
 const CYCLE_NAME_2 = `Cypress PR Extended ${SUFFIX}`;
 const LONG_REVIEW_MD =
-  '## Tổng quan hiệu suất (Overview)\n' +
-  'Review Member đã hoàn thành **tốt** toàn bộ nhiệm vụ *sprint* đúng hạn với `unit test` và `integration test` đầy đủ.\n\n' +
-  '## Điểm mạnh & Đề xuất\n' +
-  '- Chủ động trao đổi và xử lý blocker rõ ràng cùng nhóm.\n' +
-  '- Đảm bảo chất lượng mã nguồn sạch, dễ bảo trì.\n' +
-  '1. Tiếp tục tham gia review kiến trúc ở chu kỳ tiếp theo.\n' +
-  '2. Hỗ trợ mentoring thành viên mới.\n\n' +
-  '> Đánh giá chung: Xuất sắc và đáng tin cậy.';
+  '## Performance Overview\n' +
+  'Review Member delivered **strong** results across all *sprint* deliverables on schedule with thorough `unit tests` and `integration tests`.\n\n' +
+  '## Strengths & Recommendations\n' +
+  '- Proactive communication and clear blocker resolution across the team.\n' +
+  '- Clean, maintainable code with consistent review turnaround.\n' +
+  '1. Take on more cross-team architecture reviews in the next cycle.\n' +
+  '2. Continue mentoring newer teammates.\n\n' +
+  '> Overall assessment: Reliable, high-impact contributor.';
 
 function loginAs(username) {
   cy.visit('/login');
@@ -784,6 +784,20 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
         if (previewBtn.length) {
           cy.wrap(previewBtn.first()).click({ force: true });
         }
+        const nextSlide = $body.find('button[aria-label*="Next"], button[aria-label*="next"]');
+        if (nextSlide.length && !nextSlide.first().prop('disabled')) {
+          cy.wrap(nextSlide.first()).click({ force: true });
+        }
+        const prevSlide = $body.find('button[aria-label*="Previous"], button[aria-label*="prev"]');
+        if (prevSlide.length && !prevSlide.first().prop('disabled')) {
+          cy.wrap(prevSlide.first()).click({ force: true });
+        }
+        const extendBtn = $body.find('.calib-extend-deadline-btn');
+        if (extendBtn.length) {
+          cy.wrap(extendBtn.first()).click({ force: true });
+          cy.contains('[role="dialog"]', /Extend Deadline & Pending Reviewers/i, { timeout: 10_000 }).should('be.visible');
+          cy.get('body').type('{esc}');
+        }
       });
 
       // UI: Open ResolveDeadlineModal via expired peer_reviewing state and close cleanly
@@ -797,6 +811,14 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
           const resolveBtn = $btns.filter((_, el) => /Resolve|Deadline|Extend/i.test(el.textContent || ''));
           if (resolveBtn.length) cy.wrap(resolveBtn.first()).click({ force: true });
         });
+      });
+      cy.get('body').then(($body) => {
+        if ($body.find('[role="dialog"]:contains("Extend Deadline")').length) {
+          cy.contains('[role="dialog"]', /Extend Deadline & Pending Reviewers/i).should('be.visible');
+          cy.get('[role="dialog"]').within(() => {
+            cy.contains('button', /Cancel|Close/i).first().click({ force: true });
+          });
+        }
       });
 
       // Cleanup TC9 cycle

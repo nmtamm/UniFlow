@@ -127,9 +127,14 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
       DELETE FROM [Task] WHERE [project_id] = @project_id;
       DELETE FROM [Notification_User] WHERE [user_id] IN
         (${memberId ?? 'NULL'}, ${managerId ?? 'NULL'});
-      DELETE FROM [Notification] WHERE [project_id] = @project_id;
-      DELETE FROM [Project_Member] WHERE [project_id] = @project_id;
+      DELETE FROM [Project_Invitation] WHERE [user_id] IN
+        (${memberId ?? 'NULL'}, ${managerId ?? 'NULL'});
+      DELETE FROM [Notification] WHERE [project_id] = @project_id
+        OR [project_id] IN (SELECT [id] FROM [Project] WHERE [server_id] = N'e2e_pn_inv_${RUN_ID}');
+      DELETE FROM [Project_Member] WHERE [project_id] = @project_id
+        OR [project_id] IN (SELECT [id] FROM [Project] WHERE [server_id] = N'e2e_pn_inv_${RUN_ID}');
       DELETE FROM [Project] WHERE [id] = @project_id AND [server_id] = N'${SERVER_ID}';
+      DELETE FROM [Project] WHERE [server_id] = N'e2e_pn_inv_${RUN_ID}';
       DELETE FROM [User] WHERE ([id] = ${memberId ?? 'NULL'} AND [user_name] = N'${MEMBER}')
         OR ([id] = ${managerId ?? 'NULL'} AND [user_name] = N'${MANAGER}');
     `);
@@ -361,6 +366,79 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
     ).then((result) => {
       expect(result.ok, result.error).to.eq(true);
       expect(result.rows[0][0]).to.eq(0);
+    });
+  });
+
+  it('TC-PN-21: project invitation UI displays InvitationPrompt/InvitationActions and accepts invitation via /notifications', () => {
+    const invServerId = `e2e_pn_inv_${RUN_ID}`;
+    const invProjectName = `Cypress Invite ${RUN_ID}`;
+    let invProjectId = 0;
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${managerId}/projects`,
+      headers: { Authorization: `Bearer ${managerToken}` },
+      qs: {
+        name: invProjectName,
+        server_id: invServerId,
+        platform: 'Discord',
+      },
+      body: {
+        members: [{ user_name: MANAGER, messaging_account_id: `pn_inv_mgr_${RUN_ID}`, role: 1 }],
+      },
+    }).then((createRes) => {
+      expect(createRes.status).to.be.oneOf([200, 201]);
+      cy.task(
+        'runSqlRows',
+        `SELECT [id] FROM [Project] WHERE [server_id] = N'${invServerId}';`,
+      ).then((pidRes) => {
+        expect(pidRes.ok, pidRes.error).to.eq(true);
+        invProjectId = pidRes.rows[0][0];
+
+        cy.request({
+          method: 'POST',
+          url: `${API_BASE}/${managerId}/projects/${invProjectId}/members`,
+          headers: { Authorization: `Bearer ${managerToken}` },
+          body: {
+            members: [{ username: MEMBER, messaging_account_id: `pn_inv_mem_${RUN_ID}` }],
+          },
+        }).its('status').should('eq', 201);
+
+        cy.intercept('POST', `**/api/${memberId}/project-invitations/*/respond`).as('respondInvite');
+
+        loginAs(MEMBER);
+        cy.visit('/notifications');
+        cy.contains(invProjectName, { timeout: 15000 }).should('be.visible');
+        cy.get('[role="dialog"]:visible')
+          .contains('button', /^Accept$/i)
+          .should('be.visible')
+          .click();
+        cy.wait('@respondInvite').its('response.statusCode').should('eq', 200);
+
+        cy.task(
+          'runSqlRows',
+          `SELECT [status] FROM [Project_Invitation] WHERE [project_id] = ${invProjectId} AND [user_id] = ${memberId};`,
+        ).then((res) => {
+          expect(res.ok, res.error).to.eq(true);
+          expect(res.rows[0][0]).to.eq('accepted');
+        });
+        cy.task(
+          'runSqlRows',
+          `SELECT COUNT(*) FROM [Project_Member] WHERE [project_id] = ${invProjectId} AND [user_id] = ${memberId};`,
+        ).then((res) => {
+          expect(res.ok, res.error).to.eq(true);
+          expect(res.rows[0][0]).to.eq(1);
+        });
+
+        sql(`
+          DELETE FROM [Notification_User]
+          WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${invProjectId});
+          DELETE FROM [Notification] WHERE [project_id] = ${invProjectId};
+          DELETE FROM [Project_Invitation] WHERE [project_id] = ${invProjectId};
+          DELETE FROM [Project_Member] WHERE [project_id] = ${invProjectId};
+          DELETE FROM [Project] WHERE [id] = ${invProjectId} AND [server_id] = N'${invServerId}';
+        `);
+      });
     });
   });
 });
