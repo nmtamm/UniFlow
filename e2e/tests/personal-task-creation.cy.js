@@ -123,4 +123,51 @@ describe('System Test (Cypress): F10 Personal Task Creation (6 TCs)', () => {
       cy.contains('button', 'Create task').should('be.disabled');
     });
   });
+
+  it('TC7 (BVA): personal task title boundaries (whitespace & 101 chars rejected; 1 & 100 chars accepted)', () => {
+    loginAs(ctx.MEMBER);
+    cy.window().then((win) => {
+      const raw = win.sessionStorage.getItem('uniflow.session');
+      expect(raw).to.exist;
+      const session = JSON.parse(raw);
+      const uid = session.member.id;
+      const dueDate = new Date(Date.now() + 7 * 86400_000).toISOString();
+      const postPersonal = (title) => {
+        const fd = new win.FormData();
+        fd.append(
+          'task',
+          JSON.stringify({
+            title,
+            description: 'BVA personal task boundary test',
+            due_date: dueDate,
+            user_id: uid,
+            personal: true,
+          }),
+        );
+        return win
+          .fetch(`${API_BASE}/${uid}/projects/${ctx.projectId}/tasks`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session.token}` },
+            body: fd,
+          })
+          .then((r) => r.status);
+      };
+
+      const title1 = 'P';
+      const title100 = 'P'.repeat(100);
+      const title101 = 'P'.repeat(101);
+
+      return cy.wrap(null).then(async () => {
+        expect(await postPersonal('   ')).to.be.oneOf([400, 422]);
+        expect(await postPersonal(title101)).to.eq(422);
+        expect(await postPersonal(title1)).to.be.oneOf([200, 201]);
+        expect(await postPersonal(title100)).to.be.oneOf([200, 201]);
+      }).then(() => {
+        cy.task(
+          'runSql',
+          `DELETE FROM [Task] WHERE [project_id] = ${ctx.projectId} AND [personal] = 1 AND [title] IN (N'${title1}', N'${title100}');`,
+        ).should('deep.include', { ok: true });
+      });
+    });
+  });
 });

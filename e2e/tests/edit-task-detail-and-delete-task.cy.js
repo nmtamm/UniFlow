@@ -257,4 +257,29 @@ describe('System Test (Cypress): Edit Task Detail and Delete Task (8 TCs)', () =
         });
     });
   });
+
+  it('TC-ET-09 (BVA): edit task title boundaries (empty & 101 chars rejected; 1 & 100 chars accepted)', () => {
+    insertTask(ctx.projectId, ctx.memId, 'TB_ET09: BVA Edit Seed', 'to-do').then((taskId) => {
+      cy.request('POST', `${API_BASE}/auth/login`, {
+        username: ctx.MGR_USER,
+        password: TEST_PASS,
+      })
+        .its('body.token')
+        .then((token) => {
+          const auth = { Authorization: `Bearer ${token}` };
+          const url = `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/tasks/${taskId}`;
+
+          cy.request({ method: 'PATCH', url, headers: auth, body: { title: '' }, failOnStatusCode: false })
+            .its('status').should('be.oneOf', [400, 422]);
+          cy.request({ method: 'PATCH', url, headers: auth, body: { title: '   ' }, failOnStatusCode: false })
+            .its('status').should('be.oneOf', [400, 422]);
+          cy.request({ method: 'PATCH', url, headers: auth, body: { title: 'Z'.repeat(101) }, failOnStatusCode: false })
+            .its('status').should('eq', 422);
+          cy.request({ method: 'PATCH', url, headers: auth, body: { title: 'Z' } })
+            .its('status').should('eq', 200);
+          cy.request({ method: 'PATCH', url, headers: auth, body: { title: 'Z'.repeat(100) } })
+            .its('status').should('eq', 200);
+        });
+    });
+  });
 });

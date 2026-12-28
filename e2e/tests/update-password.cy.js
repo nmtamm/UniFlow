@@ -73,4 +73,35 @@ describe('System Test (Cypress): F05 Update Password (5 TCs)', () => {
     cy.contains('button', 'Update password').click();
     cy.get('[role="alert"]').should('contain.text', 'Passwords do not match');
   });
+
+  it('TC6 (BVA): password length boundary rejects 14 chars and accepts 15 chars', () => {
+    const pass14 = 'ValidPass1234!'; // length 14 (min - 1)
+    const pass15 = 'ValidPass12345!'; // length 15 (min)
+    expect(pass14).to.have.length(14);
+    expect(pass15).to.have.length(15);
+
+    loginAs(ctx.USERS.account);
+    openAccountPage();
+
+    // Below minimum (14 chars) -> rejected
+    cy.get('#pw-current').clear().type(TEST_PASS);
+    cy.get('#pw-new').clear().type(pass14);
+    cy.get('#pw-confirm').clear().type(pass14);
+    cy.contains('button', 'Update password').click();
+    cy.get('[role="alert"]').should('contain.text', 'at least 15');
+
+    // Exact minimum (15 chars) -> accepted
+    cy.get('#pw-current').clear().type(TEST_PASS);
+    cy.get('#pw-new').clear().type(pass15);
+    cy.get('#pw-confirm').clear().type(pass15);
+    cy.contains('button', 'Update password').click();
+    cy.contains('Password changed.', { timeout: 15_000 }).should('exist');
+
+    // Restore original password
+    cy.get('#pw-current').clear().type(pass15);
+    cy.get('#pw-new').clear().type(TEST_PASS);
+    cy.get('#pw-confirm').clear().type(TEST_PASS);
+    cy.contains('button', 'Update password').click();
+    cy.contains('Password changed.', { timeout: 15_000 }).should('exist');
+  });
 });

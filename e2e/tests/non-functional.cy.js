@@ -411,4 +411,161 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       });
     }
   });
+
+  it('NFR-CMP-02 (Multi-Page Responsive Matrix): Public and authenticated routes render without horizontal overflow across Desktop, Laptop, Tablet, and Mobile', () => {
+    const publicRoutes = [
+      { path: '/login', check: () => cy.get('#login-username').should('be.visible') },
+      { path: '/register', check: () => cy.get('button[type="submit"]').should('be.visible') },
+    ];
+    const publicViewports = [
+      { name: 'Desktop-1440', width: 1440, height: 900 },
+      { name: 'Tablet-768', width: 768, height: 1024 },
+      { name: 'Mobile-390', width: 390, height: 844 },
+      { name: 'Mobile-360', width: 360, height: 800 },
+    ];
+    const authRoutes = [
+      '/dashboard',
+      '/tasks',
+      '/extraction',
+      '/summary',
+      '/notifications',
+      '/account',
+      '/project-settings',
+    ];
+    const authViewports = [
+      { name: 'Desktop-1440', width: 1440, height: 900 },
+      { name: 'Laptop-1280', width: 1280, height: 720 },
+      { name: 'Tablet-768', width: 768, height: 1024 },
+      { name: 'Mobile-390', width: 390, height: 844 },
+      { name: 'Mobile-360', width: 360, height: 800 },
+    ];
+
+    const overflows = [];
+
+    for (const vp of publicViewports) {
+      cy.viewport(vp.width, vp.height);
+      for (const route of publicRoutes) {
+        cy.visit(route.path);
+        route.check();
+        cy.document().then((doc) => {
+          const overflow = doc.documentElement.scrollWidth - doc.documentElement.clientWidth;
+          cy.log(`[${vp.name}] ${route.path}: overflow=${overflow}px`);
+          if (overflow > 20) {
+            overflows.push(`${route.path} @ ${vp.name} (${vp.width}x${vp.height}): +${overflow}px`);
+          }
+        });
+      }
+    }
+
+    loginAs(MGR_USER);
+    for (const vp of authViewports) {
+      cy.viewport(vp.width, vp.height);
+      for (const route of authRoutes) {
+        cy.visit(route);
+        cy.location('pathname', { timeout: 15000 }).should('eq', route);
+        cy.get('main, #root', { timeout: 15000 }).should('be.visible');
+        cy.wait(150);
+        cy.document().then((doc) => {
+          const overflow = doc.documentElement.scrollWidth - doc.documentElement.clientWidth;
+          cy.log(`[${vp.name}] ${route}: overflow=${overflow}px`);
+          if (overflow > 20) {
+            overflows.push(`${route} @ ${vp.name} (${vp.width}x${vp.height}): +${overflow}px`);
+          }
+        });
+      }
+    }
+
+    cy.then(() => {
+      expect(overflows, `Horizontal overflow detected:\n${overflows.join('\n')}`).to.deep.equal([]);
+    });
+  });
+
+  it('NFR-CMP-03 (Modal & Orientation Compatibility): Critical modals fit within Mobile Portrait (390x844) and Mobile Landscape (844x390)', () => {
+    const viewports = [
+      { name: 'Mobile-Portrait', width: 390, height: 844 },
+      { name: 'Mobile-Landscape', width: 844, height: 390 },
+    ];
+    const issues = [];
+
+    loginAs(MGR_USER);
+    for (const vp of viewports) {
+      cy.viewport(vp.width, vp.height);
+      cy.visit('/dashboard');
+      cy.contains('h1, .page-title, .mobile-bar', /Dashboard|UniFlow/i, { timeout: 15000 }).should('be.visible');
+      cy.get('body').then(($body) => {
+        const menuBtn = $body.find('button[aria-label="Open menu"]');
+        if (menuBtn.length && menuBtn.is(':visible')) {
+          cy.wrap(menuBtn.first()).click();
+        }
+      });
+      cy.get('button.switcher-btn', { timeout: 15000 }).should('be.visible').click({ force: true });
+      cy.contains('button', /\+ Add project/i).click({ force: true });
+      cy.contains('[role="dialog"]', /Add project via Discord \/ Telegram/i, { timeout: 10000 })
+        .should('be.visible')
+        .then(($dlg) => {
+          const rect = $dlg[0].getBoundingClientRect();
+          if (rect.left < -2 || rect.right > vp.width + 2) {
+            issues.push(`AddProjectModal @ ${vp.name}: left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, vpW=${vp.width}`);
+          }
+        })
+        .within(() => {
+          cy.contains('button', /Discord Server/i).should('exist');
+          cy.contains('button', /Telegram Group/i).should('exist');
+          cy.contains('button', /^Cancel$/i).click({ force: true });
+        });
+
+      cy.visit('/performance-review');
+      cy.contains('button', /Create Review Cycle/i, { timeout: 15000 }).click({ force: true });
+      cy.get('[role="dialog"]:visible', { timeout: 10000 })
+        .first()
+        .then(($dlg) => {
+          const rect = $dlg[0].getBoundingClientRect();
+          if (rect.left < -2 || rect.right > vp.width + 2) {
+            issues.push(`CreateCycleModal @ ${vp.name}: left=${Math.round(rect.left)}, right=${Math.round(rect.right)}, vpW=${vp.width}`);
+          }
+        });
+      cy.get('body').type('{esc}');
+      cy.get('[role="dialog"]').should('not.exist');
+    }
+
+    cy.then(() => {
+      expect(issues, `Modal viewport clipping detected:\n${issues.join('\n')}`).to.deep.equal([]);
+    });
+  });
+
+  it('NFR-CMP-04 (Storage, Deep-Link Reload & UTF-8 API Compatibility): Session persists across SPA deep links, hard reload, and JSON/UTF-8 responses', () => {
+    loginAs(MGR_USER);
+    cy.window().then((win) => {
+      const raw = win.sessionStorage.getItem('uniflow.session');
+      expect(raw, 'uniflow.session in sessionStorage').to.be.a('string').and.not.be.empty;
+      const parsed = JSON.parse(raw);
+      expect(parsed.token).to.be.a('string').and.not.be.empty;
+    });
+
+    for (const route of ['/tasks', '/summary', '/performance-review', '/account']) {
+      cy.visit(route);
+      cy.location('pathname', { timeout: 15000 }).should('eq', route);
+      cy.get('#root', { timeout: 15000 }).should('be.visible');
+    }
+
+    cy.visit('/performance-review');
+    cy.reload();
+    cy.location('pathname', { timeout: 15000 }).should('eq', '/performance-review');
+    cy.contains('h1', /Performance review/i, { timeout: 15000 }).should('be.visible');
+
+    cy.request(`${API_BASE}/roles`).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.headers['content-type']).to.include('application/json');
+    });
+
+    cy.request({
+      url: `${API_BASE}/${mgrId}/projects`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.headers['content-type']).to.include('application/json');
+      const names = (res.body || []).map((p) => p.name);
+      expect(names).to.include(NFR_PROJECT_NAME);
+    });
+  });
 });

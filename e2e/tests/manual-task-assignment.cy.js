@@ -487,4 +487,49 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
       }).its('status').should('be.oneOf', [200, 404]);
     });
   });
+
+  it('BVA: task title length boundaries (0/whitespace & 101 chars rejected; 1 & 100 chars accepted)', () => {
+    loginAs(ctx.MANAGER);
+    getLoggedInSession().then((session) => {
+      const uid = session.member.id;
+      const dueDate = new Date(Date.now() + 7 * 86400_000).toISOString();
+      const postTask = (win, title) => {
+        const fd = new win.FormData();
+        fd.append(
+          'task',
+          JSON.stringify({
+            title,
+            description: 'BVA boundary test task',
+            due_date: dueDate,
+            user_id: uid,
+            personal: false,
+          }),
+        );
+        return win
+          .fetch(`${API_BASE}/${uid}/projects/${ctx.projectId}/tasks`, {
+            method: 'POST',
+            headers: { Authorization: `Bearer ${session.token}` },
+            body: fd,
+          })
+          .then((r) => r.status);
+      };
+
+      const title1 = 'X';
+      const title100 = 'B'.repeat(100);
+      const title101 = 'A'.repeat(101);
+
+      cy.window().then(async (win) => {
+        expect(await postTask(win, '')).to.be.oneOf([400, 422]);
+        expect(await postTask(win, '   ')).to.be.oneOf([400, 422]);
+        expect(await postTask(win, title101)).to.eq(422);
+        expect(await postTask(win, title1)).to.be.oneOf([200, 201]);
+        expect(await postTask(win, title100)).to.be.oneOf([200, 201]);
+      });
+
+      cy.task(
+        'runSql',
+        `DELETE FROM [Task] WHERE [project_id] = ${ctx.projectId} AND [title] IN (N'${title1}', N'${title100}');`,
+      ).should('deep.include', { ok: true });
+    });
+  });
 });

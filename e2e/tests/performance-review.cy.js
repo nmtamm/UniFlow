@@ -829,4 +829,51 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
       }).its('status').should('be.oneOf', [200, 204]);
     });
   });
+
+  it('TC10 (BVA): cycle name (0 & 256 chars), rating (0 & 6), and AI draftText (5001 chars) boundary rejections (422)', () => {
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+    const baseCycle = {
+      preset: 'custom',
+      startDate: '2026-12-01',
+      endDate: '2026-12-15',
+      deadline: '2027-01-15T23:59:00Z',
+      assignments: [{ revieweeId: String(memId), excluded: false, peerReviewerIds: [String(mem2Id)] }],
+    };
+
+    // Cycle name boundaries: 0 & 256 chars -> 422
+    cy.request({
+      method: 'POST', url: mgrBase, headers: mgrAuth,
+      body: { ...baseCycle, name: '' },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+
+    cy.request({
+      method: 'POST', url: mgrBase, headers: mgrAuth,
+      body: { ...baseCycle, name: 'C'.repeat(256) },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+
+    // Rating boundaries: 0 & 6 -> 422 on draft and publish
+    for (const badRating of [0, 6]) {
+      cy.request({
+        method: 'PUT', url: `${mgrBase}/1/reviewees/${memId}/draft`, headers: mgrAuth,
+        body: { markdown: LONG_REVIEW_MD, rating: badRating },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST', url: `${mgrBase}/1/reviewees/${memId}/publish`, headers: mgrAuth,
+        body: { markdown: LONG_REVIEW_MD, rating: badRating },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 422);
+    }
+
+    // AI draftText boundary: 5001 chars (max 5000 + 1) -> 422
+    cy.request({
+      method: 'POST', url: `${mgrBase}/1/ai/report`, headers: mgrAuth,
+      body: { targetUserId: String(memId), kind: 'manager', mode: 'polish', draftText: 'x'.repeat(5001) },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+  });
 });

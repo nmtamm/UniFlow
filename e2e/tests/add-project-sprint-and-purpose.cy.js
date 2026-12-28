@@ -171,4 +171,35 @@ describe('System Test (Cypress): Add Project Sprint & Purpose (6 TCs)', () => {
       .its('status')
       .should('eq', 403);
   });
+
+  it('TC-SP-07 (BVA): sprint name length (0, 1, 100, 101 chars) & same-day date boundary', () => {
+    loginAs(ctx.MGR_USER);
+    cy.window().then((win) => {
+      const session = JSON.parse(win.sessionStorage.getItem('uniflow.session'));
+      const auth = { Authorization: `Bearer ${session.token}` };
+      const url = `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprints`;
+
+      cy.request({
+        method: 'POST', url, headers: auth,
+        body: { name: '', start_date: '2026-12-25', end_date: '2026-12-25' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST', url, headers: auth,
+        body: { name: 'S'.repeat(101), start_date: '2026-12-25', end_date: '2026-12-25' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST', url, headers: auth,
+        body: { name: 'S', start_date: '2026-12-25', end_date: '2026-12-25' },
+      }).its('status').should('be.oneOf', [200, 201]);
+
+      cy.request({
+        method: 'POST', url, headers: auth,
+        body: { name: 'S'.repeat(100), start_date: '2026-12-26', end_date: '2026-12-26' },
+      }).its('status').should('be.oneOf', [200, 201]);
+    });
+  });
 });
