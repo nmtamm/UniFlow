@@ -302,7 +302,7 @@ BEGIN
         [message_id] BIGINT NOT NULL,
         [chat_id] BIGINT NOT NULL,
         [sender_id] BIGINT NOT NULL,
-        [content] NVARCHAR(255) NOT NULL,
+        [content] NVARCHAR(MAX) NOT NULL,
         [timestamp] NVARCHAR(30) NOT NULL
     );
 END;

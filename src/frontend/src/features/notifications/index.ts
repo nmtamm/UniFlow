@@ -16,6 +16,7 @@ export {
   useNotificationEvents,
   usePendingCheckIn,
   usePendingCheckIns,
+  usePendingInvitationCount,
   // useReminderSettings,
   useReviewCheckIns,
   // useUpdateReminderSettings,

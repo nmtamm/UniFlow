@@ -2,9 +2,11 @@ import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 're
 import { Modal } from '@/components/modals';
 import { Avatar, Icon, Tag, type IconName } from '@/components/ui';
 import { useMemberLookup } from '@/hooks/useWorkspace';
+import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { formatLong } from '@/utils/date';
 import { isDueUrgent, relativeDue, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { ParentTaskSummary } from './ParentTaskSummary';
 import type { TaskView } from './taskView';
 import './taskModal.css';
 
@@ -22,6 +24,7 @@ export const TASK_MODAL_WIDTH = 880;
  */
 export function TaskModalFrame({
   view,
+  parentTask,
   projectName,
   open,
   onClose,
@@ -35,6 +38,7 @@ export function TaskModalFrame({
   singleColumn = false,
 }: {
   view: TaskView;
+  parentTask?: Task;
   projectName?: string;
   open: boolean;
   onClose: () => void;
@@ -90,6 +94,14 @@ export function TaskModalFrame({
     >
       <div className={cn('manage-layout', (singleColumn || !aside) && 'is-single')}>
         <div className="left">
+          {parentTask && (
+            <ParentTaskSummary
+              key={parentTask.id}
+              task={parentTask}
+              projectName={projectName}
+              owner={memberOf(parentTask.assigneeId)}
+            />
+          )}
           {/*
             One card for what the task *is*. The three sections were three loose blocks on
             the dialog's surface, which read the description as stray text above the task
@@ -154,7 +166,7 @@ export function TaskModalFrame({
                     Personal
                   </Fact>
                 )}
-                {view.parentId !== null && (
+                {!parentTask && view.parentId !== null && (
                   // A board task's parent is a task id. A candidate's is the reference the
                   // extractor used to tie two proposals together in one batch, which is not
                   // an id of anything yet — so it is not called one.

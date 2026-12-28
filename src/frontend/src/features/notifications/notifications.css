@@ -640,6 +640,10 @@
 .inbox-day {
   margin-top: 18px;
 }
+/* The Invitations view has no tabs above the list. */
+.inbox-day:first-child {
+  margin-top: 0;
+}
 
 .inbox-day-title {
   margin: 0 0 8px;

@@ -50,6 +50,12 @@ class MessagingRepositoryTests(unittest.TestCase):
 
         repo.add_temp_discord_servers([{"id": "g1", "name": "Guild 1"}], 7)
         conn.commit.assert_called_once()
+        # The list of an earlier sign-in goes first, otherwise every server shows up twice.
+        statements = [call.args for call in cursor.execute.call_args_list]
+        self.assertEqual(
+            [(sql.split()[0], params) for sql, params in statements],
+            [("DELETE", (7,)), ("INSERT", (7, "g1", "Guild 1"))],
+        )
 
         cursor.fetchall.return_value = [("g1", "Guild 1")]
         self.assertEqual(repo.get_temp_discord_servers(7), [{"id": "g1", "name": "Guild 1"}])

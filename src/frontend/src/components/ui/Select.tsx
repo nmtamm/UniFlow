@@ -36,11 +36,12 @@ interface MenuPosition {
   top: number;
   left: number;
   minWidth: number;
+  maxHeight: number;
   placement: 'bottom' | 'top';
 }
 
 const MENU_OFFSET = 6;
-const ESTIMATED_MAX_MENU_HEIGHT = 240;
+const MAX_LIST_HEIGHT = 220;
 
 /**
  * Non-modal accessible clay select dropdown.
@@ -68,6 +69,7 @@ export function Select({
 
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const contentRef = useRef<HTMLDivElement | null>(null);
+  const viewportRef = useRef<HTMLDivElement | null>(null);
   const listboxId = useId();
 
   const selectedOption = options.find((opt) => opt.value === value);
@@ -95,7 +97,10 @@ export function Select({
       return;
     }
 
-    const menuHeight = contentRef.current?.offsetHeight || ESTIMATED_MAX_MENU_HEIGHT;
+    // Use the full list height even if the previous position constrained the menu.
+    const viewport = viewportRef.current;
+    const chromeHeight = (contentRef.current?.offsetHeight ?? 0) - (viewport?.offsetHeight ?? 0);
+    const menuHeight = chromeHeight + Math.min(viewport?.scrollHeight ?? MAX_LIST_HEIGHT, MAX_LIST_HEIGHT);
     const spaceBelow = window.innerHeight - rect.bottom - MENU_OFFSET - 8;
     const spaceAbove = rect.top - MENU_OFFSET - 8;
     const placement: 'bottom' | 'top' =
@@ -110,7 +115,8 @@ export function Select({
     const minWidth = Math.min(rect.width, maxMenuWidth);
     const left = Math.max(12, Math.min(rect.left, window.innerWidth - minWidth - 12));
 
-    setMenuPos({ top, left, minWidth, placement });
+    const maxHeight = Math.max(0, placement === 'top' ? spaceAbove : spaceBelow);
+    setMenuPos({ top, left, minWidth, maxHeight, placement });
   }, []);
 
   useLayoutEffect(() => {
@@ -252,11 +258,12 @@ export function Select({
                     top: menuPos.top,
                     left: menuPos.left,
                     minWidth: menuPos.minWidth,
+                    maxHeight: menuPos.maxHeight,
                   }
                 : { position: 'fixed', visibility: 'hidden' }
             }
           >
-            <div className="ui-select-viewport">
+            <div ref={viewportRef} className="ui-select-viewport" style={{ maxHeight: MAX_LIST_HEIGHT }}>
               {options.map((option, index) => {
                 const isSelected = option.value === value;
                 const isHighlighted = index === highlightedIndex;

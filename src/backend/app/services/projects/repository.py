@@ -37,6 +37,24 @@ _PROJECT_MEMBER_UPDATE_COLUMNS = {
     "private_channel_id": "[private_channel_id]",
 }
 
+# An invitation has no row of its own: the recipient's Project_Member row says how it stands.
+# Declining deletes that row, and removing a member also deletes their invitations, so an
+# invitation without a row was declined, and so was every one sent before the latest.
+# Expects the aliases n (Notification), nu (Notification_User) and pm (Project_Member).
+INVITATION_STATUS_SQL = """CASE
+                        WHEN pm.[user_id] IS NULL OR EXISTS (
+                            SELECT 1 FROM [Notification] later
+                            JOIN [Notification_User] later_user
+                                ON later_user.[notification_id] = later.[id]
+                            WHERE later.[event] = 'project_invitation'
+                              AND later.[id] > n.[id]
+                              AND later.[project_id] = n.[project_id]
+                              AND later_user.[user_id] = nu.[user_id]
+                        ) THEN 'declined'
+                        WHEN pm.[pending_accept] = 1 THEN 'pending'
+                        ELSE 'accepted'
+                    END"""
+
 
 from ...error.project import ProjectSettingsError
 
@@ -95,7 +113,7 @@ class ProjectRepository:
                 p.[max_messages_per_llm_run], p.[llm_cooldown_minutes],
                 p.[reminder_interval_minutes],
                 (SELECT COUNT(*) FROM [Project_Member] pm
-                    WHERE pm.[project_id] = p.[id]) AS [member_count]
+                    WHERE pm.[project_id] = p.[id] AND pm.[pending_accept] = 0) AS [member_count]
             FROM [Project] p
             WHERE p.[id] = ?
             """,
@@ -151,28 +169,43 @@ class ProjectRepository:
                 auto_extract_interval_minutes = ?, llm_cooldown_minutes = ?, max_messages_per_llm_run = ?
             WHERE id = ?
             """,
-            adjusted["auto_summary_interval_minutes"], adjusted["auto_extract_interval_minutes"],
-            adjusted["llm_cooldown_minutes"], adjusted["max_messages_per_llm_run"], project_id,
+            adjusted["auto_summary_interval_minutes"],
+            adjusted["auto_extract_interval_minutes"],
+            adjusted["llm_cooldown_minutes"],
+            adjusted["max_messages_per_llm_run"],
+            project_id,
         )
 
     def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict:
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
-            unlocked, _ = self.lock_ai_policy(cursor, project_id) if project_byo_enabled() else (False, 0)
+            unlocked, _ = (
+                self.lock_ai_policy(cursor, project_id)
+                if project_byo_enabled()
+                else (False, 0)
+            )
             self._require_project_manager(cursor, project_id, user_id)
 
-            if set(updates).intersection(AI_INTERVALS) or any(enabled in updates for enabled, _ in AUTOMATIONS):
+            if set(updates).intersection(AI_INTERVALS) or any(
+                enabled in updates for enabled, _ in AUTOMATIONS
+            ):
                 current = self._read_project_settings(cursor, project_id)
                 merged = {**current, **updates}
                 if not unlocked and any(merged[name] < 30 for name in AI_INTERVALS):
                     raise ProjectSettingsError(
-                        422, "Shared AI limits require at least 30 minutes.",
+                        422,
+                        "Shared AI limits require at least 30 minutes.",
                         code="ai_limits_locked",
                     )
                 for enabled, interval in AUTOMATIONS:
-                    if project_byo_enabled() and merged[enabled] and merged["llm_cooldown_minutes"] > merged[interval]:
+                    if (
+                        project_byo_enabled()
+                        and merged[enabled]
+                        and merged["llm_cooldown_minutes"] > merged[interval]
+                    ):
                         raise ProjectSettingsError(
-                            422, f"LLM cooldown cannot exceed {interval} while the automation is enabled.",
+                            422,
+                            f"LLM cooldown cannot exceed {interval} while the automation is enabled.",
                             code="llm_cooldown_above_interval",
                         )
 
@@ -237,7 +270,12 @@ class ProjectRepository:
         return role[0]
 
     def create_project_with_invitations(
-        self, name: str, server_id: str, platform: str, creator_id: int, members: list[ProjectMember]
+        self,
+        name: str,
+        server_id: str,
+        platform: str,
+        creator_id: int,
+        members: list[ProjectMember],
     ) -> None:
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
@@ -253,9 +291,14 @@ class ProjectRepository:
                 elif role == "member" and user[0] != creator_id:
                     invitees.append((user, member.messaging_account_id))
                 else:
-                    raise ProjectSettingsError(400, "Assign yourself as the only manager and invite others as members.")
+                    raise ProjectSettingsError(
+                        400,
+                        "Assign yourself as the only manager and invite others as members.",
+                    )
             if manager is None:
-                raise ProjectSettingsError(400, "Assign yourself as the project manager.")
+                raise ProjectSettingsError(
+                    400, "Assign yourself as the project manager."
+                )
             if invitees and "member" not in roles.values():
                 raise ProjectSettingsError(500, "The member role is not configured.")
             cursor.execute(
@@ -270,44 +313,72 @@ class ProjectRepository:
                 INSERT INTO [Project] ([name], [server_id], [platform]) VALUES (?, ?, ?);
                 SELECT CAST(SCOPE_IDENTITY() AS INT);
                 """,
-                name, server_id, platform,
+                name,
+                server_id,
+                platform,
             )
             project_id = cursor.fetchone()[0]
             cursor.execute(
                 """
-                INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id])
-                VALUES (?, ?, ?, ?)
+                INSERT INTO [Project_Member]
+                    ([project_id], [user_id], [messaging_account_id], [role_id], [pending_accept])
+                VALUES (?, ?, ?, ?, 0)
                 """,
-                project_id, creator_id, manager.messaging_account_id, manager.role,
+                project_id,
+                creator_id,
+                manager.messaging_account_id,
+                manager.role,
             )
             self._invite_members(cursor, project_id, creator_id, invitees)
 
     @staticmethod
-    def _check_available(cursor, project_id: int, user_id: int, account_id: str) -> None:
+    def _check_available(
+        cursor, project_id: int, user_id: int, account_id: str
+    ) -> None:
         cursor.execute(
             """
-            SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
+            SELECT TOP 1 [pending_accept] FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
             WHERE [project_id] = ? AND ([user_id] = ? OR [messaging_account_id] = ?)
+            ORDER BY [pending_accept]
             """,
-            project_id, user_id, account_id,
+            project_id,
+            user_id,
+            account_id,
         )
-        if cursor.fetchone() is not None:
-            raise ProjectSettingsError(409, "This user or messaging account is already a member.", code="already_member")
+        row = cursor.fetchone()
+        if row is None:
+            return
+        if row[0]:
+            raise ProjectSettingsError(
+                409,
+                "This user or messaging account already has a pending invitation.",
+                code="already_invited",
+            )
+        raise ProjectSettingsError(
+            409,
+            "This user or messaging account is already a member.",
+            code="already_member",
+        )
 
-    def _invite_members(self, cursor, project_id: int, inviter_id: int, invitees: list) -> list[dict]:
+    def _invite_members(
+        self, cursor, project_id: int, inviter_id: int, invitees: list
+    ) -> list[dict]:
+        """Store each invitee as a pending member and notify them."""
         invited = []
+        role_id = self._member_role(cursor) if invitees else None
         for user, account_id in invitees:
+            self._check_available(cursor, project_id, user[0], account_id)
             cursor.execute(
                 """
-                SELECT 1 FROM [Project_Invitation] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [project_id] = ? AND [status] = 'pending'
-                    AND ([user_id] = ? OR [messaging_account_id] = ?)
+                INSERT INTO [Project_Member]
+                    ([project_id], [user_id], [messaging_account_id], [role_id], [pending_accept])
+                VALUES (?, ?, ?, ?, 1)
                 """,
-                project_id, user[0], account_id,
+                project_id,
+                user[0],
+                account_id,
+                role_id,
             )
-            if cursor.fetchone() is not None:
-                raise ProjectSettingsError(409, "This user or messaging account already has a pending invitation.", code="already_invited")
-            self._check_available(cursor, project_id, user[0], account_id)
             cursor.execute(
                 """
                 SET NOCOUNT ON;
@@ -317,32 +388,34 @@ class ProjectRepository:
                 WHERE p.[id] = ? AND u.[id] = ?;
                 SELECT CAST(SCOPE_IDENTITY() AS INT);
                 """,
-                project_id, inviter_id,
+                project_id,
+                inviter_id,
             )
             notification_id = cursor.fetchone()[0]
             cursor.execute(
-                """
-                INSERT INTO [Project_Invitation] ([notification_id], [project_id], [user_id], [inviter_id], [messaging_account_id])
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                notification_id, project_id, user[0], inviter_id, account_id,
-            )
-            cursor.execute(
                 "INSERT INTO [Notification_User] ([notification_id], [user_id]) VALUES (?, ?)",
-                notification_id, user[0],
+                notification_id,
+                user[0],
             )
-            invited.append({
-                "user_id": user[0], "username": user[1], "fullname": user[2],
-                "messaging_account_id": account_id, "role": "member",
-            })
+            invited.append(
+                {
+                    "user_id": user[0],
+                    "username": user[1],
+                    "fullname": user[2],
+                    "messaging_account_id": account_id,
+                    "role": "member",
+                }
+            )
         return invited
 
     def add_managed_project_member(
         self, project_id: int, user_id: int, username: str, messaging_account_id: str
     ) -> dict:
-        return self.add_managed_project_members(project_id, user_id, [
-            {"username": username, "messaging_account_id": messaging_account_id}
-        ])[0]
+        return self.add_managed_project_members(
+            project_id,
+            user_id,
+            [{"username": username, "messaging_account_id": messaging_account_id}],
+        )[0]
 
     def add_managed_project_members(
         self, project_id: int, user_id: int, members: list[dict]
@@ -350,9 +423,11 @@ class ProjectRepository:
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
             self._require_project_manager(cursor, project_id, user_id)
-            self._member_role(cursor)
             invitees = [
-                (self._resolve_user(cursor, member["username"]), member["messaging_account_id"])
+                (
+                    self._resolve_user(cursor, member["username"]),
+                    member["messaging_account_id"],
+                )
                 for member in members
             ]
             return self._invite_members(cursor, project_id, user_id, invitees)
@@ -363,55 +438,75 @@ class ProjectRepository:
             self._require_project_manager(cursor, project_id, user_id)
             cursor.execute(
                 """
-                SELECT u.[id], u.[user_name], u.[fullname], i.[messaging_account_id]
-                FROM [Project_Invitation] i JOIN [User] u ON u.[id] = i.[user_id]
-                WHERE i.[project_id] = ? AND i.[status] = 'pending'
+                SELECT u.[id], u.[user_name], u.[fullname], pm.[messaging_account_id]
+                FROM [Project_Member] pm JOIN [User] u ON u.[id] = pm.[user_id]
+                WHERE pm.[project_id] = ? AND pm.[pending_accept] = 1
                 ORDER BY u.[user_name]
                 """,
                 project_id,
             )
             return [
-                {"user_id": row[0], "username": row[1], "fullname": row[2],
-                 "messaging_account_id": row[3], "role": "member"}
+                {
+                    "user_id": row[0],
+                    "username": row[1],
+                    "fullname": row[2],
+                    "messaging_account_id": row[3],
+                    "role": "member",
+                }
                 for row in cursor.fetchall()
             ]
 
-    def respond_to_invitation(self, notification_id: int, user_id: int, decision: str) -> str:
+    def respond_to_invitation(
+        self, user_id: int, project_id: int, decision: str
+    ) -> str:
+        """Answer the person's latest invitation to a project."""
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
             cursor.execute(
-                """
-                SELECT [project_id], [messaging_account_id], [status]
-                FROM [Project_Invitation] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [notification_id] = ? AND [user_id] = ?
+                f"""
+                SELECT TOP 1 {INVITATION_STATUS_SQL}
+                FROM [Notification] n
+                JOIN [Notification_User] nu ON nu.[notification_id] = n.[id]
+                LEFT JOIN [Project_Member] pm WITH (UPDLOCK, HOLDLOCK)
+                    ON pm.[project_id] = n.[project_id] AND pm.[user_id] = nu.[user_id]
+                WHERE n.[project_id] = ? AND nu.[user_id] = ? AND n.[event] = 'project_invitation'
+                ORDER BY n.[id] DESC
                 """,
-                notification_id, user_id,
+                project_id,
+                user_id,
             )
             invitation = cursor.fetchone()
             if invitation is None:
                 raise ProjectSettingsError(404, "Invitation not found.")
-            project_id, account_id, current = invitation
+            current = invitation[0]
             result = "accepted" if decision == "accept" else "declined"
             if current == result:
                 return result
             if current != "pending":
-                raise ProjectSettingsError(409, "This invitation has already been answered.")
-            if result == "accepted":
-                self._check_available(cursor, project_id, user_id, account_id)
-                cursor.execute(
-                    """
-                    INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id])
-                    VALUES (?, ?, ?, ?)
-                    """,
-                    project_id, user_id, account_id, self._member_role(cursor),
+                raise ProjectSettingsError(
+                    409, "This invitation has already been answered."
                 )
-            cursor.execute(
-                "UPDATE [Project_Invitation] SET [status] = ? WHERE [notification_id] = ?",
-                result, notification_id,
+            # Deleting a membership deletes its tasks, so only a pending row may go.
+            action = (
+                "UPDATE [Project_Member] SET [pending_accept] = 0"
+                if result == "accepted"
+                else "DELETE FROM [Project_Member]"
             )
             cursor.execute(
-                "UPDATE [Notification_User] SET [status] = 'read' WHERE [notification_id] = ? AND [user_id] = ?",
-                notification_id, user_id,
+                f"{action} WHERE [project_id] = ? AND [user_id] = ? AND [pending_accept] = 1",
+                project_id,
+                user_id,
+            )
+            cursor.execute(
+                """
+                UPDATE [Notification_User] SET [status] = 'read'
+                WHERE [user_id] = ? AND [notification_id] IN (
+                    SELECT [id] FROM [Notification]
+                    WHERE [project_id] = ? AND [event] = 'project_invitation'
+                )
+                """,
+                user_id,
+                project_id,
             )
             return result
 
@@ -426,7 +521,7 @@ class ProjectRepository:
                 SELECT r.[name]
                 FROM [Project_Member] pm WITH (UPDLOCK, HOLDLOCK)
                 JOIN [Role] r ON r.[id] = pm.[role_id]
-                WHERE pm.[project_id] = ? AND pm.[user_id] = ?
+                WHERE pm.[project_id] = ? AND pm.[user_id] = ? AND pm.[pending_accept] = 0
                 """,
                 project_id,
                 target_user_id,
@@ -439,6 +534,17 @@ class ProjectRepository:
 
             cursor.execute(
                 "DELETE FROM [Project_Member] WHERE [project_id] = ? AND [user_id] = ?",
+                project_id,
+                target_user_id,
+            )
+            # Without the membership, INVITATION_STATUS_SQL would call these declined.
+            cursor.execute(
+                """
+                DELETE FROM [Notification]
+                WHERE [project_id] = ? AND [event] = 'project_invitation' AND [id] IN (
+                    SELECT [notification_id] FROM [Notification_User] WHERE [user_id] = ?
+                )
+                """,
                 project_id,
                 target_user_id,
             )
@@ -584,7 +690,7 @@ class ProjectRepository:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    "INSERT INTO Project_Member (project_id, user_id, messaging_account_id, role_id) VALUES (?, ?, ?, ?)",
+                    "INSERT INTO Project_Member (project_id, user_id, messaging_account_id, role_id, pending_accept) VALUES (?, ?, ?, ?, 0)",
                     (project_id, user_id, messaging_account_id, role),
                 )
                 conn.commit()
@@ -753,12 +859,18 @@ class ProjectRepository:
                     SELECT p.id, p.name, p.platform
                     FROM Project p
                     JOIN Project_Member pm ON p.id = pm.project_id
-                    WHERE pm.user_id = ?
+                    WHERE pm.user_id = ? AND pm.pending_accept = 0
                     """,
                     (user_id,),
                 )
                 projects = [
-                    {"id": row[0], "name": row[1], "platform": row[2], "sprints": [], "purposes": []}
+                    {
+                        "id": row[0],
+                        "name": row[1],
+                        "platform": row[2],
+                        "sprints": [],
+                        "purposes": [],
+                    }
                     for row in cursor.fetchall()
                 ]
 
@@ -817,7 +929,7 @@ class ProjectRepository:
                     SELECT r.name
                     FROM Role r
                     JOIN Project_Member pm ON r.id = pm.role_id
-                    WHERE pm.user_id = ? AND pm.project_id = ?
+                    WHERE pm.user_id = ? AND pm.project_id = ? AND pm.pending_accept = 0
                     """,
                     (user_id, project_id),
                 )
@@ -930,7 +1042,7 @@ class ProjectRepository:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    "SELECT project_id FROM Project_Member WHERE user_id = ? AND is_read_remind = 0",
+                    "SELECT project_id FROM Project_Member WHERE user_id = ? AND is_read_remind = 0 AND pending_accept = 0",
                     (user_id,),
                 )
                 unread_project_ids = [row[0] for row in cursor.fetchall()]

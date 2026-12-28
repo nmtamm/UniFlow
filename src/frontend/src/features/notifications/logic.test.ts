@@ -43,19 +43,29 @@ describe('visibleInbox', () => {
 
   it('shows a manager task and feedback cards of the projects in scope', () => {
     const managedProjects = new Set([1]);
-    const visible = visibleInbox(items, { memberId: 7, projectIds: [1, 2], managedProjects });
+    const visible = visibleInbox(items, {
+      memberId: 7,
+      projectIds: [1, 2],
+      showInvitations: false,
+      managedProjects,
+    });
     expect(visible.map((i) => i.id)).toEqual([11, 12, 13, 15]);
   });
 
   it('shows all task and feedback cards in scope addressed to the member', () => {
     const managedProjects = new Set<number>();
-    const visible = visibleInbox(items, { memberId: 7, projectIds: [1, 2], managedProjects });
+    const visible = visibleInbox(items, {
+      memberId: 7,
+      projectIds: [1, 2],
+      showInvitations: false,
+      managedProjects,
+    });
     expect(visible.map((i) => i.id)).toEqual([11, 12, 13, 15]);
   });
 
   it('applies the task or feedback filter', () => {
     const managedProjects = new Set([1]);
-    const viewer = { memberId: 7, projectIds: [1], managedProjects };
+    const viewer = { memberId: 7, projectIds: [1], showInvitations: false, managedProjects };
     expect(visibleInbox(items, viewer, 'feedback').map((i) => i.id)).toEqual([12]);
   });
 
@@ -67,10 +77,33 @@ describe('visibleInbox', () => {
     const visible = visibleInbox([task, feedback, replied, rejected, completed], {
       memberId: 7,
       projectIds: [1],
+      showInvitations: false,
       managedProjects,
       completedTaskIds: new Set([4]),
     });
     expect(visible.map((i) => i.id)).toEqual([11, 18]);
+  });
+
+  it('leaves invitations to the views that ask for them', () => {
+    const invitation: InboxItem = {
+      id: 19,
+      kind: 'project_invitation',
+      recipientId: 7,
+      projectId: 1,
+      taskId: null,
+      note: 'Sam invited you to join Alpha as a member.',
+      invitationStatus: 'accepted',
+      createdAt: '2026-10-17T09:00',
+      unread: false,
+    };
+    const viewer = { memberId: 7, managedProjects: new Set<number>() };
+    const ids = (projectIds: number[], showInvitations: boolean) =>
+      visibleInbox([task, invitation], { ...viewer, projectIds, showInvitations }).map((i) => i.id);
+
+    // Even the project it was for does not list it once the person has joined.
+    expect(ids([1], false)).toEqual([11]);
+    expect(ids([1], true)).toEqual([11, 19]);
+    expect(ids([], true)).toEqual([19]);
   });
 });
 

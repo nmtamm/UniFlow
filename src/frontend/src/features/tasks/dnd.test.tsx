@@ -40,7 +40,7 @@ describe('Interactive Task Board', () => {
     renderBoard();
     const card = (await screen.findByText('Build project board')).closest('article')!;
     expect(within(card).queryByText('#2')).not.toBeInTheDocument();
-    expect(within(card).getByText('Sprint 1')).toBeVisible();
+    expect(card).not.toHaveTextContent('Sprint 1');
     expect(card).not.toHaveTextContent('First Project');
     expect(card).not.toHaveTextContent('Deliver the assigned work.');
     expect(screen.getByText('Uncategorized task').closest('article')).not.toHaveTextContent('No due date');
@@ -506,7 +506,7 @@ describe('Interactive Task Board', () => {
     });
     const personalCard = (await screen.findByText('Personal retro notes')).closest('article')!;
     expect(within(personalCard).queryByText('#98')).not.toBeInTheDocument();
-    expect(within(personalCard).getByText('Personal')).toBeVisible();
+    expect(personalCard).toHaveAccessibleDescription(/Personal task/);
     expect(within(personalCard).queryByRole('button', { name: /delete/i })).toBeNull();
     await userEvent.click(personalCard);
     const detail = await screen.findByRole('dialog', { name: 'Personal retro notes' });

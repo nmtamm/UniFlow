@@ -7,6 +7,7 @@ import {
   MIN_UNLOCKED_INTERVAL_MINUTES,
   PROJECT_API_KEY_MAX,
   addKeyBlocked,
+  aiKeySource,
   automationFloor,
   apiKeyNotice,
   apiKeyProblem,
@@ -288,6 +289,17 @@ describe('LLM cooldown against the automation it regulates', () => {
       draft({ autoSummaryEnabled: true, summaryIntervalMinutes: 60, llmCooldownMinutes: 5 }),
     );
     expect(errors.llmCooldownMinutes).toContain('Add your own AI key');
+  });
+});
+
+describe('aiKeySource', () => {
+  it('names the project’s keys while its limits are unlocked', () => {
+    expect(aiKeySource(aCollection([aKey()]))).toBe('project');
+  });
+
+  it('tells a project whose keys are locked out from one that has none', () => {
+    expect(aiKeySource({ keys: [aKey()], limitsUnlocked: false })).toBe('fallback');
+    expect(aiKeySource(aCollection([]))).toBe('shared');
   });
 });
 

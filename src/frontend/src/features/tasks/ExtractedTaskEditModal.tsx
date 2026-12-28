@@ -1,7 +1,9 @@
 import { useId, useRef, useState } from 'react';
 import { Icon, Select } from '@/components/ui';
 import { useMembers, useScopePurposes, useScopeSprints } from '@/hooks/useWorkspace';
+import { today } from '@/utils/date';
 import type { ExtractedTask } from '@/types';
+import { RequiredMark } from './TaskFormControls';
 import { TaskEditFormModal } from './TaskEditFormModal';
 import {
   AddLinkField,
@@ -88,7 +90,16 @@ export function ExtractedTaskEditModal({
   const [linkError, setLinkError] = useState('');
   const [mode, setMode] = useState<AttachmentMode>('link');
   const [files, setFiles] = useState<StagedFile[]>([]);
-  const [titleError, setTitleError] = useState('');
+  const minDate = today();
+
+  function firstError() {
+    if (!draft.title.trim()) return 'Enter a task title.';
+    if (!members.some((member) => member.id === draft.assigneeId)) return 'Choose an assignee.';
+    if (!draft.dueDate) return 'Choose a deadline.';
+    if (dayOf(draft.dueDate) < today()) return 'Choose today or a later deadline.';
+    if (link.trim()) return linkError || 'Add or clear this link before saving.';
+  }
+
   const linkInput = useRef<HTMLInputElement | null>(null);
 
   const stored = task.resources ?? [];
@@ -106,8 +117,8 @@ export function ExtractedTaskEditModal({
   const stageLink = () => {
     const value = link.trim();
     if (!value) return;
-    if (!isWebLink(value)) {
-      setLinkError('Enter a link starting with http:// or https://');
+    if (!isWebLink(value) || /\s/.test(value)) {
+      setLinkError('Enter a complete HTTP or HTTPS link without spaces.');
       return;
     }
     if (draft.resources.includes(value)) {
@@ -120,20 +131,11 @@ export function ExtractedTaskEditModal({
   };
 
   const submit = () => {
+    if (firstError()) return;
     const title = draft.title.trim();
-    if (!title) {
-      setTitleError('A task needs a title.');
-      return;
-    }
-    // A link typed but never added would otherwise be dropped without a word.
-    if (link.trim()) {
-      setMode('link');
-      setLinkError('Add or clear this link before saving.');
-      return;
-    }
     void onSave({
       title,
-      description: draft.description.trim(),
+      description: draft.description.trim() || title,
       assigneeId: draft.assigneeId,
       purpose_id: draft.purposeId,
       sprint_id: draft.sprintId,
@@ -166,15 +168,14 @@ export function ExtractedTaskEditModal({
       saving={saving}
       dirty={dirty}
       canSave={canEdit}
+      validationError={firstError()}
       uploadingFiles={files.length > 0}
       onClose={onClose}
       onSave={submit}
     >
-      <div className="task-creation-section">
-        <label>
-          <span className="field-label">
-            Task title<span aria-hidden="true">*</span>
-          </span>
+      <div className="task-creation-section task-creation-grid task-information">
+        <label className="task-field-wide">
+          <span className="field-label">Task title<RequiredMark /></span>
           <input
             type="text"
             value={draft.title}
@@ -182,20 +183,10 @@ export function ExtractedTaskEditModal({
             // comes back as a server error.
             maxLength={100}
             required
-            aria-invalid={Boolean(titleError)}
-            aria-describedby={titleError ? `${formId}-title-error` : undefined}
-            onChange={(event) => {
-              setTitleError('');
-              setDraft((current) => ({ ...current, title: event.target.value }));
-            }}
+            onChange={(event) => setDraft((current) => ({ ...current, title: event.target.value }))}
           />
-          {titleError && (
-            <p id={`${formId}-title-error`} className="form-error" role="alert">
-              {titleError}
-            </p>
-          )}
         </label>
-        <label>
+        <label className="task-field-wide">
           <span className="field-label">Description</span>
           <textarea
             value={draft.description}
@@ -206,9 +197,7 @@ export function ExtractedTaskEditModal({
             }
           />
         </label>
-      </div>
-
-      <div className="task-creation-section task-creation-grid">
+        <hr className="task-information-divider" />
         <label>
           {/* A candidate is already scoped to the project its chat belongs to. */}
           <span className="field-label">Project</span>
@@ -216,11 +205,12 @@ export function ExtractedTaskEditModal({
         </label>
         <div>
           <span id={`${formId}-assignee-label`} className="field-label">
-            Assignee<span aria-hidden="true">*</span>
+            Assignee<RequiredMark />
           </span>
           <Select
             id={`${formId}-assignee`}
             ariaLabelledBy={`${formId}-assignee-label`}
+            required
             ariaDescribedBy={draft.assigneeId === null ? `${formId}-assignee-hint` : undefined}
             value={draft.assigneeId ? String(draft.assigneeId) : ''}
             placeholder="Choose a project member"
@@ -258,19 +248,6 @@ export function ExtractedTaskEditModal({
             ]}
           />
         </div>
-        <label>
-          <span className="field-label">Deadline</span>
-          <input
-            type="date"
-            value={dayOf(draft.dueDate)}
-            onChange={(event) =>
-              setDraft((current) => ({ ...current, dueDate: event.target.value || null }))
-            }
-          />
-        </label>
-      </div>
-
-      <div className="task-creation-section task-creation-grid">
         <div>
           <span id={`${formId}-sprint-label`} className="field-label">
             Sprint
@@ -291,6 +268,18 @@ export function ExtractedTaskEditModal({
             ]}
           />
         </div>
+        <label className="task-field-wide">
+          <span className="field-label">Deadline<RequiredMark /></span>
+          <input
+            type="date"
+            required
+            min={minDate}
+            value={dayOf(draft.dueDate)}
+            onChange={(event) =>
+              setDraft((current) => ({ ...current, dueDate: event.target.value || null }))
+            }
+          />
+        </label>
         {task.parentRef != null && (
           <label>
             {/* Not a task id: it is how the extractor tied two proposals together. */}

@@ -85,6 +85,7 @@ export function NotificationsDrawer() {
           <InvitationCard
             key={n.id}
             userId={user_id}
+            projectId={n.project_id}
             id={n.id}
             status={n.invitationStatus}
             message={n.body}

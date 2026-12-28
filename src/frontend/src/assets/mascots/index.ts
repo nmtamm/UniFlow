@@ -6,18 +6,22 @@ import elephantVideo from './elephant.mp4';
 import giraffeCutoutImg from './giraffe-cutout.png';
 import giraffeIdleImg from './giraffe-idle.png';
 import giraffeImg from './giraffe.png';
+import giraffeLoadingVideo from './giraffe-loading.mp4';
 import giraffeVideo from './giraffe.mp4';
 import lionCutoutImg from './lion-cutout.png';
 import lionIdleImg from './lion-idle.png';
 import lionImg from './lion.png';
+import lionLoadingVideo from './lion-loading.mp4';
 import lionVideo from './lion.mp4';
 import monkeyCutoutImg from './monkey-cutout.png';
 import monkeyIdleImg from './monkey-idle.png';
 import monkeyImg from './monkey.png';
+import monkeyLoadingVideo from './monkey-loading.mp4';
 import monkeyVideo from './monkey.mp4';
 import turtleCutoutImg from './turtle-cutout.png';
 import turtleIdleImg from './turtle-idle.png';
 import turtleImg from './turtle.png';
+import turtleLoadingVideo from './turtle-loading.mp4';
 import turtleVideo from './turtle.mp4';
 import uniflowLogoImg from './uniflow-logo.png';
 
@@ -33,9 +37,13 @@ export interface LoadingMascotClip {
   video: string;
 }
 
-/** Add more mascot loading loops here later — LoadingState picks one at random per mount. */
+/** LoadingState picks one clip at random per mount. */
 export const LOADING_MASCOT_CLIPS: readonly LoadingMascotClip[] = [
   { mascot: 'elli', video: elephantLoadingVideo },
+  { mascot: 'gigi', video: giraffeLoadingVideo },
+  { mascot: 'leo', video: lionLoadingVideo },
+  { mascot: 'momo', video: monkeyLoadingVideo },
+  { mascot: 'tori', video: turtleLoadingVideo },
 ] as const;
 
 export interface MascotInfo {

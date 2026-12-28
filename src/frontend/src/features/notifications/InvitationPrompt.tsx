@@ -77,6 +77,10 @@ export function InvitationPrompt() {
 
   const [item] = visible;
   const names = parseInvitation(item.body);
+  if (!item.project_id || !item.user_id) {
+    console.error('Invitation missing project or user ID', item);
+    return null;
+  }
   return (
     <Modal
       open
@@ -91,7 +95,12 @@ export function InvitationPrompt() {
           <Button variant="outline" size="sm" className="invitation-later" onClick={closeModal}>
             Review later
           </Button>
-          <InvitationActions userId={item.user_id} id={item.id} status="pending" primaryLast />
+          <InvitationActions
+            userId={item.user_id}
+            projectId={item.project_id}
+            status="pending"
+            primaryLast
+          />
         </>
       }
     >
@@ -123,6 +132,10 @@ export function InvitationPrompt() {
 
 function InvitationRow({ item }: { item: AppNotification }) {
   const names = parseInvitation(item.body);
+  if (!item.project_id || !item.user_id) {
+    console.error('Invitation missing project or user ID', item);
+    return null;
+  }
   return (
     <li className="invitation-row">
       {names ? (
@@ -141,7 +154,12 @@ function InvitationRow({ item }: { item: AppNotification }) {
         )}
         <time dateTime={item.time}>{invitationSentLabel(item.time)}</time>
       </div>
-      <InvitationActions userId={item.user_id} id={item.id} status="pending" primaryLast />
+      <InvitationActions
+        userId={item.user_id}
+        projectId={item.project_id}
+        status="pending"
+        primaryLast
+      />
     </li>
   );
 }

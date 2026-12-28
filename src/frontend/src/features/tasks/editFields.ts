@@ -12,9 +12,6 @@ export const ROWS = 'grid grid-cols-[minmax(0,1fr)_84px] items-center gap-x-2';
 export const FIELD =
   'w-full rounded-md border border-border bg-clay-card px-2.5 py-1.5 text-[13px] text-ink shadow-card-sm outline-none focus:border-primary disabled:text-muted';
 
-/** Mirrors the backend rule: a task under review keeps the shape the reviewer saw. */
-export const LOCKED_NOTE = 'A task in review or done can no longer be edited.';
-
 /** A file chosen in the browser and waiting for the next Save to upload it. */
 export interface StagedFile {
   /** Local row identity; the file itself has no id until the server stores it. */

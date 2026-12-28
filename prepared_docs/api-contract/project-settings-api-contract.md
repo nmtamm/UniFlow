@@ -17,10 +17,9 @@ The live endpoints require a server that implements this contract.
 | DELETE | `/api/{user_id}/projects/{project_id}/members/{target_user_id}`| `204` with an empty body                |
 | DELETE | `/api/{user_id}/projects/{project_id}`                         | `204` with an empty body                |
 
-Path IDs must be integers. Sending and listing invitations require a signed Bearer
-token matching the path user. Other settings endpoints read `user_id` from the URL path
-rather than declaring a verified Bearer-token dependency (`ProjectService` checks
-whether `user_id` manages `project_id`). A caller who does not manage the project
+Path IDs must be integers. Every endpoint above except GET members requires a Bearer token
+matching the path user: `401` without a valid one, `403` for another user. PATCH settings
+also accepts the demo token. GET members reads `user_id` from the URL path only. A caller who does not manage the project
 receives `403`. An unknown project returns `404`. Application errors return a JSON
 object with a human-readable `detail` string and may include a machine-readable `code`
 (note: FastAPI schema validation `422` errors currently return FastAPI's standard

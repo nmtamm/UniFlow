@@ -6,12 +6,12 @@ import type { InvitationStatus } from '@/types';
 
 export function InvitationActions({
   userId,
-  id,
+  projectId,
   status,
   primaryLast,
 }: {
   userId: number;
-  id: number;
+  projectId: number;
   status: InvitationStatus;
   /** For buttons on the right edge, where the primary one sits outermost. */
   primaryLast?: boolean;
@@ -20,7 +20,7 @@ export function InvitationActions({
   const showToast = useToast();
   const respond = useMutation({
     mutationFn: (decision: 'accept' | 'decline') =>
-      api.notifications.respondToInvitation(userId, id, decision),
+      api.notifications.respondToInvitation(userId, projectId, decision),
     onSuccess: (result) => {
       if (result === 'accepted') {
         void client.invalidateQueries({ queryKey: queryKeys.projects });

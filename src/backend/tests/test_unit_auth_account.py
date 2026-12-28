@@ -76,6 +76,36 @@ class AuthTokenTests(unittest.TestCase):
             self.assertEqual(ctx.exception.status_code, 401)
 
 
+class DatabaseErrorTests(unittest.TestCase):
+    def test_a_database_failure_reaches_the_browser_as_a_message(self):
+        import pyodbc
+        from fastapi.testclient import TestClient
+
+        import app.main as main_mod
+        from app.routers.project_router import get_project_service
+
+        service = MagicMock()
+        service.add_project = AsyncMock(
+            side_effect=pyodbc.ProgrammingError("42S02", "Invalid object name 'Secret'")
+        )
+        overrides = main_mod.app.dependency_overrides
+        self.addCleanup(overrides.clear)
+        overrides[get_project_service] = lambda: service
+        response = TestClient(main_mod.app, raise_server_exceptions=False).post(
+            "/api/7/projects?name=a&server_id=b&platform=Discord",
+            json={"members": []},
+            headers={
+                "Origin": "http://localhost:5173",
+                "Authorization": f"Bearer {create_access_token(7)}",
+            },
+        )
+        self.assertEqual(response.status_code, 500)
+        # Without this header the browser hides the answer behind "Network Error".
+        self.assertIn("access-control-allow-origin", response.headers)
+        self.assertIn("could not complete", response.json()["detail"])
+        self.assertNotIn("Secret", response.text)
+
+
 class MainLifespanTests(unittest.TestCase):
     def test_lifespan_byo_missing_secret_raises(self):
         import app.main as main_mod

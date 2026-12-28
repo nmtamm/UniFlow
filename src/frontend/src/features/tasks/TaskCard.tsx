@@ -1,6 +1,6 @@
 import { useRef } from 'react';
 import type { DraggableProvided } from '@hello-pangea/dnd';
-import { Avatar, Icon } from '@/components/ui';
+import { Avatar, Icon, Tag } from '@/components/ui';
 import type { Task } from '@/types';
 import { cn } from '@/utils/cn';
 import { diffDays, today } from '@/utils/date';
@@ -11,7 +11,6 @@ interface TaskCardProps {
   task: Task;
   project: BoardProject;
   showProject: boolean;
-  showSprint: boolean;
   busy: boolean;
   onOpen: () => void;
   provided?: DraggableProvided;
@@ -25,7 +24,6 @@ export function TaskCard({
   task,
   project,
   showProject,
-  showSprint,
   busy,
   onOpen,
   provided,
@@ -39,6 +37,7 @@ export function TaskCard({
   const assignee = project.members.find((member) => member.id === task.assigneeId);
   const due = day(task.dueDate);
   const daysLeft = due && task.status !== 'done' ? diffDays(today(), task.dueDate) : null;
+  const taskType = task.isPersonal ? 'Personal' : task.parentId != null ? 'Rework' : 'Official';
   const resourceCount = task.resources?.length ?? 0;
 
   return (
@@ -66,7 +65,10 @@ export function TaskCard({
       }}
       onPointerUp={() => { blockedStart.current = null; }}
       onPointerCancel={() => { blockedStart.current = null; blockedAttempt.current = false; }}
-      aria-description={dragForbidden ? 'You cannot move this task.' : undefined}
+      aria-description={[
+        `${taskType} task.`,
+        dragForbidden ? 'You cannot move this task.' : '',
+      ].filter(Boolean).join(' ') || undefined}
       title={dragForbidden ? 'You cannot move this task. Click to open details.' : undefined}
       aria-label={`${task.title}. Open details`}
       onClick={(e) => {
@@ -82,9 +84,10 @@ export function TaskCard({
           onOpen();
         }
       }}
-      data-personal={task.isPersonal ? 'true' : undefined}
+      data-task-type={taskType}
       className={cn(
-        'task-board-card relative h-[120px] min-w-0 shrink-0 cursor-pointer rounded-[14px] shadow-card-sm border border-border bg-clay-card p-3 text-ink',
+        'task-board-card relative min-w-0 shrink-0 cursor-pointer rounded-[14px] shadow-card-sm border border-border bg-clay-card p-3 text-ink',
+        showProject ? 'h-[136px]' : 'h-[120px]',
         'transition-[border-color,box-shadow,scale] duration-150 hover:border-primary/50 focus-visible:outline-2 focus-visible:outline-primary',
         !isDragging && 'motion-safe:hover:[scale:1.02]',
         isSpotlit && 'task-spotlight',
@@ -92,14 +95,6 @@ export function TaskCard({
         isDragging && 'border-primary shadow-card',
       )}
     >
-      {task.isPersonal && (
-        <>
-          <span className="task-personal-watermark" aria-hidden="true">
-            <Icon name="user" size={144} strokeWidth={1.4} />
-          </span>
-          <span className="sr-only">Personal</span>
-        </>
-      )}
       <div
         {...dragHandle}
         aria-label={dragHandle ? `Drag handle for task ${task.id}` : undefined}
@@ -109,52 +104,55 @@ export function TaskCard({
           dragHandle && (isDragging ? 'cursor-grabbing' : 'cursor-grab'),
         )}
       >
-        <div className="flex h-10 shrink-0 items-start justify-between gap-2">
-          <h3
-            className="min-w-0 line-clamp-2 text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]"
-            title={task.title}
-          >
-            {task.title}
-          </h3>
-          <Avatar member={assignee} size="md" className="shrink-0" />
-        </div>
-
-        {showSprint && task.sprint && (
-          <div className="mt-1 truncate text-[13px] font-medium leading-4 text-ink" title={task.sprint}>
-            {task.sprint}
-          </div>
-        )}
-        {showProject && (
-          <div className="truncate text-xs leading-4 text-ink-secondary" title={project.project.name}>
-            {project.project.name}
-          </div>
-        )}
-
-        {(due || resourceCount > 0 || busy) && (
-          <div className="mt-auto flex items-center gap-1 whitespace-nowrap text-xs leading-4 tabular-nums text-ink-secondary">
+        <div className="flex items-start justify-between gap-2">
+          <div className="min-w-0">
             {due && (
               <time
                 dateTime={task.dueDate.slice(0, 10)}
                 title={`Due ${task.dueDate.slice(0, 10)}`}
                 className={cn(
-                  daysLeft !== null && daysLeft < 0 && 'font-medium text-red',
-                  daysLeft === 0 && 'font-medium text-amber-ink',
+                  'mb-1 block text-xs leading-4 tabular-nums',
+                  daysLeft !== null && daysLeft < 0
+                    ? 'font-medium text-red'
+                    : daysLeft === 0
+                      ? 'font-medium text-amber-ink'
+                      : 'text-ink-secondary',
                 )}
               >
                 {daysLeft === 0 ? 'Today' : due}
               </time>
             )}
-            {busy ? (
-              <span className="ms-auto" role="status">
-                Saving…
-              </span>
-            ) : resourceCount > 0 ? (
-              <span className="ms-auto truncate" title={`${resourceCount} resources`}>
-                {resourceCount} {resourceCount === 1 ? 'resource' : 'resources'}
-              </span>
-            ) : null}
+            <h3
+              className="line-clamp-2 text-[14px] font-semibold leading-5 [overflow-wrap:anywhere]"
+              title={task.title}
+            >
+              {task.title}
+            </h3>
+          </div>
+          <Avatar member={assignee} size="md" className="shrink-0" />
+        </div>
+
+        {showProject && (
+          <div className="mt-1 truncate text-xs leading-4 text-ink-secondary" title={project.project.name}>
+            {project.project.name}
           </div>
         )}
+
+        <div className="mt-auto flex items-center justify-between gap-1 text-xs leading-4 text-ink-secondary">
+          <Tag tone={taskType === 'Rework' ? 'klein' : 'ghost'}>{taskType}</Tag>
+          {busy ? (
+            <span role="status">Saving…</span>
+          ) : (
+            <span
+              className="inline-flex items-center gap-1 tabular-nums"
+              title={`${resourceCount} ${resourceCount === 1 ? 'resource' : 'resources'}`}
+            >
+              <Icon name="paperclip" size={13} />
+              {resourceCount}
+              <span className="sr-only">{resourceCount === 1 ? ' resource' : ' resources'}</span>
+            </span>
+          )}
+        </div>
       </div>
     </article>
   );

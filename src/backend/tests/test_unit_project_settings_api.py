@@ -207,7 +207,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.project_service.add_managed_project_members.assert_not_awaited()
 
     def test_only_recipient_can_respond_with_a_valid_decision(self):
-        path = "/api/5/project-invitations/42/respond"
+        path = "/api/5/projects/1/invitations/respond"
         self.project_service.respond_to_invitation = AsyncMock(return_value="accepted")
         self.assertEqual(self.client.post(path, json={"decision": "join"}).status_code, 422)
         self.assertEqual(self.client.post(
@@ -217,7 +217,24 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.project_service.respond_to_invitation.assert_not_awaited()
         response = self.client.post(path, json={"decision": "accept"})
         self.assertEqual(response.json(), {"status": "accepted"})
-        self.project_service.respond_to_invitation.assert_awaited_once_with(42, 5, "accept")
+        self.project_service.respond_to_invitation.assert_awaited_once_with(5, 1, "accept")
+
+    def test_reading_settings_and_removing_require_the_path_users_session(self):
+        other = {"Authorization": f"Bearer {create_access_token(6)}"}
+        demo = {"Authorization": "Bearer sprint-demo-user-5"}
+        for method, path in (
+            ("GET", "/api/5/projects/1/settings"),
+            ("GET", "/api/5/projects/1/platform-members"),
+            ("DELETE", "/api/5/projects/1/members/8"),
+            ("DELETE", "/api/5/projects/1"),
+        ):
+            for headers, expected in (({"Authorization": ""}, 401), (demo, 401), (other, 403)):
+                with self.subTest(method=method, path=path, headers=headers):
+                    response = self.client.request(method, path, headers=headers)
+                    self.assertEqual(response.status_code, expected)
+        self.project_service.get_settings.assert_not_awaited()
+        self.project_service.remove_managed_project_member.assert_not_awaited()
+        self.project_service.delete_managed_project.assert_not_awaited()
 
     def test_successful_remove_member_has_no_response_body(self):
         response = self.client.delete("/api/5/projects/1/members/8")
@@ -289,6 +306,8 @@ class ScriptedCursor:
             self.result = (self.target_role,)
         elif statement.startswith("DELETE FROM [Project_Member]"):
             self.result = None
+        elif statement.startswith("DELETE FROM [Notification]"):
+            self.result = None
         elif statement.startswith("DELETE FROM [Project]"):
             if self.delete_error is not None:
                 raise self.delete_error
@@ -337,7 +356,6 @@ class BatchInsertCursor:
     def __init__(self):
         self.result = None
         self.inserts = []
-        self.invitations = []
         self.recipients = []
 
     def execute(self, query, *params):
@@ -349,14 +367,10 @@ class BatchInsertCursor:
         elif "FROM [User]" in statement:
             username = params[0]
             self.result = (8, "khang", None) if username == "khang" else None
-        elif "SELECT 1 FROM [Project_Member]" in statement:
-            self.result = None
-        elif "SELECT 1 FROM [Project_Invitation]" in statement:
+        elif "SELECT TOP 1 [pending_accept] FROM [Project_Member]" in statement:
             self.result = None
         elif "INSERT INTO [Notification] " in statement:
             self.result = (42,)
-        elif statement.startswith("INSERT INTO [Project_Invitation]"):
-            self.invitations.append(params)
         elif statement.startswith("INSERT INTO [Notification_User]"):
             self.recipients.append(params)
         elif statement.startswith("INSERT INTO [Project_Member]"):
@@ -392,51 +406,28 @@ class BatchInsertConnection:
 
 
 class ProjectSettingsRepositoryTests(unittest.TestCase):
-    def test_creation_inserts_only_the_creator_and_invites_the_other_account(self):
+    def test_creation_activates_the_creator_and_leaves_the_other_account_pending(self):
         from app.schemas.project import ProjectMember
 
         conn = Mock()
         cursor = conn.cursor.return_value
         cursor.fetchall.return_value = [(1, "Manager"), (2, "Member")]
         cursor.fetchone.side_effect = [
-            (8, "khang", None), (5, "manager", None), None, (1,), None, None, (42,)
+            (8, "khang", None), (5, "manager", None), None, (1,), (2,), None, (42,)
         ]
         repository = ProjectRepository(lambda: conn)
         repository.create_project_with_invitations("Alpha", "srv", "Discord", 5, [
             ProjectMember(user_name="khang", messaging_account_id="1008", role=2),
             ProjectMember(user_name="manager", messaging_account_id="1005", role=1),
         ])
-        inserts = [call.args[1:] for call in cursor.execute.call_args_list
+        inserts = [(call.args[0].split("VALUES")[1].strip(), *call.args[1:])
+                   for call in cursor.execute.call_args_list
                    if "INSERT INTO [Project_Member]" in call.args[0]]
-        self.assertEqual(inserts, [(1, 5, "1005", 1)])
+        self.assertEqual(inserts, [
+            ("(?, ?, ?, ?, 0)", 1, 5, "1005", 1), ("(?, ?, ?, ?, 1)", 1, 8, "1008", 2),
+        ])
         self.assertEqual(cursor.execute.call_args.args[1:], (42, 8))
         conn.commit.assert_called_once()
-
-    def test_invitation_response_is_recipient_scoped_and_idempotent(self):
-        for decision, result in [("accept", "accepted"), ("decline", "declined")]:
-            with self.subTest(decision=decision):
-                conn = Mock()
-                cursor = conn.cursor.return_value
-                cursor.fetchone.side_effect = [
-                    None, (1, "1008", "pending"),
-                    *([None, (2,)] if decision == "accept" else []),
-                    (1, "1008", result), (1, "1008", result),
-                ]
-                repository = ProjectRepository(lambda: conn)
-                with self.assertRaises(ProjectSettingsError) as missing:
-                    repository.respond_to_invitation(42, 9, decision)
-                self.assertEqual(missing.exception.status_code, 404)
-                self.assertEqual(cursor.execute.call_args.args[1:], (42, 9))
-                self.assertEqual(repository.respond_to_invitation(42, 8, decision), result)
-                self.assertEqual(repository.respond_to_invitation(42, 8, decision), result)
-                with self.assertRaises(ProjectSettingsError) as conflict:
-                    repository.respond_to_invitation(42, 8, "decline" if decision == "accept" else "accept")
-                self.assertEqual(conflict.exception.status_code, 409)
-                inserts = [call.args[1:] for call in cursor.execute.call_args_list
-                           if "INSERT INTO [Project_Member]" in call.args[0]]
-                self.assertEqual(inserts, [(1, 8, "1008", 2)] if decision == "accept" else [])
-                self.assertEqual(conn.commit.call_count, 2)
-                self.assertEqual(conn.rollback.call_count, 2)
 
     def test_batch_member_add_only_invites_and_commits(self):
         conn = BatchInsertConnection()
@@ -458,8 +449,7 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(conn.cursor_instance.inserts, [])
-        self.assertEqual(conn.cursor_instance.invitations, [(42, 1, 8, 5, "1008")])
+        self.assertEqual(conn.cursor_instance.inserts, [(1, 8, "1008", 2)])
         self.assertEqual(conn.cursor_instance.recipients, [(42, 8)])
         self.assertEqual(conn.commits, 1)
         self.assertEqual(conn.rollbacks, 0)

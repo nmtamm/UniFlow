@@ -2,13 +2,13 @@ import { Mascot } from '@/components/ui';
 import type { MascotName } from '@/assets/mascots';
 import { cn } from '@/utils/cn';
 import type { KANBAN_STATUSES } from '@/utils/task';
-import { ToriEmptyState } from './ToriEmptyState';
 
 type ColumnStatus = (typeof KANBAN_STATUSES)[number];
 
-const EMPTY_MASCOTS: Record<Exclude<ColumnStatus, 'on-going'>, MascotName> = {
+const EMPTY_MASCOTS: Record<ColumnStatus, MascotName> = {
   'pending-accept': 'gigi',
   'to-do': 'elli',
+  'on-going': 'tori',
   'in-review': 'momo',
   done: 'leo',
 };
@@ -29,11 +29,7 @@ export function KanbanEmptyState({
         aria-hidden="true"
         className={cn('pointer-events-none mx-auto max-w-full select-none', mascotClassName)}
       >
-        {status === 'on-going' ? (
-          <ToriEmptyState />
-        ) : (
-          <Mascot name={EMPTY_MASCOTS[status]} variant="idle" size="fill" className="aspect-square" />
-        )}
+        <Mascot name={EMPTY_MASCOTS[status]} variant="idle" size="fill" className="aspect-square" />
       </div>
     </div>
   );

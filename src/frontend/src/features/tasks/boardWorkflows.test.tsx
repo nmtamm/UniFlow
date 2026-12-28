@@ -80,28 +80,37 @@ describe('Request rework', () => {
 
       expect(screen.getAllByRole('dialog')).toHaveLength(1);
       const form = modal('Create a rework task');
-      expect(form.getByText('Rework')).toBeVisible();
-      expect(form.getByLabelText('Parent task details')).toHaveTextContent('Parent #4');
+      expect(form.queryByText('Rework')).toBeNull();
+      const parentSummary = form.getByLabelText('Parent task details');
+      expect(parentSummary).toHaveTextContent('Parent task #4');
+      expect(parentSummary).toHaveTextContent('Review prototype');
+      expect(within(parentSummary).queryByRole('textbox')).toBeNull();
       const titleField = form.getByLabelText(/^Task title/);
       expect(titleField).toHaveValue('');
       expect(titleField).toHaveAttribute('placeholder', 'e.g. Fix mobile layout');
-      const create = form.getByRole('button', { name: 'Create task' });
+      const create = form.getByRole('button', { name: 'Create rework task' });
       expect(create).toBeDisabled();
       await user.type(titleField, '   ');
       expect(create).toBeDisabled();
       await user.clear(titleField);
       await user.type(titleField, 'Fix mobile layout');
       expect(create).toBeEnabled();
-      // The reviewed task is the fixed parent of the rework.
-      const parentField = form.getByLabelText(/^Parent Task/);
-      expect(parentField).toBeDisabled();
-      expect(parentField).toHaveValue('#4 · Review prototype');
-      expect(form.getByLabelText('Personal task')).not.toBeChecked();
-      expect(form.getByLabelText('Personal task')).toBeDisabled();
+      expect(form.queryByLabelText(/^Parent Task/)).toBeNull();
+      expect(form.queryByLabelText('Personal task')).toBeNull();
+      expect(form.getByLabelText(/^Project/)).toHaveAttribute('readonly');
+      expect(form.getByLabelText(/^Assignee/)).toHaveAttribute('readonly');
+      const toggle = within(parentSummary).getByRole('button');
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      await user.click(toggle);
+      expect(within(parentSummary).getByText('Project')).toBeVisible();
+      await user.click(toggle);
+      expect(toggle).toHaveAttribute('aria-expanded', 'false');
+      expect(titleField).toHaveValue('Fix mobile layout');
 
       expect(form.getByLabelText(/^Description/)).toHaveValue('Needs mobile layout.');
       await user.clear(form.getByLabelText(/^Description/));
       expect(create).toBeDisabled();
+      expect(create.parentElement).toHaveAccessibleDescription('Enter a rework description.');
       await user.type(form.getByLabelText(/^Description/), 'Add mobile coverage');
       await user.click(create);
 
@@ -115,6 +124,7 @@ describe('Request rework', () => {
       await user.keyboard('{Escape}');
 
       const childCard = await card('Fix mobile layout');
+      expect(childCard).toHaveAccessibleDescription('Rework task.');
       expect(childCard).not.toHaveTextContent('Rework · Parent 4');
       expect(screen.queryByRole('article', { name: 'Review prototype. Open details' })).toBeNull();
       expect(
@@ -150,6 +160,15 @@ describe('Request rework', () => {
       });
       dropTask(22, 'in-review', 'done');
       const childDetail = modal('Fix mobile layout');
+      const parentCardDetail = await childDetail.findByRole('region', { name: 'Parent task details' });
+      const expand = within(parentCardDetail).getByRole('button');
+      expect(expand).toHaveTextContent('Review prototype');
+      expect(expand).toHaveAttribute('aria-expanded', 'false');
+      expect(childDetail.queryByText('Parent task')).toBeNull();
+      await user.click(expand);
+      expect(within(parentCardDetail).getByText('First Project')).toBeVisible();
+      await user.click(expand);
+      expect(expand).toHaveAttribute('aria-expanded', 'false');
       await user.type(childDetail.getByRole('textbox', { name: 'Review' }), 'Child verified.');
       await user.click(childDetail.getByRole('button', { name: 'Submit review' }));
 
@@ -208,7 +227,7 @@ describe('Request rework', () => {
 
     const form = modal('Create a rework task');
     const description = form.getByLabelText(/^Description/);
-    const create = form.getByRole('button', { name: 'Create task' });
+    const create = form.getByRole('button', { name: 'Create rework task' });
     await user.type(form.getByLabelText(/^Task title/), 'Fix spacing');
     await user.clear(description);
     await user.type(description, 'Keep this feedback');
@@ -345,7 +364,8 @@ describe('New personal task', () => {
     await user.click(button('Create task'));
     const form = modal('Create task');
     // A plain task cannot choose a parent: that is a rework request's job.
-    expect(form.getByLabelText(/^Parent Task/)).toBeDisabled();
+    expect(form.queryByLabelText(/^Parent Task/)).toBeNull();
+    expect(form.queryByLabelText('Parent task details')).toBeNull();
     await user.type(form.getByLabelText(/^Task title/), 'Keep this title');
     await user.click(form.getByRole('button', { name: 'Create task' }));
     expect(await form.findByRole('alert')).toHaveTextContent('The project changed. Try again.');
@@ -489,9 +509,7 @@ describe('Manual sprint management', () => {
     expect(modal(entry).getByRole('radio', { name: /^Release Sprint/ })).toBeChecked();
     await user.click(modal(entry).getByRole('button', { name: 'Move to sprint' }));
 
-    expect(
-      await within(await card('Uncategorized task')).findByText('Release Sprint'),
-    ).toBeVisible();
+    await waitFor(() => expect(rows.find(({ id }) => id === 7)?.sprint_id).toBe(12));
     await waitFor(() =>
       expect(modal(entry).getByRole('button', { name: 'Move to sprint' })).toBeDisabled(),
     );
@@ -534,7 +552,9 @@ describe('Manual sprint management', () => {
     await user.click(button('Purpose'));
     const group = await screen.findByRole('region', { name: 'Release validation' });
     expect(within(group).getByText('Uncategorized task')).toBeVisible();
-    expect(within(group).getByText('Release Sprint')).toBeVisible();
+    await user.click(button('Sprint'));
+    const sprintGroup = await screen.findByRole('region', { name: 'Release Sprint' });
+    expect(within(sprintGroup).getByText('Uncategorized task')).toBeVisible();
     await user.click(button('Create task'));
     const purposeSelect = modal('Create task').getByLabelText('Purpose');
     await user.click(purposeSelect);
@@ -959,9 +979,7 @@ describe('Sprint proposals', () => {
       { expected_revision: 4 },
       auth,
     );
-    expect(
-      await within(await card('Uncategorized task')).findByText('Release Sprint'),
-    ).toBeVisible();
+    await waitFor(() => expect(rows.find(({ id }) => id === 7)?.sprint_id).toBe(12));
     expect(rows.find(({ id }) => id === 2)!.sprint_id).toBe(11);
     expect(
       get.mock.calls.filter(([url]) => url.endsWith('/api/7/projects/1/sprints')),

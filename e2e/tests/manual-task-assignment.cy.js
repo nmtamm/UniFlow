@@ -76,6 +76,7 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
       cy.get('input[placeholder^="Paste URL"]').clear().type('https://example.com/spec{enter}');
       cy.contains('https://example.com/spec').should('be.visible');
       cy.contains('button', 'Cancel').click();
+      cy.contains('button', 'Discard').click();
     });
 
     cy.contains('CYPRESS MT: Cancelled draft').should('not.exist');

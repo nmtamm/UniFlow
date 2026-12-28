@@ -153,7 +153,7 @@ class RunRepository(ProjectRepository):
                     return Claim(status, retry_at=due, reason="not_due")
             else:
                 cursor.execute(
-                    "SELECT 1 FROM Project_Member WHERE project_id = ? AND user_id = ?",
+                    "SELECT 1 FROM Project_Member WHERE project_id = ? AND user_id = ? AND pending_accept = 0",
                     project_id, user_id,
                 )
                 if cursor.fetchone() is None:

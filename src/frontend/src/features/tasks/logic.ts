@@ -150,21 +150,6 @@ export function taskEditAccess(
   };
 }
 
-/**
- * Whether the editable section is worth rendering at all.
- *
- * Separate from `taskEditAccess` because it needs the link count, and the link list is only
- * known once `canEditLinks` has decided whether to read the resources endpoint — so the two
- * answers cannot come from one call.
- */
-export function taskEditSectionHidden(
-  task: Task,
-  access: TaskEditAccess,
-  readOnlyLinkCount: number,
-): boolean {
-  return !access.canEdit && !access.locked && readOnlyLinkCount === 0 && task.isPersonal;
-}
-
 export function canMoveTask(task: Task, target: TaskStatus, viewer: BoardViewer, tasks: Task[]) {
   const role = viewer.roles.get(task.projectId);
   const isOwner = task.assigneeId === viewer.memberId;

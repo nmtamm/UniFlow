@@ -27,6 +27,14 @@ export function classifyNotification(
   return { event: item.event ?? 'assigned', kind: item.kind ?? 'task' };
 }
 
+/**
+ * The database stores UTC, but this endpoint can leave the offset off, and a browser reads such a
+ * timestamp as local time.
+ */
+function asUtc(timestamp: string): string {
+  return /T[\d:.]+$/.test(timestamp) ? `${timestamp}Z` : timestamp;
+}
+
 export async function readNotifications(userId: number): Promise<NotificationResponse[]> {
   const { data } = await axios.get<
     | NotificationResponse[]
@@ -38,7 +46,12 @@ export async function readNotifications(userId: number): Promise<NotificationRes
   }
   return (
     rows
-      .map((item) => ({ ...item, ...classifyNotification(item) }))
+      .map((item) => ({
+        ...item,
+        ...classifyNotification(item),
+        created_at: asUtc(item.created_at),
+        due_date: item.due_date && asUtc(item.due_date),
+      }))
       // `get_notifications` has no ORDER BY and answers oldest first, while every screen reads
       // top to bottom as newest first. Timestamps are ISO, so they sort as text; the id breaks
       // ties between notifications a single trigger raised in the same moment.
@@ -71,9 +84,9 @@ export async function listNotifications(user_id: number): Promise<AppNotificatio
   }));
 }
 
-export async function respondToInvitation(userId: number, notificationId: number, decision: 'accept' | 'decline') {
+export async function respondToInvitation(userId: number, projectId: number, decision: 'accept' | 'decline') {
   const { data } = await axios.post<{ status: InvitationStatus }>(
-    `${API_URL}/${userId}/project-invitations/${notificationId}/respond`,
+    `${API_URL}/${userId}/projects/${projectId}/invitations/respond`,
     { decision },
     sessionConfig(),
   );

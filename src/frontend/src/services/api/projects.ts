@@ -8,7 +8,7 @@ import type {
 } from '@/types';
 import { apiRoot as API_URL, fail, respond, sessionConfig } from './client';
 import axios from 'axios';
-import type { ProjectMember, Tone } from '@/types';
+import type { ProjectMember, Server, Tone } from '@/types';
 
 const TONES: Tone[] = ['klein', 'purple', 'green', 'amber', 'red', 'ink', 'ghost'];
 
@@ -95,7 +95,9 @@ export async function discordLogin(user_id: number): Promise<string | undefined>
 export async function discordServers(user_id: number): Promise<any> {
   try {
     const response = await axios.get(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
-    return response.data.servers;
+    const servers: Server[] = response.data.servers;
+    // Every Discord sign-in stores the whole list again, so an unfinished attempt leaves copies.
+    return [...new Map(servers.map((server) => [server.id, server])).values()];
   }
   catch (error) {
     console.error('discordServers error:', error);

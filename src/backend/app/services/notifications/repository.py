@@ -6,6 +6,7 @@ from datetime import timezone
 from ...database.database_connection import get_db_connection
 from ...schemas.notification import Notification
 from ...utils.datetime import to_utc_isoformat
+from ..projects.repository import INVITATION_STATUS_SQL
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,7 @@ class NotificationRepository:
             try:
                 cursor = conn.cursor()
                 cursor.execute(
-                    """
+                    f"""
                     SELECT
                         nu.notification_id,
                         n.content,
@@ -70,15 +71,24 @@ class NotificationRepository:
                         t.status,
                         af.id AS feedback_id,
                         af.reason AS feedback_reason,
-                        i.status AS invitation_status,
-                        i.inviter_id
+                        {INVITATION_STATUS_SQL} AS invitation_status,
+                        inviter.user_id AS inviter_id
                     FROM Notification_User nu
                     JOIN Notification n
                         ON nu.notification_id = n.id
                     LEFT JOIN [Task] t
                         ON n.task_id = t.id
-                    LEFT JOIN [Project_Invitation] i
-                        ON i.notification_id = n.id AND i.user_id = nu.user_id
+                    LEFT JOIN [Project_Member] pm
+                        ON n.event = 'project_invitation'
+                        AND pm.project_id = n.project_id AND pm.user_id = nu.user_id
+                    OUTER APPLY (
+                        -- Only the project's manager can invite.
+                        SELECT TOP 1 m.user_id
+                        FROM [Project_Member] m
+                        JOIN [Role] r ON r.id = m.role_id
+                        WHERE n.event = 'project_invitation'
+                          AND m.project_id = n.project_id AND LOWER(r.name) = 'manager'
+                    ) inviter
                     OUTER APPLY (
                         SELECT TOP 1 af.id, af.reason
                         FROM Feedback af
@@ -86,7 +96,6 @@ class NotificationRepository:
                         ORDER BY af.id DESC
                     ) af
                     WHERE nu.user_id = ?
-                      AND (n.event <> 'project_invitation' OR i.notification_id IS NOT NULL)
                     """,
                     (user_id,),
                 )

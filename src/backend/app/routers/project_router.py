@@ -79,7 +79,9 @@ def get_project_service() -> ProjectService:
     return ProjectService()
 
 
-def require_project_user(user_id: int, caller: Annotated[int, Depends(get_verified_user_id)]):
+def require_project_user(
+    user_id: int, caller: Annotated[int, Depends(get_verified_user_id)]
+):
     if user_id != caller:
         raise HTTPException(403, "User mismatch.")
 
@@ -179,6 +181,7 @@ async def check_project_existence_router(
 
 @router.get(
     "/{user_id}/projects/{project_id}/settings",
+    dependencies=[Depends(require_project_user)],
     response_model=ProjectSettingsResponse,
     summary="Get settings of a project for a user",
 )
@@ -224,6 +227,7 @@ async def patch_project_settings_router(
 
 @router.get(
     "/{user_id}/projects/{project_id}/platform-members",
+    dependencies=[Depends(require_project_user)],
     summary="Get messaging platform members not yet assigned to a project account",
 )
 async def get_project_platform_members_router(
@@ -279,23 +283,29 @@ async def add_managed_project_members_router(
     dependencies=[Depends(require_project_user)],
     response_model=list[ProjectSettingsMemberResponse],
 )
-async def list_pending_invitations(user_id: int, project_id: int, service: ProjectDependency):
+async def list_pending_invitations(
+    user_id: int, project_id: int, service: ProjectDependency
+):
     return await service.list_pending_invitations(project_id, user_id)
 
 
 @router.post(
-    "/{user_id}/project-invitations/{notification_id}/respond",
+    "/{user_id}/projects/{project_id}/invitations/respond",
     dependencies=[Depends(require_project_user)],
 )
 async def respond_to_invitation(
-    user_id: int, notification_id: int, request: InvitationDecision, service: ProjectDependency
+    user_id: int,
+    project_id: int,
+    request: InvitationDecision,
+    service: ProjectDependency,
 ):
-    result = await service.respond_to_invitation(notification_id, user_id, request.decision)
+    result = await service.respond_to_invitation(user_id, project_id, request.decision)
     return {"status": result}
 
 
 @router.delete(
     "/{user_id}/projects/{project_id}/members/{target_user_id}",
+    dependencies=[Depends(require_project_user)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Remove a member from a project",
 )
@@ -314,6 +324,7 @@ async def remove_managed_project_member_router(
 
 @router.delete(
     "/{user_id}/projects/{project_id}",
+    dependencies=[Depends(require_project_user)],
     status_code=status.HTTP_204_NO_CONTENT,
     summary="Delete a managed project",
 )
@@ -346,7 +357,11 @@ async def update_project_server_id_router(
         raise HTTPException(status_code=500, detail="Failed to update server ID.")
 
 
-@router.post("/{user_id}/projects", dependencies=[Depends(require_project_user)], summary="Add a new project")
+@router.post(
+    "/{user_id}/projects",
+    dependencies=[Depends(require_project_user)],
+    summary="Add a new project",
+)
 async def add_project_router(
     user_id: int,
     name: str,

@@ -19,6 +19,7 @@ async def get_member_router(payload: str):
     try:
         group = await MessagingService().get_telegram_chat(payload)
         if group is None:
+            logger.info(f"Bot is not added to the group for payload: {payload}")
             return {"message": "Bot is not added to the group."}
         return {
             "success": True,

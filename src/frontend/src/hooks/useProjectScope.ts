@@ -12,12 +12,14 @@ export interface ProjectScopeValue {
   scope: ProjectScope;
   setScope: (scope: ProjectScope) => void;
   isAll: boolean;
-  /** The selected project, or null in the "All projects" view. */
+  /** The "Invitations" view, which covers no project. */
+  isInvitations: boolean;
+  /** The selected project, or null in the "All projects" and "Invitations" views. */
   activeProject: Project | null;
   /** Ids of every project the current view covers. */
   projectIds: ProjectId[];
   projects: Project[];
-  /** "CS300_Project" or "All Projects". */
+  /** "CS300_Project", "All Projects" or "Invitations". */
   label: string;
   isLoading: boolean;
   isError: boolean;
@@ -38,21 +40,32 @@ export function useProjectScope(user_id: number): ProjectScopeValue {
 
   const resolved = useMemo(() => {
     const preferred = chosen ?? cached?.scope ?? null;
-    const valid = preferred === 'ALL' || projects.some((p) => p.id === preferred);
+    const valid =
+      preferred === 'ALL' ||
+      preferred === 'INVITATIONS' ||
+      projects.some((p) => p.id === preferred);
     const scope: ProjectScope = valid && preferred ? preferred : (projects[0]?.id ?? 'ALL');
     const isAll = scope === 'ALL';
-    const activeProject = isAll ? null : (projects.find((p) => p.id === scope) ?? null);
+    const isInvitations = scope === 'INVITATIONS';
+    const activeProject = projects.find((p) => p.id === scope) ?? null;
+    const projectIds =
+      scope === 'ALL' ? projects.map((p) => p.id) : scope === 'INVITATIONS' ? [] : [scope];
     return {
       scope,
       setScope,
       isAll,
+      isInvitations,
       activeProject,
-      projectIds: isAll ? projects.map((p) => p.id) : [scope],
+      projectIds,
       projects,
       isLoading,
       isError,
       refetch,
-      label: isAll ? 'All Projects' : (activeProject?.name ?? String(scope)),
+      label: isAll
+        ? 'All Projects'
+        : isInvitations
+          ? 'Invitations'
+          : (activeProject?.name ?? String(scope)),
     };
   }, [chosen, cached?.scope, projects, setScope, isLoading, isError, refetch]);
 

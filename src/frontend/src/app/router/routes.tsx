@@ -12,6 +12,7 @@ import { TasksPage } from '@/pages/Tasks/TasksPage';
 import { AppShell } from '../layouts/AppShell';
 import { RequireAuth } from './RequireAuth';
 import { RequireManager } from './RequireManager';
+import { RequireProject } from './RequireProject';
 
 export const routes: RouteObject[] = [
   { path: '/', element: <Navigate to="/dashboard" replace /> },
@@ -33,9 +34,30 @@ export const routes: RouteObject[] = [
           </RequireManager>
         ),
       },
-      { path: '/tasks', element: <TasksPage /> },
-      { path: '/performance-review', element: <PerformanceReviewPage /> },
-      { path: '/summary', element: <SummaryPage /> },
+      {
+        path: '/tasks',
+        element: (
+          <RequireProject title="Task board">
+            <TasksPage />
+          </RequireProject>
+        ),
+      },
+      {
+        path: '/performance-review',
+        element: (
+          <RequireProject title="Performance review">
+            <PerformanceReviewPage />
+          </RequireProject>
+        ),
+      },
+      {
+        path: '/summary',
+        element: (
+          <RequireProject title="AI summary">
+            <SummaryPage />
+          </RequireProject>
+        ),
+      },
       { path: '/notifications', element: <NotificationsPage /> },
       { path: '/manage/:taskId', element: <ManageTaskPage /> },
       { path: '/account', element: <AccountPage /> },

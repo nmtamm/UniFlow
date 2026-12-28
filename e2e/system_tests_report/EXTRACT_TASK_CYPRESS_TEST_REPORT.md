@@ -5,11 +5,11 @@
 - **Date:** 2026-12-28 (updated with live Discord extraction, secret-leak guard & cursor tests)
 - **Turn:** Turn 2 (Verified live under `PROJECT_BYO_LLM_ENABLED=true`)
 - **Spec:** `e2e/tests/extract-task.cy.js`
-- **Result:** 20 passing, 0 failing (20 Cypress scenarios)
+- **Result:** 22 passing, 0 failing (20 Cypress scenarios)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server
 - **Duration:** 1 minute, 27 seconds
-- **Command:** `npx cypress run --spec "tests/extract-task.cy.js" --expose liveExtraction=true`
+- **Command:** `npm run cypress:extract-task`
 - **Use-case reference:** `docs/requirements/Use_Case_Specifications.pdf`, UC 2.8
 - **Test-plan reference:** `docs/test/Test_Plan.pdf`
 
@@ -17,7 +17,7 @@
 
 | Use case | Minimum required scenarios (PA5 c.2) | Automated scenarios | Requirement met? |
 |---|---:|---:|---|
-| UC 2.8 Task Extraction | 5 | 20 | Yes; all 20 Cypress scenarios pass, including 4 synthetic live Gemini + 2 live Discord scenarios |
+| UC 2.8 Task Extraction | 5 | 22 | Yes; all 22 Cypress scenarios pass, including 4 synthetic live Gemini + 2 live Discord scenarios + 2 live Telegram scenarios  |
 
 ## Scenario-to-feature mapping
 
@@ -43,6 +43,8 @@
 | `TC-ET-18` | Correct and persist missing deadline | Pass |
 | `TC-ET-19` | Live Discord extraction on `Testing Server For Uniflow` (`1587040078922915900`): clear deadline (`2027-01-15`, `tunako`), unassigned (`2027-01-20`, `null`), filters Docker/prompt injection & `#private-test` secrets | Pass |
 | `TC-ET-20` | Live Discord extraction cursor deduplication (`reason = 'no_messages'` on repeat run with no new messages) | Pass |
+| `TC-ET-21`           | Extracts new candidates from real Telegram assignments                                                                                                           | Pass     |
+| `TC-ET-22`                     | Receives a new message from a Telegram group                                                                                                                                                                                                                     | Pass         |
 
 ## Turn 2 Defects Exposed (Production Code Frozen)
 
@@ -114,6 +116,30 @@ npx cypress install
 npm run cypress:extract-task
 ```
 
-The command runs all four live-provider cases by default. Configure a test-only AI provider; these cases make live requests and may incur charges.
+The command runs all cases, including live Discord and Telegram extraction and Telegram ingestion. Live extraction sends stored messages to the configured AI provider and may incur charges. Use a test-only provider and approved test messages.
 
 Run against a disposable SQL Server database. The suite creates and cleans run-specific users, project, tasks, feedback, and extracted-candidate fixtures.
+
+### Live Telegram extraction case
+
+TC-ET-21 runs against an existing Telegram test project with BYO-LLM enabled. To run only this case:
+
+```bash
+cd e2e
+npx cypress run --spec tests/extract-task.cy.js --expose liveTelegramOnly=true
+```
+
+The test uses the Telegram project and chat IDs configured in the spec. Override them with `telegramProjectId` and `telegramChatId` in `--expose` if needed. The next unprocessed batch must contain a real ingested message mentioning both `AI Summary` and `Performance Review`. The test checks for newly extracted candidates for both assignments.
+
+This sends the next batch of stored chat messages to the configured AI provider and can incur charges. Use only a dedicated test project and approved test messages. The test removes its temporary manager account, but leaves extracted candidates and the project's updated extraction cursor and cooldown in place. Send a new matching message before rerunning if the cursor has advanced.
+
+### Live Telegram ingestion case
+
+TC-ET-22 runs as part of the normal extraction suite. To run only this case:
+
+```bash
+cd e2e
+npx cypress run --spec tests/extract-task.cy.js --expose liveTelegramIngestionOnly=true
+```
+
+The configured project and chat IDs can be overridden with `telegramProjectId` and `telegramChatId`. Once the test prints its unique message, send that exact text from a human Telegram account to the specified group within five minutes. The running Telegram bot must be able to read messages in that group. The test waits for a new matching database record and leaves the real message in place. It does not invoke extraction or an AI provider.

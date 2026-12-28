@@ -1,19 +1,27 @@
 import { useEffect, useId, useRef, useState, type SubmitEvent } from 'react';
 import axios from 'axios';
 import { Modal } from '@/components/modals';
-import { Button, Icon, Select, Tag } from '@/components/ui';
+import { Button, Icon, Select } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { useModalsStore } from '@/stores/modalsStore';
 import { deadlineWithOffset } from '@/services/api/inbox';
 import { isTaskConflict, sprintManagementEnabled } from '@/services/api/tasks';
 import type { Member, Task } from '@/types';
-import { formatLong, today } from '@/utils/date';
-import { formatResourceLabel, TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
-import { stageFiles, type StagedFile } from './editFields';
-import { StagedFileList } from './editPanelParts';
+import { today } from '@/utils/date';
+import type { StagedFile } from './editFields';
+import {
+  AddLinkField,
+  AttachFileField,
+  AttachmentModeToggle,
+  StagedFileList,
+  TaskLinkList,
+} from './editPanelParts';
+import { ParentTaskSummary } from './ParentTaskSummary';
+import { RequiredMark, TaskSubmitButton } from './TaskFormControls';
 import { NewPurposeModal, NewSprintModal } from './SprintSetupModals';
 import { useBoardRefresh, useCreateTask, type BoardProject } from './useBoard';
 import { useBoardRequest } from './useBoardRequest';
+import { useTaskDiscard } from './useTaskDiscard';
 import './taskCreation.css';
 
 function defaultAssignee(members: Member[], memberId: number) {
@@ -54,6 +62,7 @@ export function NewTaskModal({
   const [assigneeId, setAssigneeId] = useState(
     reworkFrom?.assigneeId ?? defaultAssignee(target?.members ?? [], member.id),
   );
+  const assignee = target?.members.find(({ id }) => id === assigneeId);
   const [purposeId, setPurposeId] = useState(reworkFrom?.purpose_id ?? 0);
   const [sprintId, setSprintId] = useState(reworkFrom?.sprint_id ?? 0);
   const [dueDate, setDueDate] = useState(() => {
@@ -69,7 +78,6 @@ export function NewTaskModal({
   const [resourceType, setResourceType] = useState<'link' | 'file'>('link');
   const [attachedFiles, setAttachedFiles] = useState<StagedFile[]>([]);
   const [setupModal, setSetupModal] = useState<'purpose' | 'sprint' | null>(null);
-  const fileInputRef = useRef<HTMLInputElement>(null);
   const linkInputRef = useRef<HTMLInputElement>(null);
   const isTargetManager = target?.role === 'manager';
   const canCreateSetup = sprintManagementEnabled();
@@ -80,11 +88,29 @@ export function NewTaskModal({
     () => (reworkFrom && useModalsStore.getState().reworkReviews[reworkFrom.id]) ?? '',
   );
 
+  // Snapshot defaults once, including the inherited rework review and deadline.
+  const [initial] = useState(() => ({
+    personal, projectId, assigneeId, purposeId, sprintId, dueDate, description,
+  }));
+  const dirty =
+    Boolean(title.trim() || link.trim()) ||
+    description.trim() !== initial.description.trim() ||
+    personal !== initial.personal ||
+    projectId !== initial.projectId ||
+    assigneeId !== initial.assigneeId ||
+    purposeId !== initial.purposeId ||
+    sprintId !== initial.sprintId ||
+    dueDate !== initial.dueDate ||
+    resources.length > 0 ||
+    attachedFiles.length > 0;
+
   const createTaskMutation = useCreateTask();
   const taskRequest = useBoardRequest('The server could not create the task. Try again.');
   const refresh = useBoardRefresh(member.id);
   const showToast = useToast();
   const busy = taskRequest.busy || createTaskMutation.isPending;
+  const closeDisabled = busy || setupModal !== null;
+  const { close, discardPrompt } = useTaskDiscard(dirty, closeDisabled, onClose);
   const error = taskRequest.error;
   const errorRef = useRef<HTMLParagraphElement>(null);
 
@@ -94,16 +120,20 @@ export function NewTaskModal({
 
   const isDateInvalid = Boolean(dueDate && dueDate < today());
 
-  const canSubmit = Boolean(
-    title.trim() &&
-    (!reworkFrom || (description.trim() && reworkFrom.id)) &&
-    target &&
-    dueDate &&
-    !isDateInvalid &&
-    (personal
-      ? true
-      : target.members.some(({ id }) => id === assigneeId)),
-  );
+  function firstError() {
+    if (!title.trim()) return 'Enter a task title.';
+    if (reworkFrom && !description.trim()) return 'Enter a rework description.';
+    if (!target) return 'Choose a target project.';
+    if (!personal && !target.members.some(({ id }) => id === assigneeId)) {
+      return 'Choose an assignee.';
+    }
+    if (!dueDate) return 'Choose a deadline.';
+    if (isDateInvalid) return 'Choose today or a later deadline.';
+    if (reworkFrom && !reworkFrom.id) return 'Open the parent task to start rework.';
+    if (link.trim()) return invalidLink || 'Add or clear this link before creating the task.';
+  }
+
+  const validationError = firstError();
 
   const changeProject = (id: number) => {
     if (isReworkMode) return;
@@ -133,24 +163,14 @@ export function NewTaskModal({
     }
   };
 
-  const handleFileSelect = (event: React.ChangeEvent<HTMLInputElement>) => {
-    const files = event.target.files;
-    if (!files || files.length === 0) return;
-
-    const newItems = stageFiles(files);
-
+  const handleFileSelect = (newItems: StagedFile[]) => {
     setAttachedFiles((prev) => [...prev, ...newItems]);
     showToast(`Attached ${newItems.length} file(s) for Backblaze upload.`, 'info');
-    event.target.value = '';
   };
 
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
-    if (busy || !canSubmit || !target) return;
-    if (link.trim()) {
-      setInvalidLink('Add or clear this link before creating the task.');
-      return;
-    }
+    if (busy || discardPrompt || validationError || !target) return;
 
     const projectId = target.project.id;
     const taskDueDate = deadlineWithOffset(dueDate) ?? new Date().toISOString();
@@ -210,213 +230,89 @@ export function NewTaskModal({
     <>
       <Modal
         open
-        onClose={onClose}
-        closeDisabled={busy || setupModal !== null}
-        className="task-creation"
-        icon="plus"
+        onClose={close}
+        closeDisabled={closeDisabled}
+        className="task-creation task-form"
+        icon={isReworkMode ? 'rotateCcw' : 'plus'}
         maxWidth={680}
         title={isReworkMode ? 'Create a rework task' : 'Create task'}
         badge={
-          <span
-            className={
-              isReworkMode
-                ? 'task-creation-badge rework'
-                : personal
-                  ? 'task-creation-badge personal'
-                  : 'task-creation-badge'
-            }
-          >
-            {isReworkMode ? 'Rework' : personal ? 'Personal' : 'Official'}
-          </span>
+          !isReworkMode && (
+            <span className={personal ? 'task-creation-badge personal' : 'task-creation-badge'}>
+              {personal ? 'Personal' : 'Official'}
+            </span>
+          )
         }
         footer={
-          <>
-            <Button size="md" onClick={onClose} disabled={busy}>
-              Cancel
-            </Button>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '14px' }}>
-              <div className="task-personal-checkbox-wrapper">
-                <label
-                  className={`task-personal-checkbox-label ${!isManager || isReworkMode ? 'disabled' : ''}`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={isReworkMode ? false : personal}
-                    disabled={!isManager || isReworkMode || busy}
-                    onChange={(e) => {
-                      if (isManager && !isReworkMode) {
-                        setPersonal(e.target.checked);
-                      }
-                    }}
-                  />
-                  <span>Personal task</span>
-                </label>
-                <div className="task-info-tooltip-wrapper">
-                  <button
-                    type="button"
-                    className="task-info-btn"
-                    aria-label="Task type information"
-                    tabIndex={-1}
-                  >
-                    <Icon name="info" size={15} />
-                  </button>
-                  <div className="task-info-tooltip-content" role="tooltip">
-                    <div className="tooltip-item">
-                      <strong>Official:</strong> Logged and evaluated in performance reviews.
-                    </div>
-                    <div className="tooltip-item">
-                      <strong>Personal:</strong> Self-tracked checklist; excluded from performance reviews.
+          discardPrompt ?? (
+            <>
+              <Button size="md" onClick={close} disabled={closeDisabled}>
+                Cancel
+              </Button>
+              <div className="task-form-actions">
+                {!isReworkMode && (
+                  <div className="task-personal-checkbox-wrapper">
+                    <label
+                      className={`task-personal-checkbox-label ${!isManager ? 'disabled' : ''}`}
+                    >
+                      <input
+                        type="checkbox"
+                        checked={personal}
+                        disabled={!isManager || busy}
+                        onChange={(e) => {
+                          if (isManager) {
+                            setPersonal(e.target.checked);
+                          }
+                        }}
+                      />
+                      <span>Personal task</span>
+                    </label>
+                    <div className="task-info-tooltip-wrapper">
+                      <button
+                        type="button"
+                        className="task-info-btn"
+                        aria-label="Task type information"
+                        aria-describedby={`${formId}-task-type`}
+                      >
+                        <Icon name="info" size={15} />
+                      </button>
+                      <div id={`${formId}-task-type`} className="task-info-tooltip-content" role="tooltip">
+                        <div className="tooltip-item">
+                          <strong>Official:</strong> Logged and evaluated in performance reviews.
+                        </div>
+                        <div className="tooltip-item">
+                          <strong>Personal:</strong> Self-tracked checklist; excluded from performance reviews.
+                        </div>
+                      </div>
                     </div>
                   </div>
-                </div>
-              </div>
+                )}
 
-              <Button
-                size="md"
-                variant="dark"
-                type="submit"
-                form={formId}
-                disabled={busy || !canSubmit}
-              >
-                {busy
-                  ? attachedFiles.length > 0
-                    ? 'Creating task & uploading files…'
-                    : 'Creating task…'
-                  : 'Create task'}
-              </Button>
-            </div>
-          </>
+                <TaskSubmitButton
+                  formId={formId}
+                  label={isReworkMode ? 'Create rework task' : 'Create task'}
+                  busyLabel={attachedFiles.length > 0 ? 'Creating task & uploading files…' : 'Creating task…'}
+                  busy={busy}
+                  error={validationError}
+                />
+              </div>
+            </>
+          )
         }
       >
         <form id={formId} onSubmit={submit} aria-busy={busy}>
-          {reworkFrom && (() => {
-            const parentProject = projects.find(({ project }) => project.id === reworkFrom.projectId);
-            const parentAssignee = parentProject?.members.find((m) => m.id === reworkFrom.assigneeId);
-            return (
-              <section
-                aria-label="Parent task details"
-                style={{
-                  marginBottom: 14,
-                  padding: '12px 14px',
-                  borderRadius: 12,
-                  border: '1px solid var(--border)',
-                  background: 'var(--clay-surface)',
-                }}
-              >
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 8,
-                    marginBottom: 6,
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                    <span className="font-mono text-[11px] font-bold text-muted">
-                      Parent #{reworkFrom.id}
-                    </span>
-                    <Tag tone={TASK_STATUS_TONE[reworkFrom.status]}>
-                      {TASK_STATUS_LABEL[reworkFrom.status]}
-                    </Tag>
-                    {reworkFrom.sprint && <Tag tone="ghost">{reworkFrom.sprint}</Tag>}
-                  </div>
-                  {reworkFrom.dueDate && (
-                    <span className="text-[11.5px] font-mono text-muted">
-                      Due: {formatLong(reworkFrom.dueDate)}
-                    </span>
-                  )}
-                </div>
-                <div className="text-[13.5px] font-bold text-ink" style={{ marginBottom: 4 }}>
-                  {reworkFrom.title}
-                </div>
-                {reworkFrom.description && (
-                  <p
-                    className="m-0 text-[12px] text-ink-secondary"
-                    style={{ lineHeight: 1.45, marginBottom: 8 }}
-                  >
-                    {reworkFrom.description}
-                  </p>
-                )}
-                <div
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 14,
-                    flexWrap: 'wrap',
-                    fontSize: 12,
-                    color: 'var(--muted)',
-                  }}
-                >
-                  <span>
-                    Project:{' '}
-                    <strong className="text-ink">
-                      {parentProject?.project.name ?? reworkFrom.projectId}
-                    </strong>
-                  </span>
-                  <span>
-                    Assignee:{' '}
-                    <strong className="text-ink">{parentAssignee?.name ?? 'Unassigned'}</strong>
-                  </span>
-                  <span>
-                    Purpose: <strong className="text-ink">{reworkFrom.purpose ?? 'No purpose'}</strong>
-                  </span>
-                </div>
-                {reworkFrom.resources && reworkFrom.resources.length > 0 && (
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      gap: 6,
-                      flexWrap: 'wrap',
-                      marginTop: 8,
-                      paddingTop: 8,
-                      borderTop: '1px solid var(--border)',
-                    }}
-                  >
-                    <span className="text-[11px] font-semibold text-muted">Attachments:</span>
-                    {reworkFrom.resources.map((res, idx) => {
-                      const parsed = formatResourceLabel(res);
-                      let label = parsed.label;
-                      if (!parsed.isFile) {
-                        try {
-                          const u = new URL(res);
-                          label =
-                            u.hostname +
-                            (u.pathname !== '/' && u.pathname.length < 24 ? u.pathname : '');
-                        } catch {
-                          label = res.length > 28 ? `${res.slice(0, 25)}...` : res;
-                        }
-                      }
-                      return (
-                        <a
-                          key={idx}
-                          href={res}
-                          target="_blank"
-                          rel="noopener noreferrer"
-                          title={res}
-                          className="inline-flex items-center gap-1 font-mono text-[10.5px] text-primary hover:underline bg-clay-card px-2 py-0.5 rounded border border-border"
-                        >
-                          <Icon
-                            name={parsed.isFile ? 'paperclip' : 'externalLink'}
-                            size={10}
-                            className="shrink-0"
-                          />
-                          <span>{label}</span>
-                        </a>
-                      );
-                    })}
-                  </div>
-                )}
-              </section>
-            );
-          })()}
+          {reworkFrom && (
+            <ParentTaskSummary
+              task={reworkFrom}
+              projectName={target?.project.name}
+              owner={target?.members.find(({ id }) => id === reworkFrom.assigneeId)}
+            />
+          )}
           <fieldset disabled={busy} className="task-creation-fields">
-            <div className="task-creation-section">
-              <label>
+            <div className="task-creation-section task-creation-grid task-information">
+              <label className="task-field-wide">
                 <span className="field-label">
-                  Task title<span aria-hidden="true">*</span>
+                  Task title<RequiredMark />
                 </span>
                 <input
                   type="text"
@@ -427,9 +323,9 @@ export function NewTaskModal({
                   onChange={(event) => setTitle(event.target.value)}
                 />
               </label>
-              <label>
+              <label className="task-field-wide">
                 <span className="field-label">
-                  Description{isReworkMode && <span aria-hidden="true">*</span>}
+                  Description{isReworkMode && <RequiredMark />}
                 </span>
                 <textarea
                   value={description}
@@ -443,24 +339,32 @@ export function NewTaskModal({
                   onChange={(event) => setDescription(event.target.value)}
                 />
               </label>
-            </div>
-
-            <div className="task-creation-section task-creation-grid">
+              <hr className="task-information-divider" />
               <div>
                 <span id={`${formId}-project-label`} className="field-label">
-                  Target Project<span aria-hidden="true">*</span>
+                  {isReworkMode ? 'Project' : 'Target Project'}<RequiredMark />
                 </span>
-                <Select
-                  id={`${formId}-project`}
-                  ariaLabelledBy={`${formId}-project-label`}
-                  value={target ? String(target.project.id) : ''}
-                  disabled={isReworkMode || !isAll || projects.length === 0}
-                  onValueChange={(value) => changeProject(Number(value))}
-                  options={projects.map(({ project }) => ({
-                    value: String(project.id),
-                    label: project.name,
-                  }))}
-                />
+                {isReworkMode ? (
+                  <input
+                    aria-labelledby={`${formId}-project-label`}
+                    type="text"
+                    readOnly
+                    value={target?.project.name ?? ''}
+                  />
+                ) : (
+                  <Select
+                    id={`${formId}-project`}
+                    ariaLabelledBy={`${formId}-project-label`}
+                    value={target ? String(target.project.id) : ''}
+                    required
+                    disabled={!isAll || projects.length === 0}
+                    onValueChange={(value) => changeProject(Number(value))}
+                    options={projects.map(({ project }) => ({
+                      value: String(project.id),
+                      label: project.name,
+                    }))}
+                  />
+                )}
               </div>
               <div>
                 {personal ? (
@@ -476,23 +380,29 @@ export function NewTaskModal({
                 ) : (
                   <>
                     <span id={`${formId}-assignee-label`} className="field-label">
-                      Assignee<span aria-hidden="true">*</span>
+                      Assignee<RequiredMark />
                     </span>
-                    <Select
-                      id={`${formId}-assignee`}
-                      ariaLabelledBy={`${formId}-assignee-label`}
-                      value={assigneeId ? String(assigneeId) : ''}
-                      placeholder="Choose a project member"
-                      required
-                      disabled={isReworkMode}
-                      onValueChange={(value) => {
-                        if (!isReworkMode) setAssigneeId(Number(value));
-                      }}
-                      options={(target?.members ?? []).map((person) => ({
-                        value: String(person.id),
-                        label: person.fullName || person.name,
-                      }))}
-                    />
+                    {isReworkMode ? (
+                      <input
+                        aria-labelledby={`${formId}-assignee-label`}
+                        type="text"
+                        readOnly
+                        value={assignee?.fullName || assignee?.name || ''}
+                      />
+                    ) : (
+                      <Select
+                        id={`${formId}-assignee`}
+                        ariaLabelledBy={`${formId}-assignee-label`}
+                        value={assigneeId ? String(assigneeId) : ''}
+                        placeholder="Choose a project member"
+                        required
+                        onValueChange={(value) => setAssigneeId(Number(value))}
+                        options={(target?.members ?? []).map((person) => ({
+                          value: String(person.id),
+                          label: person.fullName || person.name,
+                        }))}
+                      />
+                    )}
                   </>
                 )}
               </div>
@@ -522,28 +432,6 @@ export function NewTaskModal({
                   }
                 />
               </div>
-              <label>
-                <span className="field-label">
-                  Deadline<span aria-hidden="true">*</span>
-                </span>
-                <input
-                  type="date"
-                  required={!personal}
-                  min={today()}
-                  value={dueDate}
-                  onChange={(event) => setDueDate(event.target.value)}
-                  aria-invalid={isDateInvalid ? true : undefined}
-                  aria-describedby={isDateInvalid ? `${formId}-date-error` : undefined}
-                />
-                {isDateInvalid && (
-                  <p id={`${formId}-date-error`} className="form-error" role="alert" style={{ marginTop: 4, fontSize: '11.5px' }}>
-                    Due date has to be larger than assigned date.
-                  </p>
-                )}
-              </label>
-            </div>
-
-            <div className="task-creation-section task-creation-grid">
               <div>
                 <span id={`${formId}-sprint-label`} className="field-label">
                   Sprint
@@ -570,178 +458,68 @@ export function NewTaskModal({
                   }
                 />
               </div>
-              <div>
-                <label htmlFor={`${formId}-parent`} className="field-label">
-                  Parent Task
-                </label>
+              <label className="task-field-wide">
+                <span className="field-label">
+                  Deadline<RequiredMark />
+                </span>
                 <input
-                  id={`${formId}-parent`}
-                  type="text"
-                  className="task-parent"
-                  aria-describedby={`${formId}-parent-hint`}
-                  value={reworkFrom ? `#${reworkFrom.id} · ${reworkFrom.title}` : 'None'}
-                  disabled
+                  type="date"
+                  required
+                  min={today()}
+                  value={dueDate}
+                  onChange={(event) => setDueDate(event.target.value)}
+                  aria-invalid={isDateInvalid ? true : undefined}
                 />
-                <p id={`${formId}-parent-hint`} className="task-field-hint">
-                  {isReworkMode
-                    ? 'The task you requested rework for is the parent.'
-                    : 'Set only when a task is sent back for rework.'}
-                </p>
-              </div>
+              </label>
             </div>
 
-            <div className="task-creation-section">
+            <div className="task-creation-section task-creation-resources">
               <div className="task-resource-header">
-                <label className="field-label" htmlFor={`${formId}-link`}>
-                  Relevant resources and documents
-                </label>
-                <div className="task-resource-actions" role="toolbar" aria-label="Add resources">
-                  <button
-                    type="button"
-                    className={`task-resource-icon-btn ${resourceType === 'link' ? 'active' : ''}`}
-                    onClick={() => {
-                      if (link.trim()) {
-                        addLink();
-                      } else {
-                        setResourceType('link');
-                        setInvalidLink('');
-                        setTimeout(() => linkInputRef.current?.focus(), 50);
-                      }
-                    }}
-                    title="Attach a link"
-                    aria-label="Attach a link"
-                  >
-                    <Icon name="link" size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`task-resource-icon-btn ${resourceType === 'file' ? 'active' : ''}`}
-                    onClick={() => {
-                      setResourceType('file');
-                      setInvalidLink('');
-                      fileInputRef.current?.click();
-                    }}
-                    title="Attach a file"
-                    aria-label="Attach a file"
-                  >
-                    <Icon name="paperclip" size={15} />
-                  </button>
-                </div>
-              </div>
-
-              {resourceType === 'link' ? (
-                <div className="task-resource-link-input-wrapper">
-                  <div className="task-creation-link">
-                    <div className="task-resource-input-box">
-                      <Icon name="link" size={14} className="task-resource-leading-icon" />
-                      <input
-                        ref={linkInputRef}
-                        id={`${formId}-link`}
-                        type="text"
-                        value={link}
-                        placeholder="Paste URL (e.g. https://...) and press Enter"
-                        aria-invalid={Boolean(invalidLink)}
-                        aria-describedby={invalidLink ? `${formId}-link-error` : undefined}
-                        onChange={(event) => {
-                          setLink(event.target.value);
-                          setInvalidLink('');
-                        }}
-                        onKeyDown={(event) => {
-                          if (event.key === 'Enter') {
-                            event.preventDefault();
-                            addLink();
-                          }
-                        }}
-                      />
-                    </div>
-                    <button
-                      type="button"
-                      className="task-resource-add-icon-btn"
-                      onClick={addLink}
-                      title="Add URL"
-                      aria-label="Add link"
-                    >
-                      <Icon name="plus" size={15} />
-                    </button>
-                  </div>
-                </div>
-              ) : (
-                <div
-                  className="task-file-dropzone-placeholder"
-                  onClick={() => fileInputRef.current?.click()}
-                  role="button"
-                  tabIndex={0}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' || e.key === ' ') {
-                      e.preventDefault();
-                      fileInputRef.current?.click();
-                    }
+                <span className="field-label">Relevant resources and documents</span>
+                <AttachmentModeToggle
+                  mode={resourceType}
+                  busy={busy}
+                  onMode={(next) => {
+                    setResourceType(next);
+                    if (next === 'file') setInvalidLink('');
+                    else setTimeout(() => linkInputRef.current?.focus(), 50);
                   }}
-                  title="Click to browse files (Storage: Backblaze B2)"
-                >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    multiple
-                    style={{ display: 'none' }}
-                    aria-label="Files to attach"
-                    onChange={handleFileSelect}
-                  />
-                  <div className="task-file-dropzone-inner">
-                    <div className="task-file-dropzone-icon">
-                      <Icon name="fileUp" size={18} />
-                    </div>
-                    <div className="task-file-dropzone-text">
-                      <span className="task-file-primary-text">
-                        <strong>Click to upload files</strong> or drag and drop
-                      </span>
-                      <span className="task-file-sub-text">
-                        Files will be stored on Backblaze B2 (Placeholder ready to connect)
-                      </span>
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {invalidLink && (
-                <p id={`${formId}-link-error`} className="form-error" role="alert">
-                  {invalidLink}
-                </p>
-              )}
-
-              {/* List of attached resources (both links and files) */}
-              {(resources.length > 0 || attachedFiles.length > 0) && (
-                <div className="flex flex-col gap-1.5 w-full mt-1">
-                  {resources.map((resource) => (
-                    <div key={resource} className="task-resource-item">
-                      <div className="task-resource-item-info">
-                        <Icon name="link" size={13} className="shrink-0 text-primary" />
-                        <span className="task-resource-name">{resource}</span>
-                        <span className="task-resource-badge link-badge">Link</span>
-                      </div>
-                      <button
-                        type="button"
-                        className="task-resource-remove-btn"
-                        aria-label={`Remove ${resource}`}
-                        onClick={() =>
-                          setResources((previous) => previous.filter((item) => item !== resource))
-                        }
-                        title="Remove link"
-                      >
-                        <Icon name="close" size={13} />
-                      </button>
-                    </div>
-                  ))}
-
-                  {/* The same rows a candidate's edit panel shows for a staged file, so a
-                      file waiting to be uploaded reads the same wherever it was attached. */}
-                  <StagedFileList
-                    files={attachedFiles}
-                    onRemove={(item) =>
-                      setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
-                    }
-                  />
-                </div>
+                />
+              </div>
+              <div className="task-resource-lists">
+                <TaskLinkList
+                  rows={resources.map((url) => ({ key: url, link: url, staged: true }))}
+                  editing
+                  busy={busy}
+                  onMark={({ link }) =>
+                    setResources((previous) => previous.filter((item) => item !== link))
+                  }
+                />
+                <StagedFileList
+                  files={attachedFiles}
+                  busy={busy}
+                  onRemove={(item) =>
+                    setAttachedFiles((previous) => previous.filter((f) => f.id !== item.id))
+                  }
+                />
+              </div>
+              {resourceType === 'link' ? (
+                <AddLinkField
+                  value={link}
+                  error={invalidLink}
+                  busy={busy}
+                  placeholder="Paste URL"
+                  inputRef={(node) => {
+                    linkInputRef.current = node;
+                  }}
+                  onChange={(value) => {
+                    setLink(value);
+                    setInvalidLink('');
+                  }}
+                  onAdd={addLink}
+                />
+              ) : (
+                <AttachFileField busy={busy} onFiles={handleFileSelect} />
               )}
             </div>
           </fieldset>

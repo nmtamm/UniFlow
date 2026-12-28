@@ -29,6 +29,12 @@ function renderKeyCard(projectId = 1) {
 
 const card = () => within(screen.getByRole('region', { name: 'Your own AI keys' }));
 
+/** The status shown beside each owner of the keys, whichever one is in use. */
+const owners = () => ({
+  project: card().getByText('Your project’s keys').nextElementSibling?.textContent,
+  uniflow: card().getByText('UniFlow’s shared keys').nextElementSibling?.textContent,
+});
+
 /**
  * A key shaped the way Google AI Studio issues them: `AIza` and 35 more characters.
  * `body` carries a preview marker, `tail` the four characters the hint shows.
@@ -59,7 +65,8 @@ describe('your own AI keys', () => {
     expect(await card().findByLabelText('Gemini API key')).toHaveValue('');
     expect(card().getByRole('button', { name: /Add key/ })).toBeEnabled();
     expect(card().queryByRole('listitem')).not.toBeInTheDocument();
-    expect(card().getByRole('status')).toHaveTextContent('Using UniFlow’s shared AI');
+    expect(card().getByRole('status')).toHaveTextContent('Using UniFlow’s shared keys');
+    expect(owners()).toEqual({ project: 'None added', uniflow: 'In use' });
   });
 
   it('keeps keys in the order they will be tried without showing remaining requests', async () => {
@@ -97,15 +104,20 @@ describe('your own AI keys', () => {
     const rows = await card().findAllByRole('listitem');
 
     expect(within(rows[1]).getByText('AIza…Sp01')).toBeInTheDocument();
-    expect(card().getByRole('status')).toHaveTextContent('Project keys first');
+    expect(card().getByRole('status')).toHaveTextContent('Using your project’s keys');
+    expect(owners()).toEqual({ project: 'In use', uniflow: 'Backup' });
   });
 
-  it('shows shared limits when the stored key is unavailable', async () => {
+  it('says UniFlow’s keys are in use when the project’s own key is out of quota', async () => {
     const user = userEvent.setup();
     renderKeyCard();
     await addKey(user, studioKey('spent', 'Sp01'));
 
-    expect(await card().findByText(/Project keys are currently unavailable/)).toBeInTheDocument();
+    expect(await card().findByText('AIza…Sp01')).toBeInTheDocument();
+    const status = card().getByRole('status');
+    expect(status).toHaveTextContent('Using UniFlow’s shared keys, not yours');
+    expect(status).toHaveTextContent('AI intervals must be at least 30 minutes.');
+    expect(owners()).toEqual({ project: 'Not in use', uniflow: 'In use' });
   });
 
   it('refuses the same key twice', async () => {
@@ -138,7 +150,7 @@ describe('your own AI keys', () => {
     await addKey(user, authKey('Aq01'));
 
     expect(await card().findByText('AQ.A…Aq01')).toBeInTheDocument();
-    expect(card().getByRole('status')).toHaveTextContent('Project keys first');
+    expect(card().getByRole('status')).toHaveTextContent('Using your project’s keys');
   });
 
   it('lets the server, not the client, refuse a key from another provider', async () => {
@@ -270,9 +282,9 @@ describe('the AI keys card over REST', () => {
     const user = userEvent.setup();
     renderKeyCard();
     await addKey(user, `GEMINI_API_KEY="${key}"`);
-    expect(await card().findByText('Project keys first')).toBeInTheDocument();
+    expect(await card().findByText('Using your project’s keys')).toBeInTheDocument();
     await user.click(card().getByRole('button', { name: 'Remove key AQ.A…Aq01' }));
-    expect(await card().findByText('Using UniFlow’s shared AI')).toBeInTheDocument();
+    expect(await card().findByText('Using UniFlow’s shared keys')).toBeInTheDocument();
     expect(transport.mock.calls.map(([config]) => [config.method, config.url])).toEqual([
       ['get', collectionUrl],
       ['post', validateUrl],
@@ -337,7 +349,7 @@ describe('the seeded key card the UI prototype opens with', () => {
     renderKeyCard();
     await card().findAllByRole('listitem');
 
-    expect(card().getByRole('status')).toHaveTextContent('Project keys first');
+    expect(card().getByRole('status')).toHaveTextContent('Using your project’s keys');
   });
 
   it('shows shared AI after the last key is removed', async () => {
@@ -347,7 +359,7 @@ describe('the seeded key card the UI prototype opens with', () => {
     await waitFor(() => expect(card().getAllByRole('listitem')).toHaveLength(1));
     await user.click(await card().findByRole('button', { name: 'Remove key AQ.A…Lw8c' }));
 
-    expect(await card().findByText('Using UniFlow’s shared AI')).toBeInTheDocument();
+    expect(await card().findByText('Using UniFlow’s shared keys')).toBeInTheDocument();
   });
 
   it('gives each project its own copy, so one demo does not disturb the next', async () => {

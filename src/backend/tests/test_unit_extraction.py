@@ -193,6 +193,7 @@ class ExtractionRepositoryUnitTests(unittest.TestCase):
         ]
         tasks = repo.get_extracted_tasks(5)
         self.assertEqual(len(tasks), 1)
+        self.assertEqual(tasks[0].model_dump()["project_id"], 5)
         self.assertEqual(tasks[0].id, 1)
         self.assertEqual(tasks[0].attachments, ["att/1.pdf"])
         conn.close.assert_called()

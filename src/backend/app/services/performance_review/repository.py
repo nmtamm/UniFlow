@@ -326,7 +326,7 @@ class PerformanceReviewRepository:
             SELECT pr.[user_id], pr.[excluded], pr.[self_submitted], pr.[self_skipped], r.[name]
             FROM [Performance_Reviewee] pr
             LEFT JOIN [Project_Member] pm
-              ON pm.[project_id] = ? AND pm.[user_id] = pr.[user_id]
+              ON pm.[project_id] = ? AND pm.[user_id] = pr.[user_id] AND pm.[pending_accept] = 0
             LEFT JOIN [Role] r ON r.[id] = pm.[role_id]
             WHERE pr.[cycle_id] = ?
             """,
@@ -711,7 +711,7 @@ class PerformanceReviewRepository:
                 FROM [Performance_Reviewee] pr
                 JOIN [User] u ON u.[id] = pr.[user_id]
                 LEFT JOIN [Project_Member] pm
-                  ON pm.[project_id] = ? AND pm.[user_id] = pr.[user_id]
+                  ON pm.[project_id] = ? AND pm.[user_id] = pr.[user_id] AND pm.[pending_accept] = 0
                 LEFT JOIN [Role] r ON r.[id] = pm.[role_id]
                 WHERE pr.[cycle_id] = ?
                 ORDER BY pr.[id] ASC
@@ -927,7 +927,7 @@ class PerformanceReviewRepository:
                   ON c.[id] = @cycle_id AND c.[project_id] = @project_id
                 JOIN [Project_Member] pm
                   ON pm.[project_id] = c.[project_id]
-                 AND pm.[user_id] = target.[reviewer_id]
+                 AND pm.[user_id] = target.[reviewer_id] AND pm.[pending_accept] = 0
                 LEFT JOIN [Role] reviewer_role
                   ON reviewer_role.[id] = pm.[role_id]
                 JOIN [Performance_Reviewee] reviewee

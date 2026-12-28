@@ -22,8 +22,8 @@ export async function listExtractedTasks(
   const refined_response = response.data.map((task: any) => ({
     id: task.id,
     title: task.title,
-    projectId: task.project_id,
-    description: task.description,
+    projectId: task.project_id ?? project_id,
+    description: task.description ?? '',
     resources: task.attachments ?? [],
     parentRef: task.parent_ref ?? null,
     status: null,

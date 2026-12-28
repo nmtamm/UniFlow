@@ -314,6 +314,7 @@ BEGIN
     SELECT DISTINCT created.[notification_id], pm.[user_id], N'unread'
     FROM @CreatedSummaryNotifications created
     INNER JOIN [Project_Member] pm ON pm.[project_id] = created.[project_id]
+    WHERE pm.[pending_accept] = 0
 END
 GO
 
@@ -476,6 +477,7 @@ BEGIN
         INNER JOIN inserted AS i ON i.[id] = pm.[project_id]
         INNER JOIN deleted AS d ON d.[id] = i.[id]
         WHERE i.[latest_reminder_time] <> d.[latest_reminder_time]
+          AND pm.[pending_accept] = 0
     END
 END
 GO
@@ -856,10 +858,9 @@ BEGIN
     OPTION (MAXRECURSION 32767)
 
     DELETE FROM [Notification]
-    WHERE [id] IN (
-        SELECT [notification_id] FROM [Project_Invitation]
+    WHERE [event] = N'project_invitation' AND [id] IN (
+        SELECT [notification_id] FROM [Notification_User]
         WHERE [user_id] IN (SELECT [id] FROM @UserIds)
-           OR [inviter_id] IN (SELECT [id] FROM @UserIds)
     )
 
     DELETE FROM [Notification_User]

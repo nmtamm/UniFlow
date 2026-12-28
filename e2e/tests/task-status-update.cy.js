@@ -132,7 +132,7 @@ describe('System Test (Cypress): Task Status Update (5 TCs)', () => {
         dialog().within(() => {
           cy.contains('label', 'Task title').find('input').type('Add validation tests');
           cy.get('textarea').filter(':visible').last().type('Add validation tests and re-upload.');
-          cy.contains('button', 'Create task').should('be.enabled').click();
+          cy.contains('button', 'Create rework task').should('be.enabled').click();
         });
         cy.wait('@createRework', { timeout: 15_000 }).its('response.statusCode').should('be.within', 200, 299);
 

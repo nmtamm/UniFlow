@@ -18,10 +18,17 @@ export function useProjectRoles(user_id: number, project_id: number, enabled = t
   });
 }
 
-/** Cards for the signed-in person in the current project scope. */
+/** Cards for the signed-in person in the current view: one project, all of them, or invitations. */
 export function useInbox(filter: InboxFilter = 'all') {
   const memberId = useSignedInId();
-  const { projectIds } = useProjectScope(memberId);
+  const {
+    projectIds,
+    isAll,
+    isInvitations,
+    isLoading: projectsLoading,
+  } = useProjectScope(memberId);
+  // The view falls back to All Projects until the list arrives, which may name a single project.
+  const showInvitations = isInvitations || (isAll && !projectsLoading);
   const roles = useQueries({
     queries: projectIds.map((projectId) => ({
       queryKey: [...queryKeys.projectRoles, memberId, projectId],
@@ -50,11 +57,18 @@ export function useInbox(filter: InboxFilter = 'all') {
   );
   const items = visibleInbox(
     query.data ?? [],
-    { memberId, projectIds, managedProjects, completedTaskIds },
+    { memberId, projectIds, showInvitations, managedProjects, completedTaskIds },
     filter,
   );
   const managesAny = managedProjects.size > 0;
-  return { ...query, items, managesAny };
+  return {
+    ...query,
+    items,
+    managesAny,
+    showInvitations,
+    isInvitations,
+    isLoading: query.isLoading || (isAll && projectsLoading),
+  };
 }
 
 export function useInboxUnreadCount(): number {

@@ -24,10 +24,32 @@ On a newly created database, run [service_broker.sql](service_broker.sql) after 
 
 ## Project invitations
 
-On an existing database, run the block between the project invitations migration
-markers in [schema.sql](schema.sql) against the application database, then rerun
-[trigger.sql](trigger.sql) for account cleanup. Existing memberships stay active.
-The notification trigger in the existing Service Broker setup also handles invitations.
+An invited person is a `Project_Member` row with `pending_accept = 1`. Accepting sets it
+to 0 and declining deletes the row. The backend gives a pending row no project access.
+
+The column defaults to 1, so on an existing database every earlier member counts as
+invited and loses access until this runs against the application database:
+
+```sql
+IF COL_LENGTH('Project_Member', 'pending_accept') IS NULL
+    ALTER TABLE [Project_Member] ADD [pending_accept] BIT NOT NULL
+        CONSTRAINT [DF_Project_Member_PendingAccept] DEFAULT 1;
+GO
+-- Skips anyone who was really invited, so it is safe to run again.
+UPDATE pm SET [pending_accept] = 0
+FROM [Project_Member] pm
+WHERE pm.[pending_accept] = 1 AND NOT EXISTS (
+    SELECT 1 FROM [Notification] n
+    JOIN [Notification_User] nu ON nu.[notification_id] = n.[id]
+    WHERE n.[event] = 'project_invitation'
+      AND n.[project_id] = pm.[project_id] AND nu.[user_id] = pm.[user_id]
+);
+GO
+```
+
+Then rerun [trigger.sql](trigger.sql). Until then, account deletion fails because the old
+trigger reads the removed `Project_Invitation` table. The notification trigger in the
+existing Service Broker setup also handles invitations.
 
 ## Project-owned Gemini keys (BYO-LLM)
 

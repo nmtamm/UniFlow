@@ -612,7 +612,7 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
         expect(invitation.invitation_status).to.eq('pending');
         cy.request({
           method: 'POST',
-          url: `${API_BASE}/${extraId}/project-invitations/${invitation.id}/respond`,
+          url: `${API_BASE}/${extraId}/projects/${managedProjectId}/invitations/respond`,
           headers: recipient,
           body: { decision: 'accept' },
         }).its('body.status').should('eq', 'accepted');
