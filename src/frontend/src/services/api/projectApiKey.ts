@@ -42,7 +42,7 @@ export function aiKeyValidateEnabled(): boolean {
  * and the browser may not call Google itself. A rejected key resolves (with
  * `valid: false`); only a request the server cannot answer rejects.
  */
-export async function validateApiKey(apiKey: string): Promise<ApiKeyValidateResponse> {
+export async function validateApiKey(userId: number, apiKey: string): Promise<ApiKeyValidateResponse> {
   const body: ProjectApiKeyRequest = { api_key: apiKey.trim() };
   if (!aiKeyValidateEnabled()) {
     return mockValidateApiKey(body.api_key);
@@ -50,7 +50,7 @@ export async function validateApiKey(apiKey: string): Promise<ApiKeyValidateResp
   const { data } = await axios.post<ApiKeyValidateResponse>(
     `${API_URL}/ai-keys/validate`,
     body,
-    sessionConfig(),
+    { ...sessionConfig(), params: { user_id: userId } },
   );
   if (typeof data?.valid !== 'boolean' || typeof data.detail !== 'string' || !data.detail.trim()) {
     throw new Error('Invalid AI key validation response.');

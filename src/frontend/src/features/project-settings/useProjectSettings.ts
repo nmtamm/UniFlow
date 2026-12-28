@@ -138,9 +138,9 @@ export function useProjectApiKeys(userId: number, projectId: number) {
  * the provider knows whether a key is live. A refused key resolves with
  * `valid: false`, so a rejection is read from the verdict, not from an error.
  */
-export function useValidateApiKey() {
+export function useValidateApiKey(userId: number) {
   return useMutation({
-    mutationFn: (apiKey: string) => api.projectApiKey.validateApiKey(apiKey),
+    mutationFn: (apiKey: string) => api.projectApiKey.validateApiKey(userId, apiKey),
     networkMode: 'always',
   });
 }

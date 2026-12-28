@@ -71,7 +71,7 @@ export function ApiKeySection({ projectId }: { projectId: number }) {
 
 function ApiKeyList({ userId, projectId, collection }: { userId: number, projectId: number; collection: ProjectApiKeys }) {
   const add = useAddProjectApiKey(userId, projectId);
-  const check = useValidateApiKey();
+  const check = useValidateApiKey(userId);
   const remove = useRemoveProjectApiKey(userId, projectId);
   const showToast = useToast();
   const [typed, setTyped] = useState('');

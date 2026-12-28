@@ -11,6 +11,7 @@ import {
   listPlatformMembers,
   listSettingsMembers,
   removeProjectMember,
+  searchUsernames,
   settingsError,
   updateProjectSettings,
   type ProjectMemberResponse,
@@ -152,6 +153,15 @@ describe('Project settings REST adapter', () => {
       },
     ]);
     expect(get).toHaveBeenCalledWith(memberListUrl, auth);
+  });
+
+  it('searches the same username directory as project creation', async () => {
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({ data: ['duy'] });
+    expect(await searchUsernames(' duy ')).toEqual(['duy']);
+    expect(post).toHaveBeenCalledWith(`${apiRoot}/users/autocomplete`, null, {
+      ...auth,
+      params: { query: 'duy' },
+    });
   });
 
   it('fetches platform accounts and posts a batch of selected members', async () => {

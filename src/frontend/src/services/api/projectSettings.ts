@@ -189,7 +189,7 @@ export async function removeProjectMember(userId: number, projectId: number, tar
 export async function searchUsernames(query: string): Promise<string[]> {
   if (!projectSettingsApiEnabled()) return mockSearchUsernames(query);
   const { data } = await axios.post<{ usernames?: string[] } | string[]>(
-    `${API_URL}/query-username`,
+    `${API_URL}/users/autocomplete`,
     null,
     { ...sessionConfig(), params: { query: query.trim() } },
   );

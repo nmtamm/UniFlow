@@ -50,6 +50,10 @@ async function addKey(user: ReturnType<typeof userEvent.setup>, value: string) {
 }
 
 describe('your own AI keys', () => {
+  beforeEach(() => {
+    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+  });
+
   it('shows shared AI and an add field for a project with no keys', async () => {
     renderKeyCard();
     expect(await card().findByLabelText('Gemini API key')).toHaveValue('');
@@ -246,6 +250,7 @@ describe('the AI keys card over REST', () => {
       if (method === 'get' && url === collectionUrl)
         return { ...response, data: empty, status: 200 };
       if (method === 'post' && url === validateUrl) {
+        expect(config.params).toEqual({ user_id: 7 });
         return {
           ...response,
           data: { valid: true, detail: 'Google accepted this key.' },
@@ -308,6 +313,7 @@ describe('the AI keys card over REST', () => {
  */
 describe('the seeded key card the UI prototype opens with', () => {
   beforeEach(() => {
+    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
     vi.stubEnv('VITE_PROJECT_API_KEY_SEED', 'true');
     resetProjectApiKeyMock();
   });

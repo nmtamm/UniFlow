@@ -795,6 +795,10 @@ label.check-item {
   width: 100%;
   padding-right: 36px !important;
 }
+/* Edge draws its own reveal button once someone types, next to the toggle below. */
+.password-input input::-ms-reveal {
+  display: none;
+}
 .password-toggle {
   position: absolute;
   right: 4px;
