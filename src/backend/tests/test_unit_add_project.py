@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.error.project import ProjectError
+from app.utils.auth_token import create_access_token
 from app.routers.project_router import router as project_router
 from app.schemas.project import ProjectMember
 from app.services.projects.service import ProjectService
@@ -15,7 +16,7 @@ from app.services.projects.service import ProjectService
 def _make_client() -> TestClient:
     app = FastAPI()
     app.include_router(project_router, prefix="/api")
-    return TestClient(app, raise_server_exceptions=False)
+    return TestClient(app, raise_server_exceptions=False, headers={"Authorization": f"Bearer {create_access_token(1)}"})
 
 
 class AddProjectServiceUnitTests(unittest.IsolatedAsyncioTestCase):
@@ -29,45 +30,24 @@ class AddProjectServiceUnitTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_add_discord_project_normalizes_platform_and_cleans_temp_servers(self):
         service, backend = self._build_service()
-        service.database_services.auth.get_user_by_username.side_effect = [
-            (10, "mgr_user"),
-            (11, "mem_user"),
-        ]
-        backend.add_project.return_value = 42
-        backend.add_project_member.side_effect = [True, True]
-        backend.get_manager_id.return_value = 10
-        service.database_services.messaging.delete_temp_discord_servers.return_value = True
-
         members = [
             ProjectMember(user_name="mgr_user", messaging_account_id="disc-10", role=1),
             ProjectMember(user_name="mem_user", messaging_account_id="disc-11", role=2),
         ]
-
-        await service.add_project("Alpha", "srv-discord-1", "dIsCoRd", members)
-
-        backend.add_project.assert_called_once_with("Alpha", "srv-discord-1", "Discord")
-        self.assertEqual(backend.add_project_member.call_count, 2)
-        backend.add_project_member.assert_any_call(42, 10, "disc-10", 1)
-        backend.add_project_member.assert_any_call(42, 11, "disc-11", 2)
-        backend.get_manager_id.assert_called_once_with(10, 42)
+        await service.add_project("Alpha", "srv-discord-1", "dIsCoRd", members, 10)
+        backend.create_project_with_invitations.assert_called_once_with(
+            "Alpha", "srv-discord-1", "Discord", 10, members
+        )
         service.database_services.messaging.delete_temp_discord_servers.assert_called_once_with(10)
         service.database_services.messaging.delete_temp_telegram_groups.assert_not_called()
 
     async def test_add_telegram_project_normalizes_platform_and_cleans_temp_groups(self):
         service, backend = self._build_service()
-        service.database_services.auth.get_user_by_username.return_value = (20, "tg_mgr")
-        backend.add_project.return_value = 77
-        backend.add_project_member.return_value = True
-        service.database_services.messaging.delete_temp_telegram_groups.return_value = True
-
-        members = [
-            ProjectMember(user_name="tg_mgr", messaging_account_id="tg-20", role=1),
-        ]
-
-        await service.add_project("Beta", "-100999", "TELEGRAM", members)
-
-        backend.add_project.assert_called_once_with("Beta", "-100999", "Telegram")
-        backend.add_project_member.assert_called_once_with(77, 20, "tg-20", 1)
+        members = [ProjectMember(user_name="tg_mgr", messaging_account_id="tg-20", role=1)]
+        await service.add_project("Beta", "-100999", "TELEGRAM", members, 20)
+        backend.create_project_with_invitations.assert_called_once_with(
+            "Beta", "-100999", "Telegram", 20, members
+        )
         service.database_services.messaging.delete_temp_telegram_groups.assert_called_once_with("-100999")
         service.database_services.messaging.delete_temp_discord_servers.assert_not_called()
 
@@ -80,96 +60,24 @@ class AddProjectServiceUnitTests(unittest.IsolatedAsyncioTestCase):
                         "Invalid",
                         "srv-1",
                         bad_platform,
-                        [ProjectMember(user_name="u1", messaging_account_id="m1", role=1)],
+                        [ProjectMember(user_name="u1", messaging_account_id="m1", role=1)], 1,
                     )
                 self.assertEqual(ctx.exception.status_code, 400)
-                backend.add_project.assert_not_called()
+                backend.create_project_with_invitations.assert_not_called()
 
-    async def test_add_project_rejects_nonexistent_username(self):
+    async def test_failed_creation_skips_cleanup(self):
         service, backend = self._build_service()
-        service.database_services.auth.get_user_by_username.side_effect = [
-            (10, "valid_user"),
-            None,
-        ]
-        members = [
-            ProjectMember(user_name="valid_user", messaging_account_id="acc-1", role=1),
-            ProjectMember(user_name="ghost_user", messaging_account_id="acc-2", role=2),
-        ]
-
-        with self.assertRaises(ProjectError) as ctx:
-            await service.add_project("Gamma", "srv-2", "Discord", members)
-
-        self.assertEqual(ctx.exception.status_code, 400)
-        self.assertIn("ghost_user", ctx.exception.detail)
-        backend.add_project.assert_not_called()
-
-    async def test_add_project_raises_500_when_project_insert_fails(self):
-        service, backend = self._build_service()
-        service.database_services.auth.get_user_by_username.return_value = (10, "mgr")
-        backend.add_project.return_value = None
-
-        with self.assertRaises(ProjectError) as ctx:
-            await service.add_project(
-                "Delta",
-                "srv-dup",
-                "Discord",
-                [ProjectMember(user_name="mgr", messaging_account_id="acc-1", role=1)],
-            )
-
-        self.assertEqual(ctx.exception.status_code, 500)
-        backend.add_project_member.assert_not_called()
-
-    async def test_add_project_raises_400_when_member_insert_fails(self):
-        service, backend = self._build_service()
-        service.database_services.auth.get_user_by_username.return_value = (10, "mgr")
-        backend.add_project.return_value = 99
-        backend.add_project_member.return_value = False
-
-        with self.assertRaises(ProjectError) as ctx:
-            await service.add_project(
-                "Epsilon",
-                "srv-3",
-                "Discord",
-                [ProjectMember(user_name="mgr", messaging_account_id="acc-1", role=1)],
-            )
-
-        self.assertEqual(ctx.exception.status_code, 400)
+        backend.create_project_with_invitations.side_effect = ProjectError(404, "Username not found.")
+        with self.assertRaises(ProjectError):
+            await service.add_project("Gamma", "srv-2", "Discord", [], 10)
         service.database_services.messaging.delete_temp_discord_servers.assert_not_called()
 
-    async def test_add_project_raises_500_when_discord_temp_cleanup_fails(self):
+    async def test_failed_cleanup_does_not_retry_creation(self):
         service, backend = self._build_service()
-        service.database_services.auth.get_user_by_username.return_value = (10, "mgr")
-        backend.add_project.return_value = 99
-        backend.add_project_member.return_value = True
-        backend.get_manager_id.return_value = 10
-        service.database_services.messaging.delete_temp_discord_servers.return_value = False
-
-        with self.assertRaises(ProjectError) as ctx:
-            await service.add_project(
-                "Zeta",
-                "srv-4",
-                "Discord",
-                [ProjectMember(user_name="mgr", messaging_account_id="acc-1", role=1)],
-            )
-
-        self.assertEqual(ctx.exception.status_code, 500)
-
-    async def test_add_project_raises_500_when_telegram_temp_cleanup_fails(self):
-        service, backend = self._build_service()
-        service.database_services.auth.get_user_by_username.return_value = (10, "mgr")
-        backend.add_project.return_value = 100
-        backend.add_project_member.return_value = True
-        service.database_services.messaging.delete_temp_telegram_groups.return_value = False
-
-        with self.assertRaises(ProjectError) as ctx:
-            await service.add_project(
-                "Eta",
-                "-100123",
-                "Telegram",
-                [ProjectMember(user_name="mgr", messaging_account_id="acc-1", role=1)],
-            )
-
-        self.assertEqual(ctx.exception.status_code, 500)
+        service.database_services.messaging.delete_temp_discord_servers.side_effect = RuntimeError()
+        with self.assertLogs("app.services.projects.service", level="ERROR"):
+            await service.add_project("Zeta", "srv-4", "Discord", [], 10)
+        backend.create_project_with_invitations.assert_called_once()
 
     async def test_check_project_existence_returns_boolean(self):
         service, backend = self._build_service()
@@ -345,6 +253,10 @@ class ProjectServiceAdditionalUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await svc.get_project_members(5)), 2)
         self.assertEqual(await svc.get_project_member_ids(5), [1, 2])
 
+        backend.get_pending_project_members.return_value = [{"user_id": 3}]
+        self.assertEqual(await svc.get_pending_project_members(5), [{"user_id": 3}])
+        backend.get_pending_project_members.assert_called_with(5)
+
         backend.get_manager_id.return_value = 1
         self.assertEqual(await svc.get_manager_id(2, 5), 1)
 
@@ -437,6 +349,11 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         cursor.fetchall.return_value = [(2, "alice", "Alice", "m-2", "pc-2", "Manager")]
         members = repo.get_project_members(10)
         self.assertEqual(members[0]["username"], "alice")
+        self.assertIn("pm.pending_accept = 0", cursor.execute.call_args[0][0])
+
+        pending_members = repo.get_pending_project_members(10)
+        self.assertEqual(pending_members[0]["username"], "alice")
+        self.assertIn("pm.pending_accept = 1", cursor.execute.call_args[0][0])
         self.assertEqual(repo.get_private_channel_ids(10), ["pc-2"])
 
         cursor.fetchall.return_value = [(10, "Alpha", "Discord")]
@@ -484,6 +401,7 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         repo.get_roles()
         repo.get_project_id("srv-1")
         repo.get_project_members(10)
+        repo.get_pending_project_members(10)
         repo.get_role(2, 10)
         repo.get_manager_id(2, 10)
         repo.update_latest_extraction_time("srv-1")

@@ -1,5 +1,5 @@
 import { QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
 import { MemoryRouter } from 'react-router-dom';
@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createQueryClient } from '@/app/queryClient';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { ModalsProvider } from '@/app/providers/ModalsProvider';
+import { api, queryKeys } from '@/services/api';
 import type { ReminderResponse } from '@/services/api/dto/reminder.dto';
 import { useModalsStore } from '@/stores/modalsStore';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
@@ -138,10 +139,11 @@ function renderCheckIn(
     Promise.reject(new Error(`Unexpected PATCH ${url}`)),
   );
 
+  const queryClient = createQueryClient();
   const view = render(
-    <QueryClientProvider client={createQueryClient()}>
+    <QueryClientProvider client={queryClient}>
       <MemoryRouter initialEntries={['/dashboard']}>
-        <AppProviders queryClient={createQueryClient()}>
+        <AppProviders queryClient={queryClient}>
           <ModalsProvider>
             <Harness />
           </ModalsProvider>
@@ -149,12 +151,129 @@ function renderCheckIn(
       </MemoryRouter>
     </QueryClientProvider>,
   );
-  return { ...view, get, post, patch, pendingNow: () => pending };
+  return { ...view, get, post, patch, queryClient, pendingNow: () => pending };
 }
 
 afterEach(() => {
   useModalsStore.getState().closeModal();
   vi.restoreAllMocks();
+});
+
+describe('project invitation prompt', () => {
+  const invitation = {
+    id: 91,
+    user_id: 7,
+    project_id: 42,
+    task_id: null,
+    unread: true,
+    invitationStatus: 'pending' as const,
+    type: 'info' as const,
+    title: 'Project invitation',
+    body: 'Sam invited you to join Alpha as a member.',
+    time: new Date().toISOString(),
+  };
+
+  it('opens for a user with no projects and closes after accepting', async () => {
+    vi.spyOn(api.projects, 'listProjects').mockResolvedValue([]);
+    vi.spyOn(api.notifications, 'listNotifications').mockResolvedValueOnce([invitation]);
+    const { post } = renderCheckIn({ reminders: [] });
+    post.mockResolvedValueOnce({ data: { status: 'accepted' } });
+    const dialog = await screen.findByRole('dialog', { name: 'Project invitation' });
+    expect(within(dialog).getByRole('heading', { name: 'Alpha' })).toBeVisible();
+    expect(within(dialog).getByText('Sam')).toBeVisible();
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/api\/7\/project-invitations\/91\/respond$/),
+      { decision: 'accept' },
+      expect.anything(),
+    );
+    await waitFor(() => expect(dialog).not.toBeInTheDocument());
+  });
+
+  it('waits for the reminder to close and only prompts for new invitations after dismissal', async () => {
+    vi.spyOn(api.notifications, 'listNotifications').mockResolvedValue([]);
+    const { queryClient, post } = renderCheckIn();
+    await screen.findByRole('dialog', { name: 'Your reminders' });
+    const update = (items: typeof invitation[]) => {
+      act(() => {
+        queryClient.setQueryData([...queryKeys.notifications, 7], items);
+      });
+    };
+    update([invitation]);
+    expect(screen.queryByText('Project invitation')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'View task' }));
+    await screen.findByRole('dialog', { name: 'Project invitation' });
+    await userEvent.click(screen.getByRole('button', { name: 'Review later' }));
+    expect(post).toHaveBeenCalledTimes(1);
+    update([invitation, { ...invitation, id: 92, body: 'Kim invited you to join Beta.' }]);
+    const dialog = await screen.findByRole('dialog', { name: 'Project invitation' });
+    expect(within(dialog).getByText('Kim invited you to join Beta.')).toBeVisible();
+    expect(within(dialog).queryByRole('heading', { name: 'Alpha' })).toBeNull();
+  });
+
+  it('reopens when its notification is selected in the drawer', async () => {
+    vi.spyOn(api.notifications, 'listNotifications').mockResolvedValue([invitation]);
+    const { post } = renderCheckIn({ reminders: [] });
+    await screen.findByRole('dialog', { name: 'Project invitation' });
+    await userEvent.click(screen.getByRole('button', { name: 'Review later' }));
+    act(() => useModalsStore.getState().setDrawerOpen(true));
+    expect(screen.queryByRole('dialog', { name: 'Project invitation' })).toBeNull();
+
+    await userEvent.click(await screen.findByRole('button', { name: 'Project invitation' }));
+    const dialog = await screen.findByRole('dialog', { name: 'Project invitation' });
+    expect(within(dialog).getByRole('heading', { name: 'Alpha' })).toBeVisible();
+    expect(useModalsStore.getState().drawerOpen).toBe(false);
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet about a read invitation but still shows it on request', async () => {
+    vi.spyOn(api.notifications, 'listNotifications').mockResolvedValue([
+      { ...invitation, unread: false },
+      { ...invitation, id: 92, body: 'Kim invited you to join Beta as a member.' },
+    ]);
+    renderCheckIn({ reminders: [] });
+    expect(await screen.findByRole('heading', { name: 'Beta' })).toBeVisible();
+    expect(screen.queryByText('Alpha')).toBeNull();
+    await userEvent.click(screen.getByRole('button', { name: 'Review later' }));
+
+    act(() =>
+      useModalsStore.getState().openModal({ id: 'projectInvitations', notificationIds: [91] }),
+    );
+    expect(await screen.findByRole('heading', { name: 'Alpha' })).toBeVisible();
+  });
+
+  it('does not hold other dialogs back when its invitation cannot be loaded', async () => {
+    vi.spyOn(api.notifications, 'listNotifications').mockRejectedValue(new Error('Network down'));
+    const { queryClient } = renderCheckIn({ reminders: [] });
+    await waitFor(() =>
+      expect(queryClient.getQueryState([...queryKeys.notifications, 7])?.status).toBe('error'),
+    );
+    act(() =>
+      useModalsStore.getState().openModal({ id: 'projectInvitations', notificationIds: [91] }),
+    );
+    await waitFor(() => expect(useModalsStore.getState().modal).toBeNull());
+  });
+
+  it('answers several invitations one by one in the same dialog', async () => {
+    const second = { ...invitation, id: 92, body: 'Kim invited you to join Beta as a member.' };
+    vi.spyOn(api.notifications, 'listNotifications')
+      .mockResolvedValueOnce([invitation, second])
+      .mockResolvedValue([second]);
+    const { post } = renderCheckIn({ reminders: [] });
+    post.mockResolvedValueOnce({ data: { status: 'declined' } });
+    const dialog = await screen.findByRole('dialog', { name: 'Project invitations' });
+    expect(within(dialog).getByText('2 waiting')).toBeVisible();
+    const [first] = within(dialog).getAllByRole('listitem');
+    await userEvent.click(within(first).getByRole('button', { name: 'Decline' }));
+    expect(post).toHaveBeenCalledWith(
+      expect.stringMatching(/\/project-invitations\/91\/respond$/),
+      { decision: 'decline' },
+      expect.anything(),
+    );
+    expect(await within(dialog).findByText('1 waiting')).toBeVisible();
+    expect(within(dialog).queryByText('Alpha')).toBeNull();
+    expect(within(dialog).getByText('Beta')).toBeVisible();
+  });
 });
 
 describe('member reminder prompt (UC 2.13)', () => {

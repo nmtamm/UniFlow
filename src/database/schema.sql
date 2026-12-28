@@ -142,6 +142,7 @@ BEGIN
         [messaging_account_id] NVARCHAR(100) NOT NULL,
         [role_id] INT NOT NULL,
         [is_read_remind] BIT NOT NULL DEFAULT 1,
+        [pending_accept] BIT NOT NULL CONSTRAINT [DF_Project_Member_PendingAccept] DEFAULT 1,
         [private_channel_id] NVARCHAR(100) NULL,
         CONSTRAINT [PK_Project_Member] PRIMARY KEY ([project_id], [user_id]),
         CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
@@ -150,6 +151,7 @@ BEGIN
     );
 END;
 GO
+
 
 CREATE UNIQUE NONCLUSTERED INDEX IX_User_Private_Channel ON Project_Member(private_channel_id)
 WHERE private_channel_id IS NOT NULL;
@@ -249,7 +251,8 @@ BEGIN
             'feedback',
             'summary_created',
             'reply',
-            'performance_review_reminder'
+            'performance_review_reminder',
+            'project_invitation'
         )),
         CONSTRAINT [FK_Notification_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
         CONSTRAINT [FK_Notification_Task] FOREIGN KEY ([task_id]) REFERENCES [Task]([id]) ON DELETE CASCADE
@@ -271,6 +274,7 @@ BEGIN
     );
 END;
 GO
+
 
 -- 13. Feedback Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Feedback')

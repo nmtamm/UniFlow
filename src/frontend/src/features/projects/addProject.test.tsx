@@ -23,7 +23,7 @@ function renderProjectSetup(platform: 'discord' | 'telegram', existingProject = 
     token: 'project-test-session',
     member: {
       id: 7,
-      name: 'Alex',
+      name: 'alex',
       fullName: 'Alex Nguyen',
       initials: 'AN',
       avatarColor: '',
@@ -144,7 +144,10 @@ describe('Confirming a new project', () => {
       expect(save).toHaveBeenCalledExactlyOnceWith(
         expect.stringMatching(/\/api\/7\/projects$/),
         { members: [{ user_name: 'alex', messaging_account_id: '101', role: 1 }] },
-        { params: { name: projectName, platform, server_id: '123' } },
+        {
+          headers: { Authorization: 'Bearer project-test-session' },
+          params: { name: projectName, platform, server_id: '123' },
+        },
       );
       expect(onClose).toHaveBeenCalledOnce();
       expect(invalidate).toHaveBeenCalledWith({ queryKey: queryKeys.projects });
@@ -195,7 +198,7 @@ describe('Confirming a new project', () => {
     await user.click(await within(edit).findByRole('button', { name: 'alex' }));
     await user.click(within(edit).getByRole('button', { name: /Review assignments/ }));
     const review = screen.getByRole('dialog', { name: 'Review member assignments' });
-    await user.click(within(review).getByRole('button', { name: /Confirm assignments/ }));
+    await user.click(within(review).getByRole('button', { name: /Send invitations/ }));
     expect(onConfirm).toHaveBeenCalledExactlyOnceWith(
       members,
       { '101': { id: 0, name: 'member' } },

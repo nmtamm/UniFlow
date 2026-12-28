@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
@@ -18,10 +19,29 @@ export function useProjectSettings(userId: number, projectId: number, previewPro
 
 /** The project's members, managers first. */
 export function useProjectSettingsMembers(user_id: number, projectId: number) {
-  return useQuery({
+  const queryClient = useQueryClient();
+  const query = useQuery({
     queryKey: queryKeys.projectSettingsMembers(projectId),
     queryFn: () => api.projectSettings.listSettingsMembers(user_id, projectId),
     enabled: Number.isInteger(projectId) && projectId > 0,
+    refetchInterval: 30000,
+  });
+  // A member can accept in another session while the manager is editing settings.
+  const memberCount = query.data?.length;
+  useEffect(() => {
+    if (memberCount === undefined) return;
+    queryClient.setQueryData<ProjectSettings>(queryKeys.projectSettings(projectId), (settings) =>
+      settings && settings.memberCount !== memberCount ? { ...settings, memberCount } : settings,
+    );
+  }, [memberCount, projectId, queryClient]);
+  return query;
+}
+
+export function usePendingInvitations(userId: number, projectId: number) {
+  return useQuery({
+    queryKey: queryKeys.projectInvitations(projectId),
+    queryFn: () => api.projectSettings.listPendingInvitations(userId, projectId),
+    refetchInterval: 30000,
   });
 }
 
@@ -66,19 +86,14 @@ export function useSaveProjectSettings(userId: number, projectId: number) {
   });
 }
 
-/** Adds selected platform accounts in one server transaction. */
+/** Invites selected platform accounts in one server transaction. */
 export function useAddProjectMembers(userId: number, projectId: number) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (members: ProjectMemberAssignment[]) =>
       api.projectSettings.addProjectMembers(userId, projectId, members),
     networkMode: 'always',
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.projectSettings(projectId) });
-      queryClient.invalidateQueries({ queryKey: queryKeys.members });
-      queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
-    },
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.projectInvitations(projectId) }),
   });
 }
 
@@ -113,12 +128,14 @@ export function useDeleteProject(userId: number, projectId: number) {
       resetScope();
       queryClient.removeQueries({ queryKey: queryKeys.projectSettings(projectId) });
       queryClient.removeQueries({ queryKey: queryKeys.projectSettingsMembers(projectId) });
+      queryClient.removeQueries({ queryKey: queryKeys.projectInvitations(projectId) });
       queryClient.invalidateQueries({ queryKey: queryKeys.projects });
       queryClient.invalidateQueries({ queryKey: queryKeys.members });
       queryClient.invalidateQueries({ queryKey: queryKeys.projectMembers });
       // The project's tasks, summaries and notifications go with it.
       queryClient.invalidateQueries({ queryKey: queryKeys.tasks });
       queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+      queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
     },
   });
 }
@@ -138,9 +155,9 @@ export function useProjectApiKeys(userId: number, projectId: number) {
  * the provider knows whether a key is live. A refused key resolves with
  * `valid: false`, so a rejection is read from the verdict, not from an error.
  */
-export function useValidateApiKey() {
+export function useValidateApiKey(userId: number) {
   return useMutation({
-    mutationFn: (apiKey: string) => api.projectApiKey.validateApiKey(apiKey),
+    mutationFn: (apiKey: string) => api.projectApiKey.validateApiKey(userId, apiKey),
     networkMode: 'always',
   });
 }

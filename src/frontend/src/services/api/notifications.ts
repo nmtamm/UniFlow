@@ -1,4 +1,4 @@
-import type { AppNotification, FeedbackReason, TaskInboxEvent } from '@/types';
+import type { AppNotification, FeedbackReason, InvitationStatus, TaskInboxEvent } from '@/types';
 import { apiRoot as API_URL, sessionConfig } from './client';
 import axios from 'axios';
 
@@ -12,8 +12,9 @@ interface NotificationResponse {
   /** Null on a project-level notification, which has no task. */
   task_title: string | null;
   due_date: string | null;
-  kind: 'task' | 'feedback';
-  event: TaskInboxEvent | 'feedback_received' | 'project_summary' | 'summary_created' | 'performance_review_reminder';
+  kind: 'task' | 'feedback' | 'project_invitation';
+  invitation_status?: InvitationStatus | null;
+  event: TaskInboxEvent | 'feedback_received' | 'project_summary' | 'performance_review_reminder' | 'project_invitation';
   actor_id: number | null;
   note: string;
   feedback_id: number | null;
@@ -60,13 +61,23 @@ export async function listNotifications(user_id: number): Promise<AppNotificatio
     type: TONE_OF[notification.event] ?? 'info',
     unread: notification.unread,
     // A project-level card (an AI summary, say) names no task.
-    title: notification.task_title ?? 'Project update',
+    title: notification.event === 'project_invitation' ? 'Project invitation' : notification.task_title ?? 'Project update',
+    ...(notification.invitation_status && { invitationStatus: notification.invitation_status }),
     body: notification.note,
     time: notification.created_at,
     user_id: notification.user_id,
     project_id: notification.project_id,
     task_id: notification.task_id,
   }));
+}
+
+export async function respondToInvitation(userId: number, notificationId: number, decision: 'accept' | 'decline') {
+  const { data } = await axios.post<{ status: InvitationStatus }>(
+    `${API_URL}/${userId}/project-invitations/${notificationId}/respond`,
+    { decision },
+    sessionConfig(),
+  );
+  return data.status;
 }
 
 export async function markAllRead(user_id: number, project_id: number): Promise<void> {

@@ -12,7 +12,7 @@ export function useNotifications() {
   const user_id = member?.id;
 
   return useQuery({
-    queryKey: queryKeys.notifications,
+    queryKey: [...queryKeys.notifications, user_id],
     queryFn: () => {
       console.log('Fetching notifications for user:', user_id);
       if (!user_id) {
@@ -21,6 +21,7 @@ export function useNotifications() {
       return api.notifications.listNotifications(user_id);
     },
     enabled: Boolean(user_id),
+    refetchInterval: 30000,
   });
 }
 
@@ -193,11 +194,14 @@ export function useUnreadCount(): number {
   return items.filter((n) => Boolean(n.unread)).length;
 }
 
-export function useMarkAllRead(user_id: number, project_id: number) {
+export function useMarkAllRead(user_id: number, projectIds: number[]) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: () => api.notifications.markAllRead(user_id, project_id),
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: queryKeys.notifications }),
+    mutationFn: () => Promise.all(projectIds.map((id) => api.notifications.markAllRead(user_id, id))),
+    onSettled: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.inbox });
+      void queryClient.invalidateQueries({ queryKey: queryKeys.notifications });
+    },
   });
 }
 

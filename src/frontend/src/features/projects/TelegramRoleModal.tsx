@@ -79,7 +79,7 @@ export function TelegramRoleModal({
 
     // Check whether usernames are duplicated.
     const usernameValues = Object.values(usernames)
-        .map((username) => username.trim().toLowerCase())
+        .map((username) => username.trim())
         .filter(Boolean);
 
     const hasDuplicateUsernames =

@@ -2,8 +2,10 @@ import type { FeedbackReason } from './task';
 import type { ProjectId } from './project';
 
 export type NotificationType = 'info' | 'success' | 'warn';
+export type InvitationStatus = 'pending' | 'accepted' | 'declined';
 
 export interface AppNotification {
+    invitationStatus?: InvitationStatus;
     id: number;
     type: NotificationType;
     unread: boolean;
@@ -52,8 +54,16 @@ type TaskInboxItem = InboxItemBase & (
 
 type PerformanceReviewInboxItem = InboxItemBase & { kind: 'performance_review'; taskId: null; note: string };
 
-export type InboxItem = TaskInboxItem | PerformanceReviewInboxItem;
+type InvitationInboxItem = InboxItemBase & {
+    kind: 'project_invitation';
+    taskId: null;
+    note: string;
+    invitationStatus: InvitationStatus;
+};
+
+export type InboxItem = TaskInboxItem | PerformanceReviewInboxItem | InvitationInboxItem;
 
 export type InboxEntry =
     | (TaskInboxItem & { taskTitle: string; dueDate: string | null })
-    | PerformanceReviewInboxItem;
+    | PerformanceReviewInboxItem
+    | InvitationInboxItem;

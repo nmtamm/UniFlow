@@ -855,6 +855,13 @@ BEGIN
     FROM TaskTree
     OPTION (MAXRECURSION 32767)
 
+    DELETE FROM [Notification]
+    WHERE [id] IN (
+        SELECT [notification_id] FROM [Project_Invitation]
+        WHERE [user_id] IN (SELECT [id] FROM @UserIds)
+           OR [inviter_id] IN (SELECT [id] FROM @UserIds)
+    )
+
     DELETE FROM [Notification_User]
     WHERE [user_id] IN (SELECT [id] FROM @UserIds)
 

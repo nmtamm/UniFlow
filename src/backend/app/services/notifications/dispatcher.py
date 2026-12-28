@@ -42,6 +42,9 @@ async def handle_notification_event(event: dict[str, Any]) -> None:
     for user_id in user_ids:
         await notification_sse_manager.publish(user_id)
 
+    if event.get("event") == "project_invitation":
+        return
+
     logger.info(
         "Notification %s signals sent to users: %s",
         notification_id,

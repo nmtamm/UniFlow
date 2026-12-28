@@ -12,11 +12,21 @@ from pydantic import (
 
 
 class ProjectMember(BaseModel):
-    user_name: str = Field(..., description="Name of the project member")
+    user_name: str = Field(..., min_length=1, max_length=100, description="Name of the project member")
     messaging_account_id: str = Field(
-        ..., description="Messaging account ID of the project member"
+        ..., min_length=1, max_length=100, description="Messaging account ID of the project member"
     )
     role: int = Field(..., description="Role of the project member in the project")
+
+    @field_validator("user_name", "messaging_account_id", mode="before")
+    @classmethod
+    def trim_fields(cls, value):
+        return value.strip() if isinstance(value, str) else value
+
+
+class InvitationDecision(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    decision: Literal["accept", "decline"]
 
 
 class AddProjectRequest(BaseModel):

@@ -43,6 +43,15 @@ export async function listInbox(userId: number): Promise<InboxEntry[]> {
       unread: item.unread,
       note: item.note,
     };
+    if (item.event === 'project_invitation') {
+      if (!item.invitation_status) return [];
+      return [{
+        ...notification,
+        kind: 'project_invitation',
+        taskId: null,
+        invitationStatus: item.invitation_status,
+      }];
+    }
     if (item.event === 'performance_review_reminder') {
       return [{ ...notification, kind: 'performance_review', taskId: null }];
     }

@@ -9,8 +9,9 @@ import { diffDays, formatShort, today } from '@/utils/date';
 import { groupInboxByDay, inboxTime, type InboxFilter, REASON_LABEL } from './logic';
 import { useInbox, useInboxActions } from './useInbox';
 import { useSession } from '@/hooks/useSession';
+import { InvitationCard } from './InvitationCard';
 
-/** The Notifications screen: task cards for everyone, feedback cards for project managers. */
+/** Invitations are visible even when the recipient has no projects yet. */
 export function NotificationList() {
   const [filter, setFilter] = useState<InboxFilter>('all');
   const { items: all, managesAny, isLoading } = useInbox();
@@ -19,6 +20,7 @@ export function NotificationList() {
   const count = (kind: InboxItem['kind']) => all.filter((item) => item.kind === kind).length;
   const tabs: Array<{ value: InboxFilter; label: string; count: number }> = [
     { value: 'all', label: 'All', count: all.length },
+    { value: 'project_invitation', label: 'Invitations', count: count('project_invitation') },
     { value: 'task', label: 'Tasks', count: count('task') },
     {
       value: 'performance_review',
@@ -60,7 +62,7 @@ export function NotificationList() {
         <LoadingState
           size="md"
           title="Loading notifications…"
-          description="Checking recent tasks, reviews, and feedback."
+          description="Checking invitations, tasks, reviews, and feedback."
         />
       )}
 
@@ -71,11 +73,13 @@ export function NotificationList() {
           title="You're all caught up"
           className="inbox-empty-state"
         >
-          {filter === 'performance_review'
-            ? 'No performance review reminders right now.'
-            : filter === 'feedback'
-              ? 'No feedback from your members right now.'
-              : 'New tasks and updates will show up here.'}
+          {filter === 'project_invitation'
+            ? 'No project invitations right now.'
+            : filter === 'performance_review'
+              ? 'No performance review reminders right now.'
+              : filter === 'feedback'
+                ? 'No feedback from your members right now.'
+                : 'New tasks and updates will show up here.'}
         </EmptyState>
       )}
 
@@ -85,9 +89,22 @@ export function NotificationList() {
             {group.day}
           </h3>
           <ul className="inbox-list">
-            {group.items.map((item) => (
-              <InboxCard key={item.id} item={item} />
-            ))}
+            {group.items.map((item) =>
+              item.kind === 'project_invitation' ? (
+                <li key={item.id}>
+                  <InvitationCard
+                    userId={item.recipientId}
+                    id={item.id}
+                    status={item.invitationStatus}
+                    message={item.note}
+                    createdAt={item.createdAt}
+                    unread={item.unread}
+                  />
+                </li>
+              ) : (
+                <InboxCard key={item.id} item={item} />
+              ),
+            )}
           </ul>
         </section>
       ))}
@@ -138,7 +155,7 @@ function dueLabel(dueDate: string): { label: string; tone: 'red' | 'amber' | 'gh
   return { label: `Due ${formatShort(dueDate)}`, tone: 'ghost' };
 }
 
-function InboxCard({ item }: { item: InboxEntry }) {
+function InboxCard({ item }: { item: Exclude<InboxEntry, { kind: 'project_invitation' }> }) {
   const navigate = useNavigate();
   const { openModal } = useModals();
   const session = useSession();

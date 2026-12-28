@@ -1,7 +1,10 @@
+from typing import Literal
+
 from pydantic import BaseModel, Field
 
 
 class Notification(BaseModel):
+    invitation_status: Literal["pending", "accepted", "declined"] | None = None
     id: int = Field(..., description="ID of the notification")
     user_id: int = Field(
         ..., description="ID of the user associated with the notification"

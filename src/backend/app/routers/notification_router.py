@@ -13,7 +13,7 @@ from ..services.notifications.service import NotificationService
 from ..schemas.project import AutoServiceStatus
 
 # Import utility functions
-from ..utils.auth_token import get_current_user_id
+from ..utils.auth_token import get_current_user_id, get_verified_user_id
 
 # Import necessary SSE managers
 from ..services.notifications.sse_manager import notification_sse_manager
@@ -182,7 +182,10 @@ async def event_stream(user_id: int, project_id: int):
 async def mark_all_notifications_read_router(
     user_id: int,
     project_id: int,
+    current_user_id: CurrentUserId,
 ):
+    if user_id != current_user_id:
+        raise HTTPException(403, "You can only update your own notifications.")
     try:
         success = await NotificationService().mark_all_notifications_read(
             user_id, project_id
@@ -231,7 +234,9 @@ async def mark_notification_read_router(
 
 
 @router.get("/{user_id}/notifications", summary="Get notifications for a user")
-async def get_notifications_router(user_id: int):
+async def get_notifications_router(user_id: int, caller: Annotated[int, Depends(get_verified_user_id)]):
+    if user_id != caller:
+        raise HTTPException(403, "You can only read your own notifications.")
     try:
         result = await NotificationService().get_notifications(user_id)
         if result is None:

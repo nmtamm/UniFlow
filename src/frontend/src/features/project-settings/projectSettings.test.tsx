@@ -435,11 +435,11 @@ describe('project settings screen', () => {
     expect(screen.getByRole('switch', { name: 'Chat summaries' })).not.toBeChecked();
   });
 
-  it('selects a new platform member, reviews the assignment, and adds them', async () => {
+  it('selects a new platform member, reviews the assignment, and sends an invitation', async () => {
     renderSettings();
     await screen.findByText('5 members');
 
-    await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Invite member' }));
     expect(
       await screen.findByRole('heading', { name: 'Select project members' }),
     ).toBeInTheDocument();
@@ -452,12 +452,13 @@ describe('project settings screen', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'duy' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review assignments →' }));
     expect(
-      await screen.findByText('1 member will be added with the following assignments.'),
+      await screen.findByText('1 member will receive an invitation to join the project.'),
     ).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm assignments →' }));
-    expect(await screen.findByText('1 member added to the project.')).toBeInTheDocument();
-    expect(await screen.findByText('6 members')).toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitations' }));
+    expect(await screen.findByText('1 invitation sent.')).toBeInTheDocument();
+    expect(await screen.findByText('Pending invitation')).toBeInTheDocument();
+    expect(screen.getByText('5 members')).toBeInTheDocument();
     expect(noSavebar()).not.toBeInTheDocument();
   });
 
@@ -474,7 +475,7 @@ describe('project settings screen', () => {
     try {
       renderSettings();
       await screen.findByText('5 members');
-      await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
+      await userEvent.click(screen.getByRole('button', { name: 'Invite member' }));
       expect(
         await screen.findByText('No new members were found in this Discord server.'),
       ).toBeInTheDocument();
@@ -484,7 +485,7 @@ describe('project settings screen', () => {
     }
   });
 
-  it('adds a current Telegram administrator through the member review flow', async () => {
+  it('invites a current Telegram administrator through the member review flow', async () => {
     renderSettings(2);
     await screen.findByText('5 members');
 
@@ -493,7 +494,7 @@ describe('project settings screen', () => {
     expect(
       await screen.findByText('Only current Telegram group administrators are available to add.'),
     ).toHaveAttribute('role', 'note');
-    await userEvent.click(screen.getByRole('button', { name: 'Add member' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Invite member' }));
     expect(
       await screen.findByRole('heading', { name: 'Select project members' }),
     ).toBeInTheDocument();
@@ -507,12 +508,13 @@ describe('project settings screen', () => {
     await userEvent.click(await screen.findByRole('button', { name: 'duy' }));
     await userEvent.click(screen.getByRole('button', { name: 'Review assignments →' }));
     expect(
-      await screen.findByText('1 member will be added with the following assignments.'),
+      await screen.findByText('1 member will receive an invitation to join the project.'),
     ).toBeInTheDocument();
-    await userEvent.click(screen.getByRole('button', { name: 'Confirm assignments →' }));
+    await userEvent.click(screen.getByRole('button', { name: 'Send invitations' }));
 
-    expect(await screen.findByText('1 member added to the project.')).toBeInTheDocument();
-    expect(await screen.findByText('6 members')).toBeInTheDocument();
+    expect(await screen.findByText('1 invitation sent.')).toBeInTheDocument();
+    expect(await screen.findByText('Pending invitation')).toBeInTheDocument();
+    expect(screen.getByText('5 members')).toBeInTheDocument();
   });
 
   it('confirms that removing someone also deletes all of their project tasks', async () => {

@@ -6,6 +6,7 @@ import { useRole } from '@/hooks/useRole';
 import { useToast } from '@/hooks/useToast';
 import { cn } from '@/utils/cn';
 import { inboxTime } from './logic';
+import { InvitationCard } from './InvitationCard';
 import { useMarkAllRead, useMyPendingCheckIns, useNotifications } from './useNotifications';
 
 export function NotificationsDrawer() {
@@ -15,10 +16,16 @@ export function NotificationsDrawer() {
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { scope } = useProjectScope(user_id);
+  const { scope, isAll } = useProjectScope(user_id);
   const { data: notifications = [] } = useNotifications();
   const checkIns = useMyPendingCheckIns();
-  const markAllRead = useMarkAllRead(user_id, Number(scope));
+  const unreadProjects = new Set(
+    notifications
+      .filter((n) => n.unread && (isAll || n.project_id === scope || n.invitationStatus))
+      .map((n) => n.project_id)
+      .filter((id): id is number => id !== null),
+  );
+  const markAllRead = useMarkAllRead(user_id, [...unreadProjects]);
   const showToast = useToast();
 
   const openCheckIn = (taskId: number) => {
@@ -35,6 +42,7 @@ export function NotificationsDrawer() {
       actions={
         <Button
           size="xs"
+          disabled={unreadProjects.size === 0 || markAllRead.isPending}
           onClick={() =>
             markAllRead.mutate(undefined, {
               onSuccess: () => showToast('All notifications marked as read.', 'info'),
@@ -72,18 +80,30 @@ export function NotificationsDrawer() {
           </div>
         </button>
       ))}
-      {notifications.map((n) => (
-        <div key={n.id} className={cn('notif-item', n.unread && 'unread')}>
-          <span className={cn('notif-dot', n.type)} aria-hidden="true" />
-          <div style={{ flex: 1 }}>
-            <div className="notif-title">{n.title}</div>
-            <div className="notif-body">{n.body}</div>
-            <div className="row-between" style={{ marginTop: 8 }}>
-              <span className="notif-time">{inboxTime(n.time)}</span>
+      {notifications.map((n) =>
+        n.invitationStatus ? (
+          <InvitationCard
+            key={n.id}
+            userId={user_id}
+            id={n.id}
+            status={n.invitationStatus}
+            message={n.body}
+            createdAt={n.time}
+            unread={n.unread}
+          />
+        ) : (
+          <div key={n.id} className={cn('notif-item', n.unread && 'unread')}>
+            <span className={cn('notif-dot', n.type)} aria-hidden="true" />
+            <div style={{ flex: 1 }}>
+              <div className="notif-title">{n.title}</div>
+              <div className="notif-body">{n.body}</div>
+              <div className="row-between" style={{ marginTop: 8 }}>
+                <span className="notif-time">{inboxTime(n.time)}</span>
+              </div>
             </div>
           </div>
-        </div>
-      ))}
+        ),
+      )}
     </Drawer>
   );
 }

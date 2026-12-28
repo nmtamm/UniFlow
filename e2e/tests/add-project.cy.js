@@ -169,7 +169,7 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     cy.contains(projectName).should('be.visible');
     cy.contains('button', /^Add project$/i).click();
 
-    cy.contains(`"${projectName}" added successfully.`).should('be.visible');
+    cy.contains(`"${projectName}" created and invitations sent.`).should('be.visible');
     cy.screenshot('tc1-discord-project-created');
 
     cy.task(
@@ -236,7 +236,7 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     cy.contains(projectName).should('be.visible');
     cy.contains('button', /^Add project$/i).click();
 
-    cy.contains(`"${projectName}" added successfully.`).should('be.visible');
+    cy.contains(`"${projectName}" created and invitations sent.`).should('be.visible');
     cy.screenshot('tc2-telegram-project-created');
 
     cy.task(
@@ -469,12 +469,13 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     cy.screenshot('tc8-telegram-group-already-exists');
   });
 
-  it('TC9: Managed project settings, member add/remove, and project deletion via API', () => {
+  it('TC9: Managed project settings, invitation acceptance, removal and deletion via API', () => {
     const extraUser = `e2e_ap_extra_${SUFFIX}`;
     const tempServerId = `e2e_ap_mgmt_${SUFFIX}`;
     let mgrId = 0;
     let mgrToken = '';
     let extraId = 0;
+    let extraToken = '';
     let managedProjectId = 0;
 
     cy.request('POST', `${API_BASE}/auth/register`, {
@@ -498,6 +499,7 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       password: TEST_PASS,
     }).then((res) => {
       extraId = res.body.user.id;
+      extraToken = res.body.token;
     });
 
     cy.task(
@@ -556,6 +558,31 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       })
         .its('status')
         .should('eq', 201);
+
+      cy.request({
+        method: 'DELETE',
+        url: `${API_BASE}/${mgrId}/projects/${managedProjectId}/members/${extraId}`,
+        failOnStatusCode: false,
+        headers: auth,
+      }).its('status').should('eq', 404);
+
+      const recipient = { Authorization: `Bearer ${extraToken}` };
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${extraId}/notifications`,
+        headers: recipient,
+      }).then(({ body }) => {
+        const invitation = body.notifications.find(
+          (row) => row.project_id === managedProjectId && row.event === 'project_invitation',
+        );
+        expect(invitation.invitation_status).to.eq('pending');
+        cy.request({
+          method: 'POST',
+          url: `${API_BASE}/${extraId}/project-invitations/${invitation.id}/respond`,
+          headers: recipient,
+          body: { decision: 'accept' },
+        }).its('body.status').should('eq', 'accepted');
+      });
 
       cy.request({
         method: 'DELETE',

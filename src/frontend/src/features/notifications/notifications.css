@@ -191,6 +191,381 @@
   color: var(--ink-secondary);
 }
 
+/* Project invitations share this card in the inbox and the drawer. */
+.invitation-card {
+  display: flex;
+  align-items: flex-start;
+  gap: 12px;
+  padding: 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--clay-card);
+}
+
+.invitation-card.is-unread {
+  border-color: var(--primary-border);
+  background: var(--primary-tint);
+}
+
+/* The title's button covers the whole card; Accept and Decline sit above it. */
+.invitation-card.is-openable {
+  position: relative;
+  transition: border-color 0.15s ease;
+}
+
+.invitation-card.is-openable:hover {
+  border-color: var(--primary-border-strong);
+}
+
+.invitation-open {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 700;
+  color: inherit;
+  cursor: pointer;
+}
+
+.invitation-open::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+
+.invitation-open:focus-visible {
+  outline: none;
+}
+
+.invitation-open:focus-visible::after {
+  border-radius: var(--radius-md);
+  outline: 2px solid var(--primary);
+  outline-offset: 2px;
+}
+
+.is-openable .invitation-actions .btn {
+  position: relative;
+  z-index: 1;
+}
+
+.invitation-icon {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  flex-shrink: 0;
+  border-radius: var(--radius-sm);
+  color: var(--primary-deep);
+  background: var(--primary-light);
+}
+
+.invitation-content {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.invitation-heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 15px;
+  color: var(--ink);
+}
+
+.invitation-heading time {
+  margin-left: auto;
+  color: var(--muted);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.invitation-content p {
+  margin-top: 5px;
+  color: var(--ink-secondary);
+  line-height: 1.5;
+  font-size: 14px;
+}
+
+.invitation-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 14px;
+}
+
+.invitation-actions .btn {
+  min-height: 36px;
+  padding-inline: 16px;
+  font-size: 13px;
+}
+
+.invitation-actions button:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: 3px;
+}
+
+.invitation-actions [role='alert'] {
+  flex-basis: 100%;
+  font-size: 13px;
+  color: var(--ink-secondary);
+}
+
+.invitation-result {
+  margin-top: 10px;
+}
+
+@media (max-width: 560px) {
+  .invitation-card {
+    padding: 12px;
+    gap: 9px;
+  }
+
+  .invitation-icon {
+    width: 30px;
+    height: 30px;
+  }
+
+  .invitation-actions .btn {
+    flex: 1;
+    min-height: 40px;
+    padding-inline: 8px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invitation-actions .btn {
+    transition: none;
+  }
+}
+
+/* The pop-up that announces a new invitation. */
+.invitation-modal .invitation-actions {
+  margin-top: 0;
+}
+
+/* The footer covers the shell's own bevel, so it carries the clay lip along the bottom edge. */
+.invitation-modal .modal-footer {
+  padding-block: 14px 18px;
+  border-radius: 0 0 17px 17px;
+  box-shadow: var(--shadow-card);
+}
+
+.invitation-modal time {
+  font-size: 12px;
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink-secondary);
+}
+
+/* One invitation: Elli stands on the footer's edge and waves the person in. Auto margins place both
+   columns, because aligned items taller than the body would be cut off above the scroll area. */
+.invitation-modal.is-single .modal-body {
+  flex-direction: row;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 0;
+  background: var(--primary-light);
+  box-shadow: inset 0 2px 5px rgba(34, 48, 86, 0.05);
+}
+
+.invitation-hero {
+  flex: 1;
+  min-width: 0;
+  margin-block: auto;
+  padding-block: 28px;
+  overflow-wrap: anywhere;
+}
+
+.invitation-lead {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  font-size: 13.5px;
+  font-weight: 500;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.invitation-lead > span:last-child {
+  min-width: 0;
+}
+
+.invitation-lead strong {
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.invitation-project {
+  margin: 10px 0 6px;
+  font-size: clamp(22px, 6vw, 29px);
+  font-weight: 800;
+  letter-spacing: -0.04em;
+  line-height: 1.12;
+  color: var(--ink);
+}
+
+.invitation-project.is-long {
+  font-size: clamp(18px, 5vw, 21px);
+  letter-spacing: -0.03em;
+  line-height: 1.22;
+}
+
+.invitation-message {
+  margin: 0;
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.invitation-hero time {
+  display: block;
+  margin-top: 16px;
+}
+
+/* The picture is 398 x 405 with the feet ending at 374, so this crops only the space below them. */
+.invitation-mascot {
+  flex-shrink: 0;
+  width: 176px;
+  aspect-ratio: 398 / 374;
+  margin: auto -8px 0 0;
+  overflow: hidden;
+}
+
+.invitation-mascot .ui-mascot {
+  height: auto;
+  animation: invitationHello 0.5s 0.12s cubic-bezier(0.22, 1.2, 0.36, 1) backwards;
+}
+
+@keyframes invitationHello {
+  from {
+    transform: translateY(70%);
+  }
+}
+
+/* Fills the row, so an error wraps under the buttons instead of pushing them down. */
+.is-single .invitation-actions {
+  flex: 1;
+  justify-content: flex-end;
+}
+
+.is-single .invitation-actions [role='alert'] {
+  text-align: right;
+}
+
+.is-single .modal-footer {
+  align-items: flex-start;
+}
+
+.invitation-later.btn {
+  min-height: 36px;
+  padding-inline: 0;
+  color: var(--ink-secondary);
+}
+
+.invitation-later.btn:hover {
+  background: none;
+  color: var(--primary);
+}
+
+/* Several invitations: one clay card each, answered on its own. */
+.invitation-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.invitation-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) 192px;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 16px 16px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-md);
+  background: var(--clay-card);
+  box-shadow: var(--shadow-card-sm);
+}
+
+.invitation-row > .avatar,
+.invitation-row > .invitation-icon {
+  align-self: start;
+}
+
+.invitation-row-text {
+  overflow-wrap: anywhere;
+}
+
+.invitation-row-text h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -0.01em;
+  line-height: 1.35;
+  color: var(--ink);
+}
+
+.invitation-row-text p {
+  margin: 2px 0;
+  font-size: 12.5px;
+  line-height: 1.45;
+  color: var(--ink-secondary);
+}
+
+.invitation-row .invitation-actions .btn {
+  flex: 1;
+  padding-inline: 10px;
+}
+
+@media (max-width: 599px) {
+  .invitation-mascot {
+    width: 118px;
+    margin-right: -10px;
+  }
+
+  .invitation-later.btn {
+    min-height: 40px;
+  }
+
+  .is-single .invitation-actions .btn {
+    flex: 0 1 auto;
+    padding-inline: 14px;
+  }
+
+  .invitation-row {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+
+  .invitation-row .invitation-actions {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-height: 480px) {
+  .invitation-modal .modal-footer {
+    padding-block: 8px 12px;
+  }
+
+  .invitation-hero {
+    padding-block: 14px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .invitation-mascot .ui-mascot {
+    animation: none;
+  }
+}
+
 /* Notifications screen */
 .inbox-card.panel {
   padding: 20px 22px 24px;
