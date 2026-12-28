@@ -1,5 +1,7 @@
 import { Topbar } from '@/components/layout';
 import { DashboardCalendar } from '@/features/calendar';
+import { PickProjectState } from '@/features/projects';
+import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useEffect, useState, useRef } from 'react';
 import { ServerModal } from '@/features/projects/ServerModal';
@@ -15,6 +17,7 @@ export function DashboardPage() {
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
+  const { isInvitations } = useProjectScope(user_id);
   const [showDiscordServerModal, setShowDiscordServerModal] = useState(false);
   const [showTelegramRoleModal, setShowTelegramRoleModal] = useState(false);
   const [discordServer, setDiscordServer] = useState<{
@@ -167,7 +170,8 @@ export function DashboardPage() {
       <div className="page">
         <Topbar title="Dashboard" />
         <div className="page-body">
-          <DashboardCalendar />
+          {/* The rest of the page stays: adding a project comes back here to assign roles. */}
+          {isInvitations ? <PickProjectState /> : <DashboardCalendar />}
         </div>
       </div>
     </>

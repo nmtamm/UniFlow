@@ -46,6 +46,9 @@
   flex-shrink: 0;
   box-shadow: var(--shadow-subtle);
 }
+.wordmark .nav-badge {
+  margin-left: 0;
+}
 .wordmark-sub {
   font-size: 11.5px;
   color: var(--ink-secondary);

@@ -63,6 +63,27 @@ describe('readNotifications', () => {
     expect(rows[0].id).toBe(1);
   });
 
+  it('reads a timestamp without an offset as UTC and leaves the others alone', async () => {
+    vi.spyOn(axios, 'get').mockResolvedValueOnce({
+      data: [
+        {
+          ...baseRow,
+          id: 3,
+          created_at: '2026-12-15T21:44:59.407000',
+          due_date: '2026-12-16T16:59:00',
+        },
+        { ...baseRow, id: 2, created_at: '2026-11-20T09:00:00+07:00', due_date: '2026-11-21' },
+        { ...baseRow, id: 1, created_at: '2026-11-19T09:00:00Z', due_date: null },
+      ],
+    });
+    const rows = await readNotifications(7);
+    expect(rows.map((row) => [row.created_at, row.due_date])).toEqual([
+      ['2026-12-15T21:44:59.407000Z', '2026-12-16T16:59:00Z'],
+      ['2026-11-20T09:00:00+07:00', '2026-11-21'],
+      ['2026-11-19T09:00:00Z', null],
+    ]);
+  });
+
   it('throws when payload has no notifications array', async () => {
     vi.spyOn(axios, 'get').mockResolvedValueOnce({
       data: { success: false, message: 'Server unavailable' },

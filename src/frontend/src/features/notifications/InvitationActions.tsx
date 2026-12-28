@@ -7,13 +7,11 @@ import type { InvitationStatus } from '@/types';
 export function InvitationActions({
   userId,
   projectId,
-  id,
   status,
   primaryLast,
 }: {
   userId: number;
   projectId: number;
-  id: number;
   status: InvitationStatus;
   /** For buttons on the right edge, where the primary one sits outermost. */
   primaryLast?: boolean;

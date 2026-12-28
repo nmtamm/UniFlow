@@ -79,7 +79,7 @@ it.each(['Accept', 'Decline'] as const)('can choose %s before joining a project'
   );
   await userEvent.click(screen.getByRole('button', { name: action }));
   expect(post).toHaveBeenCalledExactlyOnceWith(
-    expect.stringMatching(/\/api\/7\/projects\/1\/invitations\/respond$/),
+    expect.stringMatching(/\/api\/7\/projects\/88\/invitations\/respond$/),
     { decision: action.toLowerCase() },
     { headers: { Authorization: 'Bearer board-test-session' } },
   );

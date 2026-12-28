@@ -57,7 +57,7 @@ export function InvitationCard({
           {unread && <span className="inbox-unread" aria-label="Unread" />}
         </div>
         <p>{message}</p>
-        <InvitationActions userId={userId} projectId={projectId} id={id} status={status} />
+        <InvitationActions userId={userId} projectId={projectId} status={status} />
       </div>
     </div>
   );

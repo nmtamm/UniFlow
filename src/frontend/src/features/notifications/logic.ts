@@ -23,12 +23,14 @@ export function isFeedbackNotification(item: InboxItem): boolean {
  * Cards for the current project scope. Feedback cards only show in projects the person manages,
  * so a member never sees them even if one was addressed to them earlier. Feedback notifications
  * for completed tasks are hidden because the backend clears task feedback once a task is done.
+ * Invitations belong to no project the person is in yet, so a single project never lists them.
  */
 export function visibleInbox<T extends InboxItem>(
   items: T[],
   viewer: {
     memberId: number;
     projectIds: ProjectId[];
+    showInvitations: boolean;
     managedProjects: ReadonlySet<ProjectId>;
     completedTaskIds?: ReadonlySet<number>;
   },
@@ -37,7 +39,9 @@ export function visibleInbox<T extends InboxItem>(
   return items.filter(
     (item) =>
       item.recipientId === viewer.memberId &&
-      (item.kind === 'project_invitation' || viewer.projectIds.includes(item.projectId)) &&
+      (item.kind === 'project_invitation'
+        ? viewer.showInvitations
+        : viewer.projectIds.includes(item.projectId)) &&
       // (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
       !(
         item.taskId !== null &&

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { UNIFLOW_LOGO_SRC } from '@/assets/mascots';
 import { Icon, Tag } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
@@ -7,14 +8,22 @@ import { useToast } from '@/hooks/useToast';
 import type { ProjectScope } from '@/types';
 import { useSession } from '@/hooks/useSession';
 
-/** The UniFlow wordmark button that switches the active project or the unified view. */
-export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
+/** The UniFlow wordmark button that switches between projects, the unified view and invitations. */
+export function ProjectSwitcher({
+  pendingInvitations = 0,
+  onSwitched,
+}: {
+  /** Invitations still waiting for an answer. */
+  pendingInvitations?: number;
+  onSwitched?: () => void;
+}) {
   const session = useSession();
   const user_id = session?.session?.member.id;
   if (!user_id) {
     throw new Error('User ID is not available in session');
   }
-  const { scope, setScope, isAll, label, projects } = useProjectScope(user_id);
+  const { scope, setScope, isAll, isInvitations, label, projects } = useProjectScope(user_id);
+  const navigate = useNavigate();
   const { openModal } = useModals();
   const showToast = useToast();
   const [open, setOpen] = useState(false);
@@ -36,9 +45,14 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
 
   const select = (next: ProjectScope, nextLabel: string) => {
     setOpen(false);
-    if (next === scope) return;
-    setScope(next);
-    showToast(`Switched workspace scope to: ${nextLabel}`, 'info');
+    if (next !== scope) {
+      setScope(next);
+      showToast(`Switched workspace scope to: ${nextLabel}`, 'info');
+    } else if (next !== 'INVITATIONS') {
+      return;
+    }
+    // Only the Notifications screen has something to show in this view.
+    if (next === 'INVITATIONS') navigate('/notifications');
     onSwitched?.();
   };
 
@@ -63,6 +77,15 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
               decoding="async"
             />
             <span>UniFlow</span>
+            {pendingInvitations > 0 && (
+              <span
+                className="nav-badge"
+                role="img"
+                aria-label={`${pendingInvitations} pending ${pendingInvitations === 1 ? 'invitation' : 'invitations'}`}
+              >
+                {pendingInvitations}
+              </span>
+            )}
           </div>
           <div className="wordmark-sub">
             <span>{label}</span>
@@ -99,6 +122,16 @@ export function ProjectSwitcher({ onSwitched }: { onSwitched?: () => void }) {
           >
             <span>All Projects (Unified)</span>
             <Tag tone="green">{projects.length} Active</Tag>
+          </button>
+          <button
+            type="button"
+            role="menuitemradio"
+            aria-checked={isInvitations}
+            className="project-option"
+            onClick={() => select('INVITATIONS', 'Invitations')}
+          >
+            <span>Invitations</span>
+            {pendingInvitations > 0 && <Tag tone="amber">{pendingInvitations} pending</Tag>}
           </button>
           {
             <div className="project-menu-divider">

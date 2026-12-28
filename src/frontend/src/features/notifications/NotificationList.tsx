@@ -11,16 +11,23 @@ import { useInbox, useInboxActions } from './useInbox';
 import { useSession } from '@/hooks/useSession';
 import { InvitationCard } from './InvitationCard';
 
-/** Invitations are visible even when the recipient has no projects yet. */
+/** Invitations appear in their own view and in All Projects, never under a single project. */
 export function NotificationList() {
-  const [filter, setFilter] = useState<InboxFilter>('all');
-  const { items: all, managesAny, isLoading } = useInbox();
-  const items = all.filter((item) => filter === 'all' || item.kind === filter);
+  const [chosenFilter, setFilter] = useState<InboxFilter>('all');
+  const { items: all, managesAny, showInvitations, isInvitations, isLoading } = useInbox();
 
   const count = (kind: InboxItem['kind']) => all.filter((item) => item.kind === kind).length;
   const tabs: Array<{ value: InboxFilter; label: string; count: number }> = [
     { value: 'all', label: 'All', count: all.length },
-    { value: 'project_invitation', label: 'Invitations', count: count('project_invitation') },
+    ...(showInvitations
+      ? [
+          {
+            value: 'project_invitation' as const,
+            label: 'Invitations',
+            count: count('project_invitation'),
+          },
+        ]
+      : []),
     { value: 'task', label: 'Tasks', count: count('task') },
     {
       value: 'performance_review',
@@ -37,26 +44,35 @@ export function NotificationList() {
       ]
       : []),
   ];
+  // Switching the view can take the chosen tab away.
+  const filter = isInvitations
+    ? 'project_invitation'
+    : tabs.some((tab) => tab.value === chosenFilter)
+      ? chosenFilter
+      : 'all';
+  const items = all.filter((item) => filter === 'all' || item.kind === filter);
 
   return (
     <Panel className="inbox-card">
-      <div className="inbox-toolbar">
-        <div className="inbox-tabs" role="group" aria-label="Show">
-          {tabs.map((tab) => (
-            <button
-              key={tab.value}
-              type="button"
-              className={cn('inbox-tab', `is-${tab.value}`)}
-              aria-pressed={filter === tab.value}
-              aria-label={`${tab.label} ${tab.count}`}
-              onClick={() => setFilter(tab.value)}
-            >
-              <span>{tab.label}</span>
-              <span className="inbox-tab-count">{tab.count}</span>
-            </button>
-          ))}
+      {!isInvitations && (
+        <div className="inbox-toolbar">
+          <div className="inbox-tabs" role="group" aria-label="Show">
+            {tabs.map((tab) => (
+              <button
+                key={tab.value}
+                type="button"
+                className={cn('inbox-tab', `is-${tab.value}`)}
+                aria-pressed={filter === tab.value}
+                aria-label={`${tab.label} ${tab.count}`}
+                onClick={() => setFilter(tab.value)}
+              >
+                <span>{tab.label}</span>
+                <span className="inbox-tab-count">{tab.count}</span>
+              </button>
+            ))}
+          </div>
         </div>
-      </div>
+      )}
 
       {isLoading && (
         <LoadingState

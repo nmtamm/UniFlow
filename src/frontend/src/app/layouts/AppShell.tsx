@@ -7,6 +7,7 @@ import {
   useCheckInPrompt,
   useInboxUnreadCount,
   useNotificationEvents,
+  usePendingInvitationCount,
 } from '@/features/notifications';
 import { ProjectSwitcher } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
@@ -40,6 +41,7 @@ function ShellLayout() {
   const navigate = useNavigate();
   const extractionBadge = useExtractionBadge();
   const inboxBadge = useInboxUnreadCount();
+  const pendingInvitations = usePendingInvitationCount();
   // Raises the activity check-in by itself when the scheduler sends a reminder (UC 2.13).
   useCheckInPrompt();
 
@@ -80,7 +82,9 @@ function ShellLayout() {
       <Sidebar
         open={menuOpen}
         onClose={closeDrawer}
-        header={<ProjectSwitcher onSwitched={closeMenu} />}
+        header={
+          <ProjectSwitcher pendingInvitations={pendingInvitations} onSwitched={closeMenu} />
+        }
         footer={
           <div className="sidebar-footer">
             <Link

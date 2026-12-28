@@ -27,6 +27,14 @@ export function classifyNotification(
   return { event: item.event ?? 'assigned', kind: item.kind ?? 'task' };
 }
 
+/**
+ * The database stores UTC, but this endpoint can leave the offset off, and a browser reads such a
+ * timestamp as local time.
+ */
+function asUtc(timestamp: string): string {
+  return /T[\d:.]+$/.test(timestamp) ? `${timestamp}Z` : timestamp;
+}
+
 export async function readNotifications(userId: number): Promise<NotificationResponse[]> {
   const { data } = await axios.get<
     | NotificationResponse[]
@@ -38,7 +46,12 @@ export async function readNotifications(userId: number): Promise<NotificationRes
   }
   return (
     rows
-      .map((item) => ({ ...item, ...classifyNotification(item) }))
+      .map((item) => ({
+        ...item,
+        ...classifyNotification(item),
+        created_at: asUtc(item.created_at),
+        due_date: item.due_date && asUtc(item.due_date),
+      }))
       // `get_notifications` has no ORDER BY and answers oldest first, while every screen reads
       // top to bottom as newest first. Timestamps are ISO, so they sort as text; the id breaks
       // ties between notifications a single trigger raised in the same moment.

@@ -4,8 +4,8 @@ export type Role = 'manager' | 'member';
 
 export type ProjectId = number;
 
-/** The active workspace view: one project, or every project at once. */
-export type ProjectScope = ProjectId | 'ALL';
+/** The active workspace view: one project, every project at once, or only project invitations. */
+export type ProjectScope = ProjectId | 'ALL' | 'INVITATIONS';
 
 export type Tone = 'klein' | 'purple' | 'green' | 'amber' | 'red' | 'ink' | 'ghost' | 'success';
 

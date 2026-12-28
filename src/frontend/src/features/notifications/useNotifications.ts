@@ -194,6 +194,12 @@ export function useUnreadCount(): number {
   return items.filter((n) => Boolean(n.unread)).length;
 }
 
+/** Invitations waiting for an answer, read or not, whichever view is selected. */
+export function usePendingInvitationCount(): number {
+  const { data = [] } = useNotifications();
+  return data.filter((n) => n.invitationStatus === 'pending').length;
+}
+
 export function useMarkAllRead(user_id: number, projectIds: number[]) {
   const queryClient = useQueryClient();
   return useMutation({

@@ -17,7 +17,7 @@ user gets 403. Only a project manager can send or list pending invitations.
   The pop-up takes both names from that sentence and shows any other wording as is,
   so change the two together. `invitation_status` is
   `pending`, `accepted` or `declined`. Reading a notification does not answer it.
-- `POST /api/{user_id}/{projects}/{project_id}/invitations/respond` accepts
+- `POST /api/{user_id}/projects/{project_id}/invitations/respond` accepts
   `{"decision":"accept"}` or `{"decision":"decline"}`. Only the recipient can answer.
   Success returns 200 with `{"status":"accepted"}` or `{"status":"declined"}`.
   Accept creates the member row and both decisions mark the notification read
@@ -27,4 +27,6 @@ user gets 403. Only a project manager can send or list pending invitations.
 
 Pending invitations reserve both the UniFlow account and the messaging account
 within that project. Declining releases both. The manager can then invite again.
-Existing members retain their access. The app delivers invitations in Notifications.
+Existing members retain their access. The app announces invitations in a pop-up and lists
+them in Notifications under the Invitations and All Projects views, never under a single
+project.

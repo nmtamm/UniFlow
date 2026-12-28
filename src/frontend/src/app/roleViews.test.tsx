@@ -1,10 +1,11 @@
 import { onlineManager } from '@tanstack/react-query';
-import { screen, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/services/api';
+import { readNavCache, useProjectScopeStore } from '@/stores/projectScopeStore';
 import { renderApp } from '@/test/renderApp';
-import type { Member, Project, Role, Task } from '@/types';
+import type { AppNotification, InboxEntry, Member, Project, Role, Task } from '@/types';
 
 const PROJECTS: Project[] = [
   {
@@ -362,5 +363,153 @@ describe('role-based views', () => {
     // Tam is only a member there, so Task extraction disappears
     expect(await screen.findByRole('heading', { name: 'Dashboard' })).toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /Task extraction/i })).not.toBeInTheDocument();
+  });
+});
+
+describe('Invitations view', () => {
+  const note = 'Sam invited you to join Zalo AI Challenge as a member.';
+  const createdAt = '2026-12-28T09:00:00Z';
+
+  /** One pending invitation, already seen so the pop-up stays closed, and one task card. */
+  function mockInvitation(unread = false) {
+    const card: InboxEntry = {
+      id: 91,
+      kind: 'project_invitation',
+      recipientId: 7,
+      projectId: 42,
+      taskId: null,
+      note,
+      invitationStatus: 'pending',
+      createdAt,
+      unread,
+    };
+    const taskCard: InboxEntry = {
+      id: 92,
+      kind: 'task',
+      event: 'assigned',
+      recipientId: 7,
+      projectId: 1,
+      taskId: 101,
+      taskTitle: 'Review interactive prototype HTML draft',
+      dueDate: null,
+      actorId: 8,
+      note: null,
+      createdAt,
+      unread: true,
+    };
+    const notification: AppNotification = {
+      id: 91,
+      type: 'info',
+      unread,
+      title: 'Project invitation',
+      body: note,
+      time: createdAt,
+      user_id: 7,
+      project_id: 42,
+      task_id: null,
+      invitationStatus: 'pending',
+    };
+    vi.spyOn(api.inbox, 'listInbox').mockResolvedValue([card, taskCard]);
+    vi.spyOn(api.notifications, 'listNotifications').mockResolvedValue([notification]);
+  }
+
+  const session = { role: 'member' as const, member: MEMBERS[0] };
+  const switcher = () => screen.getByTitle('Switch project or add one from Discord / Telegram');
+  const choose = async (name: RegExp) => {
+    await userEvent.click(switcher());
+    await userEvent.click(await screen.findByRole('menuitemradio', { name }));
+  };
+  const inboxLink = () => screen.getByRole('link', { name: /^Notifications/ });
+
+  it('keeps invitations out of a single project and lists only them in their own view', async () => {
+    mockWorkspaceApis({ 1: 'member', 2: 'member' });
+    mockInvitation(true);
+    renderApp('/notifications', session);
+    // The pop-up still announces the invitation in any view.
+    const dialog = await screen.findByRole('dialog', { name: 'Project invitation' });
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Review later' }));
+
+    expect(await screen.findByRole('button', { name: 'All 1' })).toBeVisible();
+    expect(screen.getByText('Review interactive prototype HTML draft')).toBeVisible();
+    expect(screen.queryByText(note)).toBeNull();
+    expect(screen.queryByRole('button', { name: /^Invitations/ })).toBeNull();
+    expect(inboxLink()).toHaveTextContent('1');
+    expect(within(switcher()).getByLabelText('1 pending invitation')).toBeVisible();
+
+    await choose(/^All Projects/);
+    expect(await screen.findByText(note)).toBeVisible();
+    expect(inboxLink()).toHaveTextContent('2');
+    await userEvent.click(screen.getByRole('button', { name: 'Invitations 1' }));
+    expect(screen.queryByText('Review interactive prototype HTML draft')).toBeNull();
+
+    // The chosen tab does not exist here, so the list goes back to everything.
+    await choose(/^CS300_Project/);
+    expect(await screen.findByText('Review interactive prototype HTML draft')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'All 1' })).toHaveAttribute('aria-pressed', 'true');
+
+    await choose(/^Invitations 1 pending/);
+    expect(await screen.findByText(note)).toBeVisible();
+    expect(screen.queryByText('Review interactive prototype HTML draft')).toBeNull();
+    expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
+    expect(inboxLink()).toHaveTextContent('1');
+  });
+
+  it('opens Notifications from another screen and asks for a project elsewhere', async () => {
+    mockWorkspaceApis({ 1: 'manager', 2: 'member' });
+    mockInvitation();
+    const listTasks = vi.mocked(api.tasks.listTasks);
+    renderApp('/tasks', { role: 'manager', member: MEMBERS[0] });
+    expect(await screen.findByText('Review interactive prototype HTML draft')).toBeVisible();
+
+    await choose(/^Invitations/);
+    expect(await screen.findByRole('heading', { name: 'Notifications' })).toBeVisible();
+    expect(await screen.findByText(note)).toBeVisible();
+    expect(screen.queryByRole('link', { name: /Task extraction|Project settings/ })).toBeNull();
+
+    for (const name of ['Task board', 'Performance review', 'AI summary', 'Dashboard']) {
+      await userEvent.click(screen.getByRole('link', { name }));
+      expect(await screen.findByRole('heading', { name })).toBeVisible();
+      expect(screen.getByText('Pick a project first')).toBeVisible();
+    }
+    expect(listTasks.mock.calls.every(([, projectId]) => Number.isInteger(projectId))).toBe(true);
+
+    // Choosing the view that is already selected still leads to the invitations.
+    await choose(/^Invitations/);
+    expect(await screen.findByText(note)).toBeVisible();
+    await userEvent.click(screen.getByRole('link', { name: 'Task board' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'View invitations' }));
+    expect(await screen.findByText(note)).toBeVisible();
+
+    await userEvent.click(screen.getByRole('link', { name: 'Task board' }));
+    await choose(/^CS300_Project/);
+    expect(await screen.findByText('Review interactive prototype HTML draft')).toBeVisible();
+    expect(screen.queryByText('Pick a project first')).toBeNull();
+  });
+
+  it('sends managers-only screens to the dashboard, which still finishes adding a project', async () => {
+    mockWorkspaceApis({ 1: 'manager' });
+    mockInvitation();
+    vi.spyOn(api.projects, 'getRoles').mockResolvedValue([]);
+    window.history.replaceState({}, '', '/dashboard?add_bot=success&server_id=555');
+    renderApp('/extraction', { role: 'manager', member: MEMBERS[0] });
+    act(() => useProjectScopeStore.getState().setScope('INVITATIONS'));
+
+    expect(await screen.findByText('Pick a project first')).toBeInTheDocument();
+    expect(await screen.findByRole('dialog', { name: 'Confirm member roles' })).toBeVisible();
+    window.history.replaceState({}, '', '/');
+  });
+
+  it('is remembered after a reload', async () => {
+    mockWorkspaceApis({ 1: 'member', 2: 'member' });
+    mockInvitation();
+    renderApp('/notifications', session);
+    await choose(/^Invitations/);
+    expect(await screen.findByText(note)).toBeVisible();
+    await waitFor(() => expect(readNavCache(7)?.scope).toBe('INVITATIONS'));
+    cleanup();
+
+    vi.resetModules();
+    const { useProjectScopeStore: reloaded } = await import('@/stores/projectScopeStore');
+    expect(reloaded.getState().chosenScope).toBe('INVITATIONS');
   });
 });

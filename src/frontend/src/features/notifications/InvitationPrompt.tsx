@@ -95,7 +95,12 @@ export function InvitationPrompt() {
           <Button variant="outline" size="sm" className="invitation-later" onClick={closeModal}>
             Review later
           </Button>
-          <InvitationActions userId={item.user_id} projectId={item.project_id} id={item.id} status="pending" primaryLast />
+          <InvitationActions
+            userId={item.user_id}
+            projectId={item.project_id}
+            status="pending"
+            primaryLast
+          />
         </>
       }
     >
@@ -149,7 +154,12 @@ function InvitationRow({ item }: { item: AppNotification }) {
         )}
         <time dateTime={item.time}>{invitationSentLabel(item.time)}</time>
       </div>
-      <InvitationActions userId={item.user_id} projectId={item.project_id} id={item.id} status="pending" primaryLast />
+      <InvitationActions
+        userId={item.user_id}
+        projectId={item.project_id}
+        status="pending"
+        primaryLast
+      />
     </li>
   );
 }

@@ -232,6 +232,29 @@ describe('ServerModal', () => {
     }
   });
 
+  it('lists each Discord server once when earlier sign-ins left copies', async () => {
+    const user = userEvent.setup();
+    const servers = [
+      { id: 'srv-1', name: 'Old name' },
+      { id: 'srv-2', name: 'CS300_Project' },
+      { id: 'srv-1', name: 'New name' },
+      { id: 'srv-2', name: 'CS300_Project' },
+      { id: 'srv-3', name: 'CS300_Project' },
+    ];
+    vi.spyOn(axios, 'get').mockImplementation((url: string) =>
+      Promise.resolve({
+        data: url.endsWith('/discord/servers') ? { servers } : { exists: false },
+      }),
+    );
+    renderWithProviders(<ServerModal onClose={vi.fn()} onSelect={vi.fn()} />);
+
+    await user.click(await screen.findByText('New name'));
+    expect(screen.queryByText('Old name')).not.toBeInTheDocument();
+    // Different servers may share a name, so only the ID decides.
+    expect(screen.getAllByText('CS300_Project')).toHaveLength(2);
+    expect(screen.getAllByText('✓')).toHaveLength(1);
+  });
+
   it('shows empty and error states in ServerModal', async () => {
     vi.spyOn(projectsApi, 'discordServers').mockResolvedValueOnce([]);
     renderWithProviders(<ServerModal onClose={vi.fn()} onSelect={vi.fn()} />);
