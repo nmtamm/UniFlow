@@ -25,7 +25,7 @@ from ..services.projects.service import ProjectService
 from ..services.messaging.service import MessagingService
 
 # Import all necessary utilities
-from ..utils.auth_token import get_verified_user_id
+from ..utils.auth_token import get_current_user_id, get_verified_user_id
 
 # Import all necessary error classes
 from ..error.project import ProjectSettingsError, ProjectError
