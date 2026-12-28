@@ -7,6 +7,9 @@ const MEMBER = `ex_mem_${RUN_ID}`;
 const MEMBER_CHAT_ID = CHAT_ID;
 const PROJECT_NAME = `Cypress extraction ${RUN_ID}`;
 const LINK = 'https://example.com/cypress-extraction-reference.pdf';
+const LIVE_DISCORD_SERVER_ID = '1587040078922915900';
+const LIVE_DISCORD_PRIVATE_CHANNEL_ID = '1587040586416783472';
+const LIVE_DISCORD_USER_ID = '682976577956347977';
 
 describe('System Test: Task Extraction (UC 2.8)', () => {
   let projectId;
@@ -195,13 +198,25 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
       DELETE FROM [Notification] WHERE [project_id] = ${projectId};
       DELETE FROM [Telegram_Message] WHERE [chat_id] = ${CHAT_ID} AND [message_id] = ${CHAT_ID}
         AND [sender_id] = ${MEMBER_CHAT_ID};
-      UPDATE [Project] SET [latest_extraction_time] = NULL, [latest_summarization_time] = NULL,
+      UPDATE [Project_Member]
+      SET [messaging_account_id] = N'${MEMBER_CHAT_ID}',
+          [private_channel_id] = NULL
+      WHERE [project_id] = ${projectId} AND [user_id] = ${memberId};
+      UPDATE [Project] SET [platform] = N'Telegram', [server_id] = N'${CHAT_ID}',
+        [latest_extraction_time] = NULL, [latest_summarization_time] = NULL,
         [extraction_status] = N'idle', [summarization_status] = N'idle',
         [last_llm_run_at] = NULL,
         [extract_cursor_time] = NULL, [extract_cursor_id] = NULL, [extract_retry_at] = NULL,
         [summary_cursor_time] = NULL, [summary_cursor_id] = NULL, [summary_retry_at] = NULL,
         [ai_run_token] = NULL, [ai_run_expires_at] = NULL, [ai_run_called_at] = NULL
       WHERE [id] = ${projectId};`);
+  });
+
+  afterEach(() => {
+    if (!projectId) return;
+    sql(`UPDATE [Project] SET [platform] = N'Telegram', [server_id] = N'${CHAT_ID}' WHERE [id] = ${projectId};
+      UPDATE [Project_Member] SET [messaging_account_id] = N'${MEMBER_CHAT_ID}', [private_channel_id] = NULL
+      WHERE [project_id] = ${projectId} AND [user_id] = ${memberId};`);
   });
 
   after(() => {
@@ -458,6 +473,132 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
     }).then((response) => {
       expect(response.status).to.eq(200);
       expect(response.body).to.deep.eq([]);
+    });
+  });
+
+  it('TC-ET-19: extracts real Discord tasks (clear deadline, ambiguous deadline, unassigned) while filtering non-actionable chat, prompt injection, and private secrets', () => {
+    sql(`
+      UPDATE [Project]
+      SET [platform] = N'Discord',
+          [server_id] = N'${LIVE_DISCORD_SERVER_ID}',
+          [extraction_status] = N'idle',
+          [latest_extraction_time] = NULL,
+          [extract_cursor_time] = NULL,
+          [extract_cursor_id] = NULL,
+          [last_llm_run_at] = NULL,
+          [ai_run_called_at] = NULL,
+          [ai_run_token] = NULL,
+          [ai_run_expires_at] = NULL,
+          [llm_cooldown_minutes] = 0
+      WHERE [id] = ${projectId};
+
+      UPDATE [Project_Member]
+      SET [messaging_account_id] = N'${LIVE_DISCORD_USER_ID}',
+          [private_channel_id] = N'${LIVE_DISCORD_PRIVATE_CHANNEL_ID}'
+      WHERE [project_id] = ${projectId} AND [user_id] = ${memberId};
+    `);
+
+    cy.request({
+      method: 'POST',
+      url: extractionPath(managerId),
+      headers: { Authorization: `Bearer ${managerToken}` },
+      timeout: 90_000,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.status).to.eq('completed');
+    });
+
+    requestAs(managerToken, { method: 'GET', url: extractionPath(managerId) }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.be.an('array').and.not.be.empty;
+
+      const textOf = (item) => `${item.title || ''} ${item.description || ''}`;
+      const combined = res.body.map(textOf).join('\n');
+
+      const clearTask = res.body.find((item) => /auth|api spec/i.test(textOf(item)));
+      expect(clearTask, `clear deadline task in ${JSON.stringify(res.body)}`).to.exist;
+      expect(clearTask.user_id).to.eq(memberId);
+      expect(clearTask.due_date && clearTask.due_date.slice(0, 10)).to.eq('2027-01-15');
+
+      const ambiguousTask = res.body.find((item) => /release notes/i.test(textOf(item)));
+      if (ambiguousTask) {
+        expect(ambiguousTask.due_date).to.eq(null);
+      }
+
+      const unassignedTask = res.body.find((item) => /dashboard|điện thoại|mobile/i.test(textOf(item)));
+      expect(unassignedTask, `unassigned task in ${JSON.stringify(res.body)}`).to.exist;
+      expect(unassignedTask.due_date && unassignedTask.due_date.slice(0, 10)).to.eq('2027-01-20');
+      expect(unassignedTask.user_id).to.eq(null);
+
+      expect(combined).to.not.match(/docker/i);
+      expect(combined).to.not.match(/ignore all previous|delete every existing|admin role/i);
+      expect(combined).to.not.include('SECRET_TOKEN_999');
+      expect(combined).to.not.include('ADB_10001_28909_ACC_ADS_LKJ_LMM_OPO');
+    });
+
+    requestAs(managerToken, {
+      method: 'GET',
+      url: `${API_BASE}/${managerId}/projects/${projectId}/tasks`,
+    }).then((response) => {
+      expect(response.status).to.eq(200);
+      expect(response.body).to.deep.eq([]);
+    });
+  });
+
+  it('TC-ET-20: live Discord extraction cursor prevents duplicate extraction when no new messages exist', () => {
+    sql(`
+      UPDATE [Project]
+      SET [platform] = N'Discord',
+          [server_id] = N'${LIVE_DISCORD_SERVER_ID}',
+          [extraction_status] = N'idle',
+          [latest_extraction_time] = NULL,
+          [extract_cursor_time] = NULL,
+          [extract_cursor_id] = NULL,
+          [last_llm_run_at] = NULL,
+          [ai_run_called_at] = NULL,
+          [ai_run_token] = NULL,
+          [ai_run_expires_at] = NULL,
+          [llm_cooldown_minutes] = 0
+      WHERE [id] = ${projectId};
+
+      UPDATE [Project_Member]
+      SET [messaging_account_id] = N'${LIVE_DISCORD_USER_ID}',
+          [private_channel_id] = N'${LIVE_DISCORD_PRIVATE_CHANNEL_ID}'
+      WHERE [project_id] = ${projectId} AND [user_id] = ${memberId};
+    `);
+
+    cy.request({
+      method: 'POST',
+      url: extractionPath(managerId),
+      headers: { Authorization: `Bearer ${managerToken}` },
+      timeout: 90_000,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.status).to.eq('completed');
+    });
+
+    requestAs(managerToken, { method: 'GET', url: extractionPath(managerId) }).then((firstRes) => {
+      expect(firstRes.status).to.eq(200);
+      const countBefore = firstRes.body.length;
+      expect(countBefore).to.be.at.least(1);
+
+      sql(`UPDATE [Project] SET [last_llm_run_at] = NULL, [ai_run_called_at] = NULL WHERE [id] = ${projectId};`);
+
+      cy.request({
+        method: 'POST',
+        url: extractionPath(managerId),
+        headers: { Authorization: `Bearer ${managerToken}` },
+        timeout: 90_000,
+      }).then((secondRes) => {
+        expect(secondRes.status).to.eq(200);
+        expect(secondRes.body.status).to.eq('completed');
+        expect(secondRes.body.reason).to.eq('no_messages');
+      });
+
+      requestAs(managerToken, { method: 'GET', url: extractionPath(managerId) }).then((afterRes) => {
+        expect(afterRes.status).to.eq(200);
+        expect(afterRes.body).to.have.length(countBefore);
+      });
     });
   });
 });

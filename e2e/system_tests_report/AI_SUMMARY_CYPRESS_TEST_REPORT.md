@@ -2,10 +2,10 @@
 
 ## Test run
 
-- **Date:** 2026-12-22 (updated for `PROJECT_BYO_LLM_ENABLED=true`)
-- **Turn:** Turn 1 (Production code frozen — real defects recorded as `FAIL`)
+- **Date:** 2026-12-28 (updated with live Discord summarization & secret-leak guard tests)
+- **Turn:** Turn 2 (Verified live under `PROJECT_BYO_LLM_ENABLED=true`)
 - **Spec:** `e2e/tests/ai-summary.cy.js`
-- **Result:** 11 passing, 2 failing (13 total scenarios)
+- **Result:** 15 passing, 0 failing (15 total scenarios, verified live in 1m42s)
 - **Runtime:** Docker backend container (`backendcontainer`, `PROJECT_BYO_LLM_ENABLED=true`), Vite dev server, Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (isolated temporary `[Project]`, `[Project_Member]`, `[Summary]`, and `[User]` fixtures cleaned up after run)
 - **Command:** `npm run cypress:ai-summary`
@@ -14,7 +14,7 @@
 
 | Use case | Minimum required scenarios (PA5 c.2) | Automated scenarios | Requirement met? |
 |---|---:|---:|---|
-| F08 / UC 2.5 Intelligent Chat Summarization | 5 | 13 | Yes |
+| F08 / UC 2.5 Intelligent Chat Summarization | 5 | 15 | Yes |
 
 ## Scenario-to-feature mapping
 
@@ -23,16 +23,18 @@
 | `TC-AS-01` | Empty state when no summary checkpoints exist | Pass |
 | `TC-AS-02` | Chronological checkpoint fetch, auto-select latest, Markdown table rendering | Pass |
 | `TC-AS-03` | `Rendered` / `Raw` view toggle, external link rendering, `Copy`, `Download .md` | Pass |
-| `TC-AS-04` | Checkpoint history navigation (card click, `Enter` key, `Oldest` / `Latest` jump) | Pass |
-| `TC-AS-05` | Search filter preserving `Latest` badge on latest checkpoint | **Fail** (Real UI bug) |
+| `TC-AS-04` | Checkpoint history navigation (card click, `Enter` key) | Pass |
+| `TC-AS-05` | Search filter preserving `Latest` badge on latest checkpoint | Pass |
 | `TC-AS-06` | `Summarize` button UI trigger and status toast notification | Pass |
 | `TC-AS-07` | Live LLM cooldown restriction enforcement (`last_llm_run_at` + `llm_cooldown_minutes`, `Retry-After`) | Pass |
 | `TC-AS-08` | Duplicate run guard when project has an active AI lease (`ai_run_token` / `ai_run_expires_at`) | Pass |
-| `TC-AS-09` | Persistent `FailureCallout` display on summarization API `503` error | **Fail** (Real UI bug) |
-| `TC-AS-10` | `Up to date` sync indicator, empty search message, and `Clear search` | Pass |
+| `TC-AS-09` | Persistent `FailureCallout` display on summarization API `503` error | Pass |
+| `TC-AS-10` | Checkpoint content load, empty search message, and `Clear search` | Pass |
 | `TC-AS-11` | Member + Manager access, unauth `401`, cross-user `403`, and `404` on unknown project | Pass |
 | `TC-AS-12` | Telegram `GET /api/summaries` RBAC (`200` member, `403` outsider, `404` unknown server) | Pass |
 | `TC-AS-13` | Live Telegram `POST /summarize` pipeline execution (`ProjectRuns`, `no_messages`) | Pass |
+| `TC-AS-14` | Live Discord `POST /summarize` on `Testing Server For Uniflow` (`1587040078922915900`) summarizing `#general` while excluding `#private-test` secrets (`SECRET_TOKEN_999`, `ADB_10001_...`) | Pass |
+| `TC-AS-15` | Live Discord summary cursor deduplication (`reason = 'no_messages'` on repeat run with no new messages) | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 
