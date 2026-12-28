@@ -298,14 +298,14 @@ describe('project settings screen', () => {
     try {
       const user = userEvent.setup();
       renderSettings();
-      await screen.findByText('Project keys first');
+      await screen.findByText('Using your project’s keys');
       const cooldown = screen.getByLabelText('LLM cooldown');
       expect(cooldown).toHaveValue(5);
       await user.clear(cooldown);
       await user.type(cooldown, '8');
       await user.click(within(savebar()).getByRole('button', { name: 'Save changes' }));
 
-      expect(await screen.findByText('Using UniFlow’s shared AI')).toBeInTheDocument();
+      expect(await screen.findByText('Using UniFlow’s shared keys, not yours')).toBeInTheDocument();
       expect(await within(savebar()).findByText('Shared AI limits apply.')).toBeInTheDocument();
       expect(cooldown).toHaveValue(8);
       await user.click(within(savebar()).getByRole('button', { name: 'Discard' }));

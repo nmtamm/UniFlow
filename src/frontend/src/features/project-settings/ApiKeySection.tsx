@@ -1,5 +1,5 @@
 import { useState, type FormEvent } from 'react';
-import { Button, Icon, PasswordInput } from '@/components/ui';
+import { Button, Icon, PasswordInput, Tag } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import {
   addKeyError,
@@ -7,15 +7,19 @@ import {
   removeKeyError,
   validateKeyError,
 } from '@/services/api/projectApiKey';
-import type { ProjectApiKey, ProjectApiKeys } from '@/types';
+import type { ProjectApiKey, ProjectApiKeys, Tone } from '@/types';
 import { SettingCard } from './SettingCard';
 import {
   API_KEY_MAX,
+  MIN_AUTOMATION_INTERVAL_MINUTES,
   PROJECT_API_KEY_MAX,
   addKeyBlocked,
+  aiKeySource,
   apiKeyNotice,
   apiKeyProblem,
+  formatDuration,
   normalizeApiKey,
+  type AiKeySource,
 } from './logic';
 import {
   useAddProjectApiKey,
@@ -25,7 +29,7 @@ import {
 } from './useProjectSettings';
 import { useSession } from "@/hooks/useSession";
 const HELP = [
-  'Project keys are tried in the order you add them. UniFlow’s shared AI is the fallback.',
+  'Project keys are tried in the order you add them. UniFlow’s shared keys are the fallback.',
   'Keys belong to this project. Only a masked version is shown after you add one.',
 ];
 
@@ -66,6 +70,74 @@ export function ApiKeySection({ projectId }: { projectId: number }) {
         <ApiKeyList userId={userId} projectId={projectId} collection={data} />
       )}
     </SettingCard>
+  );
+}
+
+interface SourceStatus {
+  label: string;
+  tone: Tone;
+}
+
+const IN_USE: SourceStatus = { label: 'In use', tone: 'klein' };
+
+const KEY_SOURCES: Record<
+  AiKeySource,
+  { title: string; detail: string; project: SourceStatus; shared: SourceStatus }
+> = {
+  project: {
+    title: 'Using your project’s keys',
+    detail: 'UniFlow’s shared keys take over only if yours run out of quota.',
+    project: IN_USE,
+    shared: { label: 'Backup', tone: 'ghost' },
+  },
+  shared: {
+    title: 'Using UniFlow’s shared keys',
+    detail: 'Add a Gemini key to run this project’s AI on your own quota.',
+    project: { label: 'None added', tone: 'ghost' },
+    shared: IN_USE,
+  },
+  fallback: {
+    title: 'Using UniFlow’s shared keys, not yours',
+    detail: `Your project’s keys ran out of quota. UniFlow still tries them first and switches back once one works. Until then, AI intervals must be at least ${formatDuration(
+      MIN_AUTOMATION_INTERVAL_MINUTES,
+    )}.`,
+    project: { label: 'Not in use', tone: 'amber' },
+    shared: IN_USE,
+  },
+};
+
+/** Names whose keys serve the project's AI, with both owners in view. */
+function KeySource({ source }: { source: AiKeySource }) {
+  const { title, detail, project, shared } = KEY_SOURCES[source];
+  const owners = [
+    { name: 'Your project’s keys', icon: 'key', status: project },
+    { name: 'UniFlow’s shared keys', icon: 'server', status: shared },
+  ] as const;
+
+  return (
+    <div className="api-key-source">
+      <div className="api-key-source-summary" role="status">
+        <p className="api-key-source-title">{title}</p>
+        <p className="api-key-source-detail">{detail}</p>
+      </div>
+      <dl className="api-key-owners">
+        {owners.map(({ name, icon, status }) => (
+          <div key={name} className="api-key-owner" data-active={status === IN_USE}>
+            <dt>
+              <span className="api-key-owner-icon">
+                <Icon name={icon} size={16} />
+              </span>
+              {name}
+            </dt>
+            <dd>
+              <Tag tone={status.tone} dot={status === IN_USE}>
+                {status.label}
+              </Tag>
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
   );
 }
 
@@ -134,31 +206,10 @@ function ApiKeyList({ userId, projectId, collection }: { userId: number, project
   };
 
   const hasKeys = collection.keys.length > 0;
-  const usesProjectKeys = collection.limitsUnlocked;
 
   return (
     <div className="api-key">
-      <div
-        className="api-key-source"
-        data-source={usesProjectKeys ? 'project' : 'shared'}
-        role="status"
-      >
-        <span className="api-key-source-icon">
-          <Icon name={usesProjectKeys ? 'key' : 'server'} size={18} />
-        </span>
-        <div>
-          <p className="api-key-source-title">
-            {usesProjectKeys ? 'Project keys first' : 'Using UniFlow’s shared AI'}
-          </p>
-          <p className="api-key-source-detail">
-            {usesProjectKeys
-              ? 'UniFlow takes over when the project’s keys cannot complete a request.'
-              : hasKeys
-                ? 'Project keys are currently unavailable. Shared AI limits apply.'
-                : 'Add a Gemini key to let this project use its own AI access.'}
-          </p>
-        </div>
-      </div>
+      <KeySource source={aiKeySource(collection)} />
       <form onSubmit={submit} noValidate>
         <div className="project-settings-field">
           <label className="setting-label" htmlFor="project-api-key">
