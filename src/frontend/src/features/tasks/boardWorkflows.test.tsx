@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import axios from 'axios';
@@ -7,6 +8,7 @@ import type { PurposeProposalDraft } from '@/services/api/tasks';
 import { today } from '@/utils/date';
 import { dropTask } from './boardDragTestUtils';
 import { renderBoard } from './boardTestUtils';
+import * as activity from '@/hooks/useAiActivity';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -1150,6 +1152,42 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
       'Uncategorized task',
     ),
   ).toBeVisible();
+});
+
+it('locks suggestions after reload and reloads the proposal when generation ends', async () => {
+  vi.stubEnv('VITE_TASK_PURPOSE_PROPOSAL_API', 'true');
+  const user = userEvent.setup();
+  const hook = vi.spyOn(activity, 'useAiActivity');
+  let finish!: () => void;
+  hook.mockImplementation(function useMockActivity(projectId, kind) {
+    const [running, setRunning] = useState(true);
+    finish = () => setRunning(false);
+    return {
+      checking: false,
+      job: running && projectId === 1 && kind === 'purpose'
+        ? { projectId, kind, mode: null, cycleId: null, targetId: null } : undefined,
+    };
+  });
+  const { get, post } = renderBoard({ purposes: [] });
+  const originalGet = get.getMockImplementation()!;
+  const load = vi.fn(async () => ({ data: { proposal: null, remaining_task_count: 1 } }));
+  get.mockImplementation((url, ...args) =>
+    url.endsWith('/purpose-proposals') ? load() : originalGet(url, ...args),
+  );
+  await card('Uncategorized task');
+  await user.click(button('Organize tasks'));
+  const form = modal('Organize tasks');
+  await user.click(form.getByRole('button', { name: /^Purposes/ }));
+  await user.click(form.getByRole('button', { name: 'Suggest with AI' }));
+  const generate = button('Get suggestions');
+  expect(generate).toBeDisabled();
+  expect(generate.querySelector('.spin')).toBeTruthy();
+  await user.click(generate);
+  expect(post).not.toHaveBeenCalled();
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(1));
+  act(() => finish());
+  await waitFor(() => expect(load).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(button('Get suggestions')).toBeEnabled());
 });
 
 it('can remove the only proposed purpose and leave its tasks unassigned', async () => {

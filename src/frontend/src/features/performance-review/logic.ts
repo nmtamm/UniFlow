@@ -194,7 +194,7 @@ export function validateCycleDeadline(
   if (!deadline) return 'Submission deadline is required.';
   if (/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
     const minDate = addDays(endDate, 1);
-    if (deadline < `${minDate}T00:00`) {
+    if (new Date(deadline).getTime() < Date.parse(`${minDate}T00:00:00+07:00`)) {
       return `Submission deadline must be at least ${minDate} 00:00 (after End Date).`;
     }
   }
@@ -202,6 +202,22 @@ export function validateCycleDeadline(
   if (deadline <= nowMinute) {
     return `Submission deadline must be later than current time (${nowMinute.replace('T', ' ')}).`;
   }
+  return null;
+}
+
+export function validateCreateCycle(input: { name: string; startDate: string; endDate: string; deadline: string; metrics: unknown[]; includedCount: number }): string | null {
+  const name = input.name.trim();
+  if (!name) return 'Please enter a cycle name.';
+  if (name.length > 255) return 'Cycle name cannot exceed 255 characters.';
+  const validDate = (value: string) => /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(`${value}T00:00:00Z`)) && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+  if (!validDate(input.startDate)) return 'Please select a valid start date.';
+  if (!validDate(input.endDate)) return 'Please select a valid end date.';
+  if (input.startDate > input.endDate) return 'End date must be on or after start date.';
+  if (!serializeCycleDeadline(input.deadline)) return 'Please select a valid submission deadline.';
+  const deadlineError = validateCycleDeadline(input.deadline, input.endDate);
+  if (deadlineError) return deadlineError;
+  if (!input.metrics.length) return 'Select at least one performance metric.';
+  if (!input.includedCount) return 'Include at least one reviewee.';
   return null;
 }
 

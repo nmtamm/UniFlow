@@ -138,6 +138,8 @@ export function PerformanceReviewPage() {
               cycles={cycles}
               isLoading={roleLoading || cyclesQuery.isLoading}
               errorMessage={cyclesQuery.isError ? (cyclesQuery.error as Error).message : null}
+              onRetry={() => void cyclesQuery.refetch()}
+              isRetrying={cyclesQuery.isFetching}
               onCreateCycle={() => setCreateOpen(true)}
               onOpenWorkspace={(cycleId) => openScreen(3, cycleId)}
               onOpenTracking={(cycleId) => openScreen(4, cycleId)}
@@ -171,10 +173,28 @@ export function PerformanceReviewPage() {
           )}
 
           {activeScreen !== 1 && trackingQuery.isError && (
-            <div className="pr-card" style={{ borderColor: 'var(--amber)' }}>
+            <div
+              className="pr-card"
+              style={{
+                borderColor: 'var(--amber)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+                gap: '0.75rem',
+              }}
+            >
               <p style={{ margin: 0, fontSize: '0.88rem', color: 'var(--amber-ink)' }}>
                 Waiting for backend tracking endpoint: {(trackingQuery.error as Error).message}
               </p>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => void trackingQuery.refetch()}
+                disabled={trackingQuery.isFetching}
+              >
+                {trackingQuery.isFetching ? 'Retrying...' : 'Retry'}
+              </Button>
             </div>
           )}
 

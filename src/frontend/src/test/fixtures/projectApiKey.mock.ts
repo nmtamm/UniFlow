@@ -1,12 +1,12 @@
 // Preview for the Your own AI keys card, answering the shapes in
 // prepared_docs/api-contract/project-api-key-contract.md.
 import { AxiosError, AxiosHeaders } from 'axios';
-import { respond } from './client';
+import { respond } from '@/services/api/client';
 import type {
   ApiKeyValidateResponse,
   ProjectApiKeyResponse,
   ProjectApiKeysResponse,
-} from './dto/projectApiKey.dto';
+} from '@/services/api/dto/projectApiKey.dto';
 
 /** The rotation width the backend already runs, so the preview stops where it does. */
 export const PROJECT_API_KEY_LIMIT = 10;
@@ -49,8 +49,9 @@ const states = new Map<number, MockKey[]>();
 const previewReads = new Map<number, number>();
 let nextId = 1;
 
+let seedEnabled = false;
 function seeded(): boolean {
-  return import.meta.env.VITE_PROJECT_API_KEY_SEED === 'true';
+  return seedEnabled;
 }
 
 function seedKeys(): MockKey[] {
@@ -65,7 +66,8 @@ function seedKeys(): MockKey[] {
   );
 }
 
-export function resetProjectApiKeyMock() {
+export function resetProjectApiKeyMock(seed = false) {
+  seedEnabled = seed;
   states.clear();
   previewReads.clear();
   nextId = 1;

@@ -6,7 +6,7 @@ import { routes } from '@/app/router/routes';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { Role, Session } from '@/types';
-import { db } from '@/services/mock';
+import { db } from '@/test/fixtures/mock';
 
 const DEMO: Record<Role, number> = { manager: 7, member: 8 };
 

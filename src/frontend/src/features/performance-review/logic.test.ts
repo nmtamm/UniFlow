@@ -300,3 +300,13 @@ describe('performance review pure logic', () => {
     expect(countMemberTasksInPeriod(tasks, 10, '2026-12-02', '2026-12-01')).toBe(0);
   });
 });
+
+
+it('prioritizes cycle validation errors in form order', async () => {
+  const { validateCreateCycle } = await import('./logic');
+  const input = { name: ' ', startDate: '2099-02-02', endDate: '2099-02-01', deadline: '2099-02-05T12:00', metrics: [], includedCount: 0 };
+  expect(validateCreateCycle(input)).toMatch(/cycle name/i);
+  expect(validateCreateCycle({ ...input, name: 'Review' })).toMatch(/end date/i);
+  expect(validateCreateCycle({ ...input, name: 'Review', endDate: '2099-02-02' })).toMatch(/metric/i);
+  expect(validateCreateCycle({ ...input, name: 'Review', endDate: '2099-02-02', metrics: ['completion_rate'] })).toMatch(/reviewee/i);
+});

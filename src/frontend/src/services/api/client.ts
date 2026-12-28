@@ -1,15 +1,11 @@
 import { useSessionStore } from '@/stores/sessionStore';
 
-const BASE_URL = import.meta.env.VITE_API_BASE_URL || '';
-const backendUrl = (BASE_URL || 'http://localhost:8000').replace(/\/$/, '');
+const backendUrl = (import.meta.env.VITE_API_BASE_URL || '').trim().replace(/\/$/, '');
 export const apiRoot = backendUrl.endsWith('/api') ? backendUrl : `${backendUrl}/api`;
 
 export function sessionConfig() {
   const session = useSessionStore.getState().session;
-  const token =
-    session?.token ??
-    localStorage.getItem('auth_token') ??
-    (session?.member?.id ? `sprint-demo-user-${session.member.id}` : undefined);
+  const token = session?.token ?? localStorage.getItem('auth_token') ?? undefined;
   const headers: Record<string, string> = token ? { Authorization: `Bearer ${token}` } : {};
   return { headers };
 }
@@ -31,9 +27,9 @@ export async function request<T>(endpoint: string, options: RequestInit = {}): P
 
   try {
     const url =
-      endpoint.startsWith('/api/') && BASE_URL
+      endpoint.startsWith('/api/')
         ? `${apiRoot}${endpoint.slice(4)}`
-        : `${BASE_URL}${endpoint}`;
+        : `${backendUrl}${endpoint}`;
     const response = await fetch(url, {
       ...options,
       headers,

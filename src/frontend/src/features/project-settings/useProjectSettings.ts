@@ -2,17 +2,17 @@ import { useEffect } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { api, queryKeys } from '@/services/api';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
-import type { Project, ProjectApiKeys, ProjectSettings, ProjectSettingsDraft } from '@/types';
+import type { ProjectApiKeys, ProjectSettings, ProjectSettingsDraft } from '@/types';
 import {
   settingsAiLimitsLocked,
   type ProjectMemberAssignment,
 } from '@/services/api/projectSettings';
 
 /** The project's current configuration. */
-export function useProjectSettings(userId: number, projectId: number, previewProject?: Project) {
+export function useProjectSettings(userId: number, projectId: number) {
   return useQuery({
     queryKey: queryKeys.projectSettings(projectId),
-    queryFn: () => api.projectSettings.getProjectSettings(userId, projectId, previewProject),
+    queryFn: () => api.projectSettings.getProjectSettings(userId, projectId),
     enabled: Number.isInteger(projectId) && projectId > 0,
   });
 }

@@ -3,10 +3,10 @@ import userEvent from '@testing-library/user-event';
 import { expect, it, vi } from 'vitest';
 import type { CycleTrackingSnapshot } from '@/types';
 import { MemberWorkspace } from './MemberWorkspace';
+import { AiActivityContext, type AiActivity } from '@/hooks/useAiActivity';
 
-it('keeps assignments editable during peer_reviewing regardless of skipped and auto-saves drafts', async () => {
-  const user = userEvent.setup();
-  const snapshot: CycleTrackingSnapshot = {
+function reviewingSnapshot(): CycleTrackingSnapshot {
+  return {
     cycle: {
       id: 'cycle-test',
       projectId: 1,
@@ -45,6 +45,30 @@ it('keeps assignments editable during peer_reviewing regardless of skipped and a
       },
     ],
   };
+}
+
+it('restores AI progress only for the active review target after reload', async () => {
+  const user = userEvent.setup();
+  const snapshot = reviewingSnapshot();
+  const view = (jobs: AiActivity[]) => (
+    <AiActivityContext.Provider value={{ checking: false, jobs }}>
+      <MemberWorkspace snapshot={snapshot} onReturnOverview={vi.fn()} onUpdateSelfWeight={vi.fn()}
+        onSaveReport={vi.fn()} onGenerateAiReport={vi.fn()} />
+    </AiActivityContext.Provider>
+  );
+  const { rerender } = render(view([{
+    projectId: 1, cycleId: 'cycle-test', targetId: '2', mode: 'generate', kind: 'review',
+  }]));
+  expect(screen.getByRole('button', { name: 'Generate new report' })).toBeDisabled();
+  await user.click(screen.getByRole('button', { name: /Sam/ }));
+  expect(screen.getByRole('button', { name: 'Generating...' })).toBeDisabled();
+  rerender(view([]));
+  expect(screen.getByRole('button', { name: 'Generate new report' })).toBeEnabled();
+});
+
+it('keeps assignments editable during peer_reviewing regardless of skipped and auto-saves drafts', async () => {
+  const user = userEvent.setup();
+  const snapshot = reviewingSnapshot();
   const onSaveReport = vi.fn().mockResolvedValue(undefined);
   const onGenerateAiReport = vi.fn();
   render(

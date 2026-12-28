@@ -1,14 +1,11 @@
 import { avatarColorFor, initialsFor } from '@/utils/account';
 import type {
-  CrawlRequest,
-  CrawlResult,
-  DetectedParticipant,
   Member,
   Project,
 } from '@/types';
 import { apiRoot as API_URL, fail, respond, sessionConfig } from './client';
 import axios from 'axios';
-import type { ProjectMember, Server, Tone } from '@/types';
+import type { ProjectMember, Server, Tone, SocialAccount, BackendRole } from '@/types';
 
 const TONES: Tone[] = ['klein', 'purple', 'green', 'amber', 'red', 'ink', 'ghost'];
 
@@ -19,11 +16,10 @@ function getRandomTone(): Tone {
 
 
 
-const CRAWL_COUNTS: Record<CrawlRequest['window'], number> = { '7d': 148, '24h': 36, all: 412 };
 
 export async function listProjects(user_id: number): Promise<Project[]> {
   const response = await axios.get(`${API_URL}/${user_id}/projects`);
-  const refined_projects = response.data.map((project: any) => ({
+  const refined_projects = response.data.map((project: Pick<Project, "id" | "name" | "platform">) => ({
     id: project.id,
     name: project.name,
     shortName: project.name,
@@ -55,29 +51,15 @@ export async function listMembers(user_id: number, project_id: number): Promise<
 }
 
 /** Member ids per project. */
-export async function listProjectMembers(user_id: number, project_id: number): Promise<any> {
+export async function listProjectMembers(user_id: number, project_id: number): Promise<number[]> {
   const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/member-ids`);
   return response.data;
 }
 
 /** Member roles per project. */
-export async function getProjectRole(user_id: number, project_id: number): Promise<any> {
+export async function getProjectRole(user_id: number, project_id: number): Promise<string | { role: string }> {
   const response = await axios.get(`${API_URL}/${user_id}/projects/${project_id}/role`);
   return response.data;
-}
-
-function participants(): DetectedParticipant[] {
-  return [];
-}
-
-/** Reads the channel history and lists the people found in it (step 1 of adding a project). */
-export function crawlChannel(request: CrawlRequest): Promise<CrawlResult> {
-  if (!request.name.trim()) return fail('Enter a project name.');
-  return respond({
-    messageCount: CRAWL_COUNTS[request.window],
-    channel: request.channel.trim() || '#general',
-    participants: participants(),
-  });
 }
 
 export async function discordLogin(user_id: number): Promise<string | undefined> {
@@ -92,7 +74,7 @@ export async function discordLogin(user_id: number): Promise<string | undefined>
   }
 }
 
-export async function discordServers(user_id: number): Promise<any> {
+export async function discordServers(user_id: number): Promise<Server[] | undefined> {
   try {
     const response = await axios.get(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
     const servers: Server[] = response.data.servers;
@@ -105,7 +87,7 @@ export async function discordServers(user_id: number): Promise<any> {
   }
 }
 
-export async function addDiscordBot(type: string, serverId: string): Promise<any> {
+export async function addDiscordBot(type: string, serverId: string): Promise<string | undefined> {
   if (type === 'discord') {
     const response = await axios.post(`${API_URL}/discord/servers/${serverId}`);
     return response.data.url
@@ -113,13 +95,13 @@ export async function addDiscordBot(type: string, serverId: string): Promise<any
   return undefined;
 }
 
-export async function discordMembers(type: string, serverId: string): Promise<any> {
+export async function discordMembers(type: string, serverId: string): Promise<SocialAccount[] | undefined> {
   if (type === 'discord') {
     const response = await axios.get(`${API_URL}/discord/servers/${serverId}/members`);
     return response.data.members;
   }
 }
-export async function queryUsername(username: string): Promise<any> {
+export async function queryUsername(username: string): Promise<{ usernames?: string[] } | string[] | undefined> {
   try {
     const response = await axios.post(
       `${API_URL}/users/autocomplete`,
@@ -162,7 +144,7 @@ export async function addProject(
   }
 }
 
-export async function getRoles(): Promise<any> {
+export async function getRoles(): Promise<BackendRole[]> {
   try {
     const response = await axios.get(`${API_URL}/roles`);
     return respond(response.data.roles);
@@ -173,7 +155,7 @@ export async function getRoles(): Promise<any> {
   }
 }
 
-export async function addTelegramBot(user_id: number): Promise<any> {
+export async function addTelegramBot(user_id: number): Promise<string | undefined> {
   try {
     const response = await axios.post(`${API_URL}/telegram/add-bot`, { id: user_id });
     return response.data.url;
@@ -183,7 +165,7 @@ export async function addTelegramBot(user_id: number): Promise<any> {
   }
 }
 
-export async function telegramGroup(botToken: string): Promise<any> {
+export async function telegramGroup(botToken: string): Promise<{ chat_id: string; chat_name?: string; members?: SocialAccount[] } | null | undefined> {
   try {
     const response = await axios.get(`${API_URL}/telegram/members`, {
       params: { payload: botToken }
@@ -195,7 +177,7 @@ export async function telegramGroup(botToken: string): Promise<any> {
   }
 }
 
-export async function clearTempDiscordServers(user_id: number): Promise<any> {
+export async function clearTempDiscordServers(user_id: number): Promise<unknown> {
   try {
     const response = await axios.delete(`${API_URL}/discord/servers`, { params: { user_id: user_id } });
     return response.data;
@@ -205,7 +187,7 @@ export async function clearTempDiscordServers(user_id: number): Promise<any> {
   }
 }
 
-export async function clearTempTelegramGroups(chat_id: string): Promise<any> {
+export async function clearTempTelegramGroups(chat_id: string): Promise<unknown> {
   try {
     const response = await axios.delete(`${API_URL}/telegram/messages`, { params: { chat_id: chat_id } });
     return response.data;
@@ -215,7 +197,7 @@ export async function clearTempTelegramGroups(chat_id: string): Promise<any> {
   }
 }
 
-export async function checkProjectExistence(user_id: number, server_id: string): Promise<any> {
+export async function checkProjectExistence(user_id: number, server_id: string): Promise<boolean | undefined> {
   try {
     const response = await axios.get(`${API_URL}/${user_id}/projects/check-existence`, { params: { server_id: server_id } });
     console.log('checkProjectExistence response:', response.data);

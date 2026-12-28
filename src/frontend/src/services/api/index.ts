@@ -1,5 +1,4 @@
-// The only module the UI uses to read or change data. It serves sample data for now; swap the
-// implementations for HTTP calls when the backend exists, keeping the same signatures.
+// Runtime API boundary: reads and writes use backend HTTP endpoints.
 
 import * as autoDivision from './autoDivision';
 import * as auth from './auth';
@@ -40,7 +39,7 @@ export type {
   RegisterInput,
   UpdateProfileInput,
 } from './auth';
-export type { FetchResult, Scenario6Key, UpdateExtractedTaskInput } from './extraction';
+export type { UpdateExtractedTaskInput } from './extraction';
 export type { SendFeedbackInput, TaskDetail } from './inbox';
 export type {
   CreateTaskInput,

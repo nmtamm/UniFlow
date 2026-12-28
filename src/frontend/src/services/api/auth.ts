@@ -1,6 +1,6 @@
 import axios from 'axios';
 import { useSessionStore } from '@/stores/sessionStore';
-import type { Member, Role, Session } from '@/types';
+import type { Member, Session } from '@/types';
 import {
   avatarColorFor,
   normalizeFullName,
@@ -72,12 +72,6 @@ export async function register(input: RegisterInput): Promise<Session> {
     ...(data.token ? { token: data.token } : {}),
     role: 'member',
   };
-}
-
-/** One-click demo login for interface testing via real backend accounts */
-export async function loginAsDemo(role: Role): Promise<Session> {
-  const username = role === 'manager' ? 'manager_dev' : 'member_dev';
-  return login({ username, password: '123456' });
 }
 
 /** Reset forgotten password via Backend */

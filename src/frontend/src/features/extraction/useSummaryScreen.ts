@@ -1,4 +1,4 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useMutationState, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import type {
   JobStatus,
@@ -8,11 +8,12 @@ import type {
   SummaryFailure,
   SummaryStatus,
 } from '@/types';
+import { useAiActivity } from '@/hooks/useAiActivity';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
 
-import { ApiError, api, queryKeys } from '@/services/api';
+import { ApiError, api, mutationKeys, queryKeys } from '@/services/api';
 
 import { formatCheckpoint } from './logic';
 
@@ -60,6 +61,8 @@ export interface SummaryScreen {
   hasSummary: boolean;
 
   isLoading: boolean;
+  checkpointsError?: boolean;
+  retryCheckpoints?: () => void;
 
   summaryStatus: SummaryStatus['status'] | null;
   failure: SummaryFailure | null;
@@ -87,8 +90,6 @@ export function useSummaryScreen(): SummaryScreen {
   const showToast = useToast();
   const queryClient = useQueryClient();
 
-  const [failure, setFailure] = useState<SummaryFailure | null>(null);
-
   const [selectedCheckpointId, setSelectedCheckpointId] = useState<number | null>(null);
 
   const [searchQuery, setSearchQuery] = useState('');
@@ -104,6 +105,15 @@ export function useSummaryScreen(): SummaryScreen {
   // 1. Project status shared by the manual request and SSE.
   // --------------------------------------------------
 
+  const activity = useAiActivity(projectId, 'summary');
+  const mutationKey = mutationKeys.summarize(user_id, projectId);
+  // The originating component may have unmounted before the request settled.
+  const requests = useMutationState({
+    filters: { mutationKey },
+    select: (mutation) => ({ status: mutation.state.status, error: mutation.state.error }),
+  });
+  const request = requests[requests.length - 1];
+  const requestPending = request?.status === 'pending';
   const statusKey = useMemo(() => queryKeys.summaryStatus(projectId), [projectId]);
 
   const { data: jobStatus } = useQuery<SummaryStatus | null>({
@@ -123,7 +133,7 @@ export function useSummaryScreen(): SummaryScreen {
 
   const checkpointsKey = useMemo(() => queryKeys.projectCheckpoints(projectId), [projectId]);
 
-  const { data: checkpoints = [], isPending: isCheckpointsPending } = useQuery({
+  const { data: checkpoints = [], isPending: isCheckpointsPending, isError: checkpointsError, refetch } = useQuery({
     queryKey: checkpointsKey,
     queryFn: () => api.summary.getProjectCheckpoints(user_id, projectId),
     enabled: enabled,
@@ -143,11 +153,10 @@ export function useSummaryScreen(): SummaryScreen {
 
   useEffect(() => {
     const previous = previousStatus.current;
-    const currentStatus = jobStatus?.status ?? null;
+    const currentStatus = requestPending && (!jobStatus || jobStatus.status === 'idle')
+      ? 'processing'
+      : jobStatus?.status ?? null;
 
-    console.log(
-      `Summary status changed for project ${projectId}: ${previous.status} -> ${currentStatus}`,
-    );
     if (previous.projectId !== projectId) {
       previousStatus.current = {
         projectId,
@@ -185,7 +194,7 @@ export function useSummaryScreen(): SummaryScreen {
       projectId,
       status: currentStatus,
     };
-  }, [jobStatus?.status, jobStatus?.message, projectId, checkpointsKey, queryClient, showToast]);
+  }, [requestPending, jobStatus?.status, jobStatus?.message, projectId, checkpointsKey, queryClient, showToast]);
 
   // --------------------------------------------------
   // 4. Automatically select latest checkpoint
@@ -215,14 +224,14 @@ export function useSummaryScreen(): SummaryScreen {
   // --------------------------------------------------
 
   const summarizeMutation = useMutation({
+    mutationKey,
     mutationFn: (id: ProjectId) => api.summary.triggerSummarize(user_id, id),
 
     onMutate: (id) => {
-      setFailure(null);
       // Fast responses can be batched into the same render as the start.
       previousStatus.current = { projectId: id, status: 'processing' };
       // The POST may stay open for the entire generation, before any SSE arrives.
-      return queryClient.setQueryData<SummaryStatus>(queryKeys.summaryStatus(id), {
+      queryClient.setQueryData<SummaryStatus>(queryKeys.summaryStatus(id), {
         projectId: id,
         status: 'processing',
         reason: null,
@@ -232,35 +241,47 @@ export function useSummaryScreen(): SummaryScreen {
       });
     },
 
-    onSuccess: (response, id, pending) => {
+    onSuccess: (response, id) => {
       const key = queryKeys.summaryStatus(id);
       const current = queryClient.getQueryData<SummaryStatus>(key);
       // A terminal SSE event may already have finished this request.
-      if (!pending || current?.status !== 'processing') return;
+      if (current?.status === 'completed' || current?.status === 'failed') return;
       const { status, message } = response;
-      if (status === 'completed' || status === 'failed') {
-        queryClient.setQueryData<SummaryStatus>(key, { ...current, status, message: message ?? null });
-        return;
-      }
-      if (status !== 'processing' && current === pending) {
+      if (status === 'completed' || status === 'failed' || status === 'processing') {
+        queryClient.setQueryData<SummaryStatus>(key, {
+          projectId: id,
+          reason: null,
+          latestCheckpointId: null,
+          updatedAt: null,
+          ...current,
+          status,
+          message: message ?? null,
+        });
+        if (status === 'completed') {
+          // The active screen refreshes and selects the newest checkpoint in its effect.
+          void queryClient.invalidateQueries({
+            queryKey: queryKeys.projectCheckpoints(id),
+            type: 'inactive',
+          });
+        }
+        if (status !== 'processing') return;
+      } else {
+        // A skipped request must also clear intermediate processing events.
         queryClient.setQueryData(key, null);
       }
       if (id !== lastProjectId.current) return;
 
       showToast(
         response.message || 'Summarization request accepted. The summary will be updated shortly.',
-        'info',
+        status === 'processing' ? 'info' : 'warn',
       );
     },
 
-    onError: (error, id, pending) => {
+    onError: (_error, id) => {
       const key = queryKeys.summaryStatus(id);
-      // Clear only our optimistic state, never a newer status from the server.
-      if (pending && queryClient.getQueryData(key) === pending) {
-        queryClient.setQueryData(key, null);
-      }
-      if (id !== lastProjectId.current) return;
-      setFailure(toSummaryFailure(error));
+      const current = queryClient.getQueryData<SummaryStatus>(key);
+      if (current?.status === 'completed' || current?.status === 'failed') return;
+      queryClient.setQueryData(key, null);
     },
   });
 
@@ -274,7 +295,6 @@ export function useSummaryScreen(): SummaryScreen {
     if (lastProjectId.current !== projectId) {
       lastProjectId.current = projectId;
 
-      setFailure(null);
       setSelectedCheckpointId(null);
       setSearchQuery('');
     }
@@ -284,9 +304,9 @@ export function useSummaryScreen(): SummaryScreen {
   // 7. Actions
   // --------------------------------------------------
 
-  const requestPending = summarizeMutation.isPending && summarizeMutation.variables === projectId;
+  const busy = activity.checking || activity.job || requestPending;
   const summarize = () => {
-    if (!enabled || requestPending || jobStatus?.status === 'processing') {
+    if (!enabled || busy || queryClient.isMutating({ mutationKey }) || jobStatus?.status === 'processing') {
       return;
     }
 
@@ -325,9 +345,11 @@ export function useSummaryScreen(): SummaryScreen {
     hasSummary: hasSummary,
 
     isLoading: enabled && isCheckpointsPending,
+    checkpointsError: enabled && checkpointsError,
+    retryCheckpoints: () => { void refetch(); },
 
-    summaryStatus: requestPending ? 'processing' : jobStatus?.status ?? null,
-    failure,
+    summaryStatus: busy ? 'processing' : jobStatus?.status ?? null,
+    failure: !jobStatus && request?.status === 'error' ? toSummaryFailure(request.error) : null,
 
     summarize,
 

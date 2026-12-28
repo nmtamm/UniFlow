@@ -32,6 +32,7 @@ from ..utils.config import GEMINI_API_KEYS
 
 from .project_ai_run_routes import (
     get_project_runs,
+    manual_ai_request,
     get_project_ai_caller,
     run_project_ai,
 )
@@ -69,11 +70,12 @@ async def summarize_project(
     caller_id: Annotated[int | None, Depends(get_project_ai_caller)],
     runs=Depends(get_project_runs),
 ):
-    if not project_byo_enabled():
-        return await legacy_summarize_project(user_id, project_id)
-    return await run_project_ai(
-        runs, response, project_id, "summary", user_id, caller_id
-    )
+    with manual_ai_request(user_id, project_id, "summary"):
+        if not project_byo_enabled():
+            return await legacy_summarize_project(user_id, project_id)
+        return await run_project_ai(
+            runs, response, project_id, "summary", user_id, caller_id
+        )
 
 
 async def legacy_summarize_project(

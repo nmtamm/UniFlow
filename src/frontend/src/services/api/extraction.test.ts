@@ -1,20 +1,9 @@
 import axios from 'axios';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { db } from '@/services/mock';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import * as extractionApi from './extraction';
 
 vi.mock('axios');
 const mockedAxios = vi.mocked(axios, true);
-
-const initialSummaries = structuredClone(db.summaries);
-const initialSettings = structuredClone(db.summarySettings);
-const initialFeedback = structuredClone(db.divisionFeedback);
-
-beforeEach(() => {
-  db.summaries = structuredClone(initialSummaries);
-  db.summarySettings = structuredClone(initialSettings);
-  db.divisionFeedback = structuredClone(initialFeedback);
-});
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -72,31 +61,6 @@ describe('services/api/extraction', () => {
       purpose_id: null,
       sprint_id: null,
     });
-  });
-
-  it('reads and updates summary settings and lists summaries', async () => {
-    const summaries = await extractionApi.listSummaries();
-    expect(summaries).toEqual(db.summaries);
-
-    expect(await extractionApi.getSummarySettings(9999)).toEqual({
-      cooldownMinutes: 30,
-      minNewMessages: 10,
-    });
-
-    await expect(
-      extractionApi.updateSummarySettings(1, { cooldownMinutes: -1, minNewMessages: 5 }),
-    ).rejects.toThrow('Cooldown must be 0 or more minutes');
-
-    await expect(
-      extractionApi.updateSummarySettings(1, { cooldownMinutes: 5, minNewMessages: 0 }),
-    ).rejects.toThrow('Cooldown must be 0 or more minutes');
-
-    const updated = await extractionApi.updateSummarySettings(1, {
-      cooldownMinutes: 15,
-      minNewMessages: 3,
-    });
-    expect(updated).toEqual({ cooldownMinutes: 15, minNewMessages: 3 });
-    expect(await extractionApi.getSummarySettings(1)).toEqual(updated);
   });
 
   it('handles setExtractedConfirmed success, null fallback, and error branches', async () => {
@@ -215,40 +179,7 @@ describe('services/api/extraction', () => {
     );
   });
 
-  it('handles scenarios, fetchMessages, runSummary, acceptFeedback, and extractTaskRequest', async () => {
-    expect(await extractionApi.setScenario6Preset('alt_1')).toEqual([]);
-
-    const projectId = Number(Object.keys(db.summaries)[0] ?? 1);
-    const beforeBuffered = db.summaries[projectId]?.bufferedMessages ?? 0;
-    const fetched = await extractionApi.fetchMessages([projectId, 999999]);
-    expect(fetched.added).toBe(6);
-    expect(fetched.buffered).toBe(beforeBuffered + 6);
-
-    await expect(
-      extractionApi.runSummary(999999, { scope: 'buffer', model: 'Gemini 1.5 Flash', depth: 'concise' }),
-    ).rejects.toThrow('This project has no synced channel yet.');
-
-    const qwenSummary = await extractionApi.runSummary(projectId, {
-      scope: '24h',
-      model: 'Qwen2.5-7B',
-      depth: 'detailed',
-    });
-    expect(qwenSummary.tokensUsed).toBe(Math.round(2920 * 1.2));
-
-    const geminiSummary = await extractionApi.runSummary(projectId, {
-      scope: 'custom',
-      model: 'Gemini 1.5 Flash',
-      depth: 'tasks_only',
-    });
-    expect(geminiSummary.tokensUsed).toBe(1810);
-
-    if (db.divisionFeedback.length > 0) {
-      await extractionApi.acceptFeedback(db.divisionFeedback[0].id);
-      expect(db.divisionFeedback[0].status).toBe('adjustment_accepted');
-    } else {
-      await expect(extractionApi.acceptFeedback(1)).resolves.toBeUndefined();
-    }
-
+  it('starts extraction on the real endpoint and returns its status', async () => {
     mockedAxios.post.mockResolvedValueOnce({
       data: { project_id: 2, status: 'processing', message: 'Started' },
     });

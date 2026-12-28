@@ -21,6 +21,7 @@ from ..schemas.project import (
 )
 
 # Import all necessary services
+from ..services.ai.activity import active_requests
 from ..services.projects.service import ProjectService
 from ..services.messaging.service import MessagingService
 
@@ -73,6 +74,12 @@ router = APIRouter(
     route_class=ProjectSettingsValidationRoute,
 )
 logger = logging.getLogger(__name__)
+
+
+@router.get("/ai/activity", summary="List my in-flight manual AI requests")
+async def ai_activity(response: Response, user_id: Annotated[int, Depends(get_current_user_id)]):
+    response.headers["Cache-Control"] = "no-store"
+    return active_requests(user_id)
 
 
 def get_project_service() -> ProjectService:

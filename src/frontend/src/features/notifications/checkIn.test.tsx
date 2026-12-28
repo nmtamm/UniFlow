@@ -89,7 +89,6 @@ function renderCheckIn(
   } = {},
 ) {
   const { role = 'member', memberId = 7, reminders = [reminder()], toReview = [] } = options;
-  vi.stubEnv('VITE_PROACTIVE_API', 'true');
   useSessionStore.getState().setSession({
     role,
     token: 'check-in-test-session',
@@ -346,7 +345,7 @@ describe('manager review reminder (UC 2.13)', () => {
     expect(screen.getByText('In Review')).toBeVisible();
     expect(screen.getByRole('button', { name: 'View task' })).toBeVisible();
     expect(screen.getByText(/has been waiting for your review/)).toBeVisible();
-    expect(screen.getByRole('button', { name: 'Open review reminder' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Open review reminder' })).toBeNull();
   });
 
   it('includes both assigned tasks and review tasks for a manager', async () => {

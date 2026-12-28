@@ -31,7 +31,7 @@ from ..services.performance_review.repository import PerformanceReviewError
 from ..services.performance_review.service import PerformanceReviewService, ReviewAIError
 from ..services.ai.feature import project_byo_enabled
 from ..utils.auth_token import get_current_user_id
-from .project_ai_run_routes import get_project_ai_caller
+from .project_ai_run_routes import get_project_ai_caller, manual_ai_request
 
 logger = logging.getLogger(__name__)
 
@@ -293,9 +293,13 @@ def generate_ai_report(
 ):
     if project_byo_enabled() and caller_id != user_id:
         raise HTTPException(403, "You cannot start an AI request as another user.")
-    return execute(
-        lambda: service.generate_ai_report(project_id, cycle_id, caller_id, body)
-    )
+    with manual_ai_request(
+        caller_id, project_id, "review", cycle_id=str(cycle_id),
+        target_id=body.targetUserId, mode=body.mode,
+    ):
+        return execute(
+            lambda: service.generate_ai_report(project_id, cycle_id, caller_id, body)
+        )
 
 
 @router.get(

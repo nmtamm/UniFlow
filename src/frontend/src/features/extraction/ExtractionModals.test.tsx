@@ -4,7 +4,6 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { api } from '@/services/api';
-import { AiSummaryModal } from './AiSummaryModal';
 import { TaskDivisionModal } from './TaskDivisionModal';
 
 const mockNavigate = vi.fn();
@@ -67,76 +66,6 @@ beforeEach(() => {
   mockRole.role = 'manager';
 });
 
-describe('AiSummaryModal', () => {
-  it('configures scope, model, depth, custom window and runs summary', async () => {
-    const user = userEvent.setup();
-    const onClose = vi.fn();
-    vi.spyOn(api.extraction, 'listSummaries').mockResolvedValue({
-      1: {
-        channel: '#dev',
-        bufferedMessages: 5,
-        model: 'Gemini 1.5 Flash',
-        tokensUsed: 1200,
-        text: 'Summary',
-      },
-    });
-    const runSpy = vi.spyOn(api.extraction, 'runSummary').mockResolvedValue({
-      channel: '#dev',
-      bufferedMessages: 5,
-      model: 'Qwen2.5-7B',
-      tokensUsed: 2172,
-      text: 'Done',
-    });
-
-    renderWithProviders(<AiSummaryModal onClose={onClose} />);
-    await waitFor(() =>
-      expect(screen.getByText(/Recent unread buffer \(5 messages in #dev\)/)).toBeInTheDocument(),
-    );
-
-    await user.click(screen.getByLabelText(/Custom time window/));
-    expect(screen.getByLabelText('From date')).toBeInTheDocument();
-    await user.selectOptions(screen.getByLabelText('2. AI model'), 'Qwen2.5-7B');
-    await user.selectOptions(screen.getByLabelText('3. Output depth'), 'detailed');
-
-    await user.click(screen.getByRole('button', { name: 'Confirm & generate summary' }));
-
-    await waitFor(() =>
-      expect(runSpy).toHaveBeenCalledWith(1, {
-        scope: 'custom',
-        model: 'Qwen2.5-7B',
-        depth: 'detailed',
-      }),
-    );
-    expect(onClose).toHaveBeenCalled();
-    expect(mockNavigate).toHaveBeenCalledWith('/extraction');
-    expect(mockShowToast).toHaveBeenCalledWith(
-      expect.stringContaining('2,172 tokens consumed'),
-      'success',
-    );
-  });
-
-  it('shows error banner when runSummary fails', async () => {
-    const user = userEvent.setup();
-    vi.spyOn(api.extraction, 'listSummaries').mockResolvedValue({
-      1: {
-        channel: '#dev',
-        bufferedMessages: 2,
-        model: 'Gemini 1.5 Flash',
-        tokensUsed: 0,
-        text: '',
-      },
-    });
-    vi.spyOn(api.extraction, 'runSummary').mockRejectedValueOnce(new Error('No channel synced'));
-
-    renderWithProviders(<AiSummaryModal onClose={vi.fn()} />);
-    await waitFor(() =>
-      expect(screen.getByRole('button', { name: 'Confirm & generate summary' })).toBeEnabled(),
-    );
-    await user.click(screen.getByRole('button', { name: 'Confirm & generate summary' }));
-    expect(await screen.findByText('No channel synced')).toBeInTheDocument();
-  });
-});
-
 describe('TaskDivisionModal', () => {
   it('renders capability cards for managers and approves all', async () => {
     const user = userEvent.setup();
@@ -163,10 +92,9 @@ describe('TaskDivisionModal', () => {
     const confirmSpy = vi.spyOn(api.extraction, 'confirmAllExtracted').mockResolvedValue(1);
 
     renderWithProviders(<TaskDivisionModal onClose={onClose} />);
-    expect(await screen.findByText('Manager (Backend)')).toBeInTheDocument();
-    expect(screen.getByText('92% match')).toBeInTheDocument();
+    expect(await screen.findByText('Manager')).toBeInTheDocument();
+    expect(screen.queryByText(/% match/)).not.toBeInTheDocument();
     expect(await screen.findByText('1 active tasks')).toBeInTheDocument();
-    expect(screen.getByText('Python')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Approve & sync to task board' }));
     await waitFor(() => expect(confirmSpy).toHaveBeenCalledWith(7, 1));

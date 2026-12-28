@@ -2,7 +2,6 @@ import { create } from 'zustand';
 import type { ProjectId } from '@/types';
 
 export type ModalRequest =
-  | { id: 'aiSummary' }
   | { id: 'checkIn'; taskId?: number }
   | { id: 'projectInvitations'; notificationIds: number[] }
   | { id: 'taskDivision'; feedbackNote?: string }

@@ -99,7 +99,7 @@ export function ServerModal({
                     selectedServer!.id
                 );
 
-                if (!cancelled) {
+                if (!cancelled && typeof exists === 'boolean') {
                     setProjectExistence(exists);
                 }
             } catch (error) {

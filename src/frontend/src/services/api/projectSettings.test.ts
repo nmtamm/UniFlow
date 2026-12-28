@@ -1,3 +1,4 @@
+import { installSettingsTransport, restoreSettingsTransport } from '@/test/settingsTransport';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useSessionStore } from '@/stores/sessionStore';
@@ -69,7 +70,6 @@ afterEach(() => vi.restoreAllMocks());
 
 describe('Project settings REST adapter', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'true');
     useSessionStore.getState().setSession({
       role: 'manager',
       member: {
@@ -285,8 +285,8 @@ describe('Project settings REST adapter', () => {
   });
 });
 
-it('uses sample data for every operation while live API access is disabled', async () => {
-  vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
+it('uses HTTP for every operation with an isolated test transport', async () => {
+  installSettingsTransport();
   const http = [
     vi.spyOn(axios, 'get'),
     vi.spyOn(axios, 'patch'),
@@ -316,5 +316,7 @@ it('uses sample data for every operation while live API access is disabled', asy
   ).rejects.toMatchObject({ response: { status: 409 } });
   expect(await listSettingsMembers(7, 1)).toEqual(initialTeam);
   await expect(deleteProject(1, 1)).resolves.toBeUndefined();
-  http.forEach((method) => expect(method).not.toHaveBeenCalled());
+  http.forEach((method) => expect(method).toHaveBeenCalled());
 });
+
+afterEach(restoreSettingsTransport);

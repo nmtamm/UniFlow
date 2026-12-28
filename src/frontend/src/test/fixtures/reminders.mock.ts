@@ -2,7 +2,7 @@
 // It answers the exact shape of
 // prepared_docs/api-contract/proactive-notification-api-contract.md, including its error
 // statuses, so the screen exercises the real client and no UI changes when
-// VITE_PROACTIVE_API flips to true.
+// Used only in unit tests.
 //
 // What it seeds, per signed-in account and per project in scope:
 //
@@ -20,11 +20,11 @@
 // minutes, anything else 240) so the prompt and the settings dialog read different values.
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { ReminderChannel, TaskStatus } from '@/types';
-import { respond } from './client';
+import { respond } from '@/services/api/client';
 import type {
   ReminderResponse,
   ReminderSettingsResponse,
-} from './dto/reminder.dto';
+} from '@/services/api/dto/reminder.dto';
 
 interface MockReminderResponse extends ReminderResponse {
   reason: string;

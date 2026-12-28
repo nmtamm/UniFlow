@@ -33,9 +33,9 @@ describe('getProjectCheckpoints', () => {
     );
   });
 
-  it('returns an empty list if checkpoints cannot be read', async () => {
+  it('propagates checkpoint read failures rather than presenting empty data', async () => {
     vi.spyOn(axios, 'get').mockRejectedValue(new Error('offline'));
-    await expect(getProjectCheckpoints(7, 1)).resolves.toEqual([]);
+    await expect(getProjectCheckpoints(7, 1)).rejects.toThrow('offline');
   });
 
   it('defaults isLatest to false when is_latest is omitted', async () => {

@@ -1,3 +1,4 @@
+import { installSettingsTransport, restoreSettingsTransport } from '@/test/settingsTransport';
 import axios, { AxiosError, AxiosHeaders } from 'axios';
 import { act, render, screen, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -7,6 +8,7 @@ import { AppProviders } from '@/app/providers/AppProviders';
 import { createQueryClient } from '@/app/queryClient';
 import { api } from '@/services/api';
 import { getProjectSettings, type ProjectSettingsResponse } from '@/services/api/projectSettings';
+import { resetProjectApiKeyMock } from '@/test/fixtures/projectApiKey.mock';
 import { useSessionStore } from '@/stores/sessionStore';
 import { renderApp } from '@/test/renderApp';
 import { ProjectSettingsScreen } from './index';
@@ -39,8 +41,8 @@ const noSavebar = () => screen.queryByRole('region', { name: 'Unsaved changes' }
 
 describe('project settings screen', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
-    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+    installSettingsTransport();
+    resetProjectApiKeyMock();
   });
 
   afterEach(() => {
@@ -69,6 +71,7 @@ describe('project settings screen', () => {
       vi.spyOn(api.reminders, 'listPendingCheckIns').mockResolvedValue([]),
     ];
     try {
+      installSettingsTransport([{ id: 42, name: 'Research Lab', shortName: 'Lab', platform: 'Telegram', channel: '123456789012345678', description: '', purposes: [], tone: 'purple' }]);
       renderApp('/project-settings', {
         role: 'manager',
         member: {
@@ -87,7 +90,7 @@ describe('project settings screen', () => {
         'page',
       );
       expect(screen.queryByText('123456789012345678')).not.toBeInTheDocument();
-      expect(screen.getByText(/Preview mode uses a sample team/)).toBeInTheDocument();
+      expect(screen.queryByText(/Preview mode uses a sample team/)).not.toBeInTheDocument();
       const aiLimits = within(screen.getByRole('region', { name: 'AI usage limits' }));
       expect(aiLimits.getByLabelText('LLM cooldown')).toHaveValue(30);
       expect(aiLimits.getByLabelText('Maximum messages per run')).toHaveValue(200);
@@ -188,7 +191,6 @@ describe('project settings screen', () => {
   });
 
   it('loads and saves the AI usage limits through the REST adapter', async () => {
-    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'true');
     useSessionStore.getState().setSession({
       role: 'manager',
       member: {
@@ -253,8 +255,6 @@ describe('project settings screen', () => {
   });
 
   it('refreshes both REST resources when the server rejects a stale unlocked policy', async () => {
-    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'true');
-    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'true');
     localStorage.setItem('auth_token', 'project-settings-test');
 
     let unlocked = true;
@@ -565,3 +565,5 @@ describe('project settings screen', () => {
     expect(screen.queryByRole('button', { name: /Remove Minh Tâm/ })).not.toBeInTheDocument();
   });
 });
+
+afterEach(restoreSettingsTransport);

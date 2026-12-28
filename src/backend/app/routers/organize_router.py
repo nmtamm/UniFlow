@@ -25,7 +25,7 @@ from ..services.organization.proposals import Kind, ProposalPlan
 from ..services.ai.feature import project_byo_enabled
 from ..services.ai.project_runs import ProjectRuns
 from ..services.projects.repository import ProjectSettingsError
-from .project_ai_run_routes import get_project_ai_caller, get_project_runs
+from .project_ai_run_routes import get_project_ai_caller, get_project_runs, manual_ai_request
 from ..error.organization import OrganizationError
 from ..error.task import TaskError
 from ..utils.config import GEMINI_API_KEYS
@@ -276,7 +276,8 @@ async def create_sprint_proposal_endpoint(
     caller_id: Annotated[int | None, Depends(get_project_ai_caller)],
     runs: Annotated[ProjectRuns, Depends(get_project_runs)],
 ):
-    return await _generate(project_id, "sprint", user_id, caller_id, runs)
+    with manual_ai_request(user_id, project_id, "sprint"):
+        return await _generate(project_id, "sprint", user_id, caller_id, runs)
 
 
 @router.post(
@@ -332,7 +333,8 @@ async def create_purpose_proposal_endpoint(
     caller_id: Annotated[int | None, Depends(get_project_ai_caller)],
     runs: Annotated[ProjectRuns, Depends(get_project_runs)],
 ):
-    return await _generate(project_id, "purpose", user_id, caller_id, runs)
+    with manual_ai_request(user_id, project_id, "purpose"):
+        return await _generate(project_id, "purpose", user_id, caller_id, runs)
 
 
 @router.post(

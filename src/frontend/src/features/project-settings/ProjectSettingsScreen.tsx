@@ -3,7 +3,7 @@ import * as Tooltip from '@radix-ui/react-tooltip';
 import { Button, LoadingState } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { settingsError } from '@/services/api/projectSettings';
-import type { Project, ProjectSettings } from '@/types';
+import type { ProjectSettings } from '@/types';
 import { ApiKeySection } from './ApiKeySection';
 import { DeleteProjectSection } from './DeleteProjectSection';
 import { CountField, DurationField, SettingsField } from './DurationField';
@@ -43,16 +43,13 @@ const toDraft = (settings: ProjectSettings): EditableProjectSettings => ({
 export function ProjectSettingsScreen({
   userId,
   projectId,
-  previewProject,
 }: {
   userId: number;
   projectId: number;
-  previewProject?: Project;
 }) {
   const { data, isPending, isError, error, refetch, isFetching } = useProjectSettings(
     userId,
     projectId,
-    previewProject,
   );
 
   if (isPending) {
@@ -84,7 +81,6 @@ export function ProjectSettingsScreen({
         userId={userId}
         key={projectId}
         settings={data}
-        preview={Boolean(previewProject)}
       />
     </Tooltip.Provider>
   );
@@ -93,11 +89,9 @@ export function ProjectSettingsScreen({
 function SettingsForm({
   userId,
   settings,
-  preview,
 }: {
   userId: number;
   settings: ProjectSettings;
-  preview: boolean;
 }) {
   const save = useSaveProjectSettings(userId, settings.projectId);
   const showToast = useToast();
@@ -147,11 +141,6 @@ function SettingsForm({
 
   return (
     <div className="settings-column">
-      {preview && (
-        <p className="settings-preview">
-          Preview mode uses a sample team. Changes apply in this preview until you reload.
-        </p>
-      )}
       <SettingCard
         title="General settings"
         help={[
@@ -284,7 +273,7 @@ function SettingsForm({
 
       <TeamSection userId={userId} projectId={settings.projectId} platform={settings.platform} />
 
-      <DeleteProjectSection settings={settings} preview={preview} />
+      <DeleteProjectSection settings={settings} />
 
       {(changeCount > 0 || failure) && (
         <div className="settings-savebar" role="region" aria-label="Unsaved changes">

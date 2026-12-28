@@ -66,6 +66,8 @@
   font-weight: 600;
 }
 
+.checkin-overlay { z-index: 1100; }
+
 .modal-card.checkin-modal .modal-body {
   background: #eef1f8;
   box-shadow: inset 0 2px 5px rgba(34, 48, 86, 0.05);

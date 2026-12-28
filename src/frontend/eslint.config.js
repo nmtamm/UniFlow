@@ -31,8 +31,8 @@ export default tseslint.config([
                 "Import a feature through its index ('@/features/<name>'), not its internals.",
             },
             {
-              group: ['@/services/mock', '@/services/mock/*'],
-              message: 'Only services/api may read the sample data. Call services/api instead.',
+              group: ['@/test/*', '@/test/**'],
+              message: 'Test fixtures must never be imported by runtime code.',
             },
           ],
         },
@@ -40,8 +40,8 @@ export default tseslint.config([
     },
   },
   {
-    // services/api is the only layer allowed to read the sample data.
-    files: ['src/services/api/**/*.ts', 'src/test/**/*.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
+    // Tests may import fixtures and feature internals.
+    files: ['src/test/**/*.{ts,tsx}', 'src/**/*.test.{ts,tsx}'],
     rules: {
       'no-restricted-imports': 'off',
     },

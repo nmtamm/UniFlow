@@ -39,8 +39,8 @@ export function CheckUsernameModal({ open, onClose }: CheckUsernameModalProps) {
             setLoading(true);
             const response = await checkUsernameExist(cleanUsername);
             setShowForgetPasswordModal(response)
-        } catch (err: any) {
-            setError(err.message || 'Failed to reset password.');
+        } catch (err: unknown) {
+            setError(err instanceof Error ? err.message : 'Failed to reset password.');
         } finally {
             setLoading(false);
         }

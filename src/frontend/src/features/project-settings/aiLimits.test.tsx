@@ -1,3 +1,4 @@
+import { installSettingsTransport, restoreSettingsTransport } from '@/test/settingsTransport';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
@@ -11,7 +12,7 @@ import {
   listProjectApiKeys,
   removeProjectApiKey,
 } from '@/services/api/projectApiKey';
-import { resetProjectApiKeyMock } from '@/services/api/projectApiKey.mock';
+import { resetProjectApiKeyMock } from '@/test/fixtures/projectApiKey.mock';
 import { getProjectSettings, updateProjectSettings } from '@/services/api/projectSettings';
 import { useModalsStore } from '@/stores/modalsStore';
 import { useProjectScopeStore } from '@/stores/projectScopeStore';
@@ -58,8 +59,7 @@ async function setMinutes(user: ReturnType<typeof userEvent.setup>, label: strin
 
 describe('AI limits follow the project’s own quota', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
-    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+    installSettingsTransport();
   });
 
   afterEach(() => {
@@ -87,8 +87,7 @@ describe('AI limits follow the project’s own quota', () => {
 
   describe('with a key that still has quota', () => {
     beforeEach(() => {
-      vi.stubEnv('VITE_PROJECT_API_KEY_SEED', 'true');
-      resetProjectApiKeyMock();
+      resetProjectApiKeyMock(true);
     });
 
     afterEach(() => vi.unstubAllEnvs());
@@ -149,8 +148,7 @@ describe('losing the quota that bought a limit', () => {
   const studioKey = `AIza${'Q'.repeat(31)}7fQ2`;
 
   beforeEach(() => {
-    vi.stubEnv('VITE_PROJECT_SETTINGS_API', 'false');
-    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+    installSettingsTransport();
   });
 
   afterEach(() => {
@@ -265,6 +263,7 @@ describe('useAiQuotaWatch', () => {
 
   beforeEach(() => {
     // One second a poll, so the transition arrives without fake timers.
+    installSettingsTransport();
     vi.stubEnv('VITE_AI_QUOTA_WATCH_SECONDS', '1');
     useProjectScopeStore.getState().setScope(1);
     useSessionStore.getState().setSession({
@@ -339,3 +338,5 @@ function Watcher() {
   useAiQuotaWatch();
   return null;
 }
+
+afterEach(restoreSettingsTransport);

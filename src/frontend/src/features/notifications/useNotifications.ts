@@ -100,31 +100,41 @@ export function useNotificationEvents() {
                 console.log('Received summary_status event:', status);
                 if (status && project_id) {
 
+                  const key = queryKeys.summaryStatus(project_id);
+                  const previousStatus = queryClient.getQueryData<SummaryStatus>(key)?.status;
                   queryClient.setQueryData<SummaryStatus>(
-                    queryKeys.summaryStatus(project_id),
+                    key,
                     (previous) => ({
                       projectId: project_id,
                       status: status as JobStatus,
                       reason: previous?.reason ?? null,
                       latestCheckpointId: previous?.latestCheckpointId ?? null,
-                      message: previous?.message ?? null,
+                      message: null,
                       updatedAt: new Date().toISOString(),
                     }),
                   );
+                  if (status === 'completed' && previousStatus !== 'completed') {
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.projectCheckpoints(project_id), type: 'inactive' });
+                  }
                 }
               }
               else if (event.includes('event: extraction_status\ndata: idle') || event.includes('event: extraction_status\ndata: completed') || event.includes('event: extraction_status\ndata: failed') || event.includes('event: extraction_status\ndata: processing')) {
                 const status = event.split('data: ')[1].trim();
                 console.log('Received extraction_status event:', status);
                 if (status && project_id) {
+                  const key = queryKeys.extractionStatus(project_id);
+                  const previousStatus = queryClient.getQueryData<ExtractionStatusResponse>(key)?.status;
                   queryClient.setQueryData<ExtractionStatusResponse>(
-                    queryKeys.extractionStatus(project_id),
-                    (previous) => ({
+                    key,
+                    () => ({
                       project_id: project_id,
                       status: status as JobStatus,
-                      message: previous?.message ?? null,
+                      message: null,
                     }),
                   );
+                  if (status === 'completed' && previousStatus !== 'completed') {
+                    void queryClient.invalidateQueries({ queryKey: queryKeys.extractedTasks });
+                  }
                 }
               }
               else if (event.includes('event: reminder')) {

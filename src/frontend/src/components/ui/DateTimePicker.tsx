@@ -1,5 +1,5 @@
-﻿import { useEffect, useId, useMemo, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+﻿import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { KeyboardEvent, RefObject } from 'react';
 import { cn } from '@/utils/cn';
 import { monthGrid, monthName, toIsoDate, today } from '@/utils/date';
 import { Icon } from './Icon';
@@ -18,6 +18,8 @@ export interface DateTimePickerProps {
   /** Plays an error shake + red border animation on the picker. */
   shaking?: boolean;
   className?: string;
+  /** Keep the calendar and its actions inside a scrollable form. */
+  boundaryRef?: RefObject<HTMLElement | null>;
 }
 
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'];
@@ -62,11 +64,13 @@ export function DateTimePicker({
   disabled = false,
   shaking = false,
   className,
+  boundaryRef,
 }: DateTimePickerProps) {
   const autoId = useId();
   const triggerId = id ?? autoId;
   const rootRef = useRef<HTMLDivElement>(null);
   const triggerRef = useRef<HTMLButtonElement>(null);
+  const popoverRef = useRef<HTMLDivElement>(null);
   const gridRef = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
   const [openUp, setOpenUp] = useState(false);
@@ -97,7 +101,7 @@ export function DateTimePicker({
     setFocusDate(anchor);
     const rect = triggerRef.current?.getBoundingClientRect();
     const needed = mode === 'datetime' ? 400 : 330;
-    setOpenUp(Boolean(rect && window.innerHeight - rect.bottom < needed && rect.top > needed));
+    setOpenUp(Boolean(!boundaryRef && rect && window.innerHeight - rect.bottom < needed && rect.top > needed));
     setOpen(true);
   };
 
@@ -105,6 +109,49 @@ export function DateTimePicker({
     setOpen(false);
     if (returnFocus) triggerRef.current?.focus();
   };
+
+  useLayoutEffect(() => {
+    const boundary = boundaryRef?.current;
+    const root = rootRef.current;
+    const popover = popoverRef.current;
+    if (!open || !boundary || !root || !popover) return;
+
+    const position = () => {
+      const bounds = boundary.getBoundingClientRect();
+      const anchor = root.getBoundingClientRect();
+      const gap = 6;
+      const top = Math.max(0, bounds.top) + gap;
+      const bottom = Math.min(window.innerHeight, bounds.top + boundary.clientHeight) - gap;
+      const left = Math.max(0, bounds.left) + gap;
+      const right = Math.min(window.innerWidth, bounds.left + boundary.clientWidth) - gap;
+      if (bottom <= top || right <= left) return;
+
+      popover.style.maxHeight = `${bottom - top}px`;
+      popover.style.maxWidth = `${right - left}px`;
+      const height = popover.offsetHeight;
+      const below = bottom - anchor.bottom - gap;
+      const above = anchor.top - gap - top;
+      const placeAbove = below < height && above >= height;
+      const x = Math.max(left, Math.min(anchor.left, right - popover.offsetWidth));
+      popover.style.top = `${placeAbove ? -height - gap : anchor.height + gap}px`;
+      popover.style.left = `${x - anchor.left}px`;
+
+      // Keep the picker attached to its field and scroll only the form.
+      if (!placeAbove && below < height) {
+        boundary.scrollTop += Math.ceil(height - below);
+      }
+    };
+    position();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(position) : null;
+    observer?.observe(boundary);
+    observer?.observe(popover);
+    observer?.observe(root);
+    window.addEventListener('resize', position);
+    return () => {
+      observer?.disconnect();
+      window.removeEventListener('resize', position);
+    };
+  }, [open, boundaryRef]);
 
   // Close on outside click.
   useEffect(() => {
@@ -200,7 +247,8 @@ export function DateTimePicker({
 
       {open && (
         <div
-          className={cn('dtp-popover', openUp && 'dtp-up')}
+          ref={popoverRef}
+          className={cn('dtp-popover', openUp && 'dtp-up', boundaryRef && 'dtp-bounded')}
           role="dialog"
           aria-label={label ?? 'Choose date'}
         >

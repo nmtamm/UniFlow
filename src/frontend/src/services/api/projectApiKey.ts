@@ -7,34 +7,9 @@ import {
   type ProjectApiKeyRequest,
   type ProjectApiKeysResponse,
 } from './dto/projectApiKey.dto';
-import {
-  mockAddProjectApiKey,
-  mockListProjectApiKeys,
-  mockRemoveProjectApiKey,
-  mockValidateApiKey,
-} from './projectApiKey.mock';
 import { settingsError } from './projectSettings';
 
 export type * from './dto/projectApiKey.dto';
-
-/**
- * Enable only on a backend that implements
- * prepared_docs/api-contract/project-api-key-contract.md. While this is off the card
- * runs against the in-memory preview beside this module.
- */
-export function projectApiKeyEnabled(): boolean {
-  return import.meta.env.VITE_PROJECT_API_KEY_API === 'true';
-}
-
-/**
- * Enable only on a backend that implements the key check in
- * prepared_docs/api-contract/project-api-key-contract.md. The check is a separate flag
- * from the keys card because it is a separate, project-independent route: a server can
- * answer it before it stores keys at all.
- */
-export function aiKeyValidateEnabled(): boolean {
-  return projectApiKeyEnabled() || import.meta.env.VITE_AI_KEY_VALIDATE_API === 'true';
-}
 
 /**
  * Asks the server whether this key works. Only the provider can tell — Google AI Studio
@@ -44,9 +19,6 @@ export function aiKeyValidateEnabled(): boolean {
  */
 export async function validateApiKey(userId: number, apiKey: string): Promise<ApiKeyValidateResponse> {
   const body: ProjectApiKeyRequest = { api_key: apiKey.trim() };
-  if (!aiKeyValidateEnabled()) {
-    return mockValidateApiKey(body.api_key);
-  }
   const { data } = await axios.post<ApiKeyValidateResponse>(
     `${API_URL}/ai-keys/validate`,
     body,
@@ -75,9 +47,6 @@ export function validateKeyError(error: unknown): string {
 
 /** The project's keys, oldest first. Never carries a key itself. Managers only. */
 export async function listProjectApiKeys(userId: number, projectId: number): Promise<ProjectApiKeys> {
-  if (!projectApiKeyEnabled()) {
-    return toProjectApiKeys(await mockListProjectApiKeys(projectId));
-  }
   const { data } = await axios.get<ProjectApiKeysResponse>(
     `${API_URL}/${userId}/projects/${projectId}/ai-keys`,
     sessionConfig(),
@@ -94,9 +63,6 @@ export function listKeysError(error: unknown): string {
  */
 export async function addProjectApiKey(userId: number, projectId: number, apiKey: string): Promise<ProjectApiKeys> {
   const body: ProjectApiKeyRequest = { api_key: apiKey.trim() };
-  if (!projectApiKeyEnabled()) {
-    return toProjectApiKeys(await mockAddProjectApiKey(projectId, body.api_key));
-  }
   const { data } = await axios.post<ProjectApiKeysResponse>(
     `${API_URL}/${userId}/projects/${projectId}/ai-keys`,
     body,
@@ -110,10 +76,6 @@ export async function addProjectApiKey(userId: number, projectId: number, apiKey
  * their defaults, so the caller must refetch the project settings afterwards.
  */
 export async function removeProjectApiKey(userId: number, projectId: number, keyId: number): Promise<void> {
-  if (!projectApiKeyEnabled()) {
-    await mockRemoveProjectApiKey(projectId, keyId);
-    return;
-  }
   await axios.delete(`${API_URL}/${userId}/projects/${projectId}/ai-keys/${keyId}`, sessionConfig());
 }
 

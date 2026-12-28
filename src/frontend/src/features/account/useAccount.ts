@@ -53,11 +53,7 @@ export function useDeleteAccount() {
       signOut();
       queryClient.clear();
       navigate('/login', { replace: true });
-      const message =
-        import.meta.env.MODE === 'prototype'
-          ? 'Demo complete. You can sign in again with the same account.'
-          : 'Your account was deleted.';
-      showToast(message, 'info');
+      showToast('Your account was deleted.', 'info');
     },
   });
 }

@@ -905,7 +905,7 @@ export function createDemoBackend() {
         );
       }
       if (req.method === 'POST') {
-        const body = (await req.json()) as any;
+        const body = (await req.json()) as Record<string, unknown>;
         const newCycle: ReviewCycle = {
           id: `cycle-${Date.now()}`,
           projectId,
@@ -935,7 +935,7 @@ export function createDemoBackend() {
     if (prDeadline && req.method === 'PATCH') {
       const cycleId = prDeadline[2];
       const cycle = demoCycles.find((c) => c.id === cycleId) ?? demoCycles[0];
-      const body = (await req.json()) as any;
+      const body = (await req.json()) as Record<string, unknown>;
       if (body.extendedDeadline) cycle.deadline = String(body.extendedDeadline);
       return reply(200, cycle);
     }
@@ -999,7 +999,7 @@ export function createDemoBackend() {
     const prPublish =
       /^\/api\/projects\/(\d+)\/performance-cycles\/([^/]+)\/reviewees\/([^/]+)\/publish$/.exec(path);
     if (prPublish && req.method === 'POST') {
-      const body = (await req.json()) as any;
+      const body = (await req.json()) as Record<string, unknown>;
       return reply(200, { published: true, rating: Number(body.rating ?? 5) });
     }
 

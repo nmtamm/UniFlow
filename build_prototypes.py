@@ -1,3 +1,9 @@
+"""Legacy offline prototype generator.
+
+The current frontend no longer supports --mode prototype. Historical HTML outputs
+are preserved in prepared_docs/ui-prototype. To reproduce them, check out the
+historical source revision separately; never regenerate with the current app.
+"""
 import os
 import re
 import base64

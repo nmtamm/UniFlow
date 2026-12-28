@@ -1,8 +1,3 @@
-import { Button } from '@/components/ui';
-import { api } from '@/services/api';
-import type { Role } from '@/types';
-import { useSignIn } from './useSignIn';
-
 const FEATURES = [
   ['Team calendar dashboard', 'Inspect ongoing and queued tasks across project deadlines.'],
   [
@@ -13,7 +8,6 @@ const FEATURES = [
 ];
 
 export function AuthBrandPane() {
-  const demo = useSignIn((role: Role) => api.auth.loginAsDemo(role));
   return (
     <div className="auth-brand">
       <div>
@@ -35,17 +29,7 @@ export function AuthBrandPane() {
           ))}
         </div>
       </div>
-      <div className="auth-demo">
-        <div className="auth-demo-label">Demo role presets</div>
-        <div className="form-grid-2">
-          <Button onClick={() => demo.mutate('manager')} disabled={demo.isPending}>
-            Manager (Minh Tam)
-          </Button>
-          <Button onClick={() => demo.mutate('member')} disabled={demo.isPending}>
-            Member (Tuan Anh)
-          </Button>
-        </div>
-      </div>
+
     </div>
   );
 }

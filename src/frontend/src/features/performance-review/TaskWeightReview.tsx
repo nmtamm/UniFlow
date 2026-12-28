@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { EmptyState, Select } from '@/components/ui';
 import type { ReviewEvidenceTask, TaskWeight } from '@/types';
 import { sortMemberTasks, TASK_SORT_OPTIONS, WEIGHT_POINTS, type TaskSortMode } from './logic';
+import { reviewed, weightProgress } from './weightReviewLogic';
 import './taskWeightReview.css';
 
 type Role = 'manager' | 'self' | 'peer' | 'final';
@@ -15,19 +16,6 @@ type Props = {
 };
 
 const choices = ['light', 'normal', 'heavy'] as const;
-function reviewed(t: ReviewEvidenceTask, role: Role) {
-  return role === 'manager' || role === 'final' ? t.managerWeightReviewed : t.selfWeightReviewed;
-}
-export function weightProgress(tasks: ReviewEvidenceTask[], role: Role) {
-  const eligible = tasks.filter((t) => t.status !== 'Pending');
-  const checked = eligible.filter((t) => reviewed(t, role));
-  return {
-    total: eligible.length,
-    checked: checked.length,
-    missing: eligible.length - checked.length,
-  };
-}
-
 export function TaskWeightReview({
   tasks,
   role,

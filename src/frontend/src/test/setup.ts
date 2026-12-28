@@ -1,11 +1,11 @@
 import '@testing-library/jest-dom/vitest';
 import { cleanup } from '@testing-library/react';
 import { afterEach, vi } from 'vitest';
-import { resetMockDb } from '@/services/mock';
-import { resetProjectApiKeyMock } from '@/services/api/projectApiKey.mock';
-import { resetProjectSettingsMock } from '@/services/api/projectSettings.mock';
-import { resetRemindersMock } from '@/services/api/reminders.mock';
-import { resetSummaryMock } from '@/services/api/summary.mock';
+import { resetMockDb } from '@/test/fixtures/mock';
+import { resetProjectApiKeyMock } from '@/test/fixtures/projectApiKey.mock';
+import { resetProjectSettingsMock } from '@/test/fixtures/projectSettings.mock';
+import { resetRemindersMock } from '@/test/fixtures/reminders.mock';
+import { resetSummaryMock } from '@/test/fixtures/summary.mock';
 import {
   useModalsStore,
   useProjectScopeStore,

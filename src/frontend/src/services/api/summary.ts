@@ -17,15 +17,11 @@ export async function getProjectCheckpoints(
   user_id: number,
   projectId: number,
 ): Promise<SummaryCheckpointItem[]> {
-  try {
-    const { data } = await axios.get<SummaryCheckpointResponse[]>(
-      `${API_URL}/${user_id}/projects/${projectId}/summary/checkpoints`,
-      sessionConfig(),
-    );
-    return data.map(toSummaryCheckpointItem);
-  } catch (err) {
-    return [];
-  }
+  const { data } = await axios.get<SummaryCheckpointResponse[]>(
+    `${API_URL}/${user_id}/projects/${projectId}/summary/checkpoints`,
+    sessionConfig(),
+  );
+  return data.map(toSummaryCheckpointItem);
 }
 
 export async function triggerSummarize(
