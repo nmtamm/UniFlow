@@ -42,7 +42,7 @@ Rel_D(member,discord, "Uses", "HTTPS", $tags="dashed_line")
 Rel_D(manager,discord, "Uses", "HTTPS", $tags="dashed_line")
 Rel_D(member,telegram, "Uses", "HTTPS", $tags="dashed_line")
 Rel_D(manager,telegram, "Uses", "HTTPS", $tags="dashed_line")
-Rel_L(telegram_server,backend,"Makes API calls to","JSON / HTTP", $tags="dashed_line")
+BiRel_L(telegram_server,backend,"Makes API calls to","JSON / HTTP", $tags="dashed_line")
 
 ' Chat Channels down into System
 BiRel_R(discord, backend, "Chat events &\nnotifications", "WSS / HTTPS", $tags="dashed_line")

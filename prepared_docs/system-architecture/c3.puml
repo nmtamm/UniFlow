@@ -1,4 +1,4 @@
-@startuml
+@startuml c3
 hide stereotype
 
 skinparam componentStyle rectangle
@@ -121,12 +121,6 @@ package "UniFlow System" as UniFlowSystem <<BrownNode>> {
 
         package "Application Layer (Business Core)" as AppLayer <<PinkNode>> {
             [Application Services\n(Core Business Logic & Orchestration)] as app_services <<PinkNode>>
-            
-            package "Outbound Port (Ports & Adapters)" as PortsPkg <<PinkNode>> {
-                [«interface»\nILLMProviderPort] as llm_port <<PortNode>>
-            }
-
-            app_services -down-> llm_port : uses
         }
 
         package "Infrastructure Layer (Adapters, Clients & Repositories)" as InfraLayer <<OrangeNode>> {
@@ -144,7 +138,7 @@ package "UniFlow System" as UniFlowSystem <<BrownNode>> {
 
         backend_api_routers -down-> app_services : invokes use cases
 
-        llm_adapter .up.|> llm_port : <<realizes>>
+        llm_adapter .up.|> app_services : <<realizes>>
 
         app_services <-down-> discord_infra : dispatches events
         app_services <-down-> telegram_infra : dispatches events
@@ -181,5 +175,5 @@ server_services <.-down.-> ext_telegram : <<HTTPS / Webhook>>
 ServerLayer -[hidden]down- InfraServerLayer
 server_services -down-> sql_server_infra : queries / persists
 server_services -down-> b2_server_infra : uploads / fetches
-server_services -right.->backend_api_routers : <<RESTful API / HTTPS>>
+server_services <.-right.->backend_api_routers : <<RESTful API / HTTPS>>
 @enduml
