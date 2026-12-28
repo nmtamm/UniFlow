@@ -24,16 +24,19 @@ describe('System Test (Cypress): F02 Log In (6 TCs)', () => {
 
   it('TC2: login with non-existent account', () => {
     loginAs(`missing_${ctx.tag}`, TEST_PASS, false);
-    cy.get('[role="alert"]').should('contain.text', 'does not exist');
+    cy.get('[role="alert"]').should('have.text', 'Username or password is incorrect.');
   });
 
   it('TC3: login with incorrect password', () => {
     loginAs(ctx.USERS.login, 'WrongPassword123!', false);
-    cy.get('[role="alert"]').should('contain.text', 'Incorrect password');
+    cy.get('[role="alert"]').should('have.text', 'Username or password is incorrect.');
   });
 
   it('TC4: login with blank input fields', () => {
     cy.visit('/login');
+    cy.contains('button', 'Log in').click();
+    cy.get('[role="alert"]').should('contain.text', 'Username cannot be empty');
+    cy.get('#login-username').type(ctx.USERS.login);
     cy.contains('button', 'Log in').click();
     cy.get('[role="alert"]').should('contain.text', 'Password cannot be empty');
   });

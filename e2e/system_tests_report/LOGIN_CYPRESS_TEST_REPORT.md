@@ -5,7 +5,7 @@
 - **Date:** 2026-12-28
 - **Turn:** Turn 2 (Split from `account-management.cy.js` into standalone use-case spec)
 - **Spec:** `e2e/tests/login.cy.js`
-- **Result:** 6 passing, 0 failing (6 total scenarios, verified live in 9s)
+- **Result:** 6 passing, 0 failing (6 total scenarios, verified live in 10s)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:login`
@@ -22,9 +22,9 @@
 | Scenario | Feature / Flow exercised | Status |
 |---|---|---|
 | `TC1` | Successful login with valid credentials | Pass |
-| `TC2` | Login with non-existent account shows `does not exist` | Pass |
-| `TC3` | Login with incorrect password shows `Incorrect password` | Pass |
-| `TC4` | Login with blank input fields shows `Password cannot be empty` | Pass |
+| `TC2` | Login with non-existent account shows `Username or password is incorrect.` | Pass |
+| `TC3` | Login with incorrect password shows `Username or password is incorrect.` | Pass |
+| `TC4` | Login with blank input fields shows `Username cannot be empty`, then `Password cannot be empty` | Pass |
 | `TC5` | Login with leading/trailing whitespace in username | Pass |
 | `TC6` | Login with capitalized username | Pass |
 

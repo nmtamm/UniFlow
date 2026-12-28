@@ -68,7 +68,10 @@ describe('System Test (Cypress): F06 Delete Account & Account NFR (12 TCs)', () 
     cy.get('#delete-confirm-name').clear().type(ctx.USERS.project);
     cy.get('#delete-password').clear().type(TEST_PASS);
     cy.contains('button', 'Delete permanently').click();
-    cy.get('[role="alert"]').should('contain.text', 'tasks are still assigned');
+    cy.get('[role="alert"]')
+      .should('contain.text', 'you still belong to this project')
+      .and('contain.text', ctx.AM_PROJECT_NAME)
+      .and('contain.text', 'Ask each project manager to remove you');
   });
 
   it('TC5: user cancels account deletion progress', () => {

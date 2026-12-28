@@ -5,7 +5,7 @@
 - **Date:** 2026-12-28
 - **Turn:** Turn 2 (Split from `account-management.cy.js` into standalone use-case spec)
 - **Spec:** `e2e/tests/delete-account.cy.js`
-- **Result:** 12 scenarios (5 functional delete + 7 account NFR; split from Turn 2 suite)
+- **Result:** 12 passing, 0 failing (5 functional delete + 7 account NFR, verified live in 32s)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:delete-account`
@@ -21,22 +21,22 @@
 
 | Scenario | Feature / Flow exercised | Status |
 |---|---|---|
-| `TC1` | Delete account successfully redirects to `/login` | Pass (inherited Turn 2) |
-| `TC2` | Wrong username confirmation keeps `Delete permanently` disabled | Pass (inherited Turn 2) |
-| `TC3` | Wrong password shows `Incorrect password` | Pass (inherited Turn 2) |
-| `TC4` | Deleting user belonging to a project fails with dependency error | Pass (inherited Turn 2) |
-| `TC5` | Cancel account deletion keeps account intact | Pass (inherited Turn 2) |
-| `TC6` | NFR Security: reject cross-account profile, password, and delete requests (`403`) | Pass (inherited Turn 2) |
-| `TC7` | NFR Security: reject unauthenticated account mutations (`401`) | Pass (inherited Turn 2) |
-| `TC8` | NFR Security: password stored as hash rather than plaintext | Pass (inherited Turn 2) |
-| `TC9` | NFR Usability: keyboard submission for profile and password forms | Pass (inherited Turn 2) |
-| `TC10` | NFR Usability: reset password confirmation mismatch reported | Pass (inherited Turn 2) |
-| `TC11` | NFR Compatibility: responsive desktop/mobile layout without overflow | Pass (inherited Turn 2) |
-| `TC12` | NFR Performance: account profile API responds under `500 ms` | Pass (inherited Turn 2) |
+| `TC1` | Delete account successfully redirects to `/login` | Pass |
+| `TC2` | Wrong username confirmation keeps `Delete permanently` disabled | Pass |
+| `TC3` | Wrong password shows `Incorrect password` | Pass |
+| `TC4` | Deleting user belonging to a project fails with `you still belong to this project`, project name, and `Ask each project manager to remove you` | Pass |
+| `TC5` | Cancel account deletion keeps account intact | Pass |
+| `TC6` | NFR Security: reject cross-account profile, password, and delete requests (`403`) | Pass |
+| `TC7` | NFR Security: reject unauthenticated account mutations (`401`) | Pass |
+| `TC8` | NFR Security: password stored as hash rather than plaintext | Pass |
+| `TC9` | NFR Usability: keyboard submission for profile and password forms | Pass |
+| `TC10` | NFR Usability: reset password confirmation mismatch reported | Pass |
+| `TC11` | NFR Compatibility: responsive desktop/mobile layout without overflow | Pass |
+| `TC12` | NFR Performance: account profile API responds under `500 ms` | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 
-No defects were exposed during the Turn 2 run. *(Re-verify `TC1` redirect to `/login` on latest `main` `84cefe8`.)*
+No defects were exposed in the Delete Account Cypress system tests.
 
 ## System Test Code Coverage (PA5 c.3 — Measured Separately)
 

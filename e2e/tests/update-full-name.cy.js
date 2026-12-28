@@ -34,8 +34,9 @@ describe('System Test (Cypress): F04 Update Full Name (5 TCs)', () => {
     loginAs(ctx.USERS.account);
     openAccountPage();
     cy.get('#account-name').clear();
-    cy.contains('button', 'Save changes').click();
-    cy.get('[role="alert"]').should('contain.text', 'cannot be empty');
+    cy.contains('button', 'Save changes').should('be.disabled');
+    cy.get('#account-name').type('   ');
+    cy.contains('button', 'Save changes').should('be.disabled');
   });
 
   it('TC3: enter full name identical to current name', () => {
