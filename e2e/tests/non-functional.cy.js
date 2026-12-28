@@ -1,10 +1,12 @@
-const API_BASE = 'http://localhost:8000/api';
+const API_BASE = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
 const TEST_PASS = 'E2eTestPass123!';
 const SUFFIX = Math.random().toString(36).slice(2, 8);
 
 const MGR_USER = `nfr_mgr_${SUFFIX}`;
 const MEM_USER = `nfr_mem_${SUFFIX}`;
 const OUTSIDER_USER = `nfr_out_${SUFFIX}`;
+const NFR_SERVER_ID = `e2e_nfr_srv_${SUFFIX}`;
+const NFR_PROJECT_NAME = `Cypress NFR Project ${SUFFIX}`;
 const DISC_ERR_SERVER_ID = `nfr_err_srv_${SUFFIX}`;
 const DISC_KEY_SERVER_ID = `nfr_key_srv_${SUFFIX}`;
 const XSS_CYCLE_NAME = `NFR XSS Cycle ${SUFFIX}`;
@@ -18,6 +20,7 @@ function loginAs(username) {
 }
 
 describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Commands', () => {
+  let projectId = 0;
   let mgrToken = '';
   let mgrId = 0;
   let memToken = '';
@@ -44,12 +47,27 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
     cy.task(
       'runSql',
       `
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
-      SELECT 1, u.[id], N'nfr_mgr_acc_${SUFFIX}', 1, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
-      SELECT 1, u.[id], N'nfr_mem_acc_${SUFFIX}', 2, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+      INSERT INTO [Project] ([name], [server_id], [platform])
+      VALUES (N'${NFR_PROJECT_NAME}', N'${NFR_SERVER_ID}', N'Discord');
       `,
     ).should('deep.include', { ok: true });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [id] FROM [Project] WHERE [server_id] = N'${NFR_SERVER_ID}';`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      projectId = res.rows[0][0];
+      cy.task(
+        'runSql',
+        `
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+        SELECT ${projectId}, u.[id], N'nfr_mgr_acc_${SUFFIX}', 1, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+        SELECT ${projectId}, u.[id], N'nfr_mem_acc_${SUFFIX}', 2, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+        `,
+      ).should('deep.include', { ok: true });
+    });
 
     cy.request('POST', `${API_BASE}/auth/login`, { username: MGR_USER, password: TEST_PASS }).then(
       (res) => {
@@ -76,6 +94,16 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
     const delCycle = xssCycleId
       ? `DELETE FROM [Performance_Cycle] WHERE [id] = ${xssCycleId};`
       : '';
+    const projectCleanup = projectId
+      ? `
+      DELETE FROM [Performance_Cycle] WHERE [project_id] = ${projectId};
+      DELETE FROM [Notification_User]
+      WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${projectId});
+      DELETE FROM [Notification] WHERE [project_id] = ${projectId};
+      DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
+      DELETE FROM [Project] WHERE [id] = ${projectId} AND [server_id] = N'${NFR_SERVER_ID}';
+      `
+      : '';
     cy.task(
       'runSql',
       `
@@ -83,9 +111,10 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       DELETE FROM [Performance_Cycle] WHERE [name] = N'${XSS_CYCLE_NAME}';
       DELETE FROM [Temp_Discord_Server]
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}'));
-      DELETE FROM [Project] WHERE [server_id] IN (N'${DISC_ERR_SERVER_ID}', N'${DISC_KEY_SERVER_ID}');
       DELETE FROM [Notification_User]
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}'));
+      ${projectCleanup}
+      DELETE FROM [Project] WHERE [server_id] IN (N'${NFR_SERVER_ID}', N'${DISC_ERR_SERVER_ID}', N'${DISC_KEY_SERVER_ID}');
       DELETE FROM [Project_Member]
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}'));
       DELETE FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${OUTSIDER_USER}');
@@ -133,7 +162,7 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       // Unauthenticated -> 401
       cy.request({
         method: ep.method,
-        url: `${API_BASE}/${memId}/projects/1/performance-cycles${ep.path}`,
+        url: `${API_BASE}/${memId}/projects/${projectId}/performance-cycles${ep.path}`,
         body: ep.body,
         failOnStatusCode: false,
       })
@@ -143,7 +172,7 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       // Member -> 403
       cy.request({
         method: ep.method,
-        url: `${API_BASE}/${memId}/projects/1/performance-cycles${ep.path}`,
+        url: `${API_BASE}/${memId}/projects/${projectId}/performance-cycles${ep.path}`,
         headers: { Authorization: `Bearer ${memToken}` },
         body: ep.body,
         failOnStatusCode: false,
@@ -154,7 +183,7 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       // Outsider -> 403
       cy.request({
         method: ep.method,
-        url: `${API_BASE}/${outId}/projects/1/performance-cycles${ep.path}`,
+        url: `${API_BASE}/${outId}/projects/${projectId}/performance-cycles${ep.path}`,
         headers: { Authorization: `Bearer ${outToken}` },
         body: ep.body,
         failOnStatusCode: false,
@@ -223,7 +252,7 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
 
     cy.request({
       method: 'POST',
-      url: `${API_BASE}/${mgrId}/projects/1/performance-cycles`,
+      url: `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`,
       headers: { Authorization: `Bearer ${mgrToken}` },
       body: {
         name: XSS_CYCLE_NAME,
@@ -239,25 +268,25 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
 
       cy.request({
         method: 'POST',
-        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/skip-pending`,
+        url: `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles/${xssCycleId}/skip-pending`,
         headers: { Authorization: `Bearer ${mgrToken}` },
         body: { reviewerIds: [] },
       });
       cy.request({
         method: 'POST',
-        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/reviewees/${memId}/publish`,
+        url: `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles/${xssCycleId}/reviewees/${memId}/publish`,
         headers: { Authorization: `Bearer ${mgrToken}` },
         body: { rating: 5, markdown: xssPayload },
       });
       cy.request({
         method: 'POST',
-        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/reviewees/${mgrId}/publish`,
+        url: `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles/${xssCycleId}/reviewees/${mgrId}/publish`,
         headers: { Authorization: `Bearer ${mgrToken}` },
         body: { rating: 5, markdown: xssPayload },
       });
       cy.request({
         method: 'POST',
-        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/complete`,
+        url: `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles/${xssCycleId}/complete`,
         headers: { Authorization: `Bearer ${mgrToken}` },
       });
 
@@ -303,7 +332,7 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
   it('NFR-REL-02 (State Integrity): Completed Performance Review cycle rejects late self-review edits (409) without mutating DB', () => {
     cy.request({
       method: 'PUT',
-      url: `${API_BASE}/${memId}/projects/1/performance-cycles/${xssCycleId}/reviews/self`,
+      url: `${API_BASE}/${memId}/projects/${projectId}/performance-cycles/${xssCycleId}/reviews/self`,
       headers: { Authorization: `Bearer ${memToken}` },
       body: {
         targetUserId: String(memId),

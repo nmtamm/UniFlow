@@ -124,10 +124,13 @@ describe('Review and Rework management', () => {
   after(() => {
     const projectCleanup = projectId
       ? `
+        DELETE FROM [Notification_User]
+        WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${projectId});
         DELETE FROM [Feedback]
         WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = ${projectId});
         DELETE FROM [Resource]
         WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = ${projectId});
+        UPDATE [Task] SET [parent_task_id] = NULL WHERE [project_id] = ${projectId};
         DELETE FROM [Task] WHERE [project_id] = ${projectId};
         DELETE FROM [Notification] WHERE [project_id] = ${projectId};
         DELETE FROM [Project_Member] WHERE [project_id] = ${projectId};
@@ -147,6 +150,7 @@ describe('Review and Rework management', () => {
       WHERE [task_id] IN (
         SELECT [id] FROM [Task] WHERE [title] LIKE N'CYPRESS RR:%'
       );
+      UPDATE [Task] SET [parent_task_id] = NULL WHERE [title] LIKE N'CYPRESS RR:%';
       DELETE FROM [Task]
       WHERE [title] LIKE N'CYPRESS RR:%';
       ${projectCleanup}

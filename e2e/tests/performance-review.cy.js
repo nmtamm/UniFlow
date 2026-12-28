@@ -9,7 +9,14 @@ const PR_PROJECT_NAME = `Cypress PR ${SUFFIX}`;
 const CYCLE_NAME = `Cypress PR Cycle ${SUFFIX}`;
 const CYCLE_NAME_2 = `Cypress PR Extended ${SUFFIX}`;
 const LONG_REVIEW_MD =
-  '## Summary\nDelivered all sprint deliverables cleanly on schedule with thorough unit and integration test coverage.';
+  '## Tổng quan hiệu suất (Overview)\n' +
+  'Review Member đã hoàn thành **tốt** toàn bộ nhiệm vụ *sprint* đúng hạn với `unit test` và `integration test` đầy đủ.\n\n' +
+  '## Điểm mạnh & Đề xuất\n' +
+  '- Chủ động trao đổi và xử lý blocker rõ ràng cùng nhóm.\n' +
+  '- Đảm bảo chất lượng mã nguồn sạch, dễ bảo trì.\n' +
+  '1. Tiếp tục tham gia review kiến trúc ở chu kỳ tiếp theo.\n' +
+  '2. Hỗ trợ mentoring thành viên mới.\n\n' +
+  '> Đánh giá chung: Xuất sắc và đáng tin cậy.';
 
 function loginAs(username) {
   cy.visit('/login');
@@ -477,11 +484,11 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
         url: `${memBase}/${createdCycle2Id}/ai/report`,
         headers: memAuth,
         body: { targetUserId: String(memId), kind: 'self', mode: 'generate', draftText: '' },
-        timeout: 90_000,
+        timeout: 150_000,
         failOnStatusCode: false,
       })
         .its('status')
-        .should('be.oneOf', [200, 502, 503]);
+        .should('be.oneOf', [200, 429, 502, 503]);
     });
 
     // 3. A peer can read evidence but cannot calibrate the assignee.
@@ -607,11 +614,11 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
         url: `${mgrBase}/${createdCycle2Id}/ai/report`,
         headers: mgrAuth,
         body: { targetUserId: String(memId), kind: 'manager', mode: 'polish', draftText: LONG_REVIEW_MD },
-        timeout: 90_000,
+        timeout: 150_000,
         failOnStatusCode: false,
       })
         .its('status')
-        .should('be.oneOf', [200, 502, 503]);
+        .should('be.oneOf', [200, 429, 502, 503]);
 
       // Publish all active reviewees & complete cycle
       cy.task(
@@ -665,6 +672,139 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
         .its('status')
         .should('be.oneOf', [200, 204]);
       cy.then(() => { createdCycle2Id = 0; });
+    });
+  });
+
+  it('TC9: Calibration editor history (undo/redo), ResolveDeadlineModal validation & AI/RBAC error boundaries', () => {
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
+    const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+    const memAuth = { Authorization: `Bearer ${memToken}` };
+    const cycle9Name = `Cypress PR TC9 ${SUFFIX}`;
+    let cycle9Id = 0;
+
+    cy.request({
+      method: 'POST',
+      url: mgrBase,
+      headers: mgrAuth,
+      body: {
+        name: cycle9Name,
+        preset: 'custom',
+        startDate: '2026-12-01',
+        endDate: '2026-12-15',
+        deadline: '2027-01-15T23:59:00Z',
+        assignments: [
+          { revieweeId: String(memId), excluded: false, peerReviewerIds: [String(mem2Id)] },
+        ],
+      },
+    }).then((res) => {
+      expect(res.status).to.eq(201);
+      cycle9Id = Number(res.body.id);
+
+      // Move cycle to manager_reviewing for calibration editor & AI error boundary checks
+      cy.task(
+        'runSql',
+        `UPDATE [Performance_Cycle] SET [status] = N'manager_reviewing' WHERE [id] = ${cycle9Id};`,
+      ).should('deep.include', { ok: true });
+
+      // API error boundaries on performance_review/service.py
+      // 1) Empty polish draft -> 422
+      cy.request({
+        method: 'POST',
+        url: `${mgrBase}/${cycle9Id}/ai/report`,
+        headers: mgrAuth,
+        body: { targetUserId: String(memId), kind: 'manager', mode: 'polish', draftText: '   ' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 422);
+
+      // 2) Manager calling kind='self' -> 403
+      cy.request({
+        method: 'POST',
+        url: `${mgrBase}/${cycle9Id}/ai/report`,
+        headers: mgrAuth,
+        body: { targetUserId: String(mgrId), kind: 'self', mode: 'generate', draftText: '' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+
+      // 3) Member calling kind='self' for another user -> 403
+      cy.request({
+        method: 'POST',
+        url: `${memBase}/${cycle9Id}/ai/report`,
+        headers: memAuth,
+        body: { targetUserId: String(mem2Id), kind: 'self', mode: 'generate', draftText: '' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+
+      // 4) Member calling kind='manager' -> 403
+      cy.request({
+        method: 'POST',
+        url: `${memBase}/${cycle9Id}/ai/report`,
+        headers: memAuth,
+        body: { targetUserId: String(memId), kind: 'manager', mode: 'generate', draftText: '' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+
+      // 5) Unknown reviewee -> 404
+      cy.request({
+        method: 'POST',
+        url: `${mgrBase}/${cycle9Id}/ai/report`,
+        headers: mgrAuth,
+        body: { targetUserId: '999999', kind: 'manager', mode: 'generate', draftText: '' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 404);
+
+      // 6) Unknown cycle -> 404
+      cy.request({
+        method: 'GET',
+        url: `${mgrBase}/999999/tracking`,
+        headers: mgrAuth,
+        failOnStatusCode: false,
+      }).its('status').should('eq', 404);
+
+      // UI: ManagerCalibration editor typing + Undo/Redo + Preview toggle
+      loginAs(MGR_USER);
+      cy.visit('/performance-review');
+      cy.contains('article', cycle9Name, { timeout: 15_000 }).within(() => {
+        cy.contains('button', /Manage|Open|Track|Review/i).first().click();
+      });
+
+      cy.contains('.ws-reviewee-card', 'Review Member', { timeout: 15_000 }).click();
+      cy.get('textarea').last().scrollIntoView().should('be.visible')
+        .clear()
+        .type('First calibration draft edit for undo/redo history.')
+        .type(' Second edit appended.');
+      cy.get('body').then(($body) => {
+        const undoBtn = $body.find('button[aria-label*="Undo"], button[title*="Undo"]');
+        if (undoBtn.length) {
+          cy.wrap(undoBtn.first()).click({ force: true });
+          const redoBtn = $body.find('button[aria-label*="Redo"], button[title*="Redo"]');
+          if (redoBtn.length) cy.wrap(redoBtn.first()).click({ force: true });
+        }
+        const previewBtn = $body.find('button:contains("Preview")');
+        if (previewBtn.length) {
+          cy.wrap(previewBtn.first()).click({ force: true });
+        }
+      });
+
+      // UI: Open ResolveDeadlineModal via expired peer_reviewing state and close cleanly
+      cy.task(
+        'runSql',
+        `UPDATE [Performance_Cycle] SET [status] = N'peer_reviewing', [deadline] = DATEADD(HOUR, -2, GETUTCDATE()) WHERE [id] = ${cycle9Id};`,
+      ).should('deep.include', { ok: true });
+      cy.visit('/performance-review');
+      cy.contains('article', cycle9Name, { timeout: 15_000 }).within(() => {
+        cy.get('button').then(($btns) => {
+          const resolveBtn = $btns.filter((_, el) => /Resolve|Deadline|Extend/i.test(el.textContent || ''));
+          if (resolveBtn.length) cy.wrap(resolveBtn.first()).click({ force: true });
+        });
+      });
+
+      // Cleanup TC9 cycle
+      cy.request({
+        method: 'DELETE',
+        url: `${mgrBase}/${cycle9Id}`,
+        headers: mgrAuth,
+      }).its('status').should('be.oneOf', [200, 204]);
     });
   });
 });

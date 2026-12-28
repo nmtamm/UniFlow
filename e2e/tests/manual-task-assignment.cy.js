@@ -431,4 +431,60 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
       );
     });
   });
+
+  it('NewTaskModal multi-link/toggle interactions and Task Router error boundaries', () => {
+    loginAs(ctx.MANAGER);
+    openCreateTask();
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get('input[placeholder*="https://"], input[type="url"]').then(($inputs) => {
+        if ($inputs.length) {
+          cy.wrap($inputs.first()).type('https://example.com/spec-doc');
+        }
+      });
+      cy.contains('button', 'Cancel').click();
+    });
+
+    getLoggedInSession().then((session) => {
+      const auth = { Authorization: `Bearer ${session.token}` };
+      const uid = session.member.id;
+
+      // Unknown task GET / PATCH / accept / delete -> 404
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${uid}/projects/${ctx.projectId}/tasks/999999`,
+        headers: auth,
+        failOnStatusCode: false,
+      }).its('status').should('eq', 404);
+
+      cy.request({
+        method: 'PATCH',
+        url: `${API_BASE}/${uid}/projects/${ctx.projectId}/tasks/999999/status`,
+        headers: auth,
+        body: { status: 'to-do' },
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [404, 422]);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${uid}/projects/${ctx.projectId}/tasks/999999/accept`,
+        headers: auth,
+        failOnStatusCode: false,
+      }).its('status').should('eq', 404);
+
+      // Mismatched authenticated user on /accept -> 403
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${uid + 1000}/projects/${ctx.projectId}/tasks/999999/accept`,
+        headers: auth,
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+
+      // Unknown server on GET /api/tasks
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/tasks?messaging_account_id=unknown_acc&server_id=unknown_srv`,
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [200, 404]);
+    });
+  });
 });

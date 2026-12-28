@@ -609,4 +609,88 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       ).should('deep.include', { ok: true });
     });
   });
+
+  it('TC10: Project endpoints & settings boundaries (roles, members, platform-members, server update, existence)', () => {
+    const tmpSrv = `e2e_ap_tc10_${SUFFIX}`;
+    const updatedSrv = `e2e_ap_tc10_upd_${SUFFIX}`;
+
+    cy.request({ method: 'GET', url: `${API_BASE}/roles` }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.roles ?? res.body).to.be.an('array').and.not.be.empty;
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/projects/check-existence?server_id=nonexistent_srv_${SUFFIX}`,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.exists).to.eq(false);
+    });
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MGR_USER,
+      password: TEST_PASS,
+    }).then((loginRes) => {
+      const auth = { Authorization: `Bearer ${loginRes.body.token}` };
+      const mgrId = loginRes.body.user.id;
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects`,
+        headers: auth,
+        body: {
+          name: `TC10 Project ${SUFFIX}`,
+          server_id: tmpSrv,
+          platform: 'Discord',
+          members: [{ user_id: mgrId, messaging_account_id: `tc10_mgr_${SUFFIX}`, role_id: 1 }],
+        },
+      }).then((createRes) => {
+        expect(createRes.status).to.be.oneOf([200, 201]);
+        const pid = createRes.body.project_id ?? createRes.body.id;
+        expect(pid).to.be.a('number');
+
+        cy.request({
+          method: 'GET',
+          url: `${API_BASE}/projects/check-existence?server_id=${tmpSrv}`,
+        }).then((res) => {
+          expect(res.status).to.eq(200);
+          expect(res.body.exists).to.eq(true);
+        });
+
+        cy.request({
+          method: 'GET',
+          url: `${API_BASE}/${mgrId}/projects/${pid}/members`,
+          headers: auth,
+        }).its('status').should('eq', 200);
+
+        cy.request({
+          method: 'GET',
+          url: `${API_BASE}/${mgrId}/projects/${pid}/platform-members`,
+          headers: auth,
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [200, 400, 404, 502]);
+
+        cy.request({
+          method: 'POST',
+          url: `${API_BASE}/${mgrId}/projects/${pid}/server`,
+          headers: auth,
+          body: { server_id: updatedSrv },
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [200, 400, 404, 422]);
+
+        cy.request({
+          method: 'GET',
+          url: `${API_BASE}/${mgrId}/projects/999999/settings`,
+          headers: auth,
+          failOnStatusCode: false,
+        }).its('status').should('be.oneOf', [403, 404]);
+
+        cy.request({
+          method: 'DELETE',
+          url: `${API_BASE}/${mgrId}/projects/${pid}`,
+          headers: auth,
+        }).its('status').should('eq', 204);
+      });
+    });
+  });
 });

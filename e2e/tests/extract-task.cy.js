@@ -601,4 +601,37 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
       });
     });
   });
+
+  it('TC-ET-21: Extraction API error boundaries (404 unknown candidates, 403/404 unknown project, messaging edge cases)', () => {
+    requestAs(managerToken, {
+      method: 'POST',
+      url: `${extractionPath(managerId)}/999999/promote`,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [400, 404]);
+
+    requestAs(managerToken, {
+      method: 'POST',
+      url: `${extractionPath(managerId)}/999999/edit`,
+      body: { title: 'Updated ghost title' },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [400, 404, 422]);
+
+    requestAs(managerToken, {
+      method: 'DELETE',
+      url: `${extractionPath(managerId)}/999999`,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [400, 404, 500]);
+
+    requestAs(managerToken, {
+      method: 'GET',
+      url: `${API_BASE}/${managerId}/projects/999999/extracted-tasks`,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [403, 404]);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/admins?chat_id=nonexistent_chat_${Date.now()}`,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 400, 404, 502]);
+  });
 });
