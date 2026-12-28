@@ -72,6 +72,20 @@ def run_specs(
                 env = os.environ.copy()
                 if coverage_env:
                     env.update(coverage_env)
+                # Silence the test browser without changing the desktop's audio settings.
+                args = env.get("ELECTRON_EXTRA_LAUNCH_ARGS", "")
+                env["ELECTRON_EXTRA_LAUNCH_ARGS"] = f"{args} --mute-audio".strip()
+                if sys.platform.startswith("linux"):
+                    env["PULSE_SERVER"] = f"unix:{tmp}/no-audio"
+                    env["PIPEWIRE_REMOTE"] = f"{tmp}/no-audio"
+                # Keep Electron connections off the desktop session bus.
+                desktop = any(env.get(key) for key in ("DBUS_SESSION_BUS_ADDRESS", "DISPLAY", "WAYLAND_DISPLAY"))
+                if sys.platform.startswith("linux") and desktop:
+                    if not shutil.which("dbus-run-session"):
+                        return {"error": "Install dbus-run-session to isolate Cypress from the desktop."}, 1
+                    command = ["dbus-run-session", "--", *command]
+                    env["NO_AT_BRIDGE"] = "1"
+                    env.pop("AT_SPI_BUS_ADDRESS", None)
                 popen_kwargs: dict = {
                     "cwd": E2E_DIR,
                     "env": env,

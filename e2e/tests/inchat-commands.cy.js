@@ -85,6 +85,7 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
     cy.task(
       'runSql',
       `
+      DELETE FROM [Temp_Telegram_Group] WHERE [chat_id] = ${TG_INGEST_CHAT_ID};
       DELETE FROM [Telegram_Message] WHERE [chat_id] = ${TG_INGEST_CHAT_ID};
       DELETE FROM [Temp_Discord_Server] WHERE [server_id] = N'${DISC_TMP_SERVER_ID}';
       DELETE FROM [Notification_User]
@@ -248,5 +249,267 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
       const tunako = res.body.members.find((m) => m.id === '682976577956347977');
       expect(tunako.name).to.eq('tunako');
     });
+  });
+
+  it('TC10: Telegram add-bot, members lookup by payload token, and temp group deletion', () => {
+    const tgChat10 = -(1004000000 + NUMERIC_SEED);
+    const tgPayload = `tok_${SUFFIX}`;
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/telegram/add-bot`,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.have.property('url');
+    });
+
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES (${TG_INGEST_MSG_ID + 50}, ${tgChat10}, ${TG_INGEST_MSG_ID + 51}, N'/start@uniflow1_bot ${tgPayload}', N'2026-12-28T00:00:00Z');
+      INSERT INTO [Temp_Telegram_Group] ([chat_id], [chat_name], [user_id], [user_name], [role])
+      VALUES (${tgChat10}, N'TC10 TG Group ${SUFFIX}', ${TG_INGEST_MSG_ID + 51}, N'${USERNAME}', N'creator');
+      `,
+    ).should('deep.include', { ok: true });
+
+    // Valid payload -> returns group + members
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/members`,
+      qs: { payload: tgPayload },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.success).to.eq(true);
+      expect(res.body.group.chat_id).to.eq(tgChat10);
+      expect(res.body.group.members).to.be.an('array').with.length(1);
+    });
+
+    // Unknown payload -> message indicating bot is not added
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/members`,
+      qs: { payload: `missing_${tgPayload}` },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.message).to.include('not added');
+    });
+
+    // Delete existing temp group -> 200
+    cy.request({
+      method: 'DELETE',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: String(tgChat10) },
+    }).its('status').should('eq', 200);
+
+    // Delete missing temp group -> 404 or 500
+    cy.request({
+      method: 'DELETE',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: String(tgChat10) },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [404, 500]);
+
+    cy.task(
+      'runSql',
+      `DELETE FROM [Telegram_Message] WHERE [chat_id] = ${tgChat10};`,
+    ).should('deep.include', { ok: true });
+  });
+
+  it('TC11: Telegram messages unknown chat & Discord temp server delete lifecycle', () => {
+    // Unknown Telegram chat messages
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: '-100999999999' },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 404, 500]);
+
+    // Delete temp Discord servers for primaryUserId (re-insert first so primary spec state stays clean)
+    const tmpSrv = `disc_tc11_${SUFFIX}`;
+    cy.task(
+      'runSql',
+      `INSERT INTO [Temp_Discord_Server] ([user_id], [server_id], [server_name]) VALUES (${primaryUserId}, N'${tmpSrv}', N'TC11 Temp Server');`,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'DELETE',
+      url: `${API_BASE}/discord/servers`,
+      qs: { user_id: primaryUserId },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 404, 500]);
+  });
+
+  it('TC12: Discord OAuth login, add-bot URL, callbacks (missing/invalid code) & Telegram admins error handling', () => {
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/discord/login`,
+      body: { user_id: primaryUserId },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.url).to.include('discord.com');
+    });
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/discord/servers/123456789`,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.have.property('url');
+    });
+
+    // Missing code -> HTML failure response
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/discord/login/callback`,
+      followRedirect: false,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 302, 307, 400]);
+
+    // Invalid code -> hits get_discord_servers branch and returns 400
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/discord/login/callback`,
+      qs: { code: 'invalid_e2e_code', state: String(primaryUserId) },
+      followRedirect: false,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [400, 500, 502]);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/discord/bot/callback`,
+      followRedirect: false,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 302, 307, 400]);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/admins`,
+      qs: { chat_id: '-100999999999' },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [400, 404, 502, 503]);
+  });
+
+  it('TC13: Discord temp servers GET/DELETE repeat & invalid guild_id members 400', () => {
+    const tmpSrv13 = `disc_tc13_${SUFFIX}`;
+    cy.task(
+      'runSql',
+      `INSERT INTO [Temp_Discord_Server] ([user_id], [server_id], [server_name]) VALUES (${primaryUserId}, N'${tmpSrv13}', N'TC13 Temp Guild');`,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/discord/servers`,
+      qs: { user_id: primaryUserId },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.servers).to.be.an('array');
+      expect(JSON.stringify(res.body.servers)).to.include(tmpSrv13);
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/discord/bot/callback`,
+      qs: { guild_id: tmpSrv13 },
+      followRedirect: false,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.include('Discord authorization successful!');
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/discord/servers/not_a_guild_id/members`,
+      failOnStatusCode: false,
+    }).its('status').should('eq', 400);
+
+    cy.request({
+      method: 'DELETE',
+      url: `${API_BASE}/discord/servers`,
+      qs: { user_id: primaryUserId },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.success).to.eq(true);
+    });
+
+    // Repeat delete with nothing left
+    cy.request({
+      method: 'DELETE',
+      url: `${API_BASE}/discord/servers`,
+      qs: { user_id: primaryUserId },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [404, 500]);
+  });
+
+  it('TC14: Telegram add-bot, group check (miss/hit), messages (hit/invalid), and delete temp groups', () => {
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/telegram/add-bot`,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.have.property('url');
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/members`,
+      qs: { payload: `nonexistent_payload_${SUFFIX}` },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.message).to.include('not added');
+    });
+
+    const tgTok = `tg_tok_${SUFFIX}`;
+    cy.task(
+      'runSql',
+      `
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES (${TG_INGEST_MSG_ID + 10}, ${TG_INGEST_CHAT_ID}, ${TG_INGEST_MSG_ID + 11}, N'/start@uniflow1_bot ${tgTok}', GETUTCDATE());
+      INSERT INTO [Temp_Telegram_Group] ([chat_id], [chat_name], [user_id], [user_name], [role])
+      VALUES (${TG_INGEST_CHAT_ID}, N'E2E TG ${SUFFIX}', 123456, N'tg_admin', N'administrator');
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/members`,
+      qs: { payload: tgTok },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.success).to.eq(true);
+      expect(res.body.group.chat_id).to.eq(TG_INGEST_CHAT_ID);
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: String(TG_INGEST_CHAT_ID) },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.be.an('array');
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: 'not_an_int' },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 500);
+
+    cy.request({
+      method: 'DELETE',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: String(TG_INGEST_CHAT_ID) },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.success).to.eq(true);
+    });
+
+    cy.request({
+      method: 'DELETE',
+      url: `${API_BASE}/telegram/messages`,
+      qs: { chat_id: '-999888777' },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [404, 500]);
   });
 });

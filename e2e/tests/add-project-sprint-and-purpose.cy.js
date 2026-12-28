@@ -202,4 +202,62 @@ describe('System Test (Cypress): Add Project Sprint & Purpose (6 TCs)', () => {
       }).its('status').should('be.oneOf', [200, 201]);
     });
   });
+
+  it('TC-SP-08: sprint-ids, purpose-ids, whitespace/date validation & non-manager 403 guards', () => {
+    loginAs(ctx.MGR_USER);
+    cy.window().then((win) => {
+      const mgrToken = JSON.parse(win.sessionStorage.getItem('uniflow.session')).token;
+      const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-ids`,
+        headers: mgrAuth,
+      }).its('status').should('eq', 200);
+
+      cy.request({
+        method: 'GET',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-ids`,
+        headers: mgrAuth,
+      }).its('status').should('eq', 200);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprints`,
+        headers: mgrAuth,
+        body: { name: '   ', start_date: '2026-12-25', end_date: '2026-12-26' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprints`,
+        headers: mgrAuth,
+        body: { name: 'Bad Range', start_date: '2026-12-30', end_date: '2026-12-20' },
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [400, 422]);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purposes`,
+        headers: mgrAuth,
+        body: { description: '   ' },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/sprint-assignments`,
+        body: { task_ids: [1], sprint_id: 1 },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/purpose-assignments`,
+        body: { task_ids: [1], purpose_id: 1 },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 403);
+    });
+  });
 });

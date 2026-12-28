@@ -102,6 +102,20 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         ],
         "fe_cov_exclude": ["*.test.*", "*/index.ts"],
     },
+    "project-settings": {
+        "be_cov_include": [
+            "app/routers/project_router.py",
+            "app/services/projects/*",
+            "app/schemas/project.py",
+            "app/error/project.py",
+        ],
+        "fe_cov_include": [
+            "src/features/project-settings/*",
+            "src/pages/ProjectSettings/*",
+            "src/services/api/projectSettings.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
     "add-project": {
         "be_cov_include": [
             "app/routers/project_router.py",

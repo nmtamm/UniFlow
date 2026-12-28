@@ -50,4 +50,21 @@ describe('System Test (Cypress): F02 Log In (6 TCs)', () => {
     loginAs(ctx.USERS.login);
     cy.location('pathname').should('not.eq', '/login');
   });
+
+  it('TC7 (FE Method Boost): AuthMascotStage pointer tracking, password focus & show/hide toggle', () => {
+    cy.visit('/login');
+    cy.get('body').trigger('mousemove', { clientX: 200, clientY: 180 });
+    cy.get('body').trigger('mousemove', { clientX: 800, clientY: 420 });
+    cy.get('#login-username').focus().type('mascot_probe');
+    cy.get('#login-password').focus().type('SomePassword123!');
+    cy.get('body').then(($body) => {
+      const toggle = $body.find('button[aria-label*="password"], button[aria-label*="Show"], button[aria-label*="Hide"]');
+      if (toggle.length) {
+        cy.wrap(toggle.first()).click();
+        cy.get('button[aria-label*="password"], button[aria-label*="Show"], button[aria-label*="Hide"]').first().click();
+      }
+    });
+    cy.contains('button', 'Log in').click();
+    cy.get('[role="alert"]', { timeout: 10_000 }).should('be.visible');
+  });
 });

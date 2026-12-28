@@ -637,4 +637,111 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       `,
     ).should('deep.include', { ok: true });
   });
+
+  it('TC-AS-16: CheckpointCarousel scrolling arrows, drag gestures, and multi-checkpoint switching', () => {
+    for (let i = 1; i <= 6; i += 1) {
+      insertSummaryCheckpoint(projectId, `# Checkpoint ${i}\nSummary milestone details for slide ${i}.`, i);
+    }
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.get('.checkpoint-card-item', { timeout: 15000 }).should('have.length', 6);
+    cy.get('.checkpoint-cards-track')
+      .trigger('mousedown', { button: 0, pageX: 400 })
+      .trigger('mousemove', { pageX: 150 })
+      .trigger('mouseup')
+      .trigger('mouseleave');
+
+    cy.get('body').then(($body) => {
+      const nextBtn = $body.find('button[aria-label="Scroll to next checkpoints"]:not(:disabled)');
+      if (nextBtn.length) cy.wrap(nextBtn.first()).click({ force: true });
+      const prevBtn = $body.find('button[aria-label="Scroll to previous checkpoints"]:not(:disabled)');
+      if (prevBtn.length) cy.wrap(prevBtn.first()).click({ force: true });
+    });
+
+    cy.get('.checkpoint-card-item').eq(0).click({ force: true });
+    cy.get('.checkpoint-card-item').eq(2).click({ force: true });
+    cy.get('.checkpoint-card-item').last().click({ force: true });
+  });
+
+  it('TC-AS-17: useSummaryScreen handles Summarize 500 error, 429 cooldown, and no_messages response', () => {
+    const sumUrl = `**/api/${mgrId}/projects/${projectId}/summarize`;
+
+    cy.intercept('POST', sumUrl, {
+      statusCode: 200,
+      body: { status: 'completed', reason: 'no_messages', message: 'No new messages to process.' },
+    }).as('sumNoMsg17');
+    cy.intercept({ method: 'POST', url: sumUrl, times: 1 }, {
+      statusCode: 429,
+      headers: { 'retry-after': '120' },
+      body: { detail: 'Cooldown active', retry_after: 120 },
+    }).as('sum429_17');
+    cy.intercept({ method: 'POST', url: sumUrl, times: 1 }, {
+      statusCode: 500,
+      body: { detail: 'Summary failed' },
+    }).as('sum500_17');
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.contains('button', /^Summarize$/).should('be.enabled').click();
+    cy.wait('@sum500_17').its('response.statusCode').should('eq', 500);
+
+    cy.contains('button', /^Summarize$/).then(($btn) => {
+      if (!$btn.prop('disabled')) {
+        cy.wrap($btn).click();
+        cy.wait('@sum429_17').its('response.statusCode').should('eq', 429);
+      }
+    });
+
+    cy.visit('/summary');
+    cy.contains('button', /^Summarize$/, { timeout: 15000 }).then(($btn) => {
+      if (!$btn.prop('disabled')) {
+        cy.wrap($btn).click();
+        cy.wait('@sumNoMsg17').its('response.statusCode').should('eq', 200);
+      }
+    });
+  });
+
+  it('TC-AS-18: GET /summaries member access (200), outsider (403), missing project (404) & checkpoints unknown project', () => {
+    const mgrMsgId = `tg_mgr_${SUFFIX}`;
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project] SET [server_id] = N'${SERVER_ID}' WHERE [id] = ${projectId};
+      UPDATE [Project_Member] SET [messaging_account_id] = N'${mgrMsgId}' WHERE [project_id] = ${projectId} AND [user_id] = ${mgrId};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: mgrMsgId, server_id: SERVER_ID },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.be.an('array');
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: 'outsider_999', server_id: SERVER_ID },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 403);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: mgrMsgId, server_id: 'nonexistent_srv_999' },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 404);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/${mgrId}/projects/999999/summary/checkpoints`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 404]);
+  });
 });

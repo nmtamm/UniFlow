@@ -634,4 +634,280 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
       failOnStatusCode: false,
     }).its('status').should('be.oneOf', [200, 400, 404, 502]);
   });
+
+  it('TC-ET-22: ExtractedTaskModal edits candidate details, guards blockers, validates link & stages/removes file', () => {
+    const title = 'CYPRESS ET22 Candidate';
+    const editedTitle = 'CYPRESS ET22 Edited';
+    seedCandidate(title, { assignee: null, deadline: false });
+
+    loginAs(MANAGER);
+    openCandidate(title);
+
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Confirm ${title}"]`).should('be.disabled');
+      cy.contains('button', /^Edit$/).click();
+    });
+
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('label', /^Task title/i).find('input').clear().type(editedTitle);
+      cy.contains('label', /^Description/i).find('textarea').clear().type('Updated candidate description via UI.');
+      cy.get('input[type="date"]').clear().type('2027-01-25');
+
+      // Invalid URL validation, then add & mark/undo valid link
+      cy.get('input[placeholder="https://…"]').clear().type('bad url');
+      cy.contains('button', /^Add link$/).click();
+      cy.get('input[placeholder="https://…"]').should('have.attr', 'aria-invalid', 'true');
+      cy.get('input[placeholder="https://…"]').clear().type('https://example.com/et22-doc');
+      cy.contains('button', /^Add link$/).click();
+      cy.contains('https://example.com/et22-doc').should('be.visible');
+
+      // Switch to file mode, stage dummy file & remove it
+      cy.get('button[aria-label="Attach a file"]').click();
+      cy.get('input[type="file"]').selectFile(
+        {
+          contents: Cypress.Buffer.from('et22 attachment probe'),
+          fileName: 'et22-probe.txt',
+          mimeType: 'text/plain',
+        },
+        { force: true },
+      );
+      cy.contains('et22-probe.txt').should('be.visible');
+      cy.get('button[aria-label="Remove file et22-probe.txt"]').click();
+      cy.contains('et22-probe.txt').should('not.exist');
+
+      cy.contains('button', /Save/i).should('be.enabled').click();
+    });
+
+    cy.contains(`Saved changes to "${editedTitle}"`, { timeout: 10000 }).should('be.visible');
+    rows(`SELECT [title] FROM [Temp_Extracted_Task] WHERE [project_id] = ${projectId} AND [title] = N'${editedTitle}';`)
+      .should('have.length', 1);
+  });
+
+  it('TC-ET-23: ExtractedTaskModal handles confirm 500 error toast and retries promote successfully', () => {
+    const title = 'CYPRESS ET23 Confirm Me';
+    seedCandidate(title, { assignee: memberId, deadline: true });
+
+    const promoteUrl = `**/api/${managerId}/projects/${projectId}/extracted-tasks/*/promote`;
+    cy.intercept('POST', promoteUrl).as('okPromote23');
+    cy.intercept({ method: 'POST', url: promoteUrl, times: 1 }, {
+      statusCode: 500,
+      body: { detail: 'Simulated promote error' },
+    }).as('failPromote23');
+
+    loginAs(MANAGER);
+    openCandidate(title);
+
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Confirm ${title}"]`).should('be.enabled').click();
+    });
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /^Confirm task$/).click();
+    });
+    cy.wait('@failPromote23').its('response.statusCode').should('eq', 500);
+    cy.contains(/Failed to confirm task/i, { timeout: 10000 }).should('be.visible');
+
+    // Retry confirm succeeds
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Confirm ${title}"]`).should('be.enabled').click();
+    });
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /^Confirm task$/).click();
+    });
+    cy.wait('@okPromote23').its('response.statusCode').should('eq', 200);
+    rows(`SELECT [status] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'${title}';`)
+      .then((res) => {
+        expect(res).to.have.length(1);
+        expect(res[0][0]).to.eq('pending-accept');
+      });
+  });
+
+  it('TC-ET-24: ExtractedTaskModal handles discard cancel, 500 error toast, and confirms discard', () => {
+    const title = 'CYPRESS ET24 Discard Me';
+    seedCandidate(title, { assignee: memberId, deadline: true });
+
+    const discardUrl = `**/api/${managerId}/projects/${projectId}/extracted-tasks/*`;
+    cy.intercept('DELETE', discardUrl).as('okDiscard24');
+    cy.intercept({ method: 'DELETE', url: discardUrl, times: 1 }, {
+      statusCode: 500,
+      body: { detail: 'Simulated discard error' },
+    }).as('failDiscard24');
+
+    loginAs(MANAGER);
+    openCandidate(title);
+
+    // Cancel discard dialog
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Discard ${title}"]`).click();
+    });
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /^Cancel$/).click();
+    });
+
+    // Fail first discard attempt (500)
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Discard ${title}"]`).click();
+    });
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /^Discard candidate$/).click();
+    });
+    cy.wait('@failDiscard24').its('response.statusCode').should('eq', 500);
+    cy.contains(/Failed to discard task/i, { timeout: 10000 }).should('be.visible');
+
+    // Retry succeeds
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Discard ${title}"]`).click();
+    });
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /^Discard candidate$/).click();
+    });
+    cy.wait('@okDiscard24').its('response.statusCode').should('be.oneOf', [200, 204]);
+    rows(`SELECT COUNT(*) FROM [Temp_Extracted_Task] WHERE [project_id] = ${projectId} AND [title] = N'${title}';`)
+      .then((res) => expect(res[0][0]).to.eq(0));
+  });
+
+  it('TC-ET-25: Extraction trigger button handles 500 error toast and completed no-messages toast', () => {
+    const extractUrl = `**/api/${managerId}/projects/${projectId}/extracted-tasks`;
+    cy.intercept('POST', extractUrl, {
+      statusCode: 200,
+      body: { status: 'completed', message: 'No new messages to process.' },
+    }).as('okExtract25');
+    cy.intercept({ method: 'POST', url: extractUrl, times: 1 }, {
+      statusCode: 500,
+      body: { detail: 'Simulated extract failure' },
+    }).as('failExtract25');
+
+    loginAs(MANAGER);
+    cy.visit('/extraction');
+    cy.contains('button', /Extract new tasks/i, { timeout: 15000 }).should('be.enabled').click();
+    cy.wait('@failExtract25').its('response.statusCode').should('eq', 500);
+    cy.contains(/Task extraction failed/i, { timeout: 10000 }).should('be.visible');
+
+    cy.contains('button', /Extract new tasks/i).should('be.enabled').click();
+    cy.wait('@okExtract25').its('response.statusCode').should('eq', 200);
+    cy.contains(/No tasks waiting for review/i, { timeout: 10000 }).should('be.visible');
+  });
+
+  it('TC-ET-26: Extracted task multipart edit, malformed JSON 422, missing task 422 & mismatched user 403', () => {
+    const title = 'CYPRESS ET26 Multipart';
+    seedCandidate(title);
+
+    candidateId(title).then((cid) => {
+      const auth = { Authorization: `Bearer ${managerToken}` };
+
+      // Mismatched user -> 403
+      requestAs(managerToken, {
+        method: 'POST',
+        url: `${API_BASE}/${managerId + 1000}/projects/${projectId}/extracted-tasks/${cid}`,
+        body: {
+          id: cid,
+          title: 'Mismatch',
+          description: 'Mismatch test',
+          user_id: memberId,
+          due_date: '2027-01-25T23:59:00Z',
+          purpose_id: null,
+          sprint_id: null,
+          attachments: [],
+        },
+      }).its('status').should('eq', 403);
+
+      requestAs(managerToken, {
+        method: 'DELETE',
+        url: `${API_BASE}/${managerId + 1000}/projects/${projectId}/extracted-tasks/${cid}`,
+      }).its('status').should('eq', 403);
+
+      requestAs(managerToken, {
+        method: 'POST',
+        url: `${API_BASE}/${managerId}/projects/${projectId}/extracted-tasks/999999/promote`,
+      }).its('status').should('eq', 404);
+
+      requestAs(managerToken, {
+        method: 'DELETE',
+        url: `${API_BASE}/${managerId}/projects/${projectId}/extracted-tasks/999999`,
+      }).its('status').should('be.oneOf', [404, 500]);
+
+      cy.window().then(async (win) => {
+        const url = `${API_BASE}/${managerId}/projects/${projectId}/extracted-tasks/${cid}`;
+
+        // Multipart missing task field -> 422
+        const missFd = new win.FormData();
+        const rMiss = await win.fetch(url, { method: 'POST', headers: auth, body: missFd });
+        expect(rMiss.status).to.eq(422);
+
+        // Multipart malformed task JSON -> 422
+        const badFd = new win.FormData();
+        badFd.append('task', '{bad json');
+        const rBad = await win.fetch(url, { method: 'POST', headers: auth, body: badFd });
+        expect(rBad.status).to.eq(422);
+
+        // Multipart valid task JSON + dummy file -> 200 or 502
+        const okFd = new win.FormData();
+        okFd.append('task', JSON.stringify({
+          id: cid,
+          title: 'CYPRESS ET26 Updated',
+          description: 'Multipart edit test',
+          user_id: memberId,
+          due_date: '2027-01-25T23:59:00Z',
+          purpose_id: null,
+          sprint_id: null,
+          attachments: [],
+        }));
+        okFd.append('files', new win.File(['multipart probe'], 'et26.txt', { type: 'text/plain' }));
+        const rOk = await win.fetch(url, { method: 'POST', headers: auth, body: okFd });
+        expect([200, 502]).to.include(rOk.status);
+      });
+
+      sql(`DELETE FROM [Temp_Extracted_Task] WHERE [id] = ${cid};`);
+    });
+  });
+
+  it('TC-ET-27: Mounted legacy extraction toolbar (FetchMessagesButton, AiSummaryModal, TaskDivisionModal)', () => {
+    const unassignedTitle = 'CYPRESS ET27 Unassigned';
+    const assignedTitle = 'CYPRESS ET27 Assigned';
+    seedCandidate(unassignedTitle, { assignee: null });
+    seedCandidate(assignedTitle, { assignee: memberId });
+
+    loginAs(MANAGER);
+    cy.visit('/extraction');
+
+    // 1. FetchMessagesButton
+    cy.contains('button', /^Fetch messages$/i, { timeout: 15000 }).should('be.enabled').click();
+    cy.contains(/Fetched latest messages/i, { timeout: 10000 }).should('exist');
+
+    // 2. AiSummaryButton -> AiSummaryModal controls
+    cy.contains('button', /^AI summary$/i).should('be.enabled').click();
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('Generate AI conversation summary').should('be.visible');
+      cy.get('input[type="radio"][value="24h"]').check({ force: true });
+      cy.get('input[type="radio"][value="custom"]').check({ force: true });
+      cy.get('input[aria-label="From date"]').clear().type('2026-10-15');
+      cy.get('input[aria-label="From time"]').clear().type('09:00');
+      cy.get('input[aria-label="To date"]').clear().type('2026-10-18');
+      cy.get('input[aria-label="To time"]').clear().type('18:00');
+      cy.get('#summary-model').select('Qwen2.5-7B');
+      cy.get('select').last().select(1);
+      cy.contains('button', /^Cancel$/).click();
+    });
+    cy.get('[role="dialog"]').should('not.exist');
+
+    // 3. TaskDivisionButton -> warns while unassigned candidate exists
+    cy.contains('button', /^Task division$/i).should('be.enabled').click();
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('AI task division & capability assessment').should('be.visible');
+      cy.contains('button', /Approve & sync to task board/i).click();
+    });
+    cy.contains(/Select an assignee for every candidate before approving all/i, { timeout: 10000 }).should('exist');
+
+    // 4. Remove unassigned candidate, then Approve & sync succeeds
+    candidateId(unassignedTitle).then((uid) => {
+      sql(`DELETE FROM [Temp_Extracted_Task] WHERE [id] = ${uid};`);
+      cy.get('[role="dialog"]:visible').first().within(() => {
+        cy.contains('button', /Approve & sync to task board/i).click();
+      });
+      cy.contains(/All extracted tasks confirmed and synced to the task board!/i, { timeout: 15000 }).should('exist');
+      cy.get('[role="dialog"]').should('not.exist');
+    });
+
+    sql(`DELETE FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'${assignedTitle}';`);
+    sql(`DELETE FROM [Temp_Extracted_Task] WHERE [project_id] = ${projectId} AND [title] IN (N'${unassignedTitle}', N'${assignedTitle}');`);
+  });
 });

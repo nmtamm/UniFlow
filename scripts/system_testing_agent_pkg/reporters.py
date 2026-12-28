@@ -113,8 +113,8 @@ def write_reports(report: dict, directory: Path) -> None:
             "> **Coverage note (PA5 c.3):** Scoped rows measure only the modules owned by the executed E2E spec(s). "
             "Overall rows include all loaded/measured app files (including bot runtimes, mock fallbacks, and untested error branches). "
             "The repository-wide >= 80% Statement/Method/Branch threshold is verified by `scripts/unit_testing_agent.py`. "
-            "In E2E specs, live AI flows call real Gemini, while 503 fault-injection probes (`ai-summary`, `extract-task`, `proactive-notification`) "
-            "and Discord/Telegram member-lookup callbacks (`add-project`) are intentionally stubbed.",
+            "Live AI flows use Gemini. Selected UI tests simulate API failures, AI editor recovery (`performance-review`), "
+            "and Discord/Telegram member lookups (`add-project`).",
         ])
         for target in ("frontend", "backend"):
             metrics = coverage.get(target)

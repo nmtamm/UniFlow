@@ -4,6 +4,7 @@ import { NavGroupLabel, NavLinkItem, Sidebar } from '@/components/layout';
 import { Avatar, Button, Icon, Tag } from '@/components/ui';
 import { useExtractionBadge } from '@/features/extraction';
 import {
+  GestureMonitorCard,
   useCheckInPrompt,
   useInboxUnreadCount,
   useNotificationEvents,
@@ -157,6 +158,7 @@ function ShellLayout() {
             />
           </>
         )}
+        <GestureMonitorCard />
       </Sidebar>
 
       <main className="main">

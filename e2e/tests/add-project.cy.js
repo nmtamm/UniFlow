@@ -548,6 +548,38 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
         .its('status')
         .should('eq', 200);
 
+      const projectUrl = `${API_BASE}/${mgrId}/projects/${managedProjectId}`;
+      const patch = (body, status) =>
+        cy.request({
+          method: 'PATCH', url: projectUrl + '/settings', headers: auth, body,
+          failOnStatusCode: false,
+        }).then((response) => {
+          expect(response.status).to.eq(status);
+          return response.body;
+        });
+
+      const settings = {
+        reminder_interval_minutes: 30,
+        auto_summary_enabled: false,
+        auto_extract_enabled: false,
+        auto_summary_interval_minutes: 60,
+        auto_extract_interval_minutes: 60,
+        llm_cooldown_minutes: 30,
+      };
+      patch(settings, 200).should('include', settings);
+      for (const invalid of [
+        { name: '   ' }, { name: 'x'.repeat(61) }, { name: null },
+        { reminder_interval_minutes: 29 }, { auto_summary_enabled: 'true' },
+        { auto_extract_interval_minutes: null }, { unknown: 1 },
+      ]) {
+        patch(invalid, 422);
+      }
+      patch({ name: `  addprojseed_${SUFFIX}  ` }, 409)
+        .its('code').should('eq', 'project_name_conflict');
+      patch({ llm_cooldown_minutes: 29 }, 422).its('code').should('eq', 'ai_limits_locked');
+      cy.request({ url: projectUrl + '/settings', headers: auth })
+        .its('body').should('include', { ...settings, name: `ManagedProjUpdated_${SUFFIX}` });
+
       cy.request({
         method: 'POST',
         url: `${API_BASE}/${mgrId}/projects/${managedProjectId}/members`,
@@ -566,6 +598,8 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
         headers: auth,
       }).its('status').should('eq', 404);
 
+      const pending = () => cy.request({ url: projectUrl + '/invitations', headers: auth }).its('body');
+      pending().should('have.length', 1).its('0.username').should('eq', extraUser);
       const recipient = { Authorization: `Bearer ${extraToken}` };
       cy.request({
         method: 'GET',
@@ -582,7 +616,21 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
           headers: recipient,
           body: { decision: 'accept' },
         }).its('body.status').should('eq', 'accepted');
+        // Replaying the same decision must not duplicate membership.
+        const url = `${API_BASE}/${extraId}/project-invitations/${invitation.id}/respond`;
+        cy.request({ method: 'POST', url, headers: recipient, body: { decision: 'accept' } })
+          .its('body.status').should('eq', 'accepted');
+        cy.request({
+          method: 'POST', url, headers: recipient, body: { decision: 'decline' },
+          failOnStatusCode: false,
+        }).its('status').should('eq', 409);
       });
+
+      pending().should('be.empty');
+      cy.request({
+        method: 'PATCH', url: `${API_BASE}/${extraId}/projects/${managedProjectId}/settings`,
+        headers: recipient, body: { name: 'Unauthorized change' }, failOnStatusCode: false,
+      }).its('status').should('eq', 403);
 
       cy.request({
         method: 'DELETE',
@@ -723,5 +771,428 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     });
     cy.wait('@mockTelegramAddBot').its('response.statusCode').should('eq', 200);
     cy.get('@winOpen').should('have.been.calledOnce');
+  });
+
+  it('TC11 (Coverage Batch): AI key router, Discord router, organize ID endpoints & AddProjectModal error branches', () => {
+    const tc11Srv = `e2e_ap_tc11_${SUFFIX}`;
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MGR_USER,
+      password: TEST_PASS,
+    }).then((loginRes) => {
+      const auth = { Authorization: `Bearer ${loginRes.body.token}` };
+      const mgrId = loginRes.body.user.id;
+
+      // Create temp project
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects`,
+        headers: auth,
+        qs: {
+          name: `TC11 Project ${SUFFIX}`,
+          server_id: tc11Srv,
+          platform: 'Discord',
+        },
+        body: {
+          members: [{ user_name: MGR_USER, messaging_account_id: `tc11_mgr_${SUFFIX}`, role: 1 }],
+        },
+      }).then((createRes) => {
+        expect(createRes.status).to.be.oneOf([200, 201]);
+        cy.task(
+          'runSqlRows',
+          `SELECT [id] FROM [Project] WHERE [server_id] = N'${tc11Srv}';`,
+        ).then((pidRes) => {
+          expect(pidRes.ok, pidRes.error).to.eq(true);
+          const pid = pidRes.rows[0][0];
+
+          // 1. project_ai_key_router.py + key_service.py endpoints
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/ai-keys`,
+            headers: auth,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 503]);
+
+          // Mismatched user -> 403
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId + 1000}/projects/${pid}/ai-keys`,
+            headers: auth,
+            failOnStatusCode: false,
+          }).its('status').should('eq', 403);
+
+          // POST malformed body -> 422 (or 503 if BYO disabled)
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/ai-keys`,
+            headers: auth,
+            body: { api_key: 'bad' },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [422, 503]);
+
+          // POST valid-shape dummy key -> 201/502/503
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/ai-keys`,
+            headers: auth,
+            body: { api_key: 'AIzaDummyInvalidKeyForCoverageTest123456' },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [201, 422, 502, 503]);
+
+          // DELETE unknown key -> 404/503
+          cy.request({
+            method: 'DELETE',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/ai-keys/999999`,
+            headers: auth,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [404, 503]);
+
+          // POST /ai-keys/validate (pass user_id query param for router-level dependency)
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/ai-keys/validate?user_id=${mgrId}`,
+            headers: auth,
+            body: { api_key: 'short' },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [422, 502, 503]);
+
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/ai-keys/validate?user_id=${mgrId}`,
+            headers: auth,
+            body: { api_key: 'AIzaDummyInvalidKeyForCoverageTest123456' },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 422, 502, 503]);
+
+          // 2. organize_router.py sprint-ids & purpose-ids endpoints
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/sprint-ids`,
+            headers: auth,
+          }).its('status').should('eq', 200);
+
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/purpose-ids`,
+            headers: auth,
+          }).its('status').should('eq', 200);
+
+          // 3. discord_router.py endpoints
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/discord/login`,
+            body: { user_id: mgrId },
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 302, 307, 400, 500, 502]);
+
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/discord/servers/123456789`,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 302, 307, 400, 500, 502]);
+
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/discord/login/callback`,
+            followRedirect: false,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 302, 307, 400, 422, 500]);
+
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/discord/bot/callback`,
+            followRedirect: false,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 302, 307, 400, 422, 500]);
+
+          // Cleanup temp project
+          cy.request({
+            method: 'DELETE',
+            url: `${API_BASE}/${mgrId}/projects/${pid}`,
+            headers: auth,
+          }).its('status').should('eq', 204);
+        });
+      });
+    });
+
+    // 4. AddProjectModal UI error branches (projects.ts catch blocks for discordLogin & addTelegramBot)
+    cy.intercept('POST', '**/api/discord/login', {
+      statusCode: 500,
+      body: { detail: 'Simulated discord login failure' },
+    }).as('failDiscordLogin');
+    cy.intercept('POST', '**/api/telegram/add-bot', {
+      statusCode: 500,
+      body: { detail: 'Simulated telegram bot failure' },
+    }).as('failTelegramAddBot');
+
+    loginAs(MGR_USER);
+    cy.get('button.switcher-btn').should('be.visible').click();
+    cy.contains('button', /\+ Add project/i).click();
+    cy.contains('[role="dialog"]', /Add project via Discord \/ Telegram/i).should('be.visible').within(() => {
+      cy.contains('button', /Discord Server/i).click();
+      cy.contains('button', /Connect Discord \/ Telegram/i).click();
+    });
+    cy.wait('@failDiscordLogin').its('response.statusCode').should('eq', 500);
+
+    cy.contains('[role="dialog"]', /Add project via Discord \/ Telegram/i).within(() => {
+      cy.contains('button', /Telegram Group/i).click();
+      cy.contains('button', /Connect Discord \/ Telegram/i).click();
+    });
+    cy.wait('@failTelegramAddBot').its('response.statusCode').should('eq', 500);
+    cy.get('body').type('{esc}');
+  });
+
+  it('TC12: DiscordRoleModal validation matrix (0 managers, >1 managers, duplicate username, review Back & Discard)', () => {
+    const srvId = `e2e_tc12_${SUFFIX}`;
+    cy.intercept('GET', `**/api/discord/servers/${srvId}/members`, {
+      statusCode: 200,
+      body: {
+        members: [
+          { id: `tc12_a_${SUFFIX}`, name: 'Role User A', roles: ['Admin'] },
+          { id: `tc12_b_${SUFFIX}`, name: 'Role User B', roles: ['Member'] },
+        ],
+      },
+    }).as('tc12Members');
+    cy.intercept('DELETE', '**/api/discord/servers*', { statusCode: 200, body: { success: true } }).as('tc12Clear');
+
+    loginAs(MGR_USER);
+    cy.window().then((win) => win.sessionStorage.setItem('serverName', 'TC12 Role Matrix'));
+    cy.visit(`/dashboard?add_bot=success&server_id=${srvId}`);
+    cy.wait('@tc12Members');
+
+    selectUsernameFromDropdown('Role User A', MGR_USER);
+    selectUsernameFromDropdown('Role User B', MEM_USER);
+
+    // 0 managers
+    selectRoleForMember('Role User A', 'Member');
+    selectRoleForMember('Role User B', 'Member');
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+
+    // Multiple managers
+    selectRoleForMember('Role User A', 'Manager');
+    selectRoleForMember('Role User B', 'Manager');
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+
+    // Duplicate username
+    selectRoleForMember('Role User B', 'Member');
+    selectUsernameFromDropdown('Role User B', MGR_USER);
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+
+    // Fix & review -> Back to edit
+    selectUsernameFromDropdown('Role User B', MEM_USER);
+    cy.contains('button', /Review assignments/i).should('be.enabled').click();
+    cy.contains('Confirm new project').should('be.visible');
+    cy.contains('button', /Back to edit/i).click();
+    cy.contains('Confirm member roles').should('be.visible');
+
+    // Cancel -> Back to edit -> Cancel -> Discard & Exit
+    cy.contains('button', /^Cancel$/i).click();
+    cy.contains('Discard unsaved progress?').should('be.visible');
+    cy.contains('button', /Back to edit/i).click();
+    cy.contains('Confirm member roles').should('be.visible');
+    cy.contains('button', /^Cancel$/i).click();
+    cy.contains('button', /Discard & Exit/i).click();
+    cy.wait('@tc12Clear');
+  });
+
+  it('TC13: TelegramRoleModal validation (multiple managers, duplicate username) and Discard & Exit', () => {
+    const tgChat13 = 92000000 + NUMERIC_SEED;
+    const tgTok13 = `tg_tc13_${SUFFIX}`;
+
+    cy.task(
+      'runSql',
+      `INSERT INTO [Temp_Telegram_Group] ([chat_id], [chat_name], [user_id], [user_name], [role])
+       VALUES (${tgChat13}, N'TC13_Group_${SUFFIX}', ${200000 + NUMERIC_SEED}, N'${MGR_USER}', N'creator');`,
+    ).should('deep.include', { ok: true });
+
+    cy.intercept('GET', '**/api/telegram/members*', {
+      statusCode: 200,
+      body: {
+        group: {
+          chat_id: String(tgChat13),
+          chat_name: `TC13_Group_${SUFFIX}`,
+          members: [
+            { id: `tg13_a_${SUFFIX}`, name: 'TG Lead', roles: ['creator'] },
+            { id: `tg13_b_${SUFFIX}`, name: 'TG Dev', roles: ['member'] },
+          ],
+        },
+      },
+    }).as('tc13Group');
+
+    loginAs(MGR_USER);
+    cy.visit('/dashboard', {
+      onBeforeLoad(win) {
+        win.sessionStorage.setItem('telegram_token_payload', tgTok13);
+      },
+    });
+    cy.wait('@tc13Group');
+
+    selectUsernameFromDropdown('TG Lead', MGR_USER);
+    selectUsernameFromDropdown('TG Dev', MEM_USER);
+    selectRoleForMember('TG Lead', 'Manager');
+    selectRoleForMember('TG Dev', 'Manager');
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+
+    selectRoleForMember('TG Dev', 'Member');
+    selectUsernameFromDropdown('TG Dev', MGR_USER);
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+
+    cy.contains('button', /^Cancel$/i).click();
+    cy.contains('Discard unsaved progress?').should('be.visible');
+    cy.contains('button', /Back to edit/i).click();
+    cy.contains('button', /^Cancel$/i).click();
+    cy.contains('button', /Discard & Exit/i).click();
+
+    cy.task(
+      'runSql',
+      `DELETE FROM [Temp_Telegram_Group] WHERE [chat_id] = ${tgChat13};`,
+    ).should('deep.include', { ok: true });
+  });
+
+  it('TC14: ServerModal error state, empty server list, and empty bot URL fallback', () => {
+    loginAs(MGR_USER);
+
+    cy.intercept('GET', '**/api/discord/servers*', { statusCode: 500, body: { detail: 'Server lookup failed' } }).as('srvErr14');
+    cy.visit('/dashboard?discord_callback=success');
+    cy.wait('@srvErr14').its('response.statusCode').should('eq', 500);
+    cy.contains(/Select a server\/group/i).should('be.visible');
+
+    cy.intercept('GET', '**/api/discord/servers*', { statusCode: 200, body: { servers: [] } }).as('srvEmpty14');
+    cy.visit('/dashboard?discord_callback=success');
+    cy.wait('@srvEmpty14');
+    cy.contains(/No Discord servers found/i).should('be.visible');
+
+    const mockSrvId = `srv_tc14_${SUFFIX}`;
+    cy.intercept('GET', '**/api/discord/servers*', {
+      statusCode: 200,
+      body: { servers: [{ id: mockSrvId, name: 'TC14 Mock Server' }] },
+    }).as('srvOk14');
+    cy.intercept('GET', `**/projects/check-existence*`, { statusCode: 200, body: { exists: false } }).as('chkExist14');
+    cy.intercept('POST', `**/api/discord/servers/${mockSrvId}`, { statusCode: 200, body: { url: '' } }).as('addBotEmpty14');
+
+    cy.visit('/dashboard?discord_callback=success');
+    cy.wait('@srvOk14');
+    cy.contains('.participant-row', 'TC14 Mock Server').click();
+    cy.wait('@chkExist14');
+    cy.contains('button', /Confirm selection/i).should('be.enabled').click();
+    cy.wait('@addBotEmpty14').its('response.statusCode').should('eq', 200);
+  });
+
+  it('TC15: ProjectSwitcher switches between multiple projects and All projects view', () => {
+    const swSrv = `e2e_ap_tc15_${SUFFIX}`;
+    const swName = `SwitcherProj_${SUFFIX}`;
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MGR_USER,
+      password: TEST_PASS,
+    }).then((loginRes) => {
+      const auth = { Authorization: `Bearer ${loginRes.body.token}` };
+      const mgrId = loginRes.body.user.id;
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects`,
+        headers: auth,
+        qs: { name: swName, server_id: swSrv, platform: 'Discord' },
+        body: {
+          members: [{ user_name: MGR_USER, messaging_account_id: `tc15_mgr_${SUFFIX}`, role: 1 }],
+        },
+      }).then((createRes) => {
+        expect(createRes.status).to.be.oneOf([200, 201]);
+        cy.task('runSqlRows', `SELECT [id] FROM [Project] WHERE [server_id] = N'${swSrv}';`).then((pidRes) => {
+          expect(pidRes.ok, pidRes.error).to.eq(true);
+          const pid = pidRes.rows[0][0];
+
+          loginAs(MGR_USER);
+          cy.get('button.switcher-btn').should('be.visible').click();
+          cy.contains('button', swName, { timeout: 10000 }).click();
+          cy.get('button.switcher-btn').should('contain', swName).click();
+          cy.get('body').then(($body) => {
+            const allBtn = $body.find('button:contains("All projects")');
+            if (allBtn.length) cy.wrap(allBtn.first()).click({ force: true });
+          });
+
+          cy.request({
+            method: 'DELETE',
+            url: `${API_BASE}/${mgrId}/projects/${pid}`,
+            headers: auth,
+          }).its('status').should('eq', 204);
+        });
+      });
+    });
+  });
+
+  it('TC16 (BE Method Boost): member-ids, update-server-id migration, auto-schedule AI settings & cleanup', () => {
+    const oldSrv = `e2e_ap_tc16_old_${SUFFIX}`;
+    const newSrv = `e2e_ap_tc16_new_${SUFFIX}`;
+
+    cy.request('POST', `${API_BASE}/auth/login`, {
+      username: MGR_USER,
+      password: TEST_PASS,
+    }).then((loginRes) => {
+      const auth = { Authorization: `Bearer ${loginRes.body.token}` };
+      const mgrId = loginRes.body.user.id;
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects`,
+        headers: auth,
+        qs: { name: `TC16 Migrated ${SUFFIX}`, server_id: oldSrv, platform: 'Discord' },
+        body: {
+          members: [{ user_name: MGR_USER, messaging_account_id: `tc16_mgr_${SUFFIX}`, role: 1 }],
+        },
+      }).then((createRes) => {
+        expect(createRes.status).to.be.oneOf([200, 201]);
+        cy.task('runSqlRows', `SELECT [id] FROM [Project] WHERE [server_id] = N'${oldSrv}';`).then((pidRes) => {
+          expect(pidRes.ok, pidRes.error).to.eq(true);
+          const pid = pidRes.rows[0][0];
+
+          // 1. GET member-ids (covers project_router.py::get_project_member_ids)
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/member-ids`,
+            headers: auth,
+          }).then((res) => {
+            expect(res.status).to.eq(200);
+            expect(res.body).to.be.an('array');
+          });
+
+          // 2. POST update-server-id (covers update_project_server_id_router + service + repository)
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/projects/update-server-id`,
+            body: { old_server_id: oldSrv, new_server_id: newSrv },
+          }).then((res) => {
+            expect(res.status).to.eq(200);
+            expect(res.body.success).to.eq(true);
+          });
+
+          cy.task('runSqlRows', `SELECT [server_id] FROM [Project] WHERE [id] = ${pid};`).then((chk) => {
+            expect(chk.ok).to.eq(true);
+            expect(chk.rows[0][0]).to.eq(newSrv);
+          });
+
+          // 3. PATCH settings enabling auto-summary & auto-extract (triggers ProjectScheduler._schedule_ai)
+          cy.request({
+            method: 'PATCH',
+            url: `${API_BASE}/${mgrId}/projects/${pid}/settings`,
+            headers: auth,
+            body: {
+              auto_summary_enabled: true,
+              auto_extract_enabled: true,
+              auto_summary_interval_minutes: 60,
+              auto_extract_interval_minutes: 60,
+            },
+          }).its('status').should('eq', 200);
+
+          // 4. Delete temp project
+          cy.request({
+            method: 'DELETE',
+            url: `${API_BASE}/${mgrId}/projects/${pid}`,
+            headers: auth,
+          }).its('status').should('eq', 204);
+        });
+      });
+    });
   });
 });

@@ -1093,7 +1093,7 @@ class _FallbackHelveticaFont:
     def append_pdf_objects(self, objects: list[bytes]) -> int:
         obj_id = len(objects) + 1
         objects.append(
-            f"<< /Type /Font /Subtype /Type1 /BaseFont /{self.base_font} >>".encode("ascii")
+            f"<< /Type /Font /Subtype /Type1 /BaseFont /{self.base_font} /Encoding /WinAnsiEncoding >>".encode("ascii")
         )
         return obj_id
 
@@ -1350,7 +1350,8 @@ class _PdfCanvas:
 
         page_ids: list[int] = []
         for page_ops in self.pages:
-            stream_data = "\n".join(page_ops).encode("ascii")
+            # Helvetica literals may contain Latin-1 bytes. Embedded TTF uses ASCII hex.
+            stream_data = "\n".join(page_ops).encode("latin-1")
             compressed = zlib.compress(stream_data, level=6)
             content_id = len(objects) + 1
             objects.append(

@@ -25,7 +25,7 @@ from .coverage import (
 )
 from .reporters import build_report, write_reports
 from .runner import discover_specs, run_specs
-from .services import ServiceError, managed_services
+from .services import ServiceError, build_frontend_template, managed_services
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
@@ -40,7 +40,12 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
         "--existing-services", action="store_true",
         help="Use manually started services instead of launching dedicated services.",
     )
-    parser.add_argument("--workers", type=int, default=1, help="Parallel spec workers (default: 1).")
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=1,
+        help="Parallel spec workers; each worker gets an isolated backend container (default: 1; recommended 4-6 on multi-core hosts).",
+    )
     parser.add_argument("--retries", type=int, default=2, help="Auto-retries per spec on timeout/crash (default: 2).")
     parser.add_argument("--spec-timeout", type=int, default=600, help="Per-spec timeout in seconds (default: 600).")
     parser.add_argument(
@@ -62,10 +67,15 @@ def main(argv: list[str] | None = None) -> int:
             print(name)
         return 0 if components else 1
     component = "all" if args.all else args.component
-    if component != "all" and component not in components:
-        print(f"Unknown component {component!r}. Use --list to see available specs.", file=sys.stderr)
-        return 2
-    selected = list(components.items()) if component == "all" else [(component, components[component])]
+    if component == "all":
+        selected = list(components.items())
+    else:
+        requested = [item.strip() for item in component.split(",") if item.strip()]
+        unknown = [item for item in requested if item not in components]
+        if not requested or unknown:
+            print(f"Unknown component {unknown or component!r}. Use --list to see available specs.", file=sys.stderr)
+            return 2
+        selected = [(item, components[item]) for item in requested]
     component_names = [name for name, _ in selected]
     specs = [spec for _, spec in selected]
     if not specs:
@@ -169,108 +179,106 @@ def main(argv: list[str] | None = None) -> int:
             work_q: queue.Queue[tuple[str, str]] = queue.Queue()
             for item in pending:
                 work_q.put(item)
-            be_lock = threading.Lock()
-            with managed_services(not args.no_coverage) as service_env:
-                backend_info: tuple[str, dict] | None = None
-                if not args.no_coverage:
-                    backend_info = prepare_backend(service_env.get("BACKEND_CONTAINER"))
-
+            num_workers = min(args.workers, len(pending))
+            with build_frontend_template(not args.no_coverage) as fe_template:
                 def worker(worker_idx: int) -> None:
-                    while True:
-                        try:
-                            comp_name, spec_path = work_q.get_nowait()
-                        except queue.Empty:
-                            return
-                        try:
-                            max_attempts = args.retries + 1
-                            final_payload = None
-                            final_fe_raw: Path | None = None
-                            final_be_snap: dict | None = None
-                            tmp_cov_hold = None
-                            for attempt in range(1, max_attempts + 1):
+                    with managed_services(not args.no_coverage, frontend_template=fe_template) as service_env:
+                        backend_info: tuple[str, dict] | None = None
+                        if not args.no_coverage:
+                            backend_info = prepare_backend(service_env.get("BACKEND_CONTAINER"))
+                        while True:
+                            try:
+                                comp_name, spec_path = work_q.get_nowait()
+                            except queue.Empty:
+                                return
+                            try:
+                                max_attempts = args.retries + 1
+                                final_payload = None
+                                final_fe_raw: Path | None = None
+                                final_be_snap: dict | None = None
+                                tmp_cov_hold = None
+                                for attempt in range(1, max_attempts + 1):
+                                    if tmp_cov_hold is not None:
+                                        tmp_cov_hold.cleanup()
+                                        tmp_cov_hold = None
+                                    with print_lock:
+                                        print(
+                                            f"[worker {worker_idx + 1}] Running {comp_name} (attempt {attempt}/{max_attempts})...",
+                                            flush=True,
+                                        )
+                                    run_result: dict = {}
+                                    run_exit = 1
+                                    fe_raw_path: Path | None = None
+                                    be_snap: dict | None = None
+                                    if args.no_coverage:
+                                        run_result, run_exit = run_specs(
+                                            [spec_path],
+                                            args.browser,
+                                            service_env,
+                                            timeout_seconds=args.spec_timeout,
+                                            stall_timeout_seconds=args.stall_timeout or None,
+                                        )
+                                    else:
+                                        tmp_cov_hold = tempfile.TemporaryDirectory(prefix=f"uniflow-cov-{comp_name}-")
+                                        raw_dir = Path(tmp_cov_hold.name) / "raw"
+                                        frontend_dir = Path(tmp_cov_hold.name) / "frontend"
+                                        run_env = {
+                                            **service_env,
+                                            "UNIFLOW_COVERAGE_RAW_DIR": str(raw_dir),
+                                            "UNIFLOW_COVERAGE_REPORT_DIR": str(frontend_dir),
+                                        }
+                                        run_result, run_exit = run_specs(
+                                            [spec_path],
+                                            args.browser,
+                                            run_env,
+                                            timeout_seconds=args.spec_timeout,
+                                            stall_timeout_seconds=args.stall_timeout or None,
+                                        )
+                                        raw_out = raw_dir / "out.json"
+                                        if raw_out.is_file():
+                                            fe_raw_path = raw_out
+                                        if run_result.get("runs") and backend_info is not None:
+                                            try:
+                                                be_snap = snapshot_backend_json(backend_info[0], backend_info[1])
+                                            except CoverageError as exc:
+                                                with print_lock:
+                                                    coverage["errors"].append(f"Backend ({comp_name}): {exc}")
+
+                                    final_payload = {
+                                        "completed": not _needs_retry(run_result),
+                                        "component": comp_name,
+                                        "spec": spec_path,
+                                        "exit_code": run_exit,
+                                        "attempt": attempt,
+                                        "result": run_result,
+                                    }
+                                    final_fe_raw = fe_raw_path
+                                    final_be_snap = be_snap
+                                    if not _needs_retry(run_result) or attempt == max_attempts:
+                                        break
+                                    with print_lock:
+                                        print(
+                                            f"[worker {worker_idx + 1}] Retrying {comp_name} after infrastructure/timeout error: "
+                                            f"{run_result.get('error') or 'spec runner error'}",
+                                            flush=True,
+                                        )
+
+                                if final_payload is not None:
+                                    _write_checkpoint(checkpoint_dir / comp_name, final_payload, final_fe_raw, final_be_snap)
+                                    runs = final_payload["result"].get("runs") or []
+                                    passed = sum((r.get("stats") or {}).get("passes", 0) for r in runs)
+                                    tests = sum((r.get("stats") or {}).get("tests", 0) for r in runs)
+                                    with print_lock:
+                                        print(
+                                            f"[worker {worker_idx + 1}] Finished {comp_name}: {passed}/{tests} passed "
+                                            f"(attempt {final_payload['attempt']}/{max_attempts})",
+                                            flush=True,
+                                        )
                                 if tmp_cov_hold is not None:
                                     tmp_cov_hold.cleanup()
-                                    tmp_cov_hold = None
-                                with print_lock:
-                                    print(
-                                        f"[worker {worker_idx + 1}] Running {comp_name} (attempt {attempt}/{max_attempts})...",
-                                        flush=True,
-                                    )
-                                run_result: dict = {}
-                                run_exit = 1
-                                fe_raw_path: Path | None = None
-                                be_snap: dict | None = None
-                                if args.no_coverage:
-                                    run_result, run_exit = run_specs(
-                                        [spec_path],
-                                        args.browser,
-                                        service_env,
-                                        timeout_seconds=args.spec_timeout,
-                                        stall_timeout_seconds=args.stall_timeout or None,
-                                    )
-                                else:
-                                    tmp_cov_hold = tempfile.TemporaryDirectory(prefix=f"uniflow-cov-{comp_name}-")
-                                    raw_dir = Path(tmp_cov_hold.name) / "raw"
-                                    frontend_dir = Path(tmp_cov_hold.name) / "frontend"
-                                    run_env = {
-                                        **service_env,
-                                        "UNIFLOW_COVERAGE_RAW_DIR": str(raw_dir),
-                                        "UNIFLOW_COVERAGE_REPORT_DIR": str(frontend_dir),
-                                    }
-                                    run_result, run_exit = run_specs(
-                                        [spec_path],
-                                        args.browser,
-                                        run_env,
-                                        timeout_seconds=args.spec_timeout,
-                                        stall_timeout_seconds=args.stall_timeout or None,
-                                    )
-                                    raw_out = raw_dir / "out.json"
-                                    if raw_out.is_file():
-                                        fe_raw_path = raw_out
-                                    if run_result.get("runs") and backend_info is not None:
-                                        try:
-                                            with be_lock:
-                                                be_snap = snapshot_backend_json(backend_info[0], backend_info[1])
-                                        except CoverageError as exc:
-                                            with print_lock:
-                                                coverage["errors"].append(f"Backend ({comp_name}): {exc}")
+                            finally:
+                                work_q.task_done()
 
-                                final_payload = {
-                                    "completed": not _needs_retry(run_result),
-                                    "component": comp_name,
-                                    "spec": spec_path,
-                                    "exit_code": run_exit,
-                                    "attempt": attempt,
-                                    "result": run_result,
-                                }
-                                final_fe_raw = fe_raw_path
-                                final_be_snap = be_snap
-                                if not _needs_retry(run_result) or attempt == max_attempts:
-                                    break
-                                with print_lock:
-                                    print(
-                                        f"[worker {worker_idx + 1}] Retrying {comp_name} after infrastructure/timeout error: "
-                                        f"{run_result.get('error') or 'spec runner error'}",
-                                        flush=True,
-                                    )
-
-                            if final_payload is not None:
-                                _write_checkpoint(checkpoint_dir / comp_name, final_payload, final_fe_raw, final_be_snap)
-                                runs = final_payload["result"].get("runs") or []
-                                passed = sum((r.get("stats") or {}).get("passes", 0) for r in runs)
-                                tests = sum((r.get("stats") or {}).get("tests", 0) for r in runs)
-                                with print_lock:
-                                    print(
-                                        f"[worker {worker_idx + 1}] Finished {comp_name}: {passed}/{tests} passed "
-                                        f"(attempt {final_payload['attempt']}/{max_attempts})",
-                                        flush=True,
-                                    )
-                            if tmp_cov_hold is not None:
-                                tmp_cov_hold.cleanup()
-                        finally:
-                            work_q.task_done()
-
-                num_workers = min(args.workers, len(pending))
                 with concurrent.futures.ThreadPoolExecutor(max_workers=num_workers) as pool:
                     futures = [pool.submit(worker, idx) for idx in range(num_workers)]
                     for fut in concurrent.futures.as_completed(futures):
