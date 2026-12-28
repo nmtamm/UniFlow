@@ -122,10 +122,10 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       cy.task(
         'runSql',
         `
-        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
         VALUES
-          (${projectId}, ${mgrId}, N'tg_mgr_${SUFFIX}', 1, 1),
-          (${projectId}, ${memId}, N'tg_mem_${SUFFIX}', 2, 1);
+          (${projectId}, ${mgrId}, N'tg_mgr_${SUFFIX}', 1, 1, 0),
+          (${projectId}, ${memId}, N'tg_mem_${SUFFIX}', 2, 1, 0);
         `,
       ).then((mRes) => {
         expect(mRes.ok, mRes.error).to.eq(true);

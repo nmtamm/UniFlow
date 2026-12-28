@@ -181,11 +181,11 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
         expect(result).to.have.length(1);
         projectId = result[0][0];
         return sql(`INSERT INTO [Project_Member]
-          ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+          ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
           VALUES (${projectId}, ${managerId}, N'mgr_${RUN_ID}',
-            (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'manager'), 1),
+            (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'manager'), 1, 0),
             (${projectId}, ${memberId}, N'${MEMBER_CHAT_ID}',
-            (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'member'), 1);`);
+            (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'member'), 1, 0);`);
       });
   });
 

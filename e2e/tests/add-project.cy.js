@@ -56,8 +56,8 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       `
       INSERT INTO [Project] ([name], [server_id], [platform])
       VALUES (N'AddProjSeed_${SUFFIX}', N'${SEED_SERVER_ID}', N'Discord');
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT p.[id], u.[id], N'e2e_ap_acc_${SUFFIX}', 1, 1
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+      SELECT p.[id], u.[id], N'e2e_ap_acc_${SUFFIX}', 1, 1, 0
       FROM [Project] p
       CROSS JOIN [User] u
       WHERE p.[server_id] = N'${SEED_SERVER_ID}'
@@ -505,8 +505,8 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       `
       INSERT INTO [Project] ([name], [server_id], [platform])
       VALUES (N'ManagedProj_${SUFFIX}', N'${tempServerId}', N'Discord');
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT p.[id], u.[id], N'e2e_ap_mgmt_mgr_${SUFFIX}', 1, 1
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+      SELECT p.[id], u.[id], N'e2e_ap_mgmt_mgr_${SUFFIX}', 1, 1, 0
       FROM [Project] p
       CROSS JOIN [User] u
       WHERE p.[server_id] = N'${tempServerId}' AND u.[user_name] = N'${MGR_USER}';

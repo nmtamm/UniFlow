@@ -74,12 +74,12 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
       cy.task(
         'runSql',
         `
-        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-        SELECT ${projectId}, u.[id], N'e2e_pr_mgr_acc_${SUFFIX}', 1, 1 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
-        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-        SELECT ${projectId}, u.[id], N'e2e_pr_mem_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
-        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-        SELECT ${projectId}, u.[id], N'e2e_pr_mem2_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM2_USER}';
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+        SELECT ${projectId}, u.[id], N'e2e_pr_mgr_acc_${SUFFIX}', 1, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+        SELECT ${projectId}, u.[id], N'e2e_pr_mem_acc_${SUFFIX}', 2, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+        INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+        SELECT ${projectId}, u.[id], N'e2e_pr_mem2_acc_${SUFFIX}', 2, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MEM2_USER}';
         `,
       ).should('deep.include', { ok: true });
     });

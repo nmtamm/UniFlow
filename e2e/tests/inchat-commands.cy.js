@@ -41,10 +41,10 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
       VALUES (N'__sys_chat_empty_${SUFFIX}', N'${EMPTY_SERVER_ID}', N'Telegram');
       SELECT @pid2 = [id] FROM @p2;
 
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
       VALUES
-        (@pid,  @uid,  N'${MEMBER_CHAT_ID}',       2, 1),
-        (@pid2, @uid2, N'${EMPTY_MEMBER_CHAT_ID}', 2, 1);
+        (@pid,  @uid,  N'${MEMBER_CHAT_ID}',       2, 1, 0),
+        (@pid2, @uid2, N'${EMPTY_MEMBER_CHAT_ID}', 2, 1, 0);
 
       INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
       VALUES

@@ -44,10 +44,10 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
     cy.task(
       'runSql',
       `
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT 1, u.[id], N'nfr_mgr_acc_${SUFFIX}', 1, 1 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-      SELECT 1, u.[id], N'nfr_mem_acc_${SUFFIX}', 2, 1 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+      SELECT 1, u.[id], N'nfr_mgr_acc_${SUFFIX}', 1, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MGR_USER}';
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+      SELECT 1, u.[id], N'nfr_mem_acc_${SUFFIX}', 2, 1, 0 FROM [User] u WHERE u.[user_name] = N'${MEM_USER}';
       `,
     ).should('deep.include', { ok: true });
 

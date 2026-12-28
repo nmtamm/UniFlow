@@ -29,8 +29,8 @@ function registerAndAttach(ctx, username, fullName, roleId) {
   cy.task(
     'runSql',
     `
-    INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
-    SELECT ${ctx.projectId}, u.[id], N'cypress_acc_${username}', ${roleId}, 1
+    INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+    SELECT ${ctx.projectId}, u.[id], N'cypress_acc_${username}', ${roleId}, 1, 0
     FROM [User] u
     WHERE u.[user_name] = N'${username}';
     `,

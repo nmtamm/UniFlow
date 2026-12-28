@@ -103,11 +103,11 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
         projectId = result.rows[0][0];
         initialInterval = result.rows[0][1];
         return sql(`INSERT INTO [Project_Member]
-          ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+          ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
           VALUES (${projectId}, ${memberId}, N'pn_mem_${RUN_ID}',
-                    (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'member'), 1),
+                    (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'member'), 1, 0),
                  (${projectId}, ${managerId}, N'pn_mgr_${RUN_ID}',
-                    (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'manager'), 1);`);
+                    (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'manager'), 1, 0);`);
       });
   });
 

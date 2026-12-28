@@ -197,10 +197,10 @@ function seedTaskBoardProject(ctx) {
     cy.task(
       'runSql',
       `
-      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind])
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
       VALUES
-        (${ctx.projectId}, ${ctx.mgrId}, N'tb_mgr_${ctx.tag}', 1, 1),
-        (${ctx.projectId}, ${ctx.memId}, N'tb_mem_${ctx.tag}', 2, 1);
+        (${ctx.projectId}, ${ctx.mgrId}, N'tb_mgr_${ctx.tag}', 1, 1, 0),
+        (${ctx.projectId}, ${ctx.memId}, N'tb_mem_${ctx.tag}', 2, 1, 0);
       `,
     ).then((mRes) => {
       expect(mRes.ok, mRes.error).to.eq(true);
