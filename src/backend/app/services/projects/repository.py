@@ -709,6 +709,41 @@ class ProjectRepository:
             finally:
                 conn.close()
 
+    def get_pending_project_members(self, project_id: int):
+        conn = self.connection_factory()
+
+        if conn:
+            try:
+                cursor = conn.cursor()
+                cursor.execute(
+                    """
+                    SELECT pm.user_id, u.user_name, u.fullname, pm.messaging_account_id, pm.private_channel_id, r.name
+                    FROM Project_Member pm
+                    JOIN [User] u ON pm.user_id = u.id
+                    JOIN Role r ON pm.role_id = r.id
+                    WHERE pm.project_id = ? AND pm.pending_accept = 1
+                    """,
+                    (project_id,),
+                )
+                members = [
+                    {
+                        "user_id": row[0],
+                        "username": row[1],
+                        "fullname": row[2],
+                        "messaging_account_id": row[3],
+                        "private_channel_id": row[4],
+                        "role": row[5],
+                    }
+                    for row in cursor.fetchall()
+                ]
+                return members
+            except Exception as e:
+                logger.error(
+                    f"Error retrieving pending project members for project_id {project_id}: {e}"
+                )
+            finally:
+                conn.close()
+
     def get_projects(self, user_id: int) -> list[dict]:
         conn = self.connection_factory()
         try:

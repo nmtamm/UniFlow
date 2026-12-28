@@ -253,6 +253,10 @@ class ProjectServiceAdditionalUnitTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(await svc.get_project_members(5)), 2)
         self.assertEqual(await svc.get_project_member_ids(5), [1, 2])
 
+        backend.get_pending_project_members.return_value = [{"user_id": 3}]
+        self.assertEqual(await svc.get_pending_project_members(5), [{"user_id": 3}])
+        backend.get_pending_project_members.assert_called_with(5)
+
         backend.get_manager_id.return_value = 1
         self.assertEqual(await svc.get_manager_id(2, 5), 1)
 
@@ -346,6 +350,10 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         members = repo.get_project_members(10)
         self.assertEqual(members[0]["username"], "alice")
         self.assertIn("pm.pending_accept = 0", cursor.execute.call_args[0][0])
+
+        pending_members = repo.get_pending_project_members(10)
+        self.assertEqual(pending_members[0]["username"], "alice")
+        self.assertIn("pm.pending_accept = 1", cursor.execute.call_args[0][0])
         self.assertEqual(repo.get_private_channel_ids(10), ["pc-2"])
 
         cursor.fetchall.return_value = [(10, "Alpha", "Discord")]
@@ -393,6 +401,7 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         repo.get_roles()
         repo.get_project_id("srv-1")
         repo.get_project_members(10)
+        repo.get_pending_project_members(10)
         repo.get_role(2, 10)
         repo.get_manager_id(2, 10)
         repo.update_latest_extraction_time("srv-1")

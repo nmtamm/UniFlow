@@ -37,6 +37,8 @@ class ProjectBackend(Protocol):
 
     def get_project_members(self, project_id: int) -> list[dict[str, Any]] | None: ...
 
+    def get_pending_project_members(self, project_id: int) -> list[dict[str, Any]] | None: ...
+
     def get_manager_id(self, user_id: int, project_id: int) -> int | None: ...
 
     def get_project(self, project_id: int) -> Project | None: ...
@@ -140,6 +142,11 @@ class ProjectService:
 
     async def get_project_members(self, project_id: int):
         return await asyncio.to_thread(self.backend.get_project_members, project_id)
+
+    async def get_pending_project_members(self, project_id: int):
+        return await asyncio.to_thread(
+            self.backend.get_pending_project_members, project_id
+        )
 
     async def get_project_member_ids(self, project_id: int) -> list[int]:
         members = await asyncio.to_thread(self.backend.get_project_members, project_id)
