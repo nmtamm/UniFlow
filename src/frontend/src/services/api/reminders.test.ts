@@ -1,11 +1,11 @@
 import axios, { AxiosError, AxiosHeaders } from 'axios';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   mockListReminders,
   mockReminderSettings,
   mockRespondToReminder,
   mockUpdateReminderSettings,
-} from './reminders.mock';
+} from '@/test/fixtures/reminders.mock';
 import type { ReminderResponse } from './dto/reminder.dto';
 import { cadenceLabel, timeAgo, toPendingCheckIn } from './dto/reminder.dto';
 import {
@@ -52,7 +52,6 @@ afterEach(() => vi.restoreAllMocks());
 
 /** These cases exercise the HTTP client, so they need the real API switched on. */
 function useRealApi() {
-  beforeEach(() => vi.stubEnv('VITE_PROACTIVE_API', 'true'));
 }
 
 describe('proactiveApiEnabled', () => {

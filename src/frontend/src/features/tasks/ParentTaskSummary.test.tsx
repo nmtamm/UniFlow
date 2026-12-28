@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import type { Member, Task } from '@/types';
 import { ParentTaskSummary } from './ParentTaskSummary';
@@ -38,7 +38,7 @@ describe('ParentTaskSummary', () => {
     const toggle = screen.getByRole('button', { name: /Parent task #12/i });
     expect(toggle).toHaveAttribute('aria-expanded', 'false');
     expect(screen.getByText('Ship onboarding flow')).toBeInTheDocument();
-    expect(screen.getByText(/Nguyen Minh/)).toBeInTheDocument();
+    expect(within(toggle).getByText(/Nguyen Minh/)).toBeInTheDocument();
     expect(screen.getByText(/2\sattachments/)).toBeInTheDocument();
 
     const detailsId = toggle.getAttribute('aria-controls');
@@ -86,7 +86,7 @@ describe('ParentTaskSummary', () => {
     };
 
     render(<ParentTaskSummary task={minimalTask} />);
-    expect(screen.getByText(/Unassigned/)).toBeInTheDocument();
+    expect(within(screen.getByRole('button', { name: /Parent task #99/i })).getByText(/Unassigned/)).toBeInTheDocument();
     expect(screen.getByText(/1\sattachment\b/)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /Parent task #99/i }));

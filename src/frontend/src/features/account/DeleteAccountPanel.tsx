@@ -4,11 +4,8 @@ import { Button, ConfirmPhrase, Icon, PasswordInput } from '@/components/ui';
 import { useRole } from '@/hooks/useRole';
 import { useDeleteAccount } from './useAccount';
 
-const isPrototype = import.meta.env.MODE === 'prototype';
 const CONSEQUENCES = [
-  isPrototype
-    ? 'You can sign in again with the same demo account.'
-    : 'Your name and password are erased, so you can no longer sign in.',
+  'Your name and password are erased, so you can no longer sign in.',
   'Your account can only be deleted when you no longer belong to any projects.',
 ];
 
@@ -24,9 +21,7 @@ export function DeleteAccountPanel() {
           <Icon name="alertTriangle" size={15} /> Delete account
         </h2>
         <p>
-          {isPrototype
-            ? 'Try the account deletion flow with a demo account.'
-            : 'Permanently remove your UniFlow account. This cannot be undone.'}
+          Permanently remove your UniFlow account. This cannot be undone.
         </p>
       </div>
       <Button
@@ -82,11 +77,7 @@ function DeleteAccountModal({
       icon="trash"
       iconStyle="red"
       title="Delete your account?"
-      subtitle={
-        isPrototype
-          ? 'If the demo succeeds, you’ll be signed out.'
-          : 'This permanently deletes your UniFlow account.'
-      }
+      subtitle="This permanently deletes your UniFlow account."
       maxWidth={480}
       footerAlign="end"
       footer={

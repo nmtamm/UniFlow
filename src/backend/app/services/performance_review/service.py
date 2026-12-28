@@ -599,6 +599,8 @@ class PerformanceReviewService:
 
         if body.mode == "polish" and not body.draftText.strip():
             raise PerformanceReviewError(422, "Please write a review draft before polishing.")
+        if body.mode == "generate" and not reviewee.tasks:
+            raise PerformanceReviewError(422, "Insufficient data for selected scope.")
 
         byo = project_byo_enabled()
         if not byo and self.ai_client is None and not GEMINI_API_KEYS:

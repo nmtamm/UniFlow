@@ -2,6 +2,7 @@ import { useEffect, useId, useRef, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { Icon, type IconName } from '@/components/ui';
 import { cn } from '@/utils/cn';
+import * as Dialog from '@radix-ui/react-dialog';
 
 interface ModalProps {
   open: boolean;
@@ -57,6 +58,14 @@ export function Modal({
 
   useEffect(() => {
     if (!open) return;
+    if (className === 'checkin-modal') {
+      const level = Symbol('reminder');
+      openStack.push(level);
+      return () => {
+        const index = openStack.indexOf(level);
+        if (index !== -1) openStack.splice(index, 1);
+      };
+    }
     const previous = document.activeElement as HTMLElement | null;
     cardRef.current?.focus();
     const level = Symbol('modal');
@@ -72,9 +81,29 @@ export function Modal({
       openStack.splice(openStack.indexOf(level), 1);
       previous?.focus?.();
     };
-  }, [open]);
+  }, [open, className]);
 
   if (!open) return null;
+
+  if (className === 'checkin-modal') return (
+    <Dialog.Root open>
+      <Dialog.Portal>
+        <Dialog.Overlay className="modal-overlay checkin-overlay">
+          <Dialog.Content className={cn('modal-card', className)} style={{ maxWidth }} aria-describedby={undefined}
+            onEscapeKeyDown={(event) => event.preventDefault()}
+            onPointerDownOutside={(event) => event.preventDefault()}
+            onInteractOutside={(event) => event.preventDefault()}>
+            <div className="modal-header"><div className="modal-heading">
+              {icon && <div className={cn('modal-icon', iconStyle !== 'soft' && iconStyle)}><Icon name={icon} size={20} /></div>}
+              <div><div className="row"><Dialog.Title className="modal-title">{title}</Dialog.Title>{badge}</div></div>
+            </div></div>
+            <div className="modal-body">{children}</div>
+            {footer && <div className={cn('modal-footer', footerAlign === 'end' && 'end')}>{footer}</div>}
+          </Dialog.Content>
+        </Dialog.Overlay>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 
   return createPortal(
     <div

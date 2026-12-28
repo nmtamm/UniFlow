@@ -52,6 +52,7 @@ from ..utils.config import GEMINI_API_KEYS
 from ..utils.auth_token import get_current_user_id
 from .project_ai_run_routes import (
     get_project_runs,
+    manual_ai_request,
     get_project_ai_caller,
     run_project_ai,
 )
@@ -81,11 +82,12 @@ async def request_auto_extract_task_router(
     caller_id: int | None = Depends(get_project_ai_caller),
     runs=Depends(get_project_runs),
 ):
-    if not project_byo_enabled():
-        return await legacy_extract_project(user_id, project_id, ExtractionService())
-    return await run_project_ai(
-        runs, response, project_id, "extract", user_id, caller_id
-    )
+    with manual_ai_request(user_id, project_id, "extract"):
+        if not project_byo_enabled():
+            return await legacy_extract_project(user_id, project_id, ExtractionService())
+        return await run_project_ai(
+            runs, response, project_id, "extract", user_id, caller_id
+        )
 
 
 async def legacy_extract_project(

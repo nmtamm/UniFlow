@@ -4,10 +4,7 @@ import type { Session } from '@/types';
 import { useModalsStore } from './modalsStore';
 import { useProjectScopeStore } from './projectScopeStore';
 
-const STORAGE_KEY =
-  import.meta.env.MODE === 'prototype'
-    ? 'uniflow.prototype.session'
-    : 'uniflow.session';
+const STORAGE_KEY = 'uniflow.session';
 
 export function readStoredSession(): Session | null {
   try {
@@ -17,7 +14,7 @@ export function readStoredSession(): Session | null {
     if (!parsed || !parsed.role || !parsed.member || typeof parsed.member.name !== 'string') {
       return null;
     }
-    return import.meta.env.MODE === 'prototype' ? parsed : { ...parsed, member: { ...parsed.member, avatarColor: avatarColorFor(parsed.member.name) } };
+    return { ...parsed, member: { ...parsed.member, avatarColor: avatarColorFor(parsed.member.name) } };
   } catch {
     return null;
   }

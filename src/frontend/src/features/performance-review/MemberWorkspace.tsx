@@ -1,4 +1,5 @@
-import { TaskWeightReview, weightProgress } from "./TaskWeightReview";
+import { TaskWeightReview } from "./TaskWeightReview";
+import { weightProgress } from "./weightReviewLogic";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Avatar, Button, LoadingState, Tag } from '@/components/ui';
 import type {
@@ -15,8 +16,11 @@ import {
   countNonWhitespaceChars,
   sortMemberWorkspaceTargets,
 } from './logic';
+import { ApiError } from '@/services/api/client';
+import { AiReviewGuardrail } from './AiReviewGuardrail';
 import { MarkdownPreview } from './MarkdownPreview';
 import { RevieweeMetricsHeader } from './RevieweeMetricsHeader';
+import { useAiActivity } from '@/hooks/useAiActivity';
 import { useDraftHistory } from './useDraftHistory';
 
 interface MemberWorkspaceProps {
@@ -57,9 +61,15 @@ export function MemberWorkspace({
   >({});
   const [savedDrafts, setSavedDrafts] = useState<Record<string, string>>({});
   const [lastSavedAt, setLastSavedAt] = useState<Record<string, string>>({});
-  const [aiBusy, setAiBusy] = useState<{ mode: 'generate' | 'polish'; targetId: string } | null>(
+  const activity = useAiActivity(cycle.projectId, 'review', cycle.id);
+  const [localAiBusy, setAiBusy] = useState<{ mode: 'generate' | 'polish'; targetId: string } | null>(
     null,
   );
+  const [aiGuardrail, setAiGuardrail] = useState<{
+    targetId: string;
+    message: string;
+    nonce: number;
+  } | null>(null);
   const [submittingTargetId, setSubmittingTargetId] = useState<string | null>(null);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const onSaveReportRef = useRef(onSaveReport);
@@ -196,13 +206,20 @@ export function MemberWorkspace({
     'selfWeight',
   );
 
-  const isAnyAiBusy = aiBusy !== null;
+  const aiBusy = localAiBusy ?? activity.job ?? null;
+  const isAnyAiBusy = activity.checking || aiBusy !== null;
   const isTargetAiBusy = aiBusy !== null && aiBusy.targetId === activeTarget.id;
+  const activeGuardrail = aiGuardrail?.targetId === activeTarget.id ? aiGuardrail : null;
+
+  const clearTargetGuardrail = (targetId: string) => {
+    setAiGuardrail((prev) => (prev?.targetId === targetId ? null : prev));
+  };
 
   const handleAiAction = async (mode: 'generate' | 'polish') => {
-    if (aiBusy !== null) return;
+    if (isAnyAiBusy) return;
     const targetId = activeTarget.id;
     const baseline = currentText;
+    clearTargetGuardrail(targetId);
     setAiBusy({ mode, targetId });
     try {
       const markdown = await onGenerateAiReport({
@@ -212,8 +229,15 @@ export function MemberWorkspace({
         draftText: baseline,
       });
       updateDraftWithHistory(targetId, markdown, baseline, true);
-    } catch {
-      // The mutation shows the API error and the draft stays in the editor.
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) {
+        setAiGuardrail((prev) => ({
+          targetId,
+          message: err.message || 'The provided draft is not genuine workplace performance feedback.',
+          nonce: (prev?.nonce ?? 0) + 1,
+        }));
+      }
+      // Other API errors are surfaced by the mutation toast; draft stays in the editor.
     } finally {
       setAiBusy((prev) => (prev?.targetId === targetId ? null : prev));
     }
@@ -417,7 +441,16 @@ export function MemberWorkspace({
           {isEditorLocked ? (
             <MarkdownPreview text={currentText} />
           ) : (
-            <div className="ws-editor-frame">
+            <div className={`ws-editor-frame${activeGuardrail ? ' is-rejected' : ''}`}>
+              {activeGuardrail && (
+                <AiReviewGuardrail
+                  key={activeGuardrail.nonce}
+                  message={activeGuardrail.message}
+                  busy={isAnyAiBusy}
+                  onUseTaskEvidence={() => void handleAiAction('generate')}
+                  onDismiss={() => clearTargetGuardrail(activeTarget.id)}
+                />
+              )}
               <div className="ws-editor-frame-bar">
                 <div className="ws-history-controls">
                   <span className="ws-ai-btn-tooltip">
@@ -495,9 +528,10 @@ export function MemberWorkspace({
                   value={currentText}
                   readOnly={isEditorLocked}
                   onKeyDown={handleEditorKeyDown}
-                  onChange={(e) =>
-                    updateDraftWithHistory(activeTarget.id, e.target.value, currentText)
-                  }
+                  onChange={(e) => {
+                    clearTargetGuardrail(activeTarget.id);
+                    updateDraftWithHistory(activeTarget.id, e.target.value, currentText);
+                  }}
                   placeholder="Write your Markdown performance evaluation here..."
                 />
               ) : (
@@ -507,9 +541,10 @@ export function MemberWorkspace({
                     value={currentText}
                     readOnly={isEditorLocked}
                     onKeyDown={handleEditorKeyDown}
-                    onChange={(e) =>
-                      updateDraftWithHistory(activeTarget.id, e.target.value, currentText)
-                    }
+                    onChange={(e) => {
+                      clearTargetGuardrail(activeTarget.id);
+                      updateDraftWithHistory(activeTarget.id, e.target.value, currentText);
+                    }}
                     placeholder="Write your Markdown performance evaluation here..."
                   />
                   <MarkdownPreview text={currentText} />

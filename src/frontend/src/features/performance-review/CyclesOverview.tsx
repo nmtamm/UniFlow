@@ -26,6 +26,8 @@ interface CyclesOverviewProps {
   cycles: ReviewCycle[];
   isLoading: boolean;
   errorMessage: string | null;
+  onRetry?: () => void;
+  isRetrying?: boolean;
   onCreateCycle: () => void;
   onOpenWorkspace: (cycleId: string) => void;
   onOpenTracking: (cycleId: string) => void;
@@ -68,6 +70,8 @@ export function CyclesOverview({
   cycles,
   isLoading,
   errorMessage,
+  onRetry,
+  isRetrying = false,
   onOpenWorkspace,
   onOpenTracking,
   onOpenFinalReport,
@@ -158,10 +162,31 @@ export function CyclesOverview({
   return (
     <div className={`cycles-overview ${isManager ? 'is-manager' : ''}`}>
       {errorMessage && (
-        <div className="pr-card" style={{ marginBottom: '1rem', borderColor: 'var(--amber)' }}>
+        <div
+          className="pr-card"
+          style={{
+            marginBottom: '1rem',
+            borderColor: 'var(--amber)',
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: '0.75rem',
+          }}
+        >
           <p style={{ margin: 0, fontSize: '0.86rem', color: 'var(--amber-ink)' }}>
             Waiting for backend endpoint: {errorMessage}
           </p>
+          {onRetry && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="sm"
+              onClick={onRetry}
+              disabled={isRetrying}
+            >
+              {isRetrying ? 'Retrying...' : 'Retry'}
+            </Button>
+          )}
         </div>
       )}
 

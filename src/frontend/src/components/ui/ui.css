@@ -1297,6 +1297,24 @@ label.check-item {
   top: auto;
   bottom: calc(100% + 6px);
 }
+.dtp-popover.dtp-bounded {
+  display: flex;
+  flex-direction: column;
+  width: max-content;
+  min-width: 0;
+  box-shadow: none;
+}
+.dtp-bounded .dtp-body {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  scrollbar-width: thin;
+}
+.dtp-bounded .dtp-cal {
+  min-width: 0;
+}
+.dtp-bounded .dtp-footer {
+  flex-shrink: 0;
+}
 @keyframes dtp-in {
   from {
     opacity: 0;

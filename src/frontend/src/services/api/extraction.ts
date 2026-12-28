@@ -1,25 +1,33 @@
-import { db } from '@/services/mock';
 import type {
-  ConversationSummary,
   ExtractedTask,
-  ProjectId,
-  SummaryRequest,
-  SummarySettings,
   ExtractionStatusResponse,
 } from '@/types';
-import { apiRoot as API_URL, fail, respond, sessionConfig } from './client';
+import { apiRoot as API_URL, fail, sessionConfig } from './client';
 import { deadlineWithOffset } from './inbox';
 import axios from 'axios';
+
+interface ExtractionRow {
+  id: number;
+  title: string;
+  project_id?: number | null;
+  description?: string | null;
+  attachments?: string[] | null;
+  parent_ref?: number | null;
+  user_id?: number | null;
+  due_date?: string | null;
+  purpose_id?: number | null;
+  sprint_id?: number | null;
+}
 
 export async function listExtractedTasks(
   user_id: number,
   project_id: number,
 ): Promise<ExtractedTask[]> {
-  const response = await axios.get(
+  const response = await axios.get<ExtractionRow[]>(
     `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks`,
     sessionConfig(),
   );
-  const refined_response = response.data.map((task: any) => ({
+  const refined_response: ExtractedTask[] = response.data.map((task) => ({
     id: task.id,
     title: task.title,
     projectId: task.project_id ?? project_id,
@@ -37,28 +45,6 @@ export async function listExtractedTasks(
     sprint_id: task.sprint_id ?? null,
   }));
   return refined_response;
-}
-
-export function listSummaries(): Promise<Record<ProjectId, ConversationSummary>> {
-  return respond(db.summaries);
-}
-
-const DEFAULT_SUMMARY_SETTINGS: SummarySettings = { cooldownMinutes: 30, minNewMessages: 10 };
-
-export function getSummarySettings(projectId: ProjectId): Promise<SummarySettings> {
-  return respond(db.summarySettings[projectId] ?? DEFAULT_SUMMARY_SETTINGS);
-}
-
-/** Managers only; the backend will reject other roles. */
-export function updateSummarySettings(
-  projectId: ProjectId,
-  settings: SummarySettings,
-): Promise<SummarySettings> {
-  if (settings.cooldownMinutes < 0 || settings.minNewMessages < 1) {
-    return fail('Cooldown must be 0 or more minutes, and at least 1 new message is required.');
-  }
-  db.summarySettings[projectId] = settings;
-  return respond(settings);
 }
 
 async function findTask(
@@ -127,7 +113,7 @@ export async function updateExtractedTask(
   > & { files?: File[] },
   project_id: number,
   user_id: number,
-): Promise<any> {
+): Promise<void> {
   const task = await findTask(user_id, id, project_id);
   if (!task) return fail('Extracted task not found.');
   if (updates.title !== undefined) {
@@ -154,7 +140,7 @@ export async function discardExtractedTask(
   user_id: number,
   project_id: number,
   task_id: number,
-): Promise<any> {
+): Promise<void> {
   const response = await axios.delete(
     `${API_URL}/${user_id}/projects/${project_id}/extracted-tasks/${task_id}`,
     sessionConfig(),
@@ -162,70 +148,6 @@ export async function discardExtractedTask(
   if (!response.data.success) {
     return fail(response.data.message || 'Failed to discard extracted task.');
   }
-}
-
-export type Scenario6Key = 'flow_a' | 'alt_1' | 'alt_2';
-
-export const SCENARIO_6_PRESETS: Record<Scenario6Key, ExtractedTask[]> = {
-  flow_a: [],
-  alt_1: [],
-  alt_2: [],
-};
-
-export function setScenario6Preset(scenario: Scenario6Key): Promise<ExtractedTask[]> {
-  db.extractedTasks = JSON.parse(JSON.stringify(SCENARIO_6_PRESETS[scenario]));
-  return respond(db.extractedTasks);
-}
-
-export interface FetchResult {
-  added: number;
-  buffered: number;
-  channels: string[];
-}
-
-/** Raw message sync: no LLM call, so it costs no tokens. */
-export function fetchMessages(projectIds: ProjectId[]): Promise<FetchResult> {
-  let buffered = 0;
-  const channels: string[] = [];
-  for (const id of projectIds) {
-    const summary = db.summaries[id];
-    if (!summary) continue;
-    summary.bufferedMessages += 6;
-    buffered += summary.bufferedMessages;
-    channels.push(summary.channel);
-  }
-  return respond({ added: 6 * channels.length, buffered, channels }, 450);
-}
-
-const SCOPE_TOKENS: Record<SummaryRequest['scope'], number> = {
-  buffer: 1240,
-  '24h': 2920,
-  custom: 1810,
-};
-const SCOPE_LABEL: Record<SummaryRequest['scope'], string> = {
-  buffer: 'Recent buffer',
-  '24h': 'Past 24h',
-  custom: 'Custom window',
-};
-
-/** Runs the LLM summary for one project (consumes tokens). */
-export function runSummary(
-  projectId: ProjectId,
-  request: SummaryRequest,
-): Promise<ConversationSummary> {
-  const summary = db.summaries[projectId];
-  if (!summary) return fail('This project has no synced channel yet.');
-  const base = SCOPE_TOKENS[request.scope];
-  summary.model = request.model;
-  summary.tokensUsed = request.model === 'Qwen2.5-7B' ? Math.round(base * 1.2) : base;
-  summary.text = `Analyzed **${SCOPE_LABEL[request.scope]}** via **${request.model}**: extracted tasks for PA0 LaTeX compilation, Qwen2.5-7B benchmark validation, and prototype design audit. All actionable items are updated in the queue.`;
-  return respond(summary, 600);
-}
-
-export function acceptFeedback(id: number): Promise<void> {
-  const item = db.divisionFeedback.find((f) => f.id === id);
-  if (item) item.status = 'adjustment_accepted';
-  return respond(undefined);
 }
 
 export async function extractTaskRequest(

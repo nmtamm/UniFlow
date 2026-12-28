@@ -48,14 +48,27 @@ class CreateCycleRequest(BaseModel):
     )
     assignments: list[CycleAssignmentInput] = Field(default_factory=list)
 
+    @field_validator("name", mode="before")
+    @classmethod
+    def _trim_name(cls, value: object) -> object:
+        return value.strip() if isinstance(value, str) else value
+
     @model_validator(mode="after")
     def _require_non_empty_cycle(self) -> "CreateCycleRequest":
         if not any(not item.excluded for item in self.assignments):
             raise ValueError("A cycle cannot be empty. Include at least one reviewee.")
+        if not self.metrics:
+            raise ValueError("Select at least one performance metric.")
+        try:
+            start_d = date.fromisoformat(self.startDate)
+        except ValueError as exc:
+            raise ValueError("startDate must be in YYYY-MM-DD format.") from exc
         try:
             end_d = date.fromisoformat(self.endDate)
         except ValueError as exc:
             raise ValueError("endDate must be in YYYY-MM-DD format.") from exc
+        if start_d > end_d:
+            raise ValueError("End date must be on or after start date.")
         min_after_end = datetime.combine(
             end_d + timedelta(days=1), time(0, 0), timezone(timedelta(hours=7))
         )

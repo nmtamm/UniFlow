@@ -23,8 +23,6 @@ FRONTEND_ALL_COV_INCLUDES = ["src/**/*.{ts,tsx}"]
 FRONTEND_ALL_COV_EXCLUDES = [
     "src/test/**",
     "src/types/**",
-    "src/services/mock/**",
-    "src/services/demo/**",
     "**/*.mock.*",
     "**/*.d.ts",
     "src/main.tsx",

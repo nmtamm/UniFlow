@@ -1,14 +1,25 @@
 """HTTP mapping shared by the existing manual AI triggers."""
 
+from contextlib import contextmanager
 from math import ceil
 
 from fastapi import Header, HTTPException
 from fastapi.responses import JSONResponse
 
+from ..services.ai.activity import AlreadyRunning, track_request
 from ..services.ai.feature import project_byo_enabled
 from ..utils.auth_token import get_project_ai_user_id
 from ..services.ai.project_runs import ProjectRuns
 from ..services.projects.repository import ProjectSettingsError
+
+
+@contextmanager
+def manual_ai_request(user_id, project_id, kind, **details):
+    try:
+        with track_request(user_id, project_id, kind, **details):
+            yield
+    except AlreadyRunning:
+        raise HTTPException(429, "This AI request is already running.") from None
 
 
 def get_project_runs():

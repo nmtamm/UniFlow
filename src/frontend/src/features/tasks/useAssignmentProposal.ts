@@ -46,6 +46,7 @@ function useAssignmentProposal<T extends AssignmentProposal>(
     revision: number,
   ) => Promise<ProposalApplyStatus>,
 ) {
+  const [generating, setGenerating] = useState(false);
   const [applyNotPersisted, setApplyNotPersisted] = useState(false);
   const [pending, setPending] = useState<PendingProposal<T>>();
   const [newTaskIds, setNewTaskIds] = useState<number[]>([]);
@@ -148,13 +149,18 @@ function useAssignmentProposal<T extends AssignmentProposal>(
 
   const generate = (id: number) =>
     runWithReconciliation(id, async () => {
-      const result = await createProposal(memberId, id, version);
-      setPending(result);
-      setNewTaskIds(
-        result.proposal?.assignments
-          .map(({ task_id }) => task_id)
-          .filter((taskId) => !pendingTaskIds.has(taskId)) ?? [],
-      );
+      setGenerating(true);
+      try {
+        const result = await createProposal(memberId, id, version);
+        setPending(result);
+        setNewTaskIds(
+          result.proposal?.assignments
+            .map(({ task_id }) => task_id)
+            .filter((taskId) => !pendingTaskIds.has(taskId)) ?? [],
+        );
+      } finally {
+        setGenerating(false);
+      }
     });
 
   const apply = (id: number) =>
@@ -162,7 +168,7 @@ function useAssignmentProposal<T extends AssignmentProposal>(
       if (!proposal || !version) return;
       setApplyNotPersisted(false);
       const status = await applyProposal(memberId, id, version.proposal_id, version.revision);
-      if (status === 'not_persisted' && import.meta.env.MODE !== 'prototype') {
+      if (status === 'not_persisted') {
         setApplyNotPersisted(true);
         return;
       }
@@ -185,6 +191,7 @@ function useAssignmentProposal<T extends AssignmentProposal>(
     reset,
     load: (id: number) => void run(() => read(id)),
     generate,
+    generating,
     apply,
     applyNotPersisted,
     newTaskIds,

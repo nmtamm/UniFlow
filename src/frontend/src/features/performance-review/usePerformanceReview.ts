@@ -304,6 +304,9 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
     mutationFn: (input: AiPerformanceReportInput) =>
       api.performanceReview.generateAiPerformanceReport(userId, projectId, cycleId!, input),
     onError: (err: Error) => {
+      if (err instanceof ApiError && err.status === 422) {
+        return;
+      }
       showToast(err.message || 'AI generation failed.', 'warn');
       if (err instanceof ApiError && err.status === 409) invalidateAll();
     },

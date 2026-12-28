@@ -44,5 +44,7 @@ export const queryKeys = {
 };
 
 export const mutationKeys = {
+  extract: (userId: number, projectId: number) => ['extract', userId, projectId] as const,
+  summarize: (userId: number, projectId: number) => ['summarize', userId, projectId] as const,
   fetchMessages: ['extraction', 'fetch-messages'] as const,
 };

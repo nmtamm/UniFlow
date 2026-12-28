@@ -11,8 +11,6 @@ vi.mock('@/components/layout', () => ({
 }));
 
 vi.mock('@/features/extraction', () => ({
-  FetchMessagesButton: () => <button type="button">Fetch messages</button>,
-  AiSummaryButton: () => <button type="button">AI summary</button>,
   TaskDivisionButton: () => <button type="button">Task division</button>,
   ExtractTasksButton: () => <button type="button">Extract tasks</button>,
   ExtractedTaskList: () => <div>Extracted task list</div>,

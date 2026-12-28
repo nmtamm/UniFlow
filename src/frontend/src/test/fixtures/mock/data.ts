@@ -1,4 +1,4 @@
-// Sample data ported from UI_prototype_v1.html. Only services/api reads it.
+// Sample data ported from UI_prototype_v1.html. Used exclusively by tests.
 // Google Calendar mentions were removed: that integration was dropped (Weekly Report 2).
 
 import { avatarColorFor, initialsFor } from '@/utils/account';
@@ -27,7 +27,7 @@ export const PURPOSES = [
   'DevOps & Infrastructure',
 ];
 
-export const members: (Member & Record<string, any>)[] = [
+export const members: (Member & Record<string, unknown>)[] = [
   {
     id: 7,
     name: 'Minh Tam',

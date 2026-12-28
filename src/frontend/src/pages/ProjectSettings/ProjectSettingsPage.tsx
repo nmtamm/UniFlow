@@ -4,7 +4,6 @@ import { EmptyState } from '@/components/ui';
 import { ProjectSettingsScreen } from '@/features/project-settings';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useSession } from '@/hooks/useSession';
-import { projectSettingsApiEnabled } from '@/services/api/projectSettings';
 
 export function ProjectSettingsPage() {
   const { session } = useSession();
@@ -13,7 +12,6 @@ export function ProjectSettingsPage() {
     throw new Error('User ID is not available in session');
   }
   const { activeProject, isAll } = useProjectScope(userId);
-  const preview = import.meta.env.MODE !== 'prototype' && !projectSettingsApiEnabled();
 
   return (
     <div className="page project-settings-page">
@@ -23,7 +21,6 @@ export function ProjectSettingsPage() {
           <ProjectSettingsScreen
             userId={userId}
             projectId={activeProject.id}
-            previewProject={preview ? activeProject : undefined}
           />
         ) : (
           <EmptyState title={isAll ? 'Pick one project first' : 'No project to configure'}>

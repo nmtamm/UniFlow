@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Project } from '@/types';
 import { SummarizeButton, SummaryCard } from './SummaryCard';
-import { SCENARIOS, formatSyncTime } from './summaryScenarios';
+import { SCENARIOS, formatSyncTime } from '@/test/fixtures/summaryScenarios';
 import type { SummaryScreen } from './useSummaryScreen';
 
 afterEach(() => vi.restoreAllMocks());
@@ -60,6 +60,15 @@ function createMockScreen(overrides: Partial<SummaryScreen> = {}): SummaryScreen
 }
 
 describe('SummaryCard', () => {
+  it('shows a retryable API error rather than an empty summary when checkpoints fail', async () => {
+    const retry = vi.fn();
+    render(<SummaryCard screen={createMockScreen({ checkpointsError: true, retryCheckpoints: retry, markdown: null, hasSummary: false })} />);
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not load saved summaries.');
+    expect(screen.queryByText('No summary yet')).not.toBeInTheDocument();
+    await userEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(retry).toHaveBeenCalledOnce();
+  });
+
   it('renders the empty state when no project is selected', () => {
     render(<SummaryCard screen={createMockScreen({ project: null })} />);
 

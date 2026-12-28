@@ -34,8 +34,8 @@ describe('Zustand Client State Stores', () => {
     expect(useModalsStore.getState().modal).toBeNull();
     expect(useModalsStore.getState().drawerOpen).toBe(false);
 
-    useModalsStore.getState().openModal({ id: 'aiSummary' });
-    expect(useModalsStore.getState().modal).toEqual({ id: 'aiSummary' });
+    useModalsStore.getState().openModal({ id: 'taskDivision' });
+    expect(useModalsStore.getState().modal).toEqual({ id: 'taskDivision' });
 
     useModalsStore.getState().setDrawerOpen(true);
     expect(useModalsStore.getState().drawerOpen).toBe(true);

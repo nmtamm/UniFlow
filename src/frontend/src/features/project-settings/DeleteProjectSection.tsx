@@ -23,10 +23,8 @@ function consequences(settings: ProjectSettings): string[] {
 /** Danger zone: deleting the project needs its exact name typed back. */
 export function DeleteProjectSection({
   settings,
-  preview,
 }: {
   settings: ProjectSettings;
-  preview: boolean;
 }) {
   const [open, setOpen] = useState(false);
 
@@ -37,9 +35,7 @@ export function DeleteProjectSection({
           <Icon name="alertTriangle" size={15} aria-hidden="true" /> Delete project
         </h2>
         <p>
-          {preview
-            ? 'Try the deletion flow. In preview the project comes back when you reload.'
-            : 'Permanently remove this project and everything the team tracked in it. This cannot be undone.'}
+          Permanently remove this project and everything the team tracked in it. This cannot be undone.
         </p>
       </div>
       <Button variant="red" icon="trash" onClick={() => setOpen(true)}>

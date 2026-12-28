@@ -56,16 +56,6 @@ describe('projects API service', () => {
     expect(get).toHaveBeenCalledTimes(4);
   });
 
-  it('validates crawlChannel', async () => {
-    await expect(
-      projectsApi.crawlChannel({ platform: 'Discord', name: '  ', channel: '', window: '7d' }),
-    ).rejects.toThrow('Enter a project name.');
-
-    await expect(
-      projectsApi.crawlChannel({ platform: 'Discord', name: 'Proj', channel: '', window: '24h' }),
-    ).resolves.toMatchObject({ messageCount: 36, channel: '#general' });
-  });
-
   it('handles discord, telegram, autocomplete, roles, project creation, and cleanup endpoints', async () => {
     const post = vi
       .spyOn(axios, 'post')

@@ -1,7 +1,8 @@
 ﻿import { pickDateTime } from './pickerTestUtils';
 import type { ReactNode } from 'react';
+import { CreateCycleModal } from './CreateCycleModal';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, expect, it, vi } from 'vitest';
 import { PerformanceReviewPage } from '@/pages/PerformanceReview/PerformanceReviewPage';
@@ -19,6 +20,42 @@ vi.mock('@/components/layout', () => ({
 afterEach(() => {
   vi.useRealTimers();
   vi.restoreAllMocks();
+});
+
+it('reveals the first validation hint when the disabled launch control is touched', () => {
+  render(<CreateCycleModal members={[]} onLaunch={vi.fn()} onClose={vi.fn()} isSubmitting={false} />);
+  const wrapper = screen.getByRole('group', { name: 'Launch Review Cycle' });
+  fireEvent.pointerDown(wrapper, { pointerType: 'touch' });
+  expect(wrapper).toHaveFocus();
+  expect(wrapper).toHaveAccessibleDescription('Please enter a cycle name.');
+  expect(screen.getByRole('button', { name: 'Launch Review Cycle' })).toBeDisabled();
+});
+
+it('opens below and scrolls the form to reveal Done when neither side fits', async () => {
+  const user = userEvent.setup();
+  render(<CreateCycleModal members={[]} onLaunch={vi.fn()} onClose={vi.fn()} isSubmitting={false} />);
+  const trigger = screen.getByLabelText(/Submission Deadline/);
+  const body = trigger.closest<HTMLElement>('.create-cycle-body')!;
+  Object.defineProperties(body, { clientHeight: { value: 550 }, clientWidth: { value: 760 } });
+  vi.spyOn(body, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 100, 760, 550));
+  const anchor = trigger.parentElement!;
+  vi.spyOn(anchor, 'getBoundingClientRect').mockImplementation(
+    () => new DOMRect(24, 350 - body.scrollTop, 712, 34),
+  );
+  vi.spyOn(HTMLElement.prototype, 'offsetHeight', 'get').mockImplementation(function (this: HTMLElement) {
+    return this.classList.contains('dtp-popover') ? 340 : 0;
+  });
+  await user.click(trigger);
+  const done = screen.getByRole('button', { name: 'Done' });
+  const calendar = done.closest<HTMLElement>('.dtp-popover')!;
+  const field = anchor.getBoundingClientRect();
+  const top = field.top + parseFloat(calendar.style.top);
+  expect(body.scrollTop).toBeGreaterThan(0);
+  expect(top).toBeGreaterThan(field.bottom);
+  expect(top + calendar.offsetHeight).toBeLessThanOrEqual(650);
+  expect(calendar).toContainElement(document.activeElement as HTMLElement);
+  await user.click(done);
+  expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
 it('opens a fresh cycle form with local dates and submits the edited deadline independently', async () => {

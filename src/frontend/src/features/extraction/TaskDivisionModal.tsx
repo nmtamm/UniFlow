@@ -77,9 +77,7 @@ function AllocationView() {
     <div className="stack">
       <div className="callout row-between">
         <div style={{ flex: 1, minWidth: 260 }}>
-          <strong>Manager allocation view (Mode 1):</strong> The LLM evaluated each member's skill
-          tags, past velocity, and active load to propose a task division. Click{' '}
-          <strong>Auto-assign all by skill fit</strong> or adjust individual assignees below.
+          <strong>Manager allocation view (Mode 1):</strong> Review each member's current active task load before approving candidates. Skill scores are only available when the backend supplies them.
         </div>
       </div>
 
@@ -89,19 +87,10 @@ function AllocationView() {
             <div className="cap-name">
               <Avatar member={m} />
               <span>
-                {m.name} {(m as any).focus ? `(${(m as any).focus})` : ''}
+                {m.name}
               </span>
-              <span className="cap-score">{(m as any).skillFit ?? 100}% match</span>
-            </div>
-            <div className="row" style={{ gap: 4 }}>
-              {((m as any).skills ?? []).map((skill: string) => (
-                <span key={skill} className="cap-skill">
-                  {skill}
-                </span>
-              ))}
             </div>
             <div className="cap-velocity">
-              <span>Velocity: {(m as any).velocity ?? 100}%</span>
               <span style={{ color: 'var(--primary)' }}>{activeLoad(m.id)} active tasks</span>
             </div>
           </div>

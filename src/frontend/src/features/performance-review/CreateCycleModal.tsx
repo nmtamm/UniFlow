@@ -18,6 +18,7 @@ import {
   countMemberTasksInPeriod,
   serializeCycleDeadline,
   validateCycleDeadline,
+  validateCreateCycle,
 } from './logic';
 
 interface CreateCycleModalProps {
@@ -148,19 +149,11 @@ export function CreateCycleModal({
   }
   const showGroupedLowTaskNote = lowTaskMembers.length > 1;
   const trimmedName = name.trim();
-  const hasName = trimmedName.length > 0;
-  const hasDates = Boolean(dates.startDate && dates.endDate && deadline);
-  const hasMetrics = metrics.length > 0;
-  const canLaunch =
-    !isSubmitting &&
-    hasName &&
-    hasDates &&
-    hasMetrics &&
-    hasAssignees &&
-    !blockingDeadlineError;
+  const validationError = validateCreateCycle({ name, ...dates, metrics, includedCount });
+  const canLaunch = !isSubmitting && !validationError;
 
   const handleSubmit = async () => {
-    if (!canLaunch) return;
+    if (!canLaunch || validateCreateCycle({ name, ...dates, metrics, includedCount })) return;
     await onLaunch({
       name: trimmedName,
       ...dates,
@@ -196,11 +189,13 @@ export function CreateCycleModal({
             {/* Cycle Name */}
             <div className="form-group">
               <label className="form-label" htmlFor="cycle-name-input">
-                Cycle Name
+                Cycle Name <span className="cycle-required" aria-hidden="true" />
               </label>
               <input
                 id="cycle-name-input"
                 type="text"
+                required
+                maxLength={255}
                 className="pr-clay-input"
                 placeholder="e.g. Q4 2026 Performance Review"
                 value={name}
@@ -217,18 +212,19 @@ export function CreateCycleModal({
                     htmlFor="cycle-start-date"
                     style={{ fontSize: '0.75rem', color: 'var(--muted)' }}
                   >
-                    Start Date
+                    Start Date <span className="cycle-required" aria-hidden="true" />
                   </label>
-                  <DateTimePicker id="cycle-start-date" mode="date" value={dates.startDate} onChange={(startDate) => setDates({ ...dates, startDate })} />
+                  <DateTimePicker boundaryRef={bodyRef} id="cycle-start-date" mode="date" value={dates.startDate} onChange={(startDate) => setDates({ ...dates, startDate })} />
                 </div>
                 <div>
                   <label
                     htmlFor="cycle-end-date"
                     style={{ fontSize: '0.75rem', color: 'var(--muted)' }}
                   >
-                    End Date
+                    End Date <span className="cycle-required" aria-hidden="true" />
                   </label>
                   <DateTimePicker
+                    boundaryRef={bodyRef}
                     id="cycle-end-date"
                     mode="date"
                     value={dates.endDate}
@@ -246,9 +242,10 @@ export function CreateCycleModal({
             {/* 2. Submission Deadline */}
             <div className="form-group">
               <label className="form-label" htmlFor="cycle-deadline">
-                2. Submission Deadline
+                2. Submission Deadline <span className="cycle-required" aria-hidden="true" />
               </label>
               <DateTimePicker
+                boundaryRef={bodyRef}
                 id="cycle-deadline"
                 mode="datetime"
                 value={dates.deadline}
@@ -266,7 +263,7 @@ export function CreateCycleModal({
 
             {/* 3. Metrics */}
             <div className="form-group">
-              <label className="form-label">3. Metrics</label>
+              <label className="form-label">3. Metrics <span className="cycle-required" aria-hidden="true" /></label>
               <div className="metric-toggle-group">
                 {METRIC_OPTIONS.map((opt) => {
                   const active = metrics.includes(opt.key);
@@ -293,7 +290,7 @@ export function CreateCycleModal({
             {/* 4. Reviewees & Reviewers */}
             <div className="form-group">
               <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: '0.5rem' }}>
-                <label className="form-label">4. Reviewees &amp; Reviewers</label>
+                <label className="form-label">4. Reviewees &amp; Reviewers <span className="cycle-required" aria-hidden="true" /></label>
                 {members.length > 0 && (
                   <span style={{ fontSize: '0.75rem', fontWeight: 600, color: hasAssignees ? 'var(--cd-text-body)' : 'var(--cd-danger-ink)' }}>
                     {includedCount} / {members.length} included
@@ -543,14 +540,12 @@ export function CreateCycleModal({
             <Button variant="ghost" onClick={onClose}>
               Cancel
             </Button>
-            <Button
-              variant="primary"
-              className="launch-cycle-btn ws-commit-btn"
-              disabled={!canLaunch}
-              onClick={() => void handleSubmit()}
-            >
-              Launch Review Cycle
-            </Button>
+            <span className="cycle-launch-wrap" tabIndex={validationError && !isSubmitting ? 0 : undefined} role={validationError && !isSubmitting ? 'group' : undefined} aria-label={validationError && !isSubmitting ? 'Launch Review Cycle' : undefined} aria-describedby={validationError && !isSubmitting ? 'cycle-launch-error' : undefined} onPointerDown={(event) => { if (validationError && !isSubmitting) { event.preventDefault(); event.currentTarget.focus(); } }}>
+              <Button variant="primary" className="launch-cycle-btn ws-commit-btn" disabled={!canLaunch} onClick={() => void handleSubmit()}>
+                {isSubmitting ? 'Launching…' : 'Launch Review Cycle'}
+              </Button>
+              {validationError && !isSubmitting && <span id="cycle-launch-error" role="tooltip" className="cycle-launch-hint">{validationError}</span>}
+            </span>
           </DialogFooter>
         </div>
       </DialogContent>

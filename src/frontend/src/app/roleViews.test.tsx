@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { onlineManager } from '@tanstack/react-query';
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
@@ -245,7 +246,7 @@ describe('role-based views', () => {
   });
 
   it('keeps Task extraction for managers only', async () => {
-    const { db } = await import('@/services/mock');
+    const { db } = await import('@/test/fixtures/mock');
     const phat = db.members.find((m) => m.id === 9)!;
     renderApp('/extraction', { role: 'member', member: phat });
     // A member who opens the address directly lands on the dashboard
@@ -254,6 +255,7 @@ describe('role-based views', () => {
   });
 
   it('provides the AI summary screen to members', async () => {
+    vi.spyOn(axios, 'get').mockResolvedValue({ data: [] });
     renderSummaryWorkspace('/dashboard', 'member');
     const trigger = vi.spyOn(api.summary, 'triggerSummarize').mockResolvedValue({
       projectId: 1,
@@ -275,7 +277,7 @@ describe('role-based views', () => {
       await screen.findByRole('heading', { name: 'What the team agreed' }),
     ).toBeInTheDocument();
 
-    await userEvent.click(screen.getByRole('button', { name: 'Summarize' }));
+    await userEvent.click(await screen.findByRole('button', { name: 'Summarize' }));
     expect(await screen.findByText(/Summary queued/i)).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Summarizing…' })).toBeDisabled();
     expect(screen.getByText('Summarizing new messages…')).toBeInTheDocument();

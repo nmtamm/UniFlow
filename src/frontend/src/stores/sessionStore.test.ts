@@ -19,11 +19,7 @@ it('rejects malformed stored sessions', () => {
     expect(readStoredSession()).toBeNull();
 });
 
-it('preserves prototype session colors', async () => {
-    vi.stubEnv('MODE', 'prototype');
-    vi.resetModules();
-    const { readStoredSession: readPrototypeSession } = await import('./sessionStore');
-    const stored = { role: 'member', member: { name: 'Alice', avatarColor: 'chosen' } };
-    sessionStorage.setItem('uniflow.prototype.session', JSON.stringify(stored));
-    expect(readPrototypeSession()).toEqual(stored);
+it('does not restore archived prototype sessions', () => {
+  sessionStorage.setItem('uniflow.prototype.session', JSON.stringify({ role: 'member', member: { name: 'Alice' } }));
+  expect(readStoredSession()).toBeNull();
 });

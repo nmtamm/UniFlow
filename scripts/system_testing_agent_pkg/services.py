@@ -93,9 +93,6 @@ def _build_frontend(
     env["VITE_CACHE_DIR"] = str(cache_dir)
     env["VITE_COVERAGE"] = "true" if with_coverage else "false"
     env["VITE_API_BASE_URL"] = backend_url
-    env["VITE_PERFORMANCE_REVIEW"] = "true"
-    env["VITE_SUMMARY_API"] = "true"
-    env["VITE_PROJECT_SETTINGS_API"] = "true"
     proc = subprocess.run(
         [node, str(vite), "build", "--outDir", str(out_dir), "--emptyOutDir"],
         cwd=FRONTEND_DIR,

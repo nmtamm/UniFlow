@@ -202,6 +202,56 @@ it('starts loading before the POST resolves and refreshes on completion without 
   expect(showToast).toHaveBeenCalledTimes(1);
 });
 
+it('keeps a pending summary across navigation even if the stream reconnects with idle', async () => {
+  const checkpoints = vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
+  let finish!: () => void;
+  const post = vi.spyOn(api.summary, 'triggerSummarize').mockImplementation(
+    () => new Promise((resolve) => {
+      finish = () => resolve({ projectId: 1, status: 'completed' });
+    }),
+  );
+  const page = setupSummaryHookTest();
+  await waitFor(() => expect(page.result.current.isLoading).toBe(false));
+  act(() => page.result.current.summarize());
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  page.unmount();
+  page.queryClient.setQueryData(queryKeys.summaryStatus(1), { projectId: 1, status: 'idle' });
+  const back = renderHook(useSummaryScreen, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={page.queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  expect(back.result.current.summaryStatus).toBe('processing');
+  act(() => back.result.current.summarize());
+  expect(post).toHaveBeenCalledTimes(1);
+  act(() => finish());
+  await waitFor(() => expect(back.result.current.summaryStatus).toBe('completed'));
+  await waitFor(() => expect(checkpoints).toHaveBeenCalledTimes(2));
+});
+
+it('shows an error on the remounted summary page and allows retry', async () => {
+  vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
+  let rejectRequest!: (error: Error) => void;
+  const trigger = vi.spyOn(api.summary, 'triggerSummarize')
+    .mockImplementationOnce(() => new Promise((_, reject) => { rejectRequest = reject; }))
+    .mockResolvedValueOnce({ projectId: 1, status: 'completed' });
+  const page = setupSummaryHookTest();
+  act(() => page.result.current.summarize());
+  await waitFor(() => expect(trigger).toHaveBeenCalledTimes(1));
+  page.unmount();
+  const back = renderHook(useSummaryScreen, {
+    wrapper: ({ children }) => (
+      <QueryClientProvider client={page.queryClient}>{children}</QueryClientProvider>
+    ),
+  });
+  act(() => rejectRequest(new Error('Connection lost')));
+  await waitFor(() => expect(back.result.current.failure?.message).toBe('Connection lost'));
+  expect(back.result.current.summaryStatus).not.toBe('processing');
+  act(() => back.result.current.summarize());
+  await waitFor(() => expect(back.result.current.summaryStatus).toBe('completed'));
+  expect(back.result.current.failure).toBeNull();
+});
+
 it('triggers summarize mutation, shows info toast, and blocks duplicate calls while processing', async () => {
   vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
   const triggerSpy = vi.spyOn(api.summary, 'triggerSummarize').mockResolvedValue({
@@ -407,4 +457,50 @@ it('sets failure state when triggerSummarize rejects so SummaryCard can render F
   });
 
   await waitFor(() => expect(result.current.failure).not.toBeNull());
+});
+
+it('clears processing state when POST returns idle after an intermediate SSE processing event', async () => {
+  vi.spyOn(api.summary, 'getProjectCheckpoints').mockResolvedValue([]);
+  let resolvePost!: () => void;
+  vi.spyOn(api.summary, 'triggerSummarize').mockImplementation(
+    () =>
+      new Promise((resolve) => {
+        resolvePost = () =>
+          resolve({
+            projectId: 1,
+            status: 'idle',
+            message: 'Shared AI is cooling down. Please try again shortly.',
+          });
+      }),
+  );
+
+  const { result, queryClient, showToast } = setupSummaryHookTest();
+  await waitFor(() => expect(result.current.isLoading).toBe(false));
+
+  act(() => {
+    result.current.summarize();
+  });
+  await waitFor(() => expect(result.current.summaryStatus).toBe('processing'));
+
+  // Simulate an intermediate SSE processing update replacing the optimistic cache object.
+  act(() => {
+    queryClient.setQueryData<SummaryStatus>(queryKeys.summaryStatus(1), {
+      projectId: 1,
+      status: 'processing',
+      reason: null,
+      latestCheckpointId: null,
+      message: null,
+      updatedAt: '2026-12-28T19:27:40Z',
+    });
+  });
+
+  act(() => {
+    resolvePost();
+  });
+
+  await waitFor(() => expect(result.current.summaryStatus).toBeNull());
+  expect(showToast).toHaveBeenCalledWith(
+    'Shared AI is cooling down. Please try again shortly.',
+    'warn',
+  );
 });

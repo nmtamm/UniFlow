@@ -154,6 +154,17 @@ class ExtractionService:
             status=AutoServiceStatus.PROCESSING,
         )
 
+        try:
+            return await self._extract_batches(client, project, project_id, sprints, purposes)
+        except (Exception, asyncio.CancelledError):
+            await asyncio.to_thread(
+                self.database_services.projects.update_project_extraction_status,
+                project_id=project_id,
+                status=AutoServiceStatus.FAILED,
+            )
+            raise
+
+    async def _extract_batches(self, client, project, project_id, sprints, purposes):
         platform = project.platform
 
         if platform is None:

@@ -1,5 +1,6 @@
 import { RevieweeMetricsHeader } from './RevieweeMetricsHeader';
-import { TaskWeightReview, weightProgress } from './TaskWeightReview';
+import { TaskWeightReview } from './TaskWeightReview';
+import { weightProgress } from './weightReviewLogic';
 import { useEffect, useRef, useState } from 'react';
 import {
   Avatar,
@@ -34,7 +35,10 @@ import {
   resolveRevieweeStatus,
   sortManagerReviewees,
 } from './logic';
+import { ApiError } from '@/services/api/client';
+import { AiReviewGuardrail } from './AiReviewGuardrail';
 import { MarkdownPreview } from './MarkdownPreview';
+import { useAiActivity } from '@/hooks/useAiActivity';
 import { useDraftHistory } from './useDraftHistory';
 
 interface ManagerCalibrationProps {
@@ -104,9 +108,15 @@ export function ManagerCalibration({
       autoSaveTimerRef.current = null;
     }
   };
-  const [aiBusy, setAiBusy] = useState<{ mode: 'generate' | 'polish'; targetId: string } | null>(
+  const activity = useAiActivity(cycle.projectId, 'review', cycle.id);
+  const [localAiBusy, setAiBusy] = useState<{ mode: 'generate' | 'polish'; targetId: string } | null>(
     null,
   );
+  const [aiGuardrail, setAiGuardrail] = useState<{
+    targetId: string;
+    message: string;
+    nonce: number;
+  } | null>(null);
   const [confirmFinishOpen, setConfirmFinishOpen] = useState(false);
   const [confirmFinalizeOpen, setConfirmFinalizeOpen] = useState(false);
   const [confirmCompleteCycleOpen, setConfirmCompleteCycleOpen] = useState(false);
@@ -330,13 +340,20 @@ export function ManagerCalibration({
     await sendReminders('reviewer', [{ revieweeId, reviewerId, reviewType }]);
   };
 
-  const isAnyAiBusy = aiBusy !== null;
+  const aiBusy = localAiBusy ?? activity.job ?? null;
+  const isAnyAiBusy = activity.checking || aiBusy !== null;
   const isTargetAiBusy = aiBusy !== null && aiBusy.targetId === selected.id;
+  const activeGuardrail = aiGuardrail?.targetId === selected.id ? aiGuardrail : null;
+
+  const clearTargetGuardrail = (targetId: string) => {
+    setAiGuardrail((prev) => (prev?.targetId === targetId ? null : prev));
+  };
 
   const handleAiAction = async (mode: 'generate' | 'polish') => {
-    if (aiBusy !== null) return;
+    if (isAnyAiBusy) return;
     const targetId = selected.id;
     const baseline = currentMarkdown;
+    clearTargetGuardrail(targetId);
     setAiBusy({ mode, targetId });
     try {
       const markdown = await onGenerateAiReport({
@@ -346,8 +363,15 @@ export function ManagerCalibration({
         draftText: baseline,
       });
       updateDraftWithHistory(targetId, markdown, baseline, true);
-    } catch {
-      // The mutation shows the API error and the draft stays in the editor.
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 422) {
+        setAiGuardrail((prev) => ({
+          targetId,
+          message: err.message || 'The provided draft is not genuine workplace performance feedback.',
+          nonce: (prev?.nonce ?? 0) + 1,
+        }));
+      }
+      // Other API errors are surfaced by the mutation toast; draft stays in the editor.
     } finally {
       setAiBusy((prev) => (prev?.targetId === targetId ? null : prev));
     }
@@ -806,7 +830,16 @@ export function ManagerCalibration({
               {isEditorLocked ? (
                 <MarkdownPreview text={currentMarkdown} />
               ) : (
-                <div className="ws-editor-frame">
+                <div className={`ws-editor-frame${activeGuardrail ? ' is-rejected' : ''}`}>
+                  {activeGuardrail && (
+                    <AiReviewGuardrail
+                      key={activeGuardrail.nonce}
+                      message={activeGuardrail.message}
+                      busy={isAnyAiBusy}
+                      onUseTaskEvidence={() => void handleAiAction('generate')}
+                      onDismiss={() => clearTargetGuardrail(selected.id)}
+                    />
+                  )}
                   <div className="ws-editor-frame-bar">
                     <div className="ws-history-controls">
                       <span className="ws-ai-btn-tooltip">
@@ -881,9 +914,10 @@ export function ManagerCalibration({
                       className="report-textarea"
                       value={currentMarkdown}
                       onKeyDown={handleEditorKeyDown}
-                      onChange={(e) =>
-                        updateDraftWithHistory(selected.id, e.target.value, currentMarkdown)
-                      }
+                      onChange={(e) => {
+                        clearTargetGuardrail(selected.id);
+                        updateDraftWithHistory(selected.id, e.target.value, currentMarkdown);
+                      }}
                       placeholder="Write official manager performance evaluation..."
                     />
                   ) : editorMode === 'preview' ? (
@@ -894,9 +928,10 @@ export function ManagerCalibration({
                         className="report-textarea"
                         value={currentMarkdown}
                         onKeyDown={handleEditorKeyDown}
-                        onChange={(e) =>
-                          updateDraftWithHistory(selected.id, e.target.value, currentMarkdown)
-                        }
+                        onChange={(e) => {
+                          clearTargetGuardrail(selected.id);
+                          updateDraftWithHistory(selected.id, e.target.value, currentMarkdown);
+                        }}
                         placeholder="Write official manager performance evaluation..."
                       />
                       <MarkdownPreview text={currentMarkdown} />

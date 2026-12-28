@@ -28,7 +28,7 @@ function makeSettings(overrides: Partial<ProjectSettings> = {}): ProjectSettings
   } as ProjectSettings;
 }
 
-function renderSection(settings: ProjectSettings, preview = false) {
+function renderSection(settings: ProjectSettings) {
   useSessionStore.getState().setSession({
     role: 'manager',
     token: 'tok',
@@ -40,7 +40,7 @@ function renderSection(settings: ProjectSettings, preview = false) {
         <Routes>
           <Route
             path="/project-settings"
-            element={<DeleteProjectSection settings={settings} preview={preview} />}
+            element={<DeleteProjectSection settings={settings} />}
           />
           <Route path="/dashboard" element={<div>Dashboard Home</div>} />
         </Routes>
@@ -54,12 +54,12 @@ describe('DeleteProjectSection', () => {
     vi.restoreAllMocks();
   });
 
-  it('shows preview copy and handles deleting a project with exact confirmation', async () => {
+  it('shows permanent deletion copy and handles deleting a project with exact confirmation', async () => {
     const user = userEvent.setup();
     const delSpy = vi.spyOn(api.projectSettings, 'deleteProject').mockResolvedValue(undefined);
-    renderSection(makeSettings({ memberCount: 1, channel: '#eng' }), true);
+    renderSection(makeSettings({ memberCount: 1, channel: '#eng' }));
 
-    expect(screen.getByText(/In preview the project comes back/i)).toBeInTheDocument();
+    expect(screen.getByText(/Permanently remove this project/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Delete project' }));
 
     expect(screen.getByText(/all 1 member/i)).toBeInTheDocument();
@@ -79,7 +79,7 @@ describe('DeleteProjectSection', () => {
   it('shows live copy, plural member consequences without channel, and displays API errors', async () => {
     const user = userEvent.setup();
     vi.spyOn(api.projectSettings, 'deleteProject').mockRejectedValue(new Error('Delete blocked'));
-    renderSection(makeSettings({ memberCount: 4, channel: '' }), false);
+    renderSection(makeSettings({ memberCount: 4, channel: '' }));
 
     expect(screen.getByText(/Permanently remove this project/i)).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Delete project' }));

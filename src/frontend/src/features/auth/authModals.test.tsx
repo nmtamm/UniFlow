@@ -103,27 +103,11 @@ describe('CheckUsernameModal & ForgotPasswordModal', () => {
 });
 
 describe('AuthBrandPane', () => {
-  it('renders product highlights and triggers demo sign-in for manager and member', async () => {
-    const user = userEvent.setup();
-    const demoSpy = vi.spyOn(api.auth, 'loginAsDemo').mockResolvedValue({
-      role: 'manager',
-      member: {
-        id: 7,
-        name: 'Minh Tam',
-        fullName: 'Minh Tam',
-        initials: 'MT',
-        avatarColor: '#4361ee',
-      },
-      token: 'demo-token',
-    });
-
+  it('renders product highlights without demo role sign-in shortcuts', () => {
     renderWithProviders(<AuthBrandPane />);
-
     expect(screen.getByText('UniFlow Workspace')).toBeInTheDocument();
-    await user.click(screen.getByRole('button', { name: 'Manager (Minh Tam)' }));
-    await waitFor(() => expect(demoSpy).toHaveBeenCalledWith('manager'));
-
-    await user.click(screen.getByRole('button', { name: 'Member (Tuan Anh)' }));
-    await waitFor(() => expect(demoSpy).toHaveBeenCalledWith('member'));
+    expect(screen.queryByText('Demo role presets')).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Manager (Minh Tam)' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Member (Tuan Anh)' })).not.toBeInTheDocument();
   });
 });

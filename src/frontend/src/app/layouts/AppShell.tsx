@@ -15,6 +15,7 @@ import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useSession } from '@/hooks/useSession';
 import { useToast } from '@/hooks/useToast';
+import { AiActivityProvider } from '../providers/AiActivityProvider';
 import { ModalsProvider } from '../providers/ModalsProvider';
 import { ProjectScopeProvider } from '../providers/ProjectScopeProvider';
 
@@ -22,9 +23,11 @@ import { ProjectScopeProvider } from '../providers/ProjectScopeProvider';
 export function AppShell() {
   return (
     <ProjectScopeProvider>
-      <ModalsProvider>
-        <ShellLayout />
-      </ModalsProvider>
+      <AiActivityProvider>
+        <ModalsProvider>
+          <ShellLayout />
+        </ModalsProvider>
+      </AiActivityProvider>
     </ProjectScopeProvider>
   );
 }

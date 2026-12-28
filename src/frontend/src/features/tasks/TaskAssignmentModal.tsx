@@ -1,4 +1,5 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useAiActivity } from '@/hooks/useAiActivity';
 import { Button, Icon, Select } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
 import { api } from '@/services/api';
@@ -82,6 +83,19 @@ export function TaskAssignmentModal({
   const manualEnabled = isPurpose ? purposeAssignmentEnabled() : setupEnabled;
   const auto = isPurpose ? purposeAuto : sprintAuto;
   const autoEnabled = isPurpose ? purposeProposalEnabled() : sprintProposalEnabled();
+  const isAuto = mode === 'auto';
+  const activity = useAiActivity(Number(projectId), type);
+  const recovered = useRef(activity.job);
+  useEffect(() => {
+    const previous = recovered.current;
+    if (previous && !activity.job && auto.busy) return;
+    if (previous && !activity.job && previous.kind === type &&
+        previous.projectId === Number(projectId) && isAuto) {
+      auto.load(previous.projectId);
+    }
+    recovered.current = activity.job;
+  }, [activity.job, auto, isAuto, projectId, type]);
+  const generating = Boolean(activity.job) || auto.generating;
   const { session } = useSession();
   const userId = session?.member.id ?? 0;
   if (!userId) {
@@ -301,7 +315,6 @@ export function TaskAssignmentModal({
     }
   }
 
-  const isAuto = mode === 'auto';
   const visiblePendingIds = new Set(
     unassigned.filter(({ id }) => auto.pendingTaskIds.has(id)).map(({ id }) => id),
   );
@@ -312,7 +325,7 @@ export function TaskAssignmentModal({
       ? 'Tag with purpose'
       : 'Move to sprint';
   const disabled = isAuto
-    ? hasUnavailableTasks || auto.saving || !selected || !autoEnabled || !auto.loaded || (!proposedCount && !hasTemporaryGroups) || Boolean(invalidProposal)
+    ? generating || hasUnavailableTasks || auto.saving || !selected || !autoEnabled || !auto.loaded || (!proposedCount && !hasTemporaryGroups) || Boolean(invalidProposal)
     : !manualEnabled || !selected || !target || !taskIds.length;
 
   const submit = () => {
@@ -323,7 +336,8 @@ export function TaskAssignmentModal({
 
   const queue = {
     enabled: autoEnabled,
-    saving: auto.saving,
+    generating,
+    saving: auto.saving || activity.checking || Boolean(activity.job),
     loading: auto.busy && !auto.loaded,
     loadFailed: !auto.loaded && Boolean(auto.error),
     pendingTaskIds: visiblePendingIds,
@@ -335,7 +349,7 @@ export function TaskAssignmentModal({
       </Button>
     ),
     onGenerate: () => {
-      if (selected && autoEnabled) auto.generate(selected.project.id);
+      if (selected && autoEnabled && !activity.checking && !generating) auto.generate(selected.project.id);
     },
     onReload: () => {
       if (selected && autoEnabled) auto.load(selected.project.id);
@@ -351,7 +365,7 @@ export function TaskAssignmentModal({
   const footerLine = () => {
     if (!selected) return 'Pick a project to see what still needs sorting.';
     if (isAuto) return '';
-    if (!targets.length) return `This project has no ${type} yet. Create the first one.`;
+    if (!targets.length) return '';
     if (!taskIds.length) return 'Tick the tasks you want to sort.';
     const count = `${taskIds.length} ${taskIds.length === 1 ? 'task' : 'tasks'}`;
     if (!target)

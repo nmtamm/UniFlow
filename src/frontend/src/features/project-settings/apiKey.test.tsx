@@ -1,3 +1,4 @@
+import { installSettingsTransport, restoreSettingsTransport } from '@/test/settingsTransport';
 import { render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import * as Tooltip from '@radix-ui/react-tooltip';
@@ -5,7 +6,7 @@ import axios, { type AxiosAdapter } from 'axios';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { AppProviders } from '@/app/providers/AppProviders';
 import { createQueryClient } from '@/app/queryClient';
-import { resetProjectApiKeyMock } from '@/services/api/projectApiKey.mock';
+import { resetProjectApiKeyMock } from '@/test/fixtures/projectApiKey.mock';
 import { apiRoot } from '@/services/api/client';
 import { useSessionStore } from '@/stores/sessionStore';
 import { ApiKeySection } from './ApiKeySection';
@@ -57,7 +58,8 @@ async function addKey(user: ReturnType<typeof userEvent.setup>, value: string) {
 
 describe('your own AI keys', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
+    installSettingsTransport();
+    resetProjectApiKeyMock();
   });
 
   it('shows shared AI and an add field for a project with no keys', async () => {
@@ -237,8 +239,6 @@ describe('the AI keys card over REST', () => {
   const adapter = axios.defaults.adapter;
 
   beforeEach(() => {
-    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'true');
-    vi.stubEnv('VITE_AI_KEY_VALIDATE_API', 'false');
     useSessionStore.getState().setSession({
       role: 'manager',
       member: { id: 7, name: 'manager', fullName: 'Test Manager', initials: 'TM', avatarColor: '' },
@@ -318,16 +318,11 @@ describe('the AI keys card over REST', () => {
   });
 });
 
-/**
- * The UI prototype is an offline HTML file, so nobody can paste a real Gemini key into
- * it; `VITE_PROJECT_API_KEY_SEED` fills the card instead. These guard the seed itself,
- * because a prototype that opens on a broken card is worse than an empty one.
- */
-describe('the seeded key card the UI prototype opens with', () => {
+/** A deterministic fixture for the provider quota and key masking tests. */
+describe('the seeded key fixture', () => {
   beforeEach(() => {
-    vi.stubEnv('VITE_PROJECT_API_KEY_API', 'false');
-    vi.stubEnv('VITE_PROJECT_API_KEY_SEED', 'true');
-    resetProjectApiKeyMock();
+    installSettingsTransport();
+    resetProjectApiKeyMock(true);
   });
 
   afterEach(() => {
@@ -372,3 +367,5 @@ describe('the seeded key card the UI prototype opens with', () => {
     expect(rows).toHaveLength(2);
   });
 });
+
+afterEach(restoreSettingsTransport);

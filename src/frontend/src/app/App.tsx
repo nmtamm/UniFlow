@@ -4,9 +4,7 @@ import { routes } from './router/routes';
 
 const isHash =
   typeof window !== 'undefined' &&
-  (window.location.protocol === 'file:' ||
-    import.meta.env.VITE_ROUTER_MODE === 'hash' ||
-    Boolean((window as unknown as { __UNIFLOW_HASH_ROUTER__?: boolean }).__UNIFLOW_HASH_ROUTER__));
+  (import.meta.env.VITE_ROUTER_MODE === 'hash');
 
 const router = isHash ? createHashRouter(routes) : createBrowserRouter(routes);
 

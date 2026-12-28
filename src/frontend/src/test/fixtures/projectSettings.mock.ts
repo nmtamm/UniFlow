@@ -1,14 +1,14 @@
 // Supplies sample projects and membership for the frontend preview.
 import { AxiosError, AxiosHeaders } from 'axios';
 import type { Project, SocialAccount } from '@/types';
-import { respond } from './client';
+import { respond } from '@/services/api/client';
 import { previewLimitsUnlocked } from './projectApiKey.mock';
 import type {
   ProjectMemberResponse,
   ProjectMemberAssignment,
   ProjectSettingsResponse,
   ProjectSettingsPatch,
-} from './dto/projectSettings.dto';
+} from '@/services/api/dto/projectSettings.dto';
 
 /** Mirrors the demo accounts so the prototype's team card names the same people. */
 const DIRECTORY: ProjectMemberResponse[] = [

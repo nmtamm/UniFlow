@@ -2,12 +2,12 @@
 // It answers the exact shape of docs/api-contract/summary-api-contract.md, including its error
 // statuses, so the screen exercises the real client and no UI changes when the flag flips.
 import { AxiosError, AxiosHeaders } from 'axios';
-import { respond } from './client';
+import { respond } from '@/services/api/client';
 import type {
   SummaryResponse,
   SummarySettingsResponse,
   SummaryStatusResponse,
-} from './dto/summary.dto';
+} from '@/services/api/dto/summary.dto';
 import type { SummaryCheckpointItem, SummaryProjectSettings } from '@/types';
 
 interface MockSummaryResponse extends SummaryResponse {
@@ -21,7 +21,7 @@ import {
   SCENARIOS,
   type ScenarioScript,
   type ScenarioState,
-} from '@/features/extraction/summaryScenarios';
+} from '@/test/fixtures/summaryScenarios';
 
 /** Headings are chosen so the parser classifies them the way the screen expects. */
 export function scenarioToMarkdown(state: ScenarioState): string {

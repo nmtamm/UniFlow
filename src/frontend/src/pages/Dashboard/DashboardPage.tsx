@@ -1,13 +1,10 @@
 import { Topbar } from '@/components/layout';
 import { DashboardCalendar } from '@/features/calendar';
-import { PickProjectState } from '@/features/projects';
+import { PickProjectState, ServerModal, DiscordRoleModal, TelegramRoleModal } from '@/features/projects';
 import { useProjectScope } from '@/hooks/useProjectScope';
 import { useRole } from '@/hooks/useRole';
 import { useEffect, useState, useRef } from 'react';
-import { ServerModal } from '@/features/projects/ServerModal';
-import { DiscordRoleModal } from '@/features/projects/DiscordRoleModal';
 import { telegramGroup } from '@/services/api/projects';
-import { TelegramRoleModal } from '@/features/projects/TelegramRoleModal';
 import type { SocialAccount } from '@/types';
 import { checkProjectExistence, clearTempTelegramGroups } from '@/services/api/projects';
 
@@ -77,7 +74,7 @@ export function DashboardPage() {
     try {
       const group = await telegramGroup(payload);
       console.log('Fetched Telegram group:', group);
-      if (group === null) {
+      if (!group) {
         console.error('Failed to fetch Telegram group data.');
         return;
       }

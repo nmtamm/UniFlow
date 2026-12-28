@@ -2,27 +2,6 @@ import { Button, type ButtonSize, type ButtonVariant } from '@/components/ui';
 import { useModals } from '@/hooks/useModals';
 import { useExtractionStatus } from './useExtraction';
 
-export function AiSummaryButton({
-  size = 'sm',
-  variant = 'ghost',
-}: {
-  size?: ButtonSize;
-  variant?: ButtonVariant;
-} = {}) {
-  const { openModal } = useModals();
-  return (
-    <Button
-      size={size}
-      variant={variant}
-      icon="clayDocSummary"
-      onClick={() => openModal({ id: 'aiSummary' })}
-      title="Configure scope and AI model (consumes tokens)"
-    >
-      AI summary
-    </Button>
-  );
-}
-
 export function TaskDivisionButton({
   size = 'sm',
   variant = 'ghost',

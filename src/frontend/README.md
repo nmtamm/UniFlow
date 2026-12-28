@@ -2,7 +2,7 @@
 
 Stack: React + TypeScript (Vite), React Router, TanStack Query, plain CSS with theme variables, Vitest.
 
-The frontend uses the same API client for local mock data and the FastAPI server.
+The frontend always uses FastAPI. Unit test fixtures and isolated HTTP transports live under src/test/fixtures and src/test.
 
 ## Setup
 
@@ -27,7 +27,7 @@ npm run dev          # http://localhost:5173
 
 ### Task Board and Organize tasks
 
-The standalone UI prototypes use an in-memory demo backend. The regular frontend does not switch into a global mock mode; API requests use the backend configured by `VITE_API_BASE_URL` (or the `/api` Vite proxy when the base URL is empty).
+The exported HTML files in prepared_docs/ui-prototype are historical course deliverables and remain unchanged. The live frontend has no demo build mode. API requests go to the configured VITE_API_BASE_URL or, when unset, same-origin /api (Vite dev/preview proxy to localhost:8000). For production without the base URL, configure a reverse proxy for /api.
 
 **Organize tasks** uses the Sprint and Purpose proposal APIs configured for the app. **Get suggestions** uses Gemini on the backend. Until SQL persistence is available, Apply validates the proposal and leaves the draft available for review. Drafts are kept in memory until the backend restarts. See the [Task Board API contract](../../prepared_docs/api-contract/task-board-api-contract.md#project-data-and-task-organization).
 
@@ -50,9 +50,9 @@ frontend/
     │   ├── Tasks/              Board: To Do, On Going, In Review, Done
     │   └── Reports/            Tabs: velocity, rework, workload, risk, digest, salary
     ├── features/               Each exports its public parts from index.ts
-    │   ├── auth/               Login, register, demo sign-in
+    │   ├── auth/               Login, register
     │   ├── projects/           Project switcher, add project via Discord/Telegram, role confirmation
-    │   ├── extraction/         Fetch messages, summaries, extracted task review, AI summary and task division dialogs
+    │   ├── extraction/         Live summaries, extracted task review and task division
     │   ├── tasks/              Task board, task cards, rework, sprints, new task dialog
     │   ├── calendar/           Deadline calendar and day details
     │   ├── reports/            Report modules, salary review, Markdown/CSV/LaTeX export
@@ -63,7 +63,6 @@ frontend/
     │   └── modals/             Modal, Drawer base components
     ├── services/
     │   ├── api/                API client: the only place that calls the backend
-    │   └── mock/               Sample data until the backend exists
     ├── hooks/                  Shared hooks: useRole, useSession, useProjectScope, useModals, useToast
     ├── types/                  Shared TypeScript types
     ├── utils/                  Pure helpers: dates, task status, downloads
@@ -71,15 +70,15 @@ frontend/
     ├── assets/
     │   ├── images/
     │   └── fonts/
-    └── test/                   Test setup and shared test helpers
+    └── test/                   Test setup, shared helpers and isolated fixtures
 ```
 
 ## Where things live
 
-- **Data.** Pages and features read and change data through TanStack Query hooks that call `api.*` from `@/services/api`. Query keys are in `services/api/queryKeys.ts`, so a change in one feature refreshes the others (for example, moving a task updates the calendar). To connect the backend, replace the function bodies in `services/api/*.ts` with HTTP calls and keep their signatures.
+- **Data.** Pages and features read and change data through TanStack Query hooks that call `api.*` from `@/services/api`. Query keys are in `services/api/queryKeys.ts`, so a change in one feature refreshes the others (for example, moving a task updates the calendar). These implementations must not substitute mock data when the backend is unavailable.
 - **Role and scope.** `useRole()` says whether the signed-in person is a manager or a member. `useProjectScope()` gives the active project, the "All projects" view or the "Invitations" view. Invitations covers no project: Notifications lists only project invitations there, and screens that need a project are wrapped in `RequireProject`. Both are set up in `app/providers`.
-- **Dialogs opened from several places** (AI summary, check-in, task division, add project, notifications drawer) are opened with `useModals().openModal(...)` and rendered by `app/providers/ModalsProvider.tsx`. Dialogs used in one place stay inside their feature.
-- **Reminders (UC 2.13).** `features/notifications/useNotifications.ts` polls the pending reminders every minute; `useCheckInPrompt()`, mounted once in `AppShell`, raises the prompt when reminders are found. Member reminders cover assigned `pending-accept`, `to-do` and `on-going` tasks; managers also see project tasks in `in-review`. Selecting **View tasks** marks all of the current user's project reminders as read before navigating to the task board. Project managers set the cadence (minute-accurate, at least 30 minutes, 1 day by default) in `ReminderSettings.tsx`. The client lives in `services/api/reminders.ts` and follows `prepared_docs/api-contract/proactive-notification-api-contract.md`; while `VITE_PROACTIVE_API` is off it runs `reminders.mock.ts`, which answers the same shapes.
+- **Dialogs opened from several places** (check-in, task division, add project, notifications drawer) are opened with `useModals().openModal(...)` and rendered by `app/providers/ModalsProvider.tsx`. Dialogs used in one place stay inside their feature.
+- **Reminders (UC 2.13).** `features/notifications/useNotifications.ts` polls the pending reminders every minute; `useCheckInPrompt()`, mounted once in `AppShell`, raises the prompt when reminders are found. Member reminders cover assigned `pending-accept`, `to-do` and `on-going` tasks; managers also see project tasks in `in-review`. Selecting **View tasks** marks all of the current user's project reminders as read before navigating to the task board. Project managers set the cadence (minute-accurate, at least 30 minutes, 1 day by default) in `ReminderSettings.tsx`. The client lives in `services/api/reminders.ts` and follows `prepared_docs/api-contract/proactive-notification-api-contract.md`.
 - **Pure logic** (board filtering, grouping, visibility rules, report figures and exports) is in each feature's `logic.ts`, next to its tests.
 
 ## Rules
@@ -90,4 +89,8 @@ frontend/
 - Use theme tokens from `styles/` instead of raw colors.
 - Manager vs member differences are handled with a shared role hook/guard, not duplicated pages.
 
-ESLint enforces the second and third rules: importing `@/features/<name>/<file>` or `@/services/mock` from outside `services/api` is an error.
+ESLint enforces feature boundaries and forbids importing test fixtures into production modules. Tests can install isolated HTTP adapters explicitly.
+
+## Archived prototype
+
+The previously exported standalone HTML prototypes remain in prepared_docs/ui-prototype. The legacy build script is retained for provenance, but the current frontend refuses prototype mode to avoid accidentally overwriting them with a live application bundle. Rebuild them only from a historical revision that still contains the offline backend.

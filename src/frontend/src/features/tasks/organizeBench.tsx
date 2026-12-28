@@ -286,6 +286,7 @@ export interface BenchDestination {
 }
 
 export interface ProposalQueue {
+  generating?: boolean;
   saving: boolean;
   enabled: boolean;
   loading: boolean;
@@ -346,7 +347,8 @@ export function ProposalTaskQueues({
             size="sm"
             variant="primary"
             icon="sparkles"
-            disabled={!queue.enabled || queue.loading || queue.saving || remainingCount === 0}
+            spinning={queue.generating}
+            disabled={queue.generating || !queue.enabled || queue.loading || queue.saving || remainingCount === 0}
             onClick={queue.onGenerate}
           >
             Get suggestions

@@ -96,6 +96,8 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
     markdown,
     hasSummary,
     isLoading,
+    checkpointsError,
+    retryCheckpoints,
     summaryStatus,
     failure,
     checkpoints,
@@ -205,6 +207,12 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
       )}
 
       {failure && <FailureCallout failure={failure} />}
+      {checkpointsError && (
+        <div role="alert" className="summary-quota">
+          <p>Could not load saved summaries. {hasSummary ? "Showing the last loaded summary." : "Try again when the server is available."}</p>
+          <Button onClick={retryCheckpoints}>Try again</Button>
+        </div>
+      )}
 
       {isLoading ? (
         <LoadingState
@@ -212,7 +220,7 @@ export function SummaryCard({ screen }: { screen: SummaryScreen }) {
           title="Loading the saved summary…"
           description="Fetching the latest AI summary and checkpoints."
         />
-      ) : hasUnmatchedSearch ? null : !showDocument ? (
+      ) : hasUnmatchedSearch || (checkpointsError && !showDocument) ? null : !showDocument ? (
         <EmptyState mascot="momo" size="lg" title="No summary yet" className="summary-empty-panel">
           <p className="summary-empty">
             No summary has been generated for this project yet. Run <strong>Summarize</strong> once

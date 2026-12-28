@@ -203,19 +203,58 @@ class TelegramServerModulesTests(unittest.IsolatedAsyncioTestCase):
         # database_services
         conn = MagicMock()
         cursor = conn.cursor.return_value
-        cursor.fetchall.return_value = [(10,)]
         with patch("app.services.database_services.get_db_connection", return_value=conn):
-            self.assertFalse(database_services.save_message(10, 1, 2, "hi", "t")["success"])
-            self.assertTrue(database_services.save_message(11, 1, 2, "hi", "t")["success"])
+            # The duplicate lookup now selects a single matching row.
+            cursor.execute.return_value.fetchone.return_value = (1,)
+            duplicate = database_services.save_message(10, 1, 2, "hi", "t")
+            self.assertFalse(duplicate["success"])
+            self.assertIn("already exists", duplicate["message"])
+            cursor.execute.assert_called_once_with(
+                "SELECT 1 FROM Telegram_Message WHERE message_id = ?", (10,)
+            )
+            conn.commit.assert_not_called()
+            conn.close.assert_called_once()
+
+            conn.reset_mock()
+            cursor.execute.return_value.fetchone.return_value = None
+            self.assertEqual(
+                database_services.save_message(11, 1, 2, "hi", "t"),
+                {"success": True, "message": "Message saved successfully."},
+            )
+            self.assertEqual(cursor.execute.call_count, 2)
+            cursor.execute.assert_any_call(
+                "SELECT 1 FROM Telegram_Message WHERE message_id = ?", (11,)
+            )
+            cursor.execute.assert_any_call(
+                "INSERT INTO Telegram_Message (message_id, chat_id, sender_id, content, timestamp) VALUES (?, ?, ?, ?, ?)",
+                (11, 1, 2, "hi", "t"),
+            )
+            conn.commit.assert_called_once()
+            conn.rollback.assert_not_called()
+            conn.close.assert_called_once()
+
+            conn.reset_mock()
             database_services.replace_cached_telegram_admins(
                 1, "Team", [{"user_id": 2, "user_name": "Alice", "role": "creator"}]
             )
-            conn.commit.assert_called()
+            conn.commit.assert_called_once()
 
+            conn.reset_mock()
             cursor.execute.return_value.fetchone.return_value = None
             self.assertFalse(database_services.save_attachment(11, "url")["success"])
+            conn.commit.assert_not_called()
+            conn.close.assert_called_once()
+
+            conn.reset_mock()
             cursor.execute.return_value.fetchone.return_value = (99,)
             self.assertTrue(database_services.save_attachment(11, "url")["success"])
+            cursor.execute.assert_any_call(
+                "INSERT INTO Temp_Telegram_Resource (message_id, url) VALUES (?, ?)",
+                (99, "url"),
+            )
+            conn.commit.assert_called_once()
+            conn.rollback.assert_not_called()
+            conn.close.assert_called_once()
 
         with patch("app.services.database_services.get_db_connection", return_value=None):
             with self.assertRaises(RuntimeError):
@@ -317,17 +356,21 @@ class TelegramServerModulesTests(unittest.IsolatedAsyncioTestCase):
 
         # database_services error paths (conn is None, query exceptions, rollback)
         with patch("app.services.database_services.get_db_connection", return_value=None):
-            self.assertIsNone(database_services.save_message(1, 1, 2, "x", "t"))
-            self.assertIsNone(database_services.save_attachment(1, "u"))
+            unavailable = {"success": False, "message": "Database is unavailable."}
+            self.assertEqual(database_services.save_message(1, 1, 2, "x", "t"), unavailable)
+            self.assertEqual(database_services.save_attachment(1, "u"), unavailable)
 
         bad_conn = MagicMock()
         bad_conn.cursor.return_value.execute.side_effect = RuntimeError("sql boom")
         with patch("app.services.database_services.get_db_connection", return_value=bad_conn):
-            database_services.save_message(1, 1, 2, "x", "t")
-            database_services.save_attachment(1, "u")
-            with self.assertRaises(RuntimeError):
+            failure = {"success": False, "message": "sql boom"}
+            self.assertEqual(database_services.save_message(1, 1, 2, "x", "t"), failure)
+            self.assertEqual(database_services.save_attachment(1, "u"), failure)
+            with self.assertRaisesRegex(RuntimeError, "sql boom"):
                 database_services.replace_cached_telegram_admins(1, "Team", [])
-            bad_conn.rollback.assert_called_once()
+            self.assertEqual(bad_conn.rollback.call_count, 3)
+            self.assertEqual(bad_conn.close.call_count, 3)
+            bad_conn.commit.assert_not_called()
 
 
 if __name__ == "__main__":
