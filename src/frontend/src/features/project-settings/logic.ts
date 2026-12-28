@@ -311,6 +311,20 @@ export function quotaRanOut(previous: KeysSnapshot | null, current: KeysSnapshot
   return same(previous.keyIds) === same(current.keyIds);
 }
 
+/**
+ * Whose keys serve this project's AI requests:
+ * - `project`: its own keys;
+ * - `shared`: UniFlow's keys, because the project has none;
+ * - `fallback`: UniFlow's keys, although the project has some. They ran out of quota, and
+ *   the backend unlocks the limits again once one of them completes a request.
+ */
+export type AiKeySource = 'project' | 'shared' | 'fallback';
+
+export function aiKeySource({ keys, limitsUnlocked }: ProjectApiKeys): AiKeySource {
+  if (keys.length === 0) return 'shared';
+  return limitsUnlocked ? 'project' : 'fallback';
+}
+
 /** Why no further key can be added, or null when one can. */
 export function addKeyBlocked(collection: ProjectApiKeys): string | null {
   if (collection.keys.length >= PROJECT_API_KEY_MAX) {

@@ -647,54 +647,107 @@
   }
 }
 
-/* Project AI source, followed by the order in which saved keys are tried. */
+/* Whose keys serve the project, followed by the order in which its own keys are tried. */
 .api-key {
   display: grid;
   gap: 20px;
 }
 
 .api-key-source {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 12px;
-  padding: 14px 16px;
-  background: var(--clay-surface);
+  overflow: hidden;
   border: 1px solid var(--border);
   border-radius: var(--radius-md);
 }
 
-.api-key-source[data-source='project'] {
-  background: var(--primary-light);
-}
-
-.api-key-source-icon {
-  display: grid;
-  place-items: center;
-  width: 34px;
-  height: 34px;
-  color: var(--ink-secondary);
-  background: var(--clay-card);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-}
-
-.api-key-source[data-source='project'] .api-key-source-icon {
-  color: var(--primary);
+.api-key-source-summary {
+  padding: 14px 16px;
 }
 
 .api-key-source-title {
   color: var(--ink);
-  font-size: 14px;
+  font-size: 15px;
   font-weight: 700;
   line-height: 1.45;
 }
 
 .api-key-source-detail {
+  max-width: 72ch;
   margin-top: 2px;
   color: var(--ink-secondary);
   font-size: 13px;
   line-height: 1.5;
+  text-wrap: pretty;
+}
+
+/* Both owners keep their place in every state; only the fill moves to the one in use. */
+.api-key-owners {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 270px), 1fr));
+  gap: 1px;
+  margin: 0;
+  background: var(--border);
+  border-top: 1px solid var(--border);
+}
+
+.api-key-owner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 12px 16px;
+  color: var(--ink-secondary);
+  background: var(--clay-surface);
+}
+
+.api-key-owner dt {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.4;
+}
+
+.api-key-owner dd {
+  flex: none;
+  margin: 0;
+}
+
+.api-key-owner .tag {
+  padding: 3px 8px;
+  font-size: 12px;
+}
+
+.api-key-owner-icon {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+}
+
+.api-key-owner[data-active='true'] {
+  color: var(--ink);
+  background: var(--primary-light);
+}
+
+.api-key-owner[data-active='true'] dt {
+  font-weight: 700;
+}
+
+.api-key-owner[data-active='true'] .api-key-owner-icon {
+  color: var(--on-accent);
+  background: var(--primary);
+  border-color: var(--primary);
+}
+
+.api-key-owner[data-active='true'] .tag {
+  color: var(--primary-deep);
+  background: var(--clay-card);
 }
 
 .api-key-order {
