@@ -48,7 +48,9 @@ export function ExtractedTaskList() {
       )}
       {isError && <p role="alert">Could not load the extraction candidates.</p>}
       {isManager && !isLoading && !isError && tasks.length === 0 && (
-        <EmptyState title="No tasks waiting for review" />
+        <EmptyState title="No tasks waiting for review">
+          No actionable tasks were found in recent messages.
+        </EmptyState>
       )}
       {sorted.length > 0 && (
         <ul className="ext-list">

@@ -5,7 +5,7 @@
 - **Date:** 2026-12-28
 - **Turn:** Turn 2 (Split from `account-management.cy.js` into standalone use-case spec)
 - **Spec:** `e2e/tests/forget-password.cy.js`
-- **Result:** 6 scenarios (split from verified 42/42 Turn 2 suite; run individually to refresh)
+- **Result:** 6 passing, 0 failing (6 total scenarios, verified live in 16s)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:forget-password`
@@ -21,12 +21,12 @@
 
 | Scenario | Feature / Flow exercised | Status |
 |---|---|---|
-| `TC1` | Password reset verification for valid registered username | Pass (inherited Turn 2) |
-| `TC2` | Password reset for non-existent username shows `Account not found` | Pass (inherited Turn 2) |
-| `TC3` | Enter reset password obeying complexity rules | Pass (inherited Turn 2) |
-| `TC4` | Enter reset password failing complexity rules (`at least 15`) | Pass (inherited Turn 2) |
-| `TC5` | Login after password reset succeeds with new password | Pass (inherited Turn 2) |
-| `TC6` | Reset password identical to current password is rejected | Pass (inherited Turn 2) |
+| `TC1` | Password reset verification for valid registered username | Pass |
+| `TC2` | Password reset for non-existent username shows `Account not found` | Pass |
+| `TC3` | Enter reset password obeying complexity rules | Pass |
+| `TC4` | Enter reset password failing complexity rules (`at least 15`) | Pass |
+| `TC5` | Login after password reset succeeds with new password | Pass |
+| `TC6` | Reset password identical to current password is rejected | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 

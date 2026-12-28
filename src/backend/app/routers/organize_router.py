@@ -122,7 +122,10 @@ async def _generate_legacy(plan: ProposalPlan, candidates):
     project_id, kind = plan.project_id, plan.kind
     for api_key in GEMINI_API_KEYS:
         try:
-            client = genai.Client(api_key=api_key)
+            client = genai.Client(
+                api_key=api_key,
+                http_options={"timeout": 25000, "retry_options": {"attempts": 1}},
+            )
             if kind == "sprint":
                 result = await plan.service.create_sprint_proposal(
                     client=client,

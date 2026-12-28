@@ -117,7 +117,14 @@ async def legacy_summarize_project(
         for index, api_key in enumerate(GEMINI_API_KEYS):
             try:
                 result = await SummaryService().summarize(
-                    genai.Client(api_key=api_key), project_id
+                    genai.Client(
+                        api_key=api_key,
+                        http_options={
+                            "timeout": 25000,
+                            "retry_options": {"attempts": 1},
+                        },
+                    ),
+                    project_id,
                 )
                 if (
                     result is not None

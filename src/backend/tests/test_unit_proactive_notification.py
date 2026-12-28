@@ -15,6 +15,7 @@ from app.services.reminders.service import (
     ReminderService,
 )
 from app.error.reminder import ReminderError
+from app.utils.auth_token import get_current_user_id
 
 
 USER_ID = 7
@@ -106,6 +107,7 @@ class ProactiveReminderApiTests(unittest.TestCase):
         self.service = Mock()
         self.service.list_pending = AsyncMock(return_value=[])
         self.app = FastAPI()
+        self.app.dependency_overrides[get_current_user_id] = lambda: USER_ID
         self.app.include_router(router, prefix="/api")
         self.client = TestClient(self.app)
         self.addCleanup(self.client.close)

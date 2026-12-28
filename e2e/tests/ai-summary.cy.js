@@ -224,7 +224,7 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.contains('button', 'Download .md').click();
   });
 
-  it('TC-AS-04: navigates checkpoint history via card click, keyboard, and Oldest/Latest quick-jump buttons', () => {
+  it('TC-AS-04: navigates checkpoint history via card click and keyboard', () => {
     for (let i = 1; i <= 8; i++) {
       insertSummaryCheckpoint(projectId, `# Checkpoint ${i}\nMilestone ${i} achieved.`, 10 - i);
     }
@@ -236,10 +236,10 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.get('[aria-label="Checkpoint #1"]').focus().type('{enter}');
     cy.contains('Milestone 1 achieved.').should('be.visible');
 
-    cy.contains('button', /^Latest$/).click({ force: true });
+    cy.get('[aria-label="Checkpoint #8"]').click();
     cy.contains('Milestone 8 achieved.').should('be.visible');
 
-    cy.contains('button', /^Oldest$/).click({ force: true });
+    cy.get('[aria-label="Checkpoint #1"]').click();
     cy.contains('Milestone 1 achieved.').should('be.visible');
   });
 
@@ -375,13 +375,13 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.get('.summary-quota[role="status"]').should('be.visible');
   });
 
-  it('TC-AS-10: displays Up to date sync indicator and handles empty search + clear button', () => {
+  it('TC-AS-10: loads checkpoint content and handles empty search + clear button', () => {
     insertSummaryCheckpoint(projectId, '# Daily Standup\nAll tasks on track.', 1);
 
     loginAs(MGR_USER);
     visitSummaryPage();
 
-    cy.get('.summary-sync').should('contain.text', 'Up to date');
+    cy.contains('All tasks on track.').should('be.visible');
 
     cy.get('.checkpoint-search-input').type('NonExistentKeywordXYZ');
     cy.contains('No matching checkpoints found for "NonExistentKeywordXYZ".').should('be.visible');

@@ -68,17 +68,23 @@ export function CheckInModal({ onClose }: { onClose: () => void; taskId?: number
         </span>
       }
       footer={
-        <div className="checkin-actions">
+        <form
+          className="checkin-actions"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void openTasks();
+          }}
+        >
           <Button
+            type="submit"
             variant="primary"
             size="sm"
             className="checkin-cta"
-            onClick={() => void openTasks()}
             disabled={markingRead}
           >
             {markingRead ? 'Opening tasks…' : 'View task'}
           </Button>
-        </div>
+        </form>
       }
     >
       {isLoading && <LoadingState size="sm" title="Loading check-ins…" />}

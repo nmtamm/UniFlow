@@ -133,7 +133,13 @@ async def legacy_extract_project(
         for index, api_key in enumerate(GEMINI_API_KEYS):
             try:
                 result = await ExtractionService().auto_extract_task(
-                    genai.Client(api_key=api_key),
+                    genai.Client(
+                        api_key=api_key,
+                        http_options={
+                            "timeout": 25000,
+                            "retry_options": {"attempts": 1},
+                        },
+                    ),
                     project_id,
                     sprints=sprints,
                     purposes=purposes,
@@ -191,7 +197,13 @@ async def promote_extracted_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
+    authenticated_user_id: CurrentUserId,
 ):
+    if authenticated_user_id != user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Authenticated user does not match path user_id.",
+        )
     try:
         extracted_task = await ExtractionService().get_extracted_task(
             project_id, task_id
@@ -238,6 +250,9 @@ async def promote_extracted_task_router(
 
     except HTTPException:
         raise
+
+    except TaskError as exc:
+        raise HTTPException(status_code=exc.status_code, detail=exc.detail) from exc
 
     except Exception as e:
         logger.exception(f"Error in promote_extracted_task_router: {e}")

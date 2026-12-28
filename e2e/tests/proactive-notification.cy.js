@@ -210,12 +210,15 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
     reminders(memberId, memberToken).its('body').should('deep.eq', []);
   });
 
-  it('TC-PN-10: member is reminded about rework not yet in review or done', () => {
-    task('Rework task', 'rework-requested');
+  it('TC-PN-10: member is reminded about active rework child task but excludes rework-requested parent', () => {
+    task('Rework parent task', 'rework-requested');
+    task('Rework child task', 'to-do');
     setRead(memberId, false);
     reminders(memberId, memberToken).then((response) => {
       expect(response.status).to.eq(200);
-      expect(response.body.map((item) => item.task.title)).to.include('Rework task');
+      const titles = response.body.map((item) => item.task.title);
+      expect(titles).to.include('Rework child task');
+      expect(titles).to.not.include('Rework parent task');
     });
   });
 
@@ -310,9 +313,8 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
     cy.contains('[role="dialog"]', 'Your reminders').within(() => {
       cy.contains('Mobile reminder').should('be.visible');
       cy.contains('button', 'View task').should('be.visible').focus()
-        .should('have.focus');
+        .should('have.focus').type('{enter}');
     });
-    cy.press(Cypress.Keyboard.Keys.ENTER);
     cy.wait('@mobileRead').its('response.statusCode').should('eq', 204);
     reminders(memberId, memberToken).its('body').should('deep.eq', []);
   });

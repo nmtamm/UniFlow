@@ -221,6 +221,13 @@ function clearTaskBoardData(ctx) {
     DELETE FROM [Task] WHERE [project_id] = ${ctx.projectId};
     DELETE FROM [Sprint] WHERE [project_id] = ${ctx.projectId};
     DELETE FROM [Purpose] WHERE [project_id] = ${ctx.projectId};
+    UPDATE [Project]
+    SET [last_llm_run_at] = NULL,
+        [ai_run_called_at] = NULL,
+        [ai_run_token] = NULL,
+        [ai_run_expires_at] = NULL,
+        [llm_cooldown_minutes] = 0
+    WHERE [id] = ${ctx.projectId};
     `,
   ).should('deep.include', { ok: true });
 }

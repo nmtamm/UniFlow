@@ -137,8 +137,8 @@ class OrganizationRepository:
                         id=row[0],
                         name=row[1],
                         description=row[2],
-                        start_date=row[3].isoformat() if row[3] else None,
-                        end_date=row[4].isoformat() if row[4] else None,
+                        start_date=row[3].isoformat()[:10] if row[3] else None,
+                        end_date=row[4].isoformat()[:10] if row[4] else None,
                         project_id=project_id,
                         is_proposed=bool(row[5]),
                     )

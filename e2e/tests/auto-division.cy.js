@@ -216,14 +216,22 @@ describe('System Test (Cypress): Auto Division (8 TCs)', () => {
         cy.contains('Purpose assignments saved.', { timeout: 10_000 }).should('exist');
         queryTaskRow(taskId).then((row) => expect(row[2]).to.eq(purposeId));
 
-        cy.request({
-          method: 'POST',
-          url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/sprint-proposals`,
-          body: {},
-          failOnStatusCode: false,
+        cy.request('POST', `${API_BASE}/auth/login`, {
+          username: ctx.MEM_USER,
+          password: TEST_PASS,
         })
-          .its('status')
-          .should('eq', 403);
+          .its('body.token')
+          .then((memToken) => {
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/sprint-proposals`,
+              headers: { Authorization: `Bearer ${memToken}` },
+              body: {},
+              failOnStatusCode: false,
+            })
+              .its('status')
+              .should('eq', 403);
+          });
       });
     });
   });
@@ -245,56 +253,91 @@ describe('System Test (Cypress): Auto Division (8 TCs)', () => {
                     url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`,
                     headers: { Authorization: `Bearer ${mgrToken}` },
                     body: {
-                      assignments: [{ task_id: taskId, sprint_id: keepSprintId }],
+                      assignments: [{ task_id: taskId, sprint_key: String(keepSprintId) }],
                       sprints: [
                         {
-                          id: keepSprintId,
+                          sprint_key: String(keepSprintId),
+                          sprint_id: keepSprintId,
                           name: 'Proposed Sprint Updated',
                           description: 'Updated description',
                           start_date: '2026-12-21',
                           end_date: '2026-12-28',
                         },
                       ],
-                      removed_sprint_ids: [dropSprintId],
+                      removed_sprint_ids: [],
                     },
-                  })
-                    .its('status')
-                    .should('eq', 200);
+                  }).then((sprintPutRes) => {
+                    expect(sprintPutRes.status).to.eq(200);
+                    const sprintRevision = sprintPutRes.body.proposal?.revision ?? 1;
 
-                  cy.request({
-                    method: 'PUT',
-                    url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`,
-                    headers: { Authorization: `Bearer ${mgrToken}` },
-                    body: {
-                      assignments: [{ task_id: taskId, purpose_id: keepPurposeId }],
-                      purposes: [{ id: keepPurposeId, description: 'Proposed Purpose Updated' }],
-                      removed_purpose_ids: [dropPurposeId],
-                    },
-                  })
-                    .its('status')
-                    .should('eq', 200);
+                    cy.request({
+                      method: 'PUT',
+                      url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`,
+                      headers: { Authorization: `Bearer ${mgrToken}` },
+                      body: {
+                        assignments: [{ task_id: taskId, sprint_key: String(keepSprintId) }],
+                        sprints: [],
+                        removed_sprint_ids: [dropSprintId],
+                      },
+                    })
+                      .its('status')
+                      .should('eq', 200);
 
-                  cy.request({
-                    method: 'POST',
-                    url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals/current/apply`,
-                    headers: { Authorization: `Bearer ${mgrToken}` },
-                    body: {},
-                  })
-                    .its('status')
-                    .should('eq', 200);
+                    cy.request({
+                      method: 'PUT',
+                      url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`,
+                      headers: { Authorization: `Bearer ${mgrToken}` },
+                      body: {
+                        assignments: [{ task_id: taskId, purpose_key: String(keepPurposeId) }],
+                        purposes: [
+                          {
+                            purpose_key: String(keepPurposeId),
+                            purpose_id: keepPurposeId,
+                            description: 'Proposed Purpose Updated',
+                          },
+                        ],
+                        removed_purpose_ids: [],
+                      },
+                    }).then((purposePutRes) => {
+                      expect(purposePutRes.status).to.eq(200);
+                      const purposeRevision = purposePutRes.body.proposal?.revision ?? 1;
 
-                  cy.request({
-                    method: 'POST',
-                    url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals/current/apply`,
-                    headers: { Authorization: `Bearer ${mgrToken}` },
-                    body: {},
-                  })
-                    .its('status')
-                    .should('eq', 200);
+                      cy.request({
+                        method: 'PUT',
+                        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`,
+                        headers: { Authorization: `Bearer ${mgrToken}` },
+                        body: {
+                          assignments: [{ task_id: taskId, purpose_key: String(keepPurposeId) }],
+                          purposes: [],
+                          removed_purpose_ids: [dropPurposeId],
+                        },
+                      })
+                        .its('status')
+                        .should('eq', 200);
 
-                  queryTaskRow(taskId).then((row) => {
-                    expect(row[1]).to.eq(keepSprintId);
-                    expect(row[2]).to.eq(keepPurposeId);
+                      cy.request({
+                        method: 'POST',
+                        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals/current/apply`,
+                        headers: { Authorization: `Bearer ${mgrToken}` },
+                        body: { expected_revision: sprintRevision },
+                      })
+                        .its('status')
+                        .should('eq', 200);
+
+                      cy.request({
+                        method: 'POST',
+                        url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals/current/apply`,
+                        headers: { Authorization: `Bearer ${mgrToken}` },
+                        body: { expected_revision: purposeRevision },
+                      })
+                        .its('status')
+                        .should('eq', 200);
+
+                      queryTaskRow(taskId).then((row) => {
+                        expect(row[1]).to.eq(keepSprintId);
+                        expect(row[2]).to.eq(keepPurposeId);
+                      });
+                    });
                   });
                 });
               });

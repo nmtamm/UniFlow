@@ -178,9 +178,10 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
     });
 
     openTaskByTitle('CYPRESS MT: Pending task to delete');
-    cy.get('button[aria-label="Delete pending task \\"CYPRESS MT: Pending task to delete\\""]')
-      .click({ force: true });
     cy.get('[role="dialog"]').within(() => {
+      cy.contains('button', 'Delete task').click();
+    });
+    cy.get('[role="dialog"]').last().within(() => {
       cy.contains('button', 'Delete task').click();
     });
 
@@ -240,9 +241,10 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
     insertPendingTask(ctx, 'CYPRESS MT: Cancel delete');
     loginAs(ctx.MANAGER);
     openTaskByTitle('CYPRESS MT: Cancel delete');
-    cy.get('button[aria-label="Delete pending task \\"CYPRESS MT: Cancel delete\\""]')
-      .click({ force: true });
     cy.get('[role="dialog"]').within(() => {
+      cy.contains('button', 'Delete task').click();
+    });
+    cy.get('[role="dialog"]').last().within(() => {
       cy.contains('button', 'Cancel').click();
     });
     cy.contains('CYPRESS MT: Cancel delete', { timeout: 15_000 }).should('exist');

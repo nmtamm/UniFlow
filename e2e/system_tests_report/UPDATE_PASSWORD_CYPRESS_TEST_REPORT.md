@@ -5,7 +5,7 @@
 - **Date:** 2026-12-28
 - **Turn:** Turn 2 (Split from `account-management.cy.js` into standalone use-case spec)
 - **Spec:** `e2e/tests/update-password.cy.js`
-- **Result:** 5 scenarios (split from verified 42/42 Turn 2 suite; run individually to refresh)
+- **Result:** 5 passing, 0 failing (5 total scenarios, verified live in 20s)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:update-password`
@@ -21,11 +21,11 @@
 
 | Scenario | Feature / Flow exercised | Status |
 |---|---|---|
-| `TC1` | Successful password update shows `Password changed.` | Pass (inherited Turn 2) |
-| `TC2` | Wrong current password shows `incorrect` | Pass (inherited Turn 2) |
-| `TC3` | New password failing complexity shows `at least 15` | Pass (inherited Turn 2) |
-| `TC4` | New password identical to current password shows `different from current` | Pass (inherited Turn 2) |
-| `TC5` | Mismatched confirmation password shows `Passwords do not match` | Pass (inherited Turn 2) |
+| `TC1` | Successful password update shows `Password changed.` | Pass |
+| `TC2` | Wrong current password shows `incorrect` | Pass |
+| `TC3` | New password failing complexity shows `at least 15` | Pass |
+| `TC4` | New password identical to current password shows `different from current` | Pass |
+| `TC5` | Mismatched confirmation password shows `Passwords do not match` | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 

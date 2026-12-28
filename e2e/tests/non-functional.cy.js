@@ -125,7 +125,7 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       { method: 'PUT', path: `/1/reviewees/${memId}/draft`, body: { markdown: longMd, rating: 4 } },
       { method: 'POST', path: `/1/reviewees/${memId}/publish`, body: { rating: 5, markdown: longMd } },
       { method: 'POST', path: '/1/complete' },
-      { method: 'GET', path: `/1/reviewees/${memId}/export?format=markdown` },
+      { method: 'GET', path: `/1/reviewees/${mgrId}/export?format=markdown` },
       { method: 'DELETE', path: '/1' },
     ];
 
@@ -246,6 +246,12 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       cy.request({
         method: 'POST',
         url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/reviewees/${memId}/publish`,
+        headers: { Authorization: `Bearer ${mgrToken}` },
+        body: { rating: 5, markdown: xssPayload },
+      });
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/1/performance-cycles/${xssCycleId}/reviewees/${mgrId}/publish`,
         headers: { Authorization: `Bearer ${mgrToken}` },
         body: { rating: 5, markdown: xssPayload },
       });

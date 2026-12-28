@@ -5,7 +5,7 @@
 - **Date:** 2026-12-28
 - **Turn:** Turn 2 (Split from `task-board.cy.js` into standalone use-case spec)
 - **Spec:** `e2e/tests/task-status-update.cy.js`
-- **Result:** 5 scenarios (`TC-PT-04`..`TC-PT-08`)
+- **Result:** 5 passing, 0 failing (5 total scenarios `TC-PT-04`..`TC-PT-08`, verified live in 20s)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Command:** `npm run cypress:task-status-update`
@@ -21,15 +21,15 @@
 
 | Scenario | Feature / Flow exercised | Status |
 |---|---|---|
-| `TC-PT-04` | Forward transitions (`pending-accept -> to-do -> on-going -> in-review`) | Pass (inherited) |
-| `TC-PT-05` | Canceling status transition confirmation keeps task in original column | Pass (inherited) |
-| `TC-PT-06` | Blocks backward status transition in UI and API | Pass (inherited) |
-| `TC-PT-07` | Manager drags `in-review` task to `done` and submits evaluation review | Pass (inherited) |
-| `TC-PT-08` | Manager triggers rework on `in-review` task; unauthenticated `/accept` returns `401` | Pending re-run *(fixed in `task_router.py`)* |
+| `TC-PT-04` | Forward transitions (`pending-accept -> to-do -> on-going -> in-review`) | Pass |
+| `TC-PT-05` | Canceling status transition confirmation keeps task in original column | Pass |
+| `TC-PT-06` | Blocks backward status transition in UI and API | Pass |
+| `TC-PT-07` | Manager drags `in-review` task to `done` and submits evaluation review | Pass |
+| `TC-PT-08` | Manager triggers rework on `in-review` task; unauthenticated `/accept` returns `401` | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 
-- In Turn 1, `TC-PT-08` exposed missing `Depends(get_current_user_id)` on `accept_task_router` (`200` instead of `401`). *(Fixed during unit test remediation; re-verify live.)*
+- In Turn 1, `TC-PT-08` exposed missing `Depends(get_current_user_id)` on `accept_task_router` (`200` instead of `401`). *(Fixed during unit test remediation and verified passing live on 2026-12-28.)*
 
 ## System Test Code Coverage (PA5 c.3 — Measured Separately)
 

@@ -135,7 +135,7 @@ describe('System Test (Cypress): Edit Task Detail and Delete Task (8 TCs)', () =
     });
   });
 
-  it('TC-ET-04: Member sees personal task core fields locked and edits resource link', () => {
+  it('TC-ET-04: Member can edit personal task sprint, purpose, and resource link', () => {
     insertSprint(ctx.projectId, 'Personal Sprint', '2026-12-20', '2026-12-30').then((sprintId) => {
       insertPurpose(ctx.projectId, 'Personal Goal').then((purposeId) => {
         insertTask(ctx.projectId, ctx.memId, 'TB_ET04: Personal Edit', 'to-do', {
@@ -154,8 +154,8 @@ describe('System Test (Cypress): Edit Task Detail and Delete Task (8 TCs)', () =
           });
 
           dialog().within(() => {
-            cy.contains('label', 'Purpose').find('select').should('be.disabled');
-            cy.contains('label', 'Sprint').find('select').should('be.disabled');
+            cy.contains('label', 'Purpose').find('select').should('be.enabled');
+            cy.contains('label', 'Sprint').find('select').should('be.enabled');
             cy.get('input[type="url"]').type('https://example.com/personal-note');
             cy.contains('button', 'Add link').click();
             cy.contains('button', 'Save changes').should('be.enabled').click();
