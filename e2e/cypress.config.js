@@ -193,6 +193,10 @@ module.exports = defineConfig({
         runSqlRows(query) {
           return sqlClient.run('rows', query).then((res) => (res.ok ? res : { ...res, rows: [] }));
         },
+        logTelegramMessage(message) {
+          console.log(message);
+          return null;
+        },
       });
       return config;
     },
