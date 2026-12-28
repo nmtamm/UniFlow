@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderBoard } from './boardTestUtils';
+import { today } from '@/utils/date';
 
 afterEach(() => vi.restoreAllMocks());
 
@@ -16,6 +17,92 @@ async function selectOption(
 }
 
 describe('Task board creation', () => {
+  it('closes immediately for unchanged defaults and a fully reverted draft', async () => {
+    const user = userEvent.setup();
+    const { post } = renderBoard();
+    await screen.findByText('Build project board');
+    const open = screen.getByRole('button', { name: 'Create task' });
+    await user.click(open);
+    await user.click(screen.getByRole('button', { name: 'Close' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+
+    await user.click(open);
+    const form = within(await screen.findByRole('dialog'));
+    const title = form.getByLabelText(/^Task title/);
+    await user.type(title, 'Temporary');
+    await user.clear(title);
+    await user.click(form.getByRole('button', { name: 'Attach a file' }));
+    await user.upload(form.getByLabelText('Files to attach'), new File(['x'], 'notes.txt'));
+    await user.keyboard('{Escape}');
+    await user.click(form.getByRole('button', { name: 'Keep editing' }));
+    await user.click(form.getByRole('button', { name: 'Remove file notes.txt' }));
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('preserves unsaved inputs on Keep editing and never creates a discarded task', async () => {
+    const user = userEvent.setup();
+    const { post } = renderBoard();
+    await screen.findByText('Build project board');
+    await user.click(screen.getByRole('button', { name: 'Create task' }));
+    const form = within(await screen.findByRole('dialog'));
+    const close = form.getByRole('button', { name: 'Close' });
+    const link = form.getByLabelText('Link to add');
+    await user.type(link, 'https://example.com');
+    await user.click(close);
+    expect(form.getByRole('button', { name: 'Keep editing' })).toHaveFocus();
+    await user.click(close);
+    await user.click(form.getByRole('button', { name: 'Keep editing' }));
+    expect(link).toHaveValue('https://example.com');
+    await user.clear(link);
+    await user.click(form.getByRole('checkbox', { name: 'Personal task' }));
+    await user.keyboard('{Escape}');
+    await user.click(form.getByRole('button', { name: 'Keep editing' }));
+    const title = form.getByLabelText(/^Task title/);
+    await user.type(title, 'Draft');
+    await user.click(form.getByRole('button', { name: 'Cancel' }));
+    fireEvent.submit(title.closest('form')!);
+    await user.click(form.getByRole('button', { name: 'Discard' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(post).not.toHaveBeenCalled();
+  });
+
+  it('shows one blocking field at a time and keeps staged files when switching modes', async () => {
+    const user = userEvent.setup();
+    const { post } = renderBoard();
+    await screen.findByText('Build project board');
+    await user.click(await screen.findByRole('button', { name: 'Create task' }));
+    const form = within(await screen.findByRole('dialog'));
+    const create = form.getByRole('button', { name: 'Create task' });
+    const deadline = form.getByLabelText(/^Deadline/);
+    fireEvent.change(deadline, { target: { value: '2000-01-01' } });
+    await user.hover(create.parentElement!);
+    expect(create).toBeDisabled();
+    expect(create.parentElement).toHaveAccessibleDescription('Enter a task title.');
+    await user.type(form.getByLabelText(/^Task title/), 'Test draft');
+    expect(create.parentElement).toHaveAccessibleDescription('Choose today or a later deadline.');
+    await user.clear(deadline);
+    expect(create.parentElement).toHaveAccessibleDescription('Choose a deadline.');
+    fireEvent.change(deadline, { target: { value: today() } });
+    expect(create).toBeEnabled();
+    const link = form.getByLabelText('Link to add');
+    await user.type(link, 'https://example.com/spec');
+    expect(create).toBeDisabled();
+    expect(create.parentElement).toHaveAccessibleDescription(
+      'Add or clear this link before creating the task.',
+    );
+    await user.click(form.getByRole('button', { name: 'Add link' }));
+    await user.click(form.getByRole('button', { name: 'Attach a file' }));
+    await user.upload(form.getByLabelText('Files to attach'), new File(['test'], 'notes.txt'));
+    await user.click(form.getByRole('button', { name: 'Attach a link' }));
+    expect(form.getByText('notes.txt')).toBeVisible();
+    await user.click(form.getByRole('button', { name: 'Remove file notes.txt' }));
+    await user.click(form.getByRole('button', { name: 'Remove link https://example.com/spec' }));
+    expect(create).toBeEnabled();
+    expect(post).not.toHaveBeenCalled();
+  });
+
   it('creates a project task with selected IDs and a link, then reloads the board', async () => {
     const user = userEvent.setup();
     const { get, post } = renderBoard({ legacyTaskApi: true });
@@ -31,7 +118,7 @@ describe('Task board creation', () => {
     await selectOption(user, dialog, 'Purpose', 'Backend');
     await selectOption(user, dialog, 'Sprint', 'Sprint 1');
     await user.type(
-      within(dialog).getByLabelText('Relevant resources and documents'),
+      within(dialog).getByLabelText('Link to add'),
       'https://example.com/spec',
     );
     await user.keyboard('{Enter}');

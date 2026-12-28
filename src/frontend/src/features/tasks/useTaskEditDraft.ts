@@ -8,7 +8,6 @@ import type { LinkRow } from './editPanelParts';
 import {
   editLinkRows,
   taskEditAccess,
-  taskEditSectionHidden,
   type BoardViewer,
   type TaskEditAccess,
 } from './logic';
@@ -42,16 +41,13 @@ const emptyDraft = (task: Task): Draft => ({
 /** Everything the panel renders and the footer acts on, from one place. */
 export interface TaskEditDraft extends TaskEditAccess {
   editing: boolean;
-  /** Nothing to read and nothing to change: the section is not rendered at all. */
-  hidden: boolean;
   /** How many unsaved changes the draft holds; 0 disables Save. */
   dirty: number;
   busy: boolean;
   title: string;
   description: string;
   dueDate: string;
-  titleError: string;
-  dueDateError: string;
+  validationError?: string;
   purposeId: number | null;
   sprintId: number | null;
   link: string;
@@ -99,8 +95,6 @@ export function useTaskEditDraft(
   const needsFileUrls = task.resources?.some((link) => link.startsWith('tasks/'));
   const [editing, setEditing] = useState(false);
   const [draft, setDraft] = useState<Draft>(() => emptyDraft(task));
-  const [titleError, setTitleError] = useState('');
-  const [dueDateError, setDueDateError] = useState('');
   const [link, setLink] = useState('');
   const [linkError, setLinkError] = useState('');
   const [mode, setMode] = useState<AttachmentMode>('link');
@@ -157,8 +151,6 @@ export function useTaskEditDraft(
 
   const clearDraft = () => {
     setDraft(emptyDraft(task));
-    setTitleError('');
-    setDueDateError('');
     setLink('');
     setLinkError('');
     setMode('link');
@@ -190,30 +182,21 @@ export function useTaskEditDraft(
     setLink('');
   };
 
-  const commit = async () => {
-    if (dirty === 0 || save.isPending) return;
+  function firstError() {
     if (canEditDetails) {
-      if (!trimmedTitle) {
-        setTitleError('A task needs a title.');
-        return;
-      }
-      if (!draft.dueDate) {
-        setDueDateError('A task needs a deadline.');
-        return;
-      }
+      if (!trimmedTitle) return 'Enter a task title.';
+      if (!draft.dueDate) return 'Choose a deadline.';
       const assignedDay = dayOf(task.assignedDate);
       if (dueDateChanged && assignedDay && draft.dueDate < assignedDay) {
-        setDueDateError('Deadline cannot be earlier than the task’s created date.');
-        return;
+        return 'Deadline cannot be earlier than the task’s created date.';
       }
     }
-    // Same guard as the creation modal: a link typed but never added would otherwise be
-    // dropped without a word when Save goes through.
-    if (canEditLinks && link.trim()) {
-      setMode('link');
-      setLinkError('Add or clear this link before saving.');
-      return;
-    }
+    if (canEditLinks && link.trim()) return linkError || 'Add or clear this link before saving.';
+  }
+
+  const validationError = firstError();
+  const commit = async () => {
+    if (dirty === 0 || save.isPending || validationError) return;
     const payload: TaskEditCommit = {
       metadata: Object.keys(planPatch).length ? planPatch : undefined,
       adds: canEditLinks ? draft.adds : [],
@@ -243,14 +226,12 @@ export function useTaskEditDraft(
   return {
     ...access,
     editing,
-    hidden: taskEditSectionHidden(task, access, readOnlyLinks.length),
     dirty,
     busy: save.isPending,
     title: draft.title,
     description: draft.description,
     dueDate: draft.dueDate,
-    titleError,
-    dueDateError,
+    validationError,
     purposeId: draft.purposeId,
     sprintId: draft.sprintId,
     link,
@@ -267,15 +248,9 @@ export function useTaskEditDraft(
     },
     startEditing,
     stopEditing,
-    setTitle: (value) => {
-      setDraft((current) => ({ ...current, title: value }));
-      if (titleError) setTitleError('');
-    },
+    setTitle: (value) => setDraft((current) => ({ ...current, title: value })),
     setDescription: (value) => setDraft((current) => ({ ...current, description: value })),
-    setDueDate: (value) => {
-      setDraft((current) => ({ ...current, dueDate: value }));
-      if (dueDateError) setDueDateError('');
-    },
+    setDueDate: (value) => setDraft((current) => ({ ...current, dueDate: value })),
     setPurpose: (id) => setDraft((current) => ({ ...current, purposeId: id })),
     setSprint: (id) => setDraft((current) => ({ ...current, sprintId: id })),
     setLink: (value) => {

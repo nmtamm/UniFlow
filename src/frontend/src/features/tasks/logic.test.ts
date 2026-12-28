@@ -11,7 +11,6 @@ import {
   filterBoardTasks,
   groupTasks,
   taskEditAccess,
-  taskEditSectionHidden,
   type BoardViewer,
 } from './logic';
 
@@ -337,38 +336,5 @@ describe('taskEditAccess', () => {
       canEdit: false,
       locked: false,
     });
-  });
-});
-
-describe('taskEditSectionHidden', () => {
-  it('hides the section only for a personal task with nothing to show or change', () => {
-    const personal = task({ isPersonal: true, assigneeId: 2, status: 'done' });
-    // Someone else's done personal task: no edit, no lock note, no links.
-    expect(
-      taskEditSectionHidden(
-        personal,
-        taskEditAccess(personal, member, { enabled: true, managerOfProject: false }),
-        0,
-      ),
-    ).toBe(true);
-    // One link is reason enough to render it.
-    expect(
-      taskEditSectionHidden(
-        personal,
-        taskEditAccess(personal, member, { enabled: true, managerOfProject: false }),
-        1,
-      ),
-    ).toBe(false);
-  });
-
-  it('keeps the section for an official task even when there is nothing in it', () => {
-    const official = task({ assigneeId: 2, status: 'done' });
-    expect(
-      taskEditSectionHidden(
-        official,
-        taskEditAccess(official, member, { enabled: true, managerOfProject: false }),
-        0,
-      ),
-    ).toBe(false);
   });
 });

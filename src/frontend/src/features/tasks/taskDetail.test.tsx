@@ -150,7 +150,7 @@ describe('Task board details', () => {
     const card = (await screen.findByText('Review S3 attachment')).closest('article')!;
     expect(card).toHaveTextContent('2 resources');
     expect(within(card).queryByRole('link')).toBeNull();
-    await userEvent.click(within(card).getByText('2 resources'));
+    await userEvent.click(within(card).getByTitle('2 resources'));
     const dialog = await screen.findByRole('dialog');
     const fileLink = await within(dialog).findByRole('link', { name: 'architecture spec.pdf' });
     expect(fileLink).toHaveAttribute('href', attachmentUrl);
@@ -553,8 +553,14 @@ describe('Editing a saved task', () => {
     const dialog = await openEditor(await screen.findByRole('dialog'));
     await userEvent.selectOptions(within(dialog).getByRole('combobox', { name: 'Sprint' }), '11');
 
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }));
+    const close = within(dialog).getByRole('button', { name: 'Close' });
+    await userEvent.click(close);
     expect(within(dialog).getByText('Discard your changes?')).toBeVisible();
+    const keep = within(dialog).getByRole('button', { name: 'Keep editing' });
+    expect(keep).toHaveFocus();
+    await userEvent.click(close);
+    expect(keep).not.toBeInTheDocument();
+    expect(within(dialog).getByRole('button', { name: 'Keep editing' })).toHaveFocus();
 
     await userEvent.click(within(dialog).getByRole('button', { name: 'Keep editing' }));
     expect(within(dialog).getByRole('combobox', { name: 'Sprint' })).toHaveValue('11');
@@ -640,9 +646,10 @@ describe('Editing a saved task', () => {
     await userEvent.type(field(), 'https://docs.example.com/spec');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
     await userEvent.type(field(), 'https://docs.example.com/plan');
-    await userEvent.click(within(dialog).getByRole('button', { name: 'Save changes' }));
-
-    expect(within(dialog).getByRole('alert')).toHaveTextContent(
+    const save = within(dialog).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    await userEvent.hover(save.parentElement!);
+    expect(save.parentElement).toHaveAccessibleDescription(
       'Add or clear this link before saving.',
     );
     expect(post).not.toHaveBeenCalled();
@@ -674,6 +681,9 @@ describe('Editing a saved task', () => {
 
     await userEvent.click(within(reopened).getByRole('button', { name: `Keep link ${label}` }));
     expect(within(reopened).getByText('No changes yet')).toBeVisible();
+    const save = within(reopened).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    expect(save.parentElement).toHaveAccessibleDescription('Make a change before saving.');
 
     await userEvent.click(within(reopened).getByRole('button', { name: `Remove link ${label}` }));
     await userEvent.click(within(reopened).getByRole('button', { name: 'Save changes' }));
@@ -691,15 +701,18 @@ describe('Editing a saved task', () => {
 
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Link to add' }), 'spec.pdf');
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add link' }));
-    expect(
-      await within(dialog).findByText('Enter a link starting with http:// or https://'),
-    ).toBeVisible();
+    const message = 'Enter a link starting with http:// or https://';
+    expect(await within(dialog).findByRole('alert')).toHaveTextContent(message);
+    const save = within(dialog).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    expect(save.parentElement).toHaveAccessibleDescription(message);
     expect(post).not.toHaveBeenCalled();
   });
 
   it('opens a separate edit form with locked task fields and the same footer pattern', async () => {
     renderBoard({ path: '/tasks?taskId=7&projectId=1' });
     const detail = await screen.findByRole('dialog');
+    expect(within(detail).queryByRole('region', { name: /attachments/i })).toBeNull();
     const detailFooter = detail.querySelector('.modal-footer') as HTMLElement;
     expect(within(detailFooter).getByRole('button', { name: 'Edit' })).toBeVisible();
     expect(within(detailFooter).getByRole('button', { name: 'Start task' })).toBeVisible();
@@ -724,14 +737,15 @@ describe('Editing a saved task', () => {
     expect(within(editor).getByRole('combobox', { name: 'Sprint' })).toBeEnabled();
   });
 
-  it('offers no way in once the task is in review, and says why', async () => {
+  it('hides Edit and the lock notice when the task is in review', async () => {
     renderBoard({ path: '/tasks?taskId=4&projectId=1' });
     const dialog = await screen.findByRole('dialog');
     expect(await within(dialog).findByText('Review prototype')).toBeVisible();
+    expect(within(dialog).queryByRole('region', { name: /attachments/i })).toBeNull();
     expect(within(dialog).queryByRole('button', { name: 'Edit' })).toBeNull();
     expect(
-      within(dialog).getByText(/A task in review or done can no longer be edited/),
-    ).toBeVisible();
+      within(dialog).queryByText(/A task in review or done can no longer be edited/),
+    ).toBeNull();
   });
 
   it('lets a personal task owner edit title, description, purpose, deadline, sprint, and resources while keeping project, assignee, and personal locked', async () => {
@@ -776,8 +790,22 @@ describe('Editing a saved task', () => {
     expect(sprintSelect).toBeEnabled();
     expect(within(editor).getByRole('textbox', { name: 'Link to add' })).toBeEnabled();
 
+    const save = within(editor).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    await userEvent.hover(save.parentElement!);
+    expect(save.parentElement).toHaveAccessibleDescription('Make a change before saving.');
     await userEvent.clear(titleInput);
+    await userEvent.clear(deadlineInput);
+    expect(save).toBeDisabled();
+    expect(save.parentElement).toHaveAccessibleDescription('Enter a task title.');
     await userEvent.type(titleInput, 'Updated personal task');
+    expect(save.parentElement).toHaveAccessibleDescription('Choose a deadline.');
+    fireEvent.change(deadlineInput, { target: { value: '2026-11-18' } });
+    expect(save.parentElement).toHaveAccessibleDescription(
+      'Deadline cannot be earlier than the task’s created date.',
+    );
+    fireEvent.submit(deadlineInput.closest('form')!);
+    expect(patch).not.toHaveBeenCalled();
     await userEvent.clear(descriptionInput);
     await userEvent.selectOptions(purposeSelect, '21');
     await userEvent.clear(deadlineInput);

@@ -33,8 +33,11 @@ export function LoadingState({
 }: LoadingStateProps) {
   const [defaultClip] = useState(pickRandomLoadingClip);
   const resolvedMascotKey = mascot ?? defaultClip.mascot;
-  const resolvedVideoSrc = videoSrc ?? defaultClip.video;
   const info = resolveMascot(resolvedMascotKey);
+  const matchingClip = mascot
+    ? LOADING_MASCOT_CLIPS.find((clip) => clip.mascot === info.name.toLowerCase())
+    : defaultClip;
+  const resolvedVideoSrc = videoSrc ?? matchingClip?.video ?? defaultClip.video;
   const mascotSize = size === 'sm' ? 'md' : size === 'lg' ? 'xl' : 'lg';
 
   return (
@@ -43,7 +46,11 @@ export function LoadingState({
       aria-live="polite"
       className={cn('loading-state', `loading-state--${size}`, className)}
     >
-      <div className="loading-state-media" aria-hidden="true">
+      <div
+        className="loading-state-media"
+        style={{ backgroundColor: info.tintBg }}
+        aria-hidden="true"
+      >
         <video
           className="loading-state-video"
           src={resolvedVideoSrc}

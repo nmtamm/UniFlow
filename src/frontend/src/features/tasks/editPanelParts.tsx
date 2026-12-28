@@ -65,6 +65,28 @@ export interface LinkRow {
   staged?: boolean;
 }
 
+export function TaskAttachments({
+  heading,
+  rows,
+  loading,
+}: {
+  heading: string;
+  rows: LinkRow[];
+  loading?: boolean;
+}) {
+  const links = rows.filter((row) => row.link.trim());
+  if (!links.length) return null;
+
+  return (
+    <section aria-label={heading} className="task-detail-attachments">
+      <h3 className="m-0 text-[13px] font-bold text-ink">{heading}</h3>
+      <div className="mt-2.5">
+        <TaskLinkList rows={links} editing={false} loading={loading} />
+      </div>
+    </section>
+  );
+}
+
 /**
  * The links of a task: read-only, or editable with removals staged until Save.
  *
@@ -94,7 +116,7 @@ export function TaskLinkList({
       {rows.map((row) => {
         const { label, isFile } = formatResourceLabel(row.link);
         return (
-          <li key={row.key} className={ROWS}>
+          <li key={row.key} className={editing ? ROWS : 'min-w-0'}>
             <a
               href={row.link.startsWith('tasks/') ? undefined : row.link}
               target="_blank"
@@ -298,12 +320,14 @@ export function AddLinkField({
   error,
   busy,
   inputRef,
+  placeholder = 'https://…',
   onChange,
   onAdd,
 }: {
   value: string;
   error: string;
   busy?: boolean;
+  placeholder?: string;
   inputRef?: (node: HTMLInputElement | null) => void;
   onChange: (value: string) => void;
   onAdd: () => void;
@@ -316,7 +340,7 @@ export function AddLinkField({
           <input
             type="url"
             value={value}
-            placeholder="https://…"
+            placeholder={placeholder}
             aria-invalid={Boolean(error)}
             disabled={busy}
             ref={inputRef}

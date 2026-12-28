@@ -90,6 +90,8 @@ class Message(BaseModel):
 
 
 class ExtractedTaskResponse(BaseModel):
+    # The edit request shares this model and already identifies the project in its URL.
+    project_id: int | None = None
     id: int = Field(..., description="ID of the extracted task")
     title: str = Field(..., description="Title of the extracted task")
     description: str = Field(..., description="Description of the extracted task")

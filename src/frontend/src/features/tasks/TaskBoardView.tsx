@@ -256,7 +256,6 @@ export function TaskBoardView() {
     onMove: requestMove,
     onOpen: updateTaskParams,
     showProject: isAll,
-    showSprint: groupBy !== 'sprint',
     optimistic,
     spotlight: spotlight?.ids,
     focus,

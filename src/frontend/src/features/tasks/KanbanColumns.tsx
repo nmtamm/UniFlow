@@ -48,7 +48,6 @@ export function KanbanColumns({
   onMove,
   onOpen,
   showProject,
-  showSprint,
   optimistic,
   spotlight,
   focus,
@@ -61,7 +60,6 @@ export function KanbanColumns({
   onMove: (task: Task, target: TaskDropTarget) => void;
   onOpen: (task: Task) => void;
   showProject: boolean;
-  showSprint: boolean;
   optimistic: Record<number, TaskStatus>;
   /** Task ids to mark on arrival; see useTaskSpotlight. */
   spotlight?: ReadonlySet<number>;
@@ -177,7 +175,6 @@ export function KanbanColumns({
                                 task={task}
                                 project={project}
                                 showProject={showProject}
-                                showSprint={showSprint}
                                 busy={busy}
                                 onOpen={() => onOpen(task)}
                                 provided={provided}

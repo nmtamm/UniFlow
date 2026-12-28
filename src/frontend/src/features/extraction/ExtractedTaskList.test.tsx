@@ -1,8 +1,9 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { dropTask } from '@/features/tasks/boardDragTestUtils';
 import { CANDIDATE_DUE_DATE, renderBoard } from '@/features/tasks/boardTestUtils';
+import { today } from '@/utils/date';
 import { api } from '@/services/api';
 
 afterEach(() => vi.restoreAllMocks());
@@ -112,6 +113,13 @@ describe('Extraction to task board handoff', () => {
     expect(await screen.findByText('No tasks waiting for review')).toBeVisible();
   });
 
+  it('omits the attachment card when the chat has no resources', async () => {
+    renderBoard({ path: '/extraction', showExtraction: true, candidateAttachments: [] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('region', { name: 'Candidate details' })).toBeNull();
+  });
+
   it('refuses to confirm a candidate whose deadline has already passed', async () => {
     // Confirming would create a task the assignee is already late on, and the board's
     // forward-only status trigger gives no way back, so the deadline has to be edited first.
@@ -129,7 +137,7 @@ describe('Extraction to task board handoff', () => {
     ).toBeEnabled();
   });
 
-  it('keeps Confirm disabled after changing only the assignee of an overdue candidate', async () => {
+  it('shows only the first invalid field and allows a deadline of today', async () => {
     const overdue = '2020-01-01T16:59:00+00:00';
     const { post } = renderBoard({
       path: '/extraction',
@@ -140,18 +148,38 @@ describe('Extraction to task board handoff', () => {
     await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
     const form = await openEditForm(user, await screen.findByRole('dialog'));
     await selectOption(user, form, /^Assignee/, 'Robin Tran');
-    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+    const save = within(form).getByRole('button', { name: 'Save changes' });
+    const title = within(form).getByLabelText(/^Task title/);
+    const description = within(form).getByLabelText(/^Description/);
+    const deadline = within(form).getByLabelText(/^Deadline/);
+    expect(deadline).toHaveAttribute('min', today());
+    expect(within(form).getByLabelText('Project')).toHaveValue('First Project');
+    await user.clear(title);
+    await user.type(title, '   ');
+    await user.clear(description);
+    const checkError = async (message: string) => {
+      expect(save).toBeDisabled();
+      await user.hover(save.parentElement!);
+      expect(within(form).getByRole('tooltip', { hidden: true })).toHaveTextContent(message);
+    };
+    await checkError('Enter a task title.');
+    await user.type(title, 'Release');
+    await checkError('Choose today or a later deadline.');
+    await user.clear(deadline);
+    await checkError('Choose a deadline.');
+    fireEvent.submit(deadline.closest('form')!);
+    expect(post).not.toHaveBeenCalled();
+    fireEvent.change(deadline, { target: { value: today() } });
+    expect(save).toBeEnabled();
+    await user.click(save);
+    await waitFor(() => expect(post).toHaveBeenCalled());
+  });
 
-    const detail = await screen.findByRole('dialog', { name: /Prepare release notes/ });
-    expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/extracted-tasks\/15$/),
-      expect.objectContaining({ user_id: 8, due_date: overdue }),
-      expect.anything(),
-    );
-    expect(
-      within(detail).getByRole('button', { name: 'Confirm Prepare release notes' }),
-    ).toBeDisabled();
-    expect(screen.getByText('Overdue').closest('li')).not.toHaveClass('is-confirmable');
+  it('omits the attachment card when the chat has no resources', async () => {
+    renderBoard({ path: '/extraction', showExtraction: true, candidateAttachments: [] });
+    await userEvent.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
+    const dialog = await screen.findByRole('dialog');
+    expect(within(dialog).queryByRole('region', { name: 'Candidate details' })).toBeNull();
   });
 
   it('refuses to confirm a candidate the chat gave no deadline', async () => {
@@ -195,14 +223,22 @@ describe('Extraction to task board handoff', () => {
 
     const form = await openEditForm(user, dialog);
     await selectOption(user, form, /^Assignee/, 'Robin Tran');
-    await selectOption(user, form, 'Sprint', 'Unsprinted');
-    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
+    await selectOption(user, form, /^Sprint/, 'Unsprinted');
+    await selectOption(user, form, /^Purpose/, 'No purpose');
+    const save = within(form).getByRole('button', { name: 'Save changes' });
+    const description = within(form).getByLabelText('Description');
+    expect(description).not.toBeRequired();
+    await user.clear(description);
+    await user.type(description, '   ');
+    expect(save).toBeEnabled();
+    await user.click(save);
 
     expect(post).toHaveBeenCalledWith(
       expect.stringMatching(/\/extracted-tasks\/15$/),
       expect.objectContaining({
         user_id: 8,
-        purpose_id: 21,
+        description: 'Prepare release notes',
+        purpose_id: null,
         sprint_id: null,
         // Was the fixture's fixed date, kept for the record; the candidate's deadline now
         // moves with the clock so the promotion test does not go overdue:
@@ -259,7 +295,16 @@ describe('Extraction to task board handoff', () => {
     await user.click(await screen.findByRole('button', { name: 'Open Prepare release notes' }));
     const dialog = await screen.findByRole('dialog');
     const form = await openEditForm(user, dialog);
-    await user.type(within(form).getByLabelText(/^Task title/), ' v2');
+    const title = within(form).getByLabelText(/^Task title/);
+    const save = within(form).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    expect(save.parentElement).toHaveAccessibleDescription('Make a change before saving.');
+    await user.type(title, 'x');
+    expect(save).toBeEnabled();
+    await user.keyboard('{Backspace}');
+    expect(save).toBeDisabled();
+    expect(save.parentElement).toHaveAccessibleDescription('Make a change before saving.');
+    await user.type(title, ' v2');
     await user.click(within(form).getByRole('button', { name: 'Save changes' }));
 
     await waitFor(() => expect(post).toHaveBeenCalled());
@@ -274,11 +319,14 @@ describe('Extraction to task board handoff', () => {
     const form = await openEditForm(user, dialog);
     await selectOption(user, form, /^Assignee/, 'Robin Tran');
     await user.type(within(form).getByLabelText('Link to add'), 'https://example.com/notes');
-    await user.click(within(form).getByRole('button', { name: 'Save changes' }));
-
-    // Silently dropping it is what the manual task modal already refuses to do.
-    expect(await within(form).findByRole('alert')).toHaveTextContent(
-      'Add or clear this link before saving.',
+    const save = within(form).getByRole('button', { name: 'Save changes' });
+    expect(save).toBeDisabled();
+    expect(save.parentElement).toHaveAccessibleDescription('Add or clear this link before saving.');
+    await user.type(within(form).getByLabelText('Link to add'), ' with spaces');
+    await user.click(within(form).getByRole('button', { name: 'Add link' }));
+    expect(save).toBeDisabled();
+    expect(save.parentElement).toHaveAccessibleDescription(
+      'Enter a complete HTTP or HTTPS link without spaces.',
     );
     expect(post).not.toHaveBeenCalled();
   });

@@ -86,6 +86,18 @@ export function TaskModal({
       ? viewFromTask(boardTask)
       : null;
 
+  const boardParent = view?.parentId == null
+    ? undefined
+    : allTasks.find((task) => task.id === view.parentId && task.projectId === view.projectId);
+  // Notifications may open tasks outside the board scope. A zero id disables the query.
+  const { data: parentDetail } = useTaskDetail(
+    open && !boardParent ? view?.parentId ?? 0 : 0,
+    detailProjectId,
+  );
+  const parentTask = boardParent ?? (parentDetail
+    ? taskFromView(viewFromManagedTask(parentDetail.task, { purposes, sprints }))
+    : undefined);
+
   // Feedback goes to project managers. Task records only identify the assignee.
   const assigneeId = view?.assigneeId ?? null;
   const isProjectTask = Boolean(view && !view.isPersonal);
@@ -137,6 +149,7 @@ export function TaskModal({
   return (
     <TaskModalDetail
       view={view}
+      parentTask={parentTask}
       boardTask={boardTask}
       data={data}
       isError={isError}
@@ -170,6 +183,7 @@ export function TaskModal({
  */
 function TaskModalDetail({
   view,
+  parentTask,
   boardTask,
   data,
   isError,
@@ -192,6 +206,7 @@ function TaskModalDetail({
   onClose,
 }: {
   view: TaskView;
+  parentTask?: Task;
   boardTask?: Task;
   data?: TaskDetail;
   isError: boolean;
@@ -242,6 +257,7 @@ function TaskModalDetail({
   return (
     <TaskModalFrame
       view={view}
+      parentTask={parentTask}
       projectName={projectName}
       width={compact ? COMPACT_TASK_MODAL_WIDTH : TASK_MODAL_WIDTH}
       singleColumn={compact}

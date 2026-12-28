@@ -1,8 +1,8 @@
-import { useId } from 'react';
 import { Icon, Tag } from '@/components/ui';
 import { useMemberLookup } from '@/hooks/useWorkspace';
 import type { Task } from '@/types';
 import { TASK_STATUS_LABEL, TASK_STATUS_TONE } from '@/utils/task';
+import { RequiredMark } from './TaskFormControls';
 import { TaskEditFormModal } from './TaskEditFormModal';
 import {
   AddLinkField,
@@ -23,7 +23,6 @@ export function TaskEditModal({
   project: BoardProject;
   edit: TaskEditDraft;
 }) {
-  const formId = useId();
   const memberOf = useMemberLookup(task.projectId);
   const assignee = memberOf(task.assigneeId);
 
@@ -36,6 +35,7 @@ export function TaskEditModal({
       dirty={edit.dirty}
       saving={edit.busy}
       canSave={edit.canEdit}
+      validationError={edit.validationError}
       uploadingFiles={edit.files.length > 0}
       onClose={edit.stopEditing}
       onSave={edit.save}
@@ -44,10 +44,10 @@ export function TaskEditModal({
         <Icon name="lock" size={13} />
         Fields shown in gray are locked.
       </p>
-      <div className="task-creation-section">
-        <label>
+      <div className="task-creation-section task-creation-grid task-information">
+        <label className="task-field-wide">
           <span className="field-label">
-            Task title{edit.canEditDetails && <span aria-hidden="true">*</span>}
+            Task title{edit.canEditDetails && <RequiredMark />}
           </span>
           <input
             ref={edit.canEditDetails ? edit.registerFirstField : undefined}
@@ -56,17 +56,10 @@ export function TaskEditModal({
             maxLength={100}
             required={edit.canEditDetails}
             disabled={!edit.canEditDetails}
-            aria-invalid={Boolean(edit.titleError)}
-            aria-describedby={edit.titleError ? `${formId}-title-error` : undefined}
             onChange={(event) => edit.setTitle(event.target.value)}
           />
-          {edit.titleError && (
-            <p id={`${formId}-title-error`} className="form-error" role="alert">
-              {edit.titleError}
-            </p>
-          )}
         </label>
-        <label>
+        <label className="task-field-wide">
           <span className="field-label">Description</span>
           <textarea
             value={edit.canEditDetails ? edit.description : (task.description ?? '')}
@@ -75,9 +68,7 @@ export function TaskEditModal({
             onChange={(event) => edit.setDescription(event.target.value)}
           />
         </label>
-      </div>
-
-      <div className="task-creation-section task-creation-grid">
+        <hr className="task-information-divider" />
         <label>
           <span className="field-label">Project</span>
           <input type="text" value={project.project.name} disabled />
@@ -117,28 +108,6 @@ export function TaskEditModal({
           </select>
         </label>
         <label>
-          <span className="field-label">
-            Deadline{edit.canEditDetails && <span aria-hidden="true">*</span>}
-          </span>
-          <input
-            type="date"
-            value={edit.canEditDetails ? edit.dueDate : task.dueDate.slice(0, 10)}
-            min={
-              edit.canEditDetails && task.assignedDate ? task.assignedDate.slice(0, 10) : undefined
-            }
-            required={edit.canEditDetails}
-            disabled={!edit.canEditDetails}
-            aria-invalid={Boolean(edit.dueDateError)}
-            aria-describedby={edit.dueDateError ? `${formId}-deadline-error` : undefined}
-            onChange={(event) => edit.setDueDate(event.target.value)}
-          />
-          {edit.dueDateError && (
-            <p id={`${formId}-deadline-error`} className="form-error" role="alert">
-              {edit.dueDateError}
-            </p>
-          )}
-        </label>
-        <label>
           <span className="field-label">Sprint</span>
           <select
             value={edit.sprintId ?? ''}
@@ -157,6 +126,21 @@ export function TaskEditModal({
               </option>
             ))}
           </select>
+        </label>
+        <label className="task-field-wide">
+          <span className="field-label">
+            Deadline{edit.canEditDetails && <RequiredMark />}
+          </span>
+          <input
+            type="date"
+            value={edit.canEditDetails ? edit.dueDate : task.dueDate.slice(0, 10)}
+            min={
+              edit.canEditDetails && task.assignedDate ? task.assignedDate.slice(0, 10) : undefined
+            }
+            required={edit.canEditDetails}
+            disabled={!edit.canEditDetails}
+            onChange={(event) => edit.setDueDate(event.target.value)}
+          />
         </label>
         <label>
           <span className="field-label">Personal</span>

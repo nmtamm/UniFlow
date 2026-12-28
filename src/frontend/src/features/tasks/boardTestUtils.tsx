@@ -60,6 +60,7 @@ export function renderBoard(
     extraTasks?: ReturnType<typeof task>[];
     sprints?: Array<{ id: number; name: string; project_id?: number }>;
     purposes?: Array<{ id: number; description: string }>;
+    candidateAttachments?: string[];
     /** The extraction candidate's deadline; defaults to one still in time. */
     candidateDueDate?: string | null;
   } = {},
@@ -79,6 +80,7 @@ export function renderBoard(
     extraTasks = [],
     sprints = [{ id: 11, name: 'Sprint 1' }],
     purposes = [{ id: 21, description: 'Backend' }],
+    candidateAttachments = ['https://example.com/release'],
     candidateDueDate = CANDIDATE_DUE_DATE,
   } = options;
   useSessionStore.getState().setSession({
@@ -116,7 +118,7 @@ export function renderBoard(
     due_date: candidateDueDate,
     parent_ref: null,
   };
-  candidate.attachments = ['https://example.com/release'];
+  candidate.attachments = candidateAttachments;
   let promoted = false;
   let discarded = false;
   const feedbackRows = feedback.map((entry) => ({ ...entry }));
@@ -148,7 +150,7 @@ export function renderBoard(
         { id: 2, name: 'Second Project', platform: 'Telegram' },
       ]);
     if (path === '/api/7/projects/1/extracted-tasks') {
-      return response(promoted || discarded ? [] : [candidate]);
+      return response(promoted || discarded ? [] : [{ ...candidate, project_id: undefined }]);
     }
     if (path.endsWith('/member-ids')) return response([7, 8]);
     const rolePath = path.match(/^\/api\/(\d+)\/projects\/(\d+)\/role$/);
