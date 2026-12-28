@@ -345,6 +345,7 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         cursor.fetchall.return_value = [(2, "alice", "Alice", "m-2", "pc-2", "Manager")]
         members = repo.get_project_members(10)
         self.assertEqual(members[0]["username"], "alice")
+        self.assertIn("pm.pending_accept = 0", cursor.execute.call_args[0][0])
         self.assertEqual(repo.get_private_channel_ids(10), ["pc-2"])
 
         cursor.fetchall.return_value = [(10, "Alpha", "Discord")]

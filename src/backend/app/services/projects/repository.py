@@ -686,7 +686,7 @@ class ProjectRepository:
                     FROM Project_Member pm
                     JOIN [User] u ON pm.user_id = u.id
                     JOIN Role r ON pm.role_id = r.id
-                    WHERE pm.project_id = ?
+                    WHERE pm.project_id = ? AND pm.pending_accept = 0
                     """,
                     (project_id,),
                 )

@@ -142,6 +142,7 @@ BEGIN
         [messaging_account_id] NVARCHAR(100) NOT NULL,
         [role_id] INT NOT NULL,
         [is_read_remind] BIT NOT NULL DEFAULT 1,
+        [pending_accept] BIT NOT NULL CONSTRAINT [DF_Project_Member_PendingAccept] DEFAULT 1,
         [private_channel_id] NVARCHAR(100) NULL,
         CONSTRAINT [PK_Project_Member] PRIMARY KEY ([project_id], [user_id]),
         CONSTRAINT [FK_Project_Member_Project] FOREIGN KEY ([project_id]) REFERENCES [Project]([id]) ON DELETE NO ACTION,
@@ -150,6 +151,7 @@ BEGIN
     );
 END;
 GO
+
 
 CREATE UNIQUE NONCLUSTERED INDEX IX_User_Private_Channel ON Project_Member(private_channel_id)
 WHERE private_channel_id IS NOT NULL;
@@ -273,39 +275,6 @@ BEGIN
 END;
 GO
 
--- Project invitations migration (also run this block on existing databases).
-SET XACT_ABORT ON;
-BEGIN TRANSACTION;
-IF NOT EXISTS (SELECT 1 FROM sys.check_constraints
-               WHERE name = 'CK_Notification_Event' AND definition LIKE '%project_invitation%')
-BEGIN
-    ALTER TABLE [Notification] DROP CONSTRAINT [CK_Notification_Event];
-    ALTER TABLE [Notification] WITH CHECK ADD CONSTRAINT [CK_Notification_Event]
-        CHECK ([event] IN ('assigned', 'submitted_for_review', 'task_updated', 'rework-requested',
-            'completed', 'resent', 'feedback_rejected', 'feedback', 'summary_created', 'reply',
-            'performance_review_reminder', 'project_invitation'));
-END;
-
-IF OBJECT_ID(N'dbo.Project_Invitation', N'U') IS NULL
-BEGIN
-    CREATE TABLE [Project_Invitation] (
-        [notification_id] INT PRIMARY KEY REFERENCES [Notification]([id]) ON DELETE CASCADE,
-        [project_id] INT NOT NULL REFERENCES [Project]([id]),
-        [user_id] INT NOT NULL REFERENCES [User]([id]),
-        [inviter_id] INT NOT NULL REFERENCES [User]([id]),
-        [messaging_account_id] NVARCHAR(100) NOT NULL,
-        [status] NVARCHAR(10) NOT NULL DEFAULT 'pending'
-            CHECK ([status] IN ('pending', 'accepted', 'declined')),
-        CHECK ([user_id] <> [inviter_id])
-    );
-    CREATE UNIQUE INDEX [UX_Invitation_PendingUser]
-        ON [Project_Invitation] ([project_id], [user_id]) WHERE [status] = 'pending';
-    CREATE UNIQUE INDEX [UX_Invitation_PendingAccount]
-        ON [Project_Invitation] ([project_id], [messaging_account_id]) WHERE [status] = 'pending';
-END;
-COMMIT;
-GO
--- End project invitations migration.
 
 -- 13. Feedback Table
 IF NOT EXISTS (SELECT 1 FROM sys.tables WHERE name = 'Feedback')
