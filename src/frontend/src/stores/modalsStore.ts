@@ -4,6 +4,7 @@ import type { ProjectId } from '@/types';
 export type ModalRequest =
   | { id: 'aiSummary' }
   | { id: 'checkIn'; taskId?: number }
+  | { id: 'projectInvitations'; notificationIds: number[] }
   | { id: 'taskDivision'; feedbackNote?: string }
   | { id: 'addProject'; confirmRolesFor?: ProjectId }
   // Raised by useAiQuotaWatch when a project's own AI keys run out of quota.

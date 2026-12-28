@@ -1,7 +1,7 @@
 import logging
 import asyncio
 
-from fastapi import APIRouter, Depends, HTTPException, Path, Response, status
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.routing import APIRoute
 from starlette.requests import Request
@@ -11,9 +11,9 @@ from typing import Annotated
 # Import all necessary schemas
 from ..schemas.project import (
     AddProjectRequest,
+    InvitationDecision,
     AddProjectSettingsMemberRequest,
     AddProjectSettingsMembersRequest,
-    ProjectMember,
     ProjectSettingsMemberResponse,
     ProjectSettingsPatch,
     ProjectSettingsResponse,
@@ -25,7 +25,7 @@ from ..services.projects.service import ProjectService
 from ..services.messaging.service import MessagingService
 
 # Import all necessary utilities
-from ..utils.auth_token import get_current_user_id, get_project_ai_user_id
+from ..utils.auth_token import get_verified_user_id
 
 # Import all necessary error classes
 from ..error.project import ProjectSettingsError, ProjectError
@@ -40,6 +40,11 @@ class ProjectSettingsValidationRoute(APIRoute):
         async def handler(request: Request) -> StarletteResponse:
             try:
                 return await original_handler(request)
+            except (ProjectError, ProjectSettingsError) as exc:
+                body = {"detail": exc.detail}
+                if isinstance(exc, ProjectSettingsError) and exc.code:
+                    body["code"] = exc.code
+                return JSONResponse(status_code=exc.status_code, content=body)
             except RequestValidationError as exc:
                 parts = request.url.path.strip("/").split("/")
                 if parts and parts[0] == "api":
@@ -68,6 +73,18 @@ router = APIRouter(
     route_class=ProjectSettingsValidationRoute,
 )
 logger = logging.getLogger(__name__)
+
+
+def get_project_service() -> ProjectService:
+    return ProjectService()
+
+
+def require_project_user(user_id: int, caller: Annotated[int, Depends(get_verified_user_id)]):
+    if user_id != caller:
+        raise HTTPException(403, "User mismatch.")
+
+
+ProjectDependency = Annotated[ProjectService, Depends(get_project_service)]
 
 
 def execute_project_settings(operation):
@@ -221,20 +238,42 @@ async def get_project_platform_members_router(
 
 @router.post(
     "/{user_id}/projects/{project_id}/members",
+    dependencies=[Depends(require_project_user)],
     response_model=list[ProjectSettingsMemberResponse],
     status_code=status.HTTP_201_CREATED,
-    summary="Add multiple members to a project with specific roles and messaging accounts",
+    summary="Invite members to a project",
 )
 async def add_managed_project_members_router(
     project_id: int,
     request: AddProjectSettingsMembersRequest,
     user_id: int,
+    service: ProjectDependency,
 ):
-    return await ProjectService().add_managed_project_members(
+    return await service.add_managed_project_members(
         project_id,
         user_id,
         [member.model_dump() for member in request.members],
     )
+
+
+@router.get(
+    "/{user_id}/projects/{project_id}/invitations",
+    dependencies=[Depends(require_project_user)],
+    response_model=list[ProjectSettingsMemberResponse],
+)
+async def list_pending_invitations(user_id: int, project_id: int, service: ProjectDependency):
+    return await service.list_pending_invitations(project_id, user_id)
+
+
+@router.post(
+    "/{user_id}/project-invitations/{notification_id}/respond",
+    dependencies=[Depends(require_project_user)],
+)
+async def respond_to_invitation(
+    user_id: int, notification_id: int, request: InvitationDecision, service: ProjectDependency
+):
+    result = await service.respond_to_invitation(notification_id, user_id, request.decision)
+    return {"status": result}
 
 
 @router.delete(
@@ -289,23 +328,17 @@ async def update_project_server_id_router(
         raise HTTPException(status_code=500, detail="Failed to update server ID.")
 
 
-@router.post("/{user_id}/projects", summary="Add a new project")
+@router.post("/{user_id}/projects", dependencies=[Depends(require_project_user)], summary="Add a new project")
 async def add_project_router(
+    user_id: int,
     name: str,
     server_id: str,
     platform: str,
     request: AddProjectRequest,
+    service: ProjectDependency,
 ):
-    members = request.members
-
-    try:
-        await ProjectService().add_project(name, server_id, platform, members)
-        return {"success": True, "message": f"Project '{name}' added successfully."}
-    except Exception as e:
-        raise ProjectError(
-            status_code=e.status_code,
-            detail=e.detail,
-        )
+    await service.add_project(name, server_id, platform, request.members, user_id)
+    return {"success": True, "message": f"Project '{name}' added successfully."}
 
 
 @router.get("/roles", summary="Get all roles")

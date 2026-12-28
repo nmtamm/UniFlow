@@ -12,11 +12,13 @@ The live endpoints require a server that implements this contract.
 | PATCH  | `/api/{user_id}/projects/{project_id}/settings`                | `200` with the full saved configuration |
 | GET    | `/api/{user_id}/projects/{project_id}/members`                 | `200` with a list of members            |
 | GET    | `/api/{user_id}/projects/{project_id}/platform-members`        | `200` with connected platform members   |
-| POST   | `/api/{user_id}/projects/{project_id}/members`                 | `201` with the members just added       |
+| POST   | `/api/{user_id}/projects/{project_id}/members`                 | `201` with the invited accounts        |
+| GET    | `/api/{user_id}/projects/{project_id}/invitations`             | `200` with pending invitations         |
 | DELETE | `/api/{user_id}/projects/{project_id}/members/{target_user_id}`| `204` with an empty body                |
 | DELETE | `/api/{user_id}/projects/{project_id}`                         | `204` with an empty body                |
 
-Path IDs must be integers. The current endpoints read `user_id` from the URL path
+Path IDs must be integers. Sending and listing invitations require a signed Bearer
+token matching the path user. Other settings endpoints read `user_id` from the URL path
 rather than declaring a verified Bearer-token dependency (`ProjectService` checks
 whether `user_id` manages `project_id`). A caller who does not manage the project
 receives `403`. An unknown project returns `404`. Application errors return a JSON
@@ -176,7 +178,7 @@ configured bot to retrieve server accounts. For Telegram, it calls the Telegram
 Bot API to retrieve the current group administrators; Telegram does not expose a
 complete group roster. Both responses use the shape
 `[{"id":"456","name":"member","roles":["Member"]}]`. The frontend excludes
-messaging account IDs already returned by GET members. If the bot token is not
+messaging account IDs already returned by GET members or pending invitations. If the bot token is not
 configured, the endpoint returns `503`; if Telegram cannot return the current
 administrator list, it returns `502`.
 
@@ -194,12 +196,13 @@ POST `/api/{user_id}/projects/{project_id}/members` accepts the batch member sha
 The single-member `POST` handler and `/members/batch` path are replaced by this
 unified batch route. Both `username` and `messaging_account_id` are required,
 trimmed, and limited to 100 characters. Each username is looked up
-case-insensitively (`404` if unknown), and `messaging_account_id` is the member's
+with exact casing (`404` if unknown), and `messaging_account_id` is the member's
 account identifier on the project's Discord server or Telegram group. The list must
-contain at least one member. All usernames and duplicate/existing memberships
-(`409`) are checked before any membership is written; any invalid or duplicate
-selection rolls back the entire batch. Added accounts receive the `member` project
-role and the response returns `201` with a list of member objects.
+contain at least one member. Existing memberships and pending invitations for
+either account return `409`. Any invalid or duplicate selection rolls back the
+entire batch. The response returns `201` with the invited accounts in the member
+shape. GET members and member_count include active members only. The recipient
+gets the `member` role on acceptance. See [Project invitations](project-invitations.md).
 
 DELETE returns `404` if the target is not in the project and `409` for a target
 with role `manager`. Otherwise it removes the `[Project_Member]` row and returns

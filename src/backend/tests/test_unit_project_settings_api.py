@@ -10,6 +10,7 @@ import pyodbc
 from starlette.responses import JSONResponse
 
 from app.routers import project_router
+from app.utils.auth_token import create_access_token
 from app.services.projects.repository import ProjectRepository, ProjectSettingsError
 
 SETTINGS = {
@@ -68,7 +69,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
 
         app = FastAPI()
         app.include_router(project_router.router, prefix="/api")
-        self.client = TestClient(app)
+        self.client = TestClient(app, headers={"Authorization": f"Bearer {create_access_token(5)}"})
         self.addCleanup(self.client.close)
 
     def test_get_settings_returns_the_contract_shape_for_the_path_user(self):
@@ -184,6 +185,19 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.assertIsInstance(response.json()["detail"], list)
         self.assertTrue(response.json()["detail"])
         self.project_service.add_managed_project_members.assert_not_awaited()
+
+    def test_only_recipient_can_respond_with_a_valid_decision(self):
+        path = "/api/5/project-invitations/42/respond"
+        self.project_service.respond_to_invitation = AsyncMock(return_value="accepted")
+        self.assertEqual(self.client.post(path, json={"decision": "join"}).status_code, 422)
+        self.assertEqual(self.client.post(
+            path, json={"decision": "accept"},
+            headers={"Authorization": f"Bearer {create_access_token(8)}"},
+        ).status_code, 403)
+        self.project_service.respond_to_invitation.assert_not_awaited()
+        response = self.client.post(path, json={"decision": "accept"})
+        self.assertEqual(response.json(), {"status": "accepted"})
+        self.project_service.respond_to_invitation.assert_awaited_once_with(42, 5, "accept")
 
     def test_successful_remove_member_has_no_response_body(self):
         response = self.client.delete("/api/5/projects/1/members/8")
@@ -303,6 +317,8 @@ class BatchInsertCursor:
     def __init__(self):
         self.result = None
         self.inserts = []
+        self.invitations = []
+        self.recipients = []
 
     def execute(self, query, *params):
         statement = " ".join(query.split())
@@ -315,6 +331,14 @@ class BatchInsertCursor:
             self.result = (8, "khang", None) if username == "khang" else None
         elif "SELECT 1 FROM [Project_Member]" in statement:
             self.result = None
+        elif "SELECT 1 FROM [Project_Invitation]" in statement:
+            self.result = None
+        elif "INSERT INTO [Notification] " in statement:
+            self.result = (42,)
+        elif statement.startswith("INSERT INTO [Project_Invitation]"):
+            self.invitations.append(params)
+        elif statement.startswith("INSERT INTO [Notification_User]"):
+            self.recipients.append(params)
         elif statement.startswith("INSERT INTO [Project_Member]"):
             self.inserts.append(params)
             self.result = None
@@ -348,7 +372,53 @@ class BatchInsertConnection:
 
 
 class ProjectSettingsRepositoryTests(unittest.TestCase):
-    def test_batch_member_add_inserts_as_member_and_commits(self):
+    def test_creation_inserts_only_the_creator_and_invites_the_other_account(self):
+        from app.schemas.project import ProjectMember
+
+        conn = Mock()
+        cursor = conn.cursor.return_value
+        cursor.fetchall.return_value = [(1, "Manager"), (2, "Member")]
+        cursor.fetchone.side_effect = [
+            (8, "khang", None), (5, "manager", None), None, (1,), None, None, (42,)
+        ]
+        repository = ProjectRepository(lambda: conn)
+        repository.create_project_with_invitations("Alpha", "srv", "Discord", 5, [
+            ProjectMember(user_name="khang", messaging_account_id="1008", role=2),
+            ProjectMember(user_name="manager", messaging_account_id="1005", role=1),
+        ])
+        inserts = [call.args[1:] for call in cursor.execute.call_args_list
+                   if "INSERT INTO [Project_Member]" in call.args[0]]
+        self.assertEqual(inserts, [(1, 5, "1005", 1)])
+        self.assertEqual(cursor.execute.call_args.args[1:], (42, 8))
+        conn.commit.assert_called_once()
+
+    def test_invitation_response_is_recipient_scoped_and_idempotent(self):
+        for decision, result in [("accept", "accepted"), ("decline", "declined")]:
+            with self.subTest(decision=decision):
+                conn = Mock()
+                cursor = conn.cursor.return_value
+                cursor.fetchone.side_effect = [
+                    None, (1, "1008", "pending"),
+                    *([None, (2,)] if decision == "accept" else []),
+                    (1, "1008", result), (1, "1008", result),
+                ]
+                repository = ProjectRepository(lambda: conn)
+                with self.assertRaises(ProjectSettingsError) as missing:
+                    repository.respond_to_invitation(42, 9, decision)
+                self.assertEqual(missing.exception.status_code, 404)
+                self.assertEqual(cursor.execute.call_args.args[1:], (42, 9))
+                self.assertEqual(repository.respond_to_invitation(42, 8, decision), result)
+                self.assertEqual(repository.respond_to_invitation(42, 8, decision), result)
+                with self.assertRaises(ProjectSettingsError) as conflict:
+                    repository.respond_to_invitation(42, 8, "decline" if decision == "accept" else "accept")
+                self.assertEqual(conflict.exception.status_code, 409)
+                inserts = [call.args[1:] for call in cursor.execute.call_args_list
+                           if "INSERT INTO [Project_Member]" in call.args[0]]
+                self.assertEqual(inserts, [(1, 8, "1008", 2)] if decision == "accept" else [])
+                self.assertEqual(conn.commit.call_count, 2)
+                self.assertEqual(conn.rollback.call_count, 2)
+
+    def test_batch_member_add_only_invites_and_commits(self):
         conn = BatchInsertConnection()
         repository = ProjectRepository(lambda: conn)
 
@@ -368,7 +438,9 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
                 }
             ],
         )
-        self.assertEqual(conn.cursor_instance.inserts, [(1, 8, "1008", 2)])
+        self.assertEqual(conn.cursor_instance.inserts, [])
+        self.assertEqual(conn.cursor_instance.invitations, [(42, 1, 8, 5, "1008")])
+        self.assertEqual(conn.cursor_instance.recipients, [(42, 8)])
         self.assertEqual(conn.commits, 1)
         self.assertEqual(conn.rollbacks, 0)
         self.assertTrue(conn.closed)
@@ -591,7 +663,7 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
         backend.add_project_member.return_value = True
         backend.get_manager_id.return_value = 10
         svc.database_services.messaging.delete_temp_discord_servers.return_value = True
-        asyncio.run(svc.add_project("A", "s", "Discord", [ProjectMember(user_name="mgr", messaging_account_id="1", role=1)]))
+        asyncio.run(svc.add_project("A", "s", "Discord", [ProjectMember(user_name="mgr", messaging_account_id="1", role=1)], 10))
 
         backend.get_roles.return_value = []
         asyncio.run(svc.get_roles())
@@ -649,6 +721,7 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
             self.assertEqual(
                 client.post(
                     "/api/1/projects",
+                    headers={"Authorization": f"Bearer {create_access_token(1)}"},
                     params={"name": "A", "server_id": "s", "platform": "Discord"},
                     json={"members": [{"user_name": "u", "messaging_account_id": "1", "role": 1}]},
                 ).status_code,
@@ -668,25 +741,14 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
         svc.database_services = MagicMock()
 
         with self.assertRaises(ProjectError):
-            asyncio.run(svc.add_project("A", "s", "slack", []))
+            asyncio.run(svc.add_project("A", "s", "slack", [], 1))
 
-        svc.database_services.auth.get_user_by_username.return_value = None
+        backend.create_project_with_invitations.side_effect = ProjectError(404, "User not found.")
         with self.assertRaises(ProjectError):
-            asyncio.run(svc.add_project("A", "s", "Discord", [ProjectMember(user_name="u", messaging_account_id="1", role=1)]))
-
-        svc.database_services.auth.get_user_by_username.return_value = (1, "u")
-        backend.add_project.return_value = None
-        with self.assertRaises(ProjectError):
-            asyncio.run(svc.add_project("A", "s", "Discord", [ProjectMember(user_name="u", messaging_account_id="1", role=1)]))
-
-        backend.add_project.return_value = 1
-        backend.add_project_member.return_value = False
-        with self.assertRaises(ProjectError):
-            asyncio.run(svc.add_project("A", "s", "Discord", [ProjectMember(user_name="u", messaging_account_id="1", role=1)]))
-
-        backend.add_project_member.return_value = True
+            asyncio.run(svc.add_project("A", "s", "Discord", [], 1))
+        backend.create_project_with_invitations.side_effect = None
         svc.database_services.messaging.delete_temp_telegram_groups.return_value = True
-        asyncio.run(svc.add_project("A", "s", "Telegram", [ProjectMember(user_name="u", messaging_account_id="1", role=1)]))
+        asyncio.run(svc.add_project("A", "s", "Telegram", [ProjectMember(user_name="u", messaging_account_id="1", role=1)], 1))
 
         backend.get_role.return_value = "Member"
         with self.assertRaises(ProjectError):

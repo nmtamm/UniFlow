@@ -10,6 +10,7 @@ import {
   getProjectSettings,
   listPlatformMembers,
   listSettingsMembers,
+  listPendingInvitations,
   removeProjectMember,
   searchUsernames,
   settingsError,
@@ -21,7 +22,6 @@ import {
 
 const settingsUrl = `${apiRoot}/1/projects/1/settings`;
 const membersUrl = `${apiRoot}/1/projects/1/members`;
-// Only the list route carries the caller's user id, as listSettingsMembers sends it.
 const memberListUrl = `${apiRoot}/7/projects/1/members`;
 const auth = { headers: { Authorization: 'Bearer settings-test-token' } };
 const settings: ProjectSettingsResponse = {
@@ -193,7 +193,7 @@ describe('Project settings REST adapter', () => {
   });
 
   it('posts a trimmed username and maps the 201 response', async () => {
-    const post = vi.spyOn(axios, 'post').mockResolvedValue({ status: 201, data: member });
+    const post = vi.spyOn(axios, 'post').mockResolvedValue({ status: 201, data: [member] });
 
     expect(await addProjectMember(1, 1, ' duy ', '1012')).toEqual({
       userId: 12,
@@ -309,8 +309,11 @@ it('uses sample data for every operation while live API access is disabled', asy
   const addedMembers = await addProjectMembers(1, 1, [
     { username: 'duy', messagingAccountId: '1012' },
   ]);
-  expect(await listSettingsMembers(7, 1)).toContainEqual(addedMembers[0]);
-  await removeProjectMember(1, 1, addedMembers[0].userId);
+  expect(await listPendingInvitations(7, 1)).toEqual(addedMembers);
+  expect(await getProjectSettings(1, 1)).toMatchObject({ memberCount: initialTeam.length });
+  await expect(
+    addProjectMembers(1, 1, [{ username: 'duy', messagingAccountId: '1012' }]),
+  ).rejects.toMatchObject({ response: { status: 409 } });
   expect(await listSettingsMembers(7, 1)).toEqual(initialTeam);
   await expect(deleteProject(1, 1)).resolves.toBeUndefined();
   http.forEach((method) => expect(method).not.toHaveBeenCalled());

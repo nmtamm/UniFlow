@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { AiSummaryModal, TaskDivisionModal } from '@/features/extraction';
-import { CheckInModal, NotificationsDrawer } from '@/features/notifications';
+import { CheckInModal, InvitationPrompt, NotificationsDrawer } from '@/features/notifications';
 import { AddProjectModal } from '@/features/projects';
 import { AiLimitsResetModal, useAiQuotaWatch } from '@/features/project-settings';
 import { useSession } from '@/hooks/useSession';
@@ -18,6 +18,7 @@ export function ModalsProvider({ children }: { children: ReactNode }) {
       {session && <AiQuotaWatch />}
       {children}
       <NotificationsDrawer />
+      {session && <InvitationPrompt key={session.member.id} />}
       {modal?.id === 'aiSummary' && <AiSummaryModal onClose={closeModal} />}
       {modal?.id === 'checkIn' && <CheckInModal onClose={closeModal} taskId={modal.taskId} />}
       {modal?.id === 'taskDivision' && <TaskDivisionModal onClose={closeModal} />}

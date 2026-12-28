@@ -37,6 +37,8 @@ export function useInbox(filter: InboxFilter = 'all') {
   const query = useQuery({
     queryKey: [...queryKeys.inbox, memberId],
     queryFn: () => api.inbox.listInbox(memberId),
+    // The project stream is unavailable before the first project or in All Projects.
+    refetchInterval: 30000,
   });
   const managedProjects = new Set(
     projectIds.filter((_, index) => isManagerRole(roles[index]?.data)),

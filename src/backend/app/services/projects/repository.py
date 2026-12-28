@@ -214,63 +214,135 @@ class ProjectRepository:
                 raise ProjectSettingsError(404, "Project not found.")
             return settings
 
-    def add_managed_project_member(
-        self,
-        project_id: int,
-        user_id: int,
-        username: str,
-        messaging_account_id: str,
-    ) -> dict:
+    @staticmethod
+    def _resolve_user(cursor, username: str):
+        cursor.execute(
+            """
+            SELECT [id], [user_name], [fullname] FROM [User]
+            WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CS_AS = ?
+            """,
+            username,
+        )
+        user = cursor.fetchone()
+        if user is None:
+            raise ProjectSettingsError(404, f"Username '{username}' not found.")
+        return user
+
+    @staticmethod
+    def _member_role(cursor) -> int:
+        cursor.execute("SELECT [id] FROM [Role] WHERE LOWER([name]) = 'member'")
+        role = cursor.fetchone()
+        if role is None:
+            raise ProjectSettingsError(500, "The member role is not configured.")
+        return role[0]
+
+    def create_project_with_invitations(
+        self, name: str, server_id: str, platform: str, creator_id: int, members: list[ProjectMember]
+    ) -> None:
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
-            self._require_project_manager(cursor, project_id, user_id)
-            cursor.execute(
-                """
-                SELECT [id], [user_name], [fullname]
-                FROM [User]
-                WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CI_AS = ?
-                """,
-                username,
-            )
-            user = cursor.fetchone()
-            if user is None:
-                raise ProjectSettingsError(404, "Username not found.")
-
-            cursor.execute(
-                """
-                SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
-                WHERE [project_id] = ? AND [user_id] = ?
-                """,
-                project_id,
-                user[0],
-            )
-            if cursor.fetchone() is not None:
-                raise ProjectSettingsError(
-                    409, "This user is already a project member.", code="already_member"
-                )
-
-            cursor.execute("SELECT [id] FROM [Role] WHERE LOWER([name]) = 'member'")
-            role = cursor.fetchone()
-            if role is None:
+            cursor.execute("SELECT [id], [name] FROM [Role]")
+            roles = {row[0]: row[1].strip().lower() for row in cursor.fetchall()}
+            manager = None
+            invitees = []
+            for member in members:
+                user = self._resolve_user(cursor, member.user_name)
+                role = roles.get(member.role)
+                if role == "manager" and user[0] == creator_id and manager is None:
+                    manager = member
+                elif role == "member" and user[0] != creator_id:
+                    invitees.append((user, member.messaging_account_id))
+                else:
+                    raise ProjectSettingsError(400, "Assign yourself as the only manager and invite others as members.")
+            if manager is None:
+                raise ProjectSettingsError(400, "Assign yourself as the project manager.")
+            if invitees and "member" not in roles.values():
                 raise ProjectSettingsError(500, "The member role is not configured.")
             cursor.execute(
+                "SELECT [id] FROM [Project] WITH (UPDLOCK, HOLDLOCK) WHERE [server_id] = ?",
+                server_id,
+            )
+            if cursor.fetchone() is not None:
+                raise ProjectSettingsError(409, "This server already has a project.")
+            cursor.execute(
                 """
-                INSERT INTO [Project_Member]
-                    ([project_id], [user_id], [messaging_account_id], [role_id])
+                SET NOCOUNT ON;
+                INSERT INTO [Project] ([name], [server_id], [platform]) VALUES (?, ?, ?);
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
+                """,
+                name, server_id, platform,
+            )
+            project_id = cursor.fetchone()[0]
+            cursor.execute(
+                """
+                INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id])
                 VALUES (?, ?, ?, ?)
                 """,
-                project_id,
-                user[0],
-                messaging_account_id,
-                role[0],
+                project_id, creator_id, manager.messaging_account_id, manager.role,
             )
-            return {
-                "user_id": user[0],
-                "username": user[1],
-                "fullname": user[2],
-                "messaging_account_id": messaging_account_id,
-                "role": "member",
-            }
+            self._invite_members(cursor, project_id, creator_id, invitees)
+
+    @staticmethod
+    def _check_available(cursor, project_id: int, user_id: int, account_id: str) -> None:
+        cursor.execute(
+            """
+            SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
+            WHERE [project_id] = ? AND ([user_id] = ? OR [messaging_account_id] = ?)
+            """,
+            project_id, user_id, account_id,
+        )
+        if cursor.fetchone() is not None:
+            raise ProjectSettingsError(409, "This user or messaging account is already a member.", code="already_member")
+
+    def _invite_members(self, cursor, project_id: int, inviter_id: int, invitees: list) -> list[dict]:
+        invited = []
+        for user, account_id in invitees:
+            cursor.execute(
+                """
+                SELECT 1 FROM [Project_Invitation] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [project_id] = ? AND [status] = 'pending'
+                    AND ([user_id] = ? OR [messaging_account_id] = ?)
+                """,
+                project_id, user[0], account_id,
+            )
+            if cursor.fetchone() is not None:
+                raise ProjectSettingsError(409, "This user or messaging account already has a pending invitation.", code="already_invited")
+            self._check_available(cursor, project_id, user[0], account_id)
+            cursor.execute(
+                """
+                SET NOCOUNT ON;
+                INSERT INTO [Notification] ([project_id], [event], [content])
+                SELECT p.[id], 'project_invitation', CONCAT(u.[user_name], ' invited you to join ', p.[name], ' as a member.')
+                FROM [Project] p CROSS JOIN [User] u
+                WHERE p.[id] = ? AND u.[id] = ?;
+                SELECT CAST(SCOPE_IDENTITY() AS INT);
+                """,
+                project_id, inviter_id,
+            )
+            notification_id = cursor.fetchone()[0]
+            cursor.execute(
+                """
+                INSERT INTO [Project_Invitation] ([notification_id], [project_id], [user_id], [inviter_id], [messaging_account_id])
+                VALUES (?, ?, ?, ?, ?)
+                """,
+                notification_id, project_id, user[0], inviter_id, account_id,
+            )
+            cursor.execute(
+                "INSERT INTO [Notification_User] ([notification_id], [user_id]) VALUES (?, ?)",
+                notification_id, user[0],
+            )
+            invited.append({
+                "user_id": user[0], "username": user[1], "fullname": user[2],
+                "messaging_account_id": account_id, "role": "member",
+            })
+        return invited
+
+    def add_managed_project_member(
+        self, project_id: int, user_id: int, username: str, messaging_account_id: str
+    ) -> dict:
+        return self.add_managed_project_members(project_id, user_id, [
+            {"username": username, "messaging_account_id": messaging_account_id}
+        ])[0]
 
     def add_managed_project_members(
         self, project_id: int, user_id: int, members: list[dict]
@@ -278,90 +350,70 @@ class ProjectRepository:
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
             self._require_project_manager(cursor, project_id, user_id)
-            cursor.execute("SELECT [id] FROM [Role] WHERE LOWER([name]) = 'member'")
-            role = cursor.fetchone()
-            if role is None:
-                raise ProjectSettingsError(500, "The member role is not configured.")
+            self._member_role(cursor)
+            invitees = [
+                (self._resolve_user(cursor, member["username"]), member["messaging_account_id"])
+                for member in members
+            ]
+            return self._invite_members(cursor, project_id, user_id, invitees)
 
-            resolved_members = []
-            seen_user_ids = set()
-            seen_account_ids = set()
-            for member in members:
-                account_id = member["messaging_account_id"]
+    def list_pending_invitations(self, project_id: int, user_id: int) -> list[dict]:
+        with self.settings_connection() as conn:
+            cursor = conn.cursor()
+            self._require_project_manager(cursor, project_id, user_id)
+            cursor.execute(
+                """
+                SELECT u.[id], u.[user_name], u.[fullname], i.[messaging_account_id]
+                FROM [Project_Invitation] i JOIN [User] u ON u.[id] = i.[user_id]
+                WHERE i.[project_id] = ? AND i.[status] = 'pending'
+                ORDER BY u.[user_name]
+                """,
+                project_id,
+            )
+            return [
+                {"user_id": row[0], "username": row[1], "fullname": row[2],
+                 "messaging_account_id": row[3], "role": "member"}
+                for row in cursor.fetchall()
+            ]
+
+    def respond_to_invitation(self, notification_id: int, user_id: int, decision: str) -> str:
+        with self.settings_connection(transactional=True) as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """
+                SELECT [project_id], [messaging_account_id], [status]
+                FROM [Project_Invitation] WITH (UPDLOCK, HOLDLOCK)
+                WHERE [notification_id] = ? AND [user_id] = ?
+                """,
+                notification_id, user_id,
+            )
+            invitation = cursor.fetchone()
+            if invitation is None:
+                raise ProjectSettingsError(404, "Invitation not found.")
+            project_id, account_id, current = invitation
+            result = "accepted" if decision == "accept" else "declined"
+            if current == result:
+                return result
+            if current != "pending":
+                raise ProjectSettingsError(409, "This invitation has already been answered.")
+            if result == "accepted":
+                self._check_available(cursor, project_id, user_id, account_id)
                 cursor.execute(
                     """
-                    SELECT [id], [user_name], [fullname]
-                    FROM [User]
-                    WHERE [user_name] COLLATE SQL_Latin1_General_CP1_CI_AS = ?
-                    """,
-                    member["username"],
-                )
-                user = cursor.fetchone()
-                if user is None:
-                    raise ProjectSettingsError(
-                        404, f"Username '{member['username']}' not found."
-                    )
-                if user[0] in seen_user_ids or account_id in seen_account_ids:
-                    raise ProjectSettingsError(
-                        409, "A selected member appears more than once."
-                    )
-                seen_user_ids.add(user[0])
-                seen_account_ids.add(account_id)
-
-                cursor.execute(
-                    """
-                    SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
-                    WHERE [project_id] = ? AND [user_id] = ?
-                    """,
-                    project_id,
-                    user[0],
-                )
-                if cursor.fetchone() is not None:
-                    raise ProjectSettingsError(
-                        409,
-                        "This user is already a project member.",
-                        code="already_member",
-                    )
-
-                cursor.execute(
-                    """
-                    SELECT 1 FROM [Project_Member] WITH (UPDLOCK, HOLDLOCK)
-                    WHERE [project_id] = ? AND [messaging_account_id] = ?
-                    """,
-                    project_id,
-                    account_id,
-                )
-                if cursor.fetchone() is not None:
-                    raise ProjectSettingsError(
-                        409,
-                        "This messaging account is already linked to a project member.",
-                        code="already_member",
-                    )
-                resolved_members.append((user, account_id))
-
-            for user, account_id in resolved_members:
-                cursor.execute(
-                    """
-                    INSERT INTO [Project_Member]
-                        ([project_id], [user_id], [messaging_account_id], [role_id])
+                    INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id])
                     VALUES (?, ?, ?, ?)
                     """,
-                    project_id,
-                    user[0],
-                    account_id,
-                    role[0],
+                    project_id, user_id, account_id, self._member_role(cursor),
                 )
-
-            return [
-                {
-                    "user_id": user[0],
-                    "username": user[1],
-                    "fullname": user[2],
-                    "messaging_account_id": account_id,
-                    "role": "member",
-                }
-                for user, account_id in resolved_members
-            ]
+            cursor.execute(
+                "UPDATE [Project_Invitation] SET [status] = ? WHERE [notification_id] = ?",
+                result, notification_id,
+            )
+            cursor.execute(
+                "UPDATE [Notification_User] SET [status] = 'read' WHERE [notification_id] = ? AND [user_id] = ?",
+                notification_id, user_id,
+            )
+            return result
 
     def remove_managed_project_member(
         self, project_id: int, user_id: int, target_user_id: int

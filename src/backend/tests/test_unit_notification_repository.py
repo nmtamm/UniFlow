@@ -20,6 +20,18 @@ from app.utils.auth_token import create_access_token
 
 
 class NotificationRepositoryTests(unittest.TestCase):
+    def test_invitation_is_visible_without_any_memberships(self):
+        connection = Mock()
+        connection.cursor.return_value.fetchall.return_value = [
+            (42, "Alex invited you to join Alpha.", datetime(2026, 11, 20), 3, None,
+             "project_invitation", "unread", None, None, None, None, None, "pending", 5)
+        ]
+        repository = NotificationRepository(connection_factory=lambda: connection)
+        invitation = repository.get_notifications(7, [])[0]
+        self.assertEqual(invitation.kind, "project_invitation")
+        self.assertEqual(invitation.invitation_status, "pending")
+        self.assertEqual(invitation.actor_id, 5)
+
     def test_notification_timestamps_are_serialized_as_utc(self):
         connection = Mock()
         connection.cursor.return_value.fetchall.return_value = [
@@ -155,14 +167,14 @@ class NotificationRouteTests(unittest.TestCase):
         ):
             with TestClient(app) as client:
                 ok_all = client.post(
-                    "/api/7/projects/1/notifications/mark-all-read"
+                    "/api/7/projects/1/notifications/mark-all-read", headers=headers
                 )
                 self.assertEqual(ok_all.status_code, 200)
                 self.assertTrue(ok_all.json()["success"])
 
                 service.mark_all_notifications_read = AsyncMock(return_value=False)
                 miss_all = client.post(
-                    "/api/7/projects/1/notifications/mark-all-read"
+                    "/api/7/projects/1/notifications/mark-all-read", headers=headers
                 )
                 self.assertEqual(miss_all.status_code, 500)
 
@@ -172,12 +184,12 @@ class NotificationRouteTests(unittest.TestCase):
                 )
                 self.assertEqual(err_one.status_code, 500)
 
-                ok_get = client.get("/api/7/notifications")
+                ok_get = client.get("/api/7/notifications", headers=headers)
                 self.assertEqual(ok_get.status_code, 200)
                 self.assertEqual(ok_get.json()["notifications"], [{"id": 1}])
 
                 service.get_notifications = AsyncMock(return_value=None)
-                none_get = client.get("/api/7/notifications")
+                none_get = client.get("/api/7/notifications", headers=headers)
                 self.assertEqual(none_get.status_code, 500)
 
 
@@ -444,7 +456,7 @@ class NotificationDispatcherAndListenerTests(unittest.IsolatedAsyncioTestCase):
 
         with (
             patch("app.database.service_broker.pyodbc.connect", return_value=conn),
-            patch("app.services.notifications.listener.handle_notification_event", return_value="coro"),
+            patch("app.services.notifications.listener.handle_notification_event", new=Mock(return_value="coro")),
             patch("app.database.service_broker.asyncio.run_coroutine_threadsafe", return_value=future),
         ):
             listener.notification_worker(Mock(), stop_event)

@@ -1,5 +1,5 @@
 import type { FeedbackReason, InboxItem, ProjectId, TaskFeedbackStatus, Tone } from '@/types';
-import { diffDays, formatShort, localDateKey, localTime, today } from '@/utils/date';
+import { diffDays, formatMedium, formatShort, localDateKey, localTime, today } from '@/utils/date';
 
 export type InboxFilter = 'all' | InboxItem['kind'];
 export type InboxDay = 'Today' | 'Yesterday' | 'Earlier';
@@ -37,7 +37,7 @@ export function visibleInbox<T extends InboxItem>(
   return items.filter(
     (item) =>
       item.recipientId === viewer.memberId &&
-      viewer.projectIds.includes(item.projectId) &&
+      (item.kind === 'project_invitation' || viewer.projectIds.includes(item.projectId)) &&
       // (item.kind === 'task' || viewer.managedProjects.has(item.projectId)) &&
       !(
         item.taskId !== null &&
@@ -61,6 +61,22 @@ export function inboxTime(createdAt: string, now: string = today()): string {
   return inboxDay(createdAt, now) === 'Earlier'
     ? formatShort(localDateKey(createdAt))
     : localTime(createdAt);
+}
+
+/** "Sent today at 09:00": when an invitation arrived, spelled out for the pop-up. */
+export function invitationSentLabel(createdAt: string, now: string = today()): string {
+  const day = inboxDay(createdAt, now);
+  if (day === 'Earlier') return `Sent on ${formatMedium(localDateKey(createdAt))}`;
+  return `Sent ${day.toLowerCase()} at ${localTime(createdAt)}`;
+}
+
+/**
+ * The names inside the server's "<inviter> invited you to join <project> as a member." sentence.
+ * Null when the wording differs, so the caller can show the sentence as it came.
+ */
+export function parseInvitation(message: string): { inviter: string; project: string } | null {
+  const match = /^(.+?) invited you to join (.+) as a member\.$/.exec(message.trim());
+  return match && { inviter: match[1], project: match[2] };
 }
 
 /** Groups items (already newest first) under Today, Yesterday and Earlier, skipping empty days. */

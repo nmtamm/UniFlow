@@ -17,7 +17,7 @@ import {
   type ProjectSettingsResponse,
 } from './dto/projectSettings.dto';
 import {
-  mockAddProjectMember,
+  mockListPendingInvitations,
   mockGetProjectSettings,
   mockListProjectMembers,
   mockListPlatformMembers,
@@ -134,28 +134,29 @@ export async function listPlatformMembers(userId: number, projectId: number): Pr
   return data;
 }
 
-/** Adds one account to the project as a member. */
+export async function listPendingInvitations(userId: number, projectId: number): Promise<ProjectSettingsMember[]> {
+  if (!projectSettingsApiEnabled()) {
+    return mockListPendingInvitations(projectId).map(toProjectSettingsMember);
+  }
+  const { data } = await axios.get<ProjectMemberResponse[]>(
+    `${API_URL}/${userId}/projects/${projectId}/invitations`,
+    sessionConfig(),
+  );
+  return data.map(toProjectSettingsMember);
+}
+
+/** Invites one account to join the project. */
 export async function addProjectMember(
   userId: number,
   projectId: number,
   username: string,
   messagingAccountId: string,
 ): Promise<ProjectSettingsMember> {
-  if (!projectSettingsApiEnabled()) {
-    return toProjectSettingsMember(
-      await mockAddProjectMember(projectId, username, messagingAccountId),
-    );
-  }
-  const request = { username: username.trim(), messaging_account_id: messagingAccountId };
-  const { data } = await axios.post<ProjectMemberResponse>(
-    `${API_URL}/${userId}/projects/${projectId}/members`,
-    { members: [request] },
-    sessionConfig(),
-  );
-  return toProjectSettingsMember(data);
+  const [invited] = await addProjectMembers(userId, projectId, [{ username, messagingAccountId }]);
+  return invited;
 }
 
-/** Adds a selected set of platform accounts atomically as project members. */
+/** Sends invitations to a selected set of platform accounts atomically. */
 export async function addProjectMembers(
   userId: number,
   projectId: number,

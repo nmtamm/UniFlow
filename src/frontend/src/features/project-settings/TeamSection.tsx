@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Modal } from '@/components/modals';
 import { Avatar, Button, Tag } from '@/components/ui';
 import { useToast } from '@/hooks/useToast';
@@ -6,17 +6,39 @@ import { api } from '@/services/api';
 import { settingsError } from '@/services/api/projectSettings';
 import type { Platform, ProjectSettingsMember, SocialAccount } from '@/types';
 import { avatarColorFor, initialsFor } from '@/utils/account';
-import { DiscordRoleModal } from '@/features/projects/DiscordRoleModal';
+import { DiscordRoleModal } from '@/features/projects';
 import { SettingCard } from './SettingCard';
 import {
   useAddProjectMembers,
+  usePendingInvitations,
   useProjectSettingsMembers,
   useRemoveProjectMember,
 } from './useProjectSettings';
 const displayName = (member: ProjectSettingsMember) => member.fullName ?? member.username;
 
+function TeamRow({ member, children }: { member: ProjectSettingsMember; children: ReactNode }) {
+  return (
+    <li className="team-row">
+      <Avatar
+        member={{
+          name: member.username,
+          initials: initialsFor(displayName(member)),
+          avatarColor: avatarColorFor(member.username),
+        }}
+        size="md"
+      />
+      <div className="team-identity">
+        <span className="team-name">{displayName(member)}</span>
+        <span className="team-username">{member.username}</span>
+      </div>
+      {children}
+    </li>
+  );
+}
+
 export function TeamSection({ userId, projectId, platform }: { userId: number, projectId: number; platform: Platform }) {
   const members = useProjectSettingsMembers(userId, projectId);
+  const invitations = usePendingInvitations(userId, projectId);
   const add = useAddProjectMembers(userId, projectId);
   const showToast = useToast();
   const [problem, setProblem] = useState<string | null>(null);
@@ -42,7 +64,9 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
   };
 
   const list = members.data ?? [];
-  const existingAccountIds = list.map((member) => member.messagingAccountId);
+  const activeIds = new Set(list.map((member) => member.userId));
+  const pending = (invitations.data ?? []).filter((member) => !activeIds.has(member.userId));
+  const existingAccountIds = [...list, ...pending].map((member) => member.messagingAccountId);
 
   const confirmAdd = async (
     selected: SocialAccount[],
@@ -55,11 +79,11 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
     try {
       await add.mutateAsync(assignments);
       showToast(
-        `${assignments.length} ${assignments.length === 1 ? 'member' : 'members'} added to the project.`,
+        `${assignments.length} ${assignments.length === 1 ? 'invitation' : 'invitations'} sent.`,
         'success',
       );
     } catch (error) {
-      throw new Error(settingsError(error, 'Could not add these members. Try again.'));
+      throw new Error(settingsError(error, 'Could not send invitations. Try again.'));
     }
   };
 
@@ -68,10 +92,10 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
       title="Team"
       help={[
         platform === 'Discord'
-          ? 'Add new members found in the connected Discord server.'
-          : 'Add current administrators retrieved from the connected Telegram group.',
+          ? 'Invite people from the connected Discord server.'
+          : 'Invite current administrators from the connected Telegram group.',
         'Each person must match an existing UniFlow username.',
-        'Membership changes take effect immediately.',
+        'Invited members join after accepting in Notifications.',
         'Removing someone also permanently deletes all of their project tasks, regardless of status.',
       ]}
       aside={
@@ -87,11 +111,11 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
           variant="ghost"
           size="md"
           disabled={
-            members.isPending || fetchingPlatformMembers || add.isPending
+            members.isPending || invitations.isPending || fetchingPlatformMembers || add.isPending
           }
           onClick={() => void beginAdd()}
         >
-          {fetchingPlatformMembers ? 'Loading platform members…' : 'Add member'}
+          {fetchingPlatformMembers ? 'Loading platform members…' : 'Invite member'}
         </Button>
         {platform === 'Telegram' && (
           <p className="setting-hint" role="note">
@@ -121,19 +145,7 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
       ) : (
         <ul className="team-list">
           {list.map((member) => (
-            <li key={member.userId} className="team-row">
-              <Avatar
-                member={{
-                  name: member.username,
-                  initials: initialsFor(displayName(member)),
-                  avatarColor: avatarColorFor(member.username),
-                }}
-                size="md"
-              />
-              <div className="team-identity">
-                <span className="team-name">{displayName(member)}</span>
-                <span className="team-username">{member.username}</span>
-              </div>
+            <TeamRow key={member.userId} member={member}>
               {member.role === 'manager' ? (
                 <Tag tone="klein">Manager</Tag>
               ) : (
@@ -147,11 +159,26 @@ export function TeamSection({ userId, projectId, platform }: { userId: number, p
                   Remove
                 </Button>
               )}
-            </li>
+            </TeamRow>
           ))}
         </ul>
       )}
 
+      {invitations.isError && (
+        <p className="setting-error" role="alert">
+          Could not load pending invitations.{' '}
+          <Button variant="link" onClick={() => void invitations.refetch()}>Try again</Button>
+        </p>
+      )}
+      {pending.length > 0 && (
+        <ul className="team-list" aria-label="Pending invitations">
+          {pending.map((member) => (
+            <TeamRow key={member.userId} member={member}>
+              <Tag tone="amber" dot>Pending invitation</Tag>
+            </TeamRow>
+          ))}
+        </ul>
+      )}
       {removing && (
         <RemoveMemberDialog
           userId={userId}

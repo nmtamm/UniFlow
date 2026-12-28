@@ -1,3 +1,4 @@
+import axios from 'axios';
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { Modal } from '@/components/modals';
@@ -50,8 +51,14 @@ export function RoleReviewModal({
   const memberCount = `${members.length} ${members.length === 1 ? 'member' : 'members'}`;
   const isManager = (member: SocialAccount) => roles[member.id].name.toLowerCase() === 'manager';
   const reviewMembers = [...members].sort((a, b) => Number(isManager(b)) - Number(isManager(a)));
-  const submitLabel = saveToExistingProject ? 'Confirm assignments →' : 'Add project';
-  const pendingLabel = saveToExistingProject ? 'Adding members…' : 'Adding project…';
+  const manager = members.find(isManager);
+  const managerMismatch =
+    !saveToExistingProject &&
+    session &&
+    manager &&
+    usernames[manager.id].trim() !== session.member.name;
+  const submitLabel = saveToExistingProject ? 'Send invitations' : 'Add project';
+  const pendingLabel = saveToExistingProject ? 'Sending invitations…' : 'Adding project…';
 
   function back() {
     if (!isSaving && !submitInFlight.current) onBack();
@@ -81,14 +88,26 @@ export function RoleReviewModal({
         }));
         await addProject(serverID, projectName, platform, assignments, userId);
         void queryClient.invalidateQueries({ queryKey: queryKeys.projects });
-        showToast(`"${projectName}" added successfully.`, 'success');
+        showToast(
+          members.length > 1
+            ? `"${projectName}" created and invitations sent.`
+            : `"${projectName}" created.`,
+          'success',
+        );
       }
       onComplete();
     } catch (saveError) {
       const fallbackMessage = saveToExistingProject
         ? 'Could not save these member assignments.'
         : 'Could not add this project. Try again.';
-      setError(saveError instanceof Error ? saveError.message : fallbackMessage);
+      const detail = axios.isAxiosError(saveError) ? saveError.response?.data?.detail : undefined;
+      setError(
+        typeof detail === 'string'
+          ? detail
+          : saveError instanceof Error
+            ? saveError.message
+            : fallbackMessage,
+      );
     } finally {
       submitInFlight.current = false;
       setSubmitting(false);
@@ -107,7 +126,7 @@ export function RoleReviewModal({
       subtitle={
         saveToExistingProject
           ? 'Please review the usernames and project roles before confirming.'
-          : undefined
+          : 'Assign yourself as Manager. Members join after accepting their invitations in Notifications.'
       }
       maxWidth={saveToExistingProject ? 680 : 620}
       footer={
@@ -130,7 +149,7 @@ export function RoleReviewModal({
               size="sm"
               icon={busy ? 'loader' : 'plus'}
               spinning={busy}
-              disabled={busy}
+              disabled={busy || Boolean(managerMismatch)}
               onClick={() => void confirm()}
             >
               {busy ? pendingLabel : submitLabel}
@@ -139,6 +158,12 @@ export function RoleReviewModal({
         )
       }
     >
+      {managerMismatch && (
+        <p className="project-confirmation-error" role="alert">
+          <Icon name="alert" size={16} />
+          Assign your UniFlow account ({session.member.name}) as Manager. Go back to edit the roles.
+        </p>
+      )}
       {error && (
         <p
           className={saveToExistingProject ? 'form-error' : 'project-confirmation-error'}
@@ -155,7 +180,8 @@ export function RoleReviewModal({
             <div>
               <strong>Ready for confirmation!</strong>
               <div className="text-sm text-muted">
-                {memberCount} will be added with the following assignments.
+                {memberCount} will receive {members.length === 1 ? 'an invitation' : 'invitations'}{' '}
+                to join the project.
               </div>
             </div>
           </div>

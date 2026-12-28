@@ -19,15 +19,17 @@ logger = logging.getLogger(__name__)
 class ProjectBackend(Protocol):
     """Persistence operations required by ProjectService."""
 
-    def add_project(
-        self, name: str, server_id: str, platform: str, members: list[ProjectMember]
-    ) -> bool | None: ...
+    def create_project_with_invitations(
+        self, name: str, server_id: str, platform: str, creator_id: int, members: list[ProjectMember]
+    ) -> None: ...
+
+    def list_pending_invitations(self, project_id: int, user_id: int) -> list[dict]: ...
+
+    def respond_to_invitation(self, notification_id: int, user_id: int, decision: str) -> str: ...
 
     def get_roles(self) -> list[dict[str, Any]] | None: ...
 
     def get_project_id(self, server_id: str) -> int | None: ...
-
-    def add_project_member(self, project_id: int, user_id: int) -> bool: ...
 
     def get_projects(self, user_id: int) -> list[dict[str, Any]] | None: ...
 
@@ -92,117 +94,37 @@ class ProjectService:
         )
 
     async def add_project(
-        self, name: str, server_id: str, platform: str, members: list[ProjectMember]
+        self, name: str, server_id: str, platform: str, members: list[ProjectMember], creator_id: int
     ):
-        # Step 1: Validate platform
-        if platform.lower() not in ["discord", "telegram"]:
-            raise ProjectError(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=f"Invalid platform '{platform}'. Must be 'Discord' or 'Telegram'.",
-            )
-
         platform = platform.lower().capitalize()
-
-        # Step 2: Resolve all usernames concurrently
-        users = await asyncio.gather(
-            *[
-                asyncio.to_thread(
-                    self.database_services.auth.get_user_by_username, member.user_name
-                )
-                for member in members
-            ]
+        if platform not in ("Discord", "Telegram"):
+            raise ProjectError(400, "Platform must be Discord or Telegram.")
+        if not name.strip() or not server_id.strip():
+            raise ProjectError(400, "Project name and server ID are required.")
+        await asyncio.to_thread(
+            self.backend.create_project_with_invitations,
+            name.strip(), server_id, platform, creator_id, members,
         )
 
-        refined_members = []
-
-        for member, user in zip(members, users):
-            if not user:
-                raise ProjectError(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=f"User '{member.user_name}' does not exist.",
-                )
-
-            refined_members.append(
-                {
-                    "user_id": user[0],
-                    "messaging_account_id": member.messaging_account_id,
-                    "role": member.role,
-                }
-            )
-
-        # Step 3: Create project
-        project_id = await asyncio.to_thread(
-            self.backend.add_project, name, server_id, platform
-        )
-
-        if project_id is None:
-            logger.error(
-                "Failed to add project '%s' with server ID '%s'.",
-                name,
-                server_id,
-            )
-            raise ProjectError(
-                status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                detail=f"Failed to add project '{name}' with server ID '{server_id}'.",
-            )
-
-        # Step 4: Add all members concurrently
-        results = await asyncio.gather(
-            *[
-                asyncio.to_thread(
-                    self.backend.add_project_member,
-                    project_id,
-                    member["user_id"],
-                    member["messaging_account_id"],
-                    member["role"],
-                )
-                for member in refined_members
-            ]
-        )
-
-        # Step 5: Check member insertion results
-        for member, success in zip(refined_members, results):
-            if not success:
-                raise ProjectError(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail=(
-                        f"Failed to add user ID '{member['user_id']}' "
-                        f"to project '{project_id}'."
-                    ),
-                )
-
-        # Step 6: Delete temporary platform records
+        # Cleanup runs after commit. A failed cleanup must not prompt a duplicate creation.
         if platform == "Discord":
-            manager_id = await asyncio.to_thread(
-                self.backend.get_manager_id, refined_members[0]["user_id"], project_id
-            )
+            cleanup = self.database_services.messaging.delete_temp_discord_servers
+            key = creator_id
+        else:
+            cleanup = self.database_services.messaging.delete_temp_telegram_groups
+            key = server_id
+        try:
+            await asyncio.to_thread(cleanup, key)
+        except Exception:
+            logger.exception("Could not clear temporary %s records", platform)
 
-            temp_server_delete_success = await asyncio.to_thread(
-                self.database_services.messaging.delete_temp_discord_servers, manager_id
-            )
+    async def list_pending_invitations(self, project_id: int, user_id: int) -> list[dict]:
+        return await asyncio.to_thread(self.backend.list_pending_invitations, project_id, user_id)
 
-            if not temp_server_delete_success:
-                raise ProjectError(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=(
-                        f"Failed to delete temporary Discord server records "
-                        f"for manager ID '{manager_id}'."
-                    ),
-                )
-
-        elif platform == "Telegram":
-            temp_group_delete_success = await asyncio.to_thread(
-                self.database_services.messaging.delete_temp_telegram_groups, server_id
-            )
-
-            if not temp_group_delete_success:
-                raise ProjectError(
-                    status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-                    detail=(
-                        f"Failed to delete temporary Telegram group records "
-                        f"for server ID '{server_id}'."
-                    ),
-                )
+    async def respond_to_invitation(self, notification_id: int, user_id: int, decision: str) -> str:
+        return await asyncio.to_thread(
+            self.backend.respond_to_invitation, notification_id, user_id, decision
+        )
 
     async def get_roles(self):
         return await asyncio.to_thread(self.backend.get_roles)

@@ -6,7 +6,7 @@ import type {
   Member,
   Project,
 } from '@/types';
-import { apiRoot as API_URL, fail, respond } from './client';
+import { apiRoot as API_URL, fail, respond, sessionConfig } from './client';
 import axios from 'axios';
 import type { ProjectMember, Tone } from '@/types';
 
@@ -142,11 +142,12 @@ export async function addProject(
   platform: string,
   members: ProjectMember[],
   user_id: number
-): Promise<any> {
-  const response = await axios.post(
+): Promise<void> {
+  const response = await axios.post<{ success: boolean; message?: string }>(
     `${API_URL}/${user_id}/projects`,
     { members },
     {
+      ...sessionConfig(),
       params: {
         name,
         server_id,

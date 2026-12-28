@@ -256,6 +256,10 @@
   border-top: 1px solid var(--border2);
 }
 
+.team-list + .team-list {
+  margin-top: 10px;
+}
+
 .team-row:last-child {
   padding-bottom: 0;
 }
@@ -276,6 +280,17 @@
 .team-username {
   color: var(--ink-secondary);
   font-size: 12px;
+}
+
+@media (max-width: 420px) {
+  .team-row {
+    gap: 8px;
+  }
+
+  .team-row .tag {
+    white-space: normal;
+    max-width: 42%;
+  }
 }
 
 .team-row .team-remove {

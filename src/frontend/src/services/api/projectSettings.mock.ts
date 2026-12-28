@@ -87,6 +87,7 @@ function defaults(projectId: number, previewProject?: Project): ProjectSettingsR
 interface MockProjectState {
   settings: ProjectSettingsResponse;
   members: ProjectMemberResponse[];
+  pending: ProjectMemberResponse[];
 }
 
 /** Kept per project for the life of the tab, so edits survive navigating away and back. */
@@ -103,6 +104,7 @@ function stateFor(projectId: number, previewProject?: Project): MockProjectState
     state = {
       settings: defaults(projectId, previewProject),
       members: DIRECTORY.slice(0, 5).map((m) => ({ ...m })),
+      pending: [],
     };
     state.settings.member_count = state.members.length;
     states.set(projectId, state);
@@ -284,22 +286,25 @@ export function mockListPlatformMembers(projectId: number): SocialAccount[] {
   }));
 }
 
+export function mockListPendingInvitations(projectId: number): ProjectMemberResponse[] {
+  return stateFor(projectId).pending;
+}
+
 export function mockAddProjectMembers(
   projectId: number,
   assignments: ProjectMemberAssignment[],
 ): Promise<ProjectMemberResponse[]> {
   if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
   const state = stateFor(projectId);
+  const occupied = [...state.members, ...state.pending];
   const resolved = assignments.map((assignment) => {
-    const user = DIRECTORY.find(
-      ({ username }) => username.toLowerCase() === assignment.username.trim().toLowerCase(),
-    );
+    const user = DIRECTORY.find(({ username }) => username === assignment.username.trim());
     if (!user) throw httpError(404, 'Username not found.');
     if (
-      state.members.some((member) => member.user_id === user.user_id) ||
-      state.members.some((member) => member.messaging_account_id === assignment.messagingAccountId)
+      occupied.some((member) => member.user_id === user.user_id) ||
+      occupied.some((member) => member.messaging_account_id === assignment.messagingAccountId)
     ) {
-      throw httpError(409, 'This account is already a project member.');
+      throw httpError(409, 'This account is already a member or has a pending invitation.');
     }
     return {
       ...user,
@@ -314,33 +319,8 @@ export function mockAddProjectMembers(
   ) {
     return reject(409, 'A selected member appears more than once.');
   }
-  state.members.push(...resolved);
-  state.settings.member_count = state.members.length;
+  state.pending.push(...resolved);
   return respond(resolved, 280);
-}
-
-export function mockAddProjectMember(
-  projectId: number,
-  username: string,
-  messagingAccountId: string,
-): Promise<ProjectMemberResponse> {
-  if (!Number.isInteger(projectId) || projectId < 1) return reject(404, 'Project not found.');
-  const wanted = username.trim().toLowerCase();
-  if (!wanted) return reject(422, 'username is required.');
-  const state = stateFor(projectId);
-  const found = DIRECTORY.find((m) => m.username.toLowerCase() === wanted);
-  if (!found) return reject(404, `No account is named ${username.trim()}.`);
-  if (state.members.some(({ user_id }) => user_id === found.user_id)) {
-    return reject(409, `${found.fullname ?? found.username} is already in this project.`);
-  }
-  const added: ProjectMemberResponse = {
-    ...found,
-    messaging_account_id: messagingAccountId,
-    role: 'member',
-  };
-  state.members.push(added);
-  state.settings = { ...state.settings, member_count: state.members.length };
-  return respond(added, 280);
 }
 
 export function mockRemoveProjectMember(projectId: number, userId: number): Promise<void> {

@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import type { InboxItem } from '@/types';
-import { groupInboxByDay, inboxDay, inboxTime, visibleInbox } from './logic';
+import {
+  groupInboxByDay,
+  inboxDay,
+  inboxTime,
+  invitationSentLabel,
+  parseInvitation,
+  visibleInbox,
+} from './logic';
 
 const task: InboxItem = {
   id: 11,
@@ -100,4 +107,27 @@ describe('inbox dates', () => {
 
     expect(inboxDay(timestamp, localDate)).toBe('Today');
   });
+});
+
+describe('parseInvitation', () => {
+  it('finds the inviter and the project in the server sentence', () => {
+    expect(parseInvitation('Sam invited you to join Alpha as a member.')).toEqual({
+      inviter: 'Sam',
+      project: 'Alpha',
+    });
+    expect(parseInvitation('Sam invited you to join Work as a member. as a member.')).toEqual({
+      inviter: 'Sam',
+      project: 'Work as a member.',
+    });
+  });
+
+  it('leaves any other wording alone', () => {
+    expect(parseInvitation('Kim invited you to join Beta.')).toBeNull();
+  });
+});
+
+it('spells out when an invitation was sent', () => {
+  expect(invitationSentLabel('2026-10-17T09:05', '2026-10-17')).toBe('Sent today at 09:05');
+  expect(invitationSentLabel('2026-10-16T09:05', '2026-10-17')).toBe('Sent yesterday at 09:05');
+  expect(invitationSentLabel('2026-10-02T09:05', '2026-10-17')).toBe('Sent on Oct 2, 2026');
 });

@@ -69,12 +69,16 @@ class NotificationRepository:
                         t.due_date,
                         t.status,
                         af.id AS feedback_id,
-                        af.reason AS feedback_reason
+                        af.reason AS feedback_reason,
+                        i.status AS invitation_status,
+                        i.inviter_id
                     FROM Notification_User nu
                     JOIN Notification n
                         ON nu.notification_id = n.id
                     LEFT JOIN [Task] t
                         ON n.task_id = t.id
+                    LEFT JOIN [Project_Invitation] i
+                        ON i.notification_id = n.id AND i.user_id = nu.user_id
                     OUTER APPLY (
                         SELECT TOP 1 af.id, af.reason
                         FROM Feedback af
@@ -82,6 +86,7 @@ class NotificationRepository:
                         ORDER BY af.id DESC
                     ) af
                     WHERE nu.user_id = ?
+                      AND (n.event <> 'project_invitation' OR i.notification_id IS NOT NULL)
                     """,
                     (user_id,),
                 )
@@ -101,8 +106,14 @@ class NotificationRepository:
                         if row[3] in projects_by_id
                         else None
                     )
+                    invitation_status = None
+                    if row[5] == "project_invitation":
+                        kind = "project_invitation"
+                        invitation_status = row[12]
+                        manager_id = row[13]
 
                     notification = Notification(
+                        invitation_status=invitation_status,
                         id=row[0],
                         user_id=user_id,
                         project_id=row[3],

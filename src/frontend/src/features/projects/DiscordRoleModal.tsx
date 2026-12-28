@@ -112,7 +112,7 @@ export function DiscordRoleModal({
     }
 
     const usernameValues = selectedMembers
-        .map((member) => usernames[member.id]?.trim().toLowerCase() ?? '')
+        .map((member) => usernames[member.id]?.trim() ?? '')
         .filter(Boolean);
 
     const hasDuplicateUsernames =

@@ -2,9 +2,9 @@
  * Runs the real inbox client against a running backend. Skipped unless LIVE_API=1,
  * because it reads and writes through the live API.
  *
+ *   Set LIVE_MANAGER_TOKEN and LIVE_MEMBER_TOKEN to the two signed sessions.
  *   LIVE_API=1 npx vitest run src/services/api/inbox.live.test.ts
  */
-import axios from 'axios';
 import { describe, expect, it } from 'vitest';
 import { useSessionStore } from '@/stores/sessionStore';
 import type { Role } from '@/types';
@@ -23,7 +23,7 @@ const STAMP = `[live check ${new Date().toISOString()}]`;
 function signInAs(id: number, role: Role) {
   useSessionStore.getState().setSession({
     role,
-    token: 'live-check',
+    token: role === 'manager' ? process.env.LIVE_MANAGER_TOKEN : process.env.LIVE_MEMBER_TOKEN,
     member: { id, name: `user-${id}`, fullName: `user-${id}`, initials: 'LC', avatarColor: '' },
   });
 }
@@ -83,36 +83,24 @@ describe.runIf(live)('inbox against the live backend', () => {
     expect(rejected!.reply).toContain('keeping the original scope');
   });
 
-  it('turns the server\'s single "assigned" label back into the real events', async () => {
-    // What the server actually sends: every row carries the column default.
-    const { data } = await axios.get(`http://localhost:8000/api/${MANAGER_ID}/notifications`);
-    const raw = Array.isArray(data) ? data : data.notifications;
-    const rawEvents = [...new Set(raw.map((row: { event: string }) => row.event))];
-    console.log('raw events from the server:', rawEvents.join(', '));
-    expect(rawEvents).toEqual(['assigned']);
-
-    // What the client makes of it.
-    const restored = [...new Set((await readNotifications(MANAGER_ID)).map((row) => row.event))];
-    console.log('events after classification:', restored.join(', '));
-    expect(restored.length).toBeGreaterThan(1);
-    expect(restored).toContain('feedback_received');
+  it('keeps the server event and invitation status for each notification', async () => {
+    signInAs(MANAGER_ID, 'manager');
+    const rows = await readNotifications(MANAGER_ID);
+    for (const row of rows) {
+      expect(classifyNotification(row).event).toBe(row.event);
+      if (row.event === 'project_invitation') {
+        expect(row.kind).toBe('project_invitation');
+        expect(['pending', 'accepted', 'declined']).toContain(row.invitation_status);
+        expect(row.task_id).toBeNull();
+      }
+    }
   });
 
-  it('shows the newest live notification first even though the server sends oldest first', async () => {
-    const { data } = await axios.get(`http://localhost:8000/api/${MANAGER_ID}/notifications`);
-    const raw = (Array.isArray(data) ? data : data.notifications) as Array<{
-      id: number;
-      created_at: string;
-    }>;
-    const rawOrder = raw.map((row) => row.created_at);
-    console.log('server order, first three:', rawOrder.slice(0, 3).join(' | '));
-    expect(rawOrder).toEqual([...rawOrder].sort());
-
+  it('shows the newest notification first', async () => {
+    signInAs(MANAGER_ID, 'manager');
     const rows = await readNotifications(MANAGER_ID);
     const clientOrder = rows.map((row) => row.created_at);
-    console.log('client order, first three:', clientOrder.slice(0, 3).join(' | '));
     expect(clientOrder).toEqual([...clientOrder].sort().reverse());
-    expect(rows).toHaveLength(raw.length);
   });
 
   it('hands the screen a complete feedback card from live data', async () => {
@@ -137,6 +125,7 @@ describe.runIf(live)('inbox against the live backend', () => {
 
   it('labels every live notification with a real event instead of "assigned"', async () => {
     for (const id of [MEMBER_ID, MANAGER_ID]) {
+      signInAs(id, id === MANAGER_ID ? 'manager' : 'member');
       const rows = await readNotifications(id);
       const events = rows.map((row) => `${row.event}/${row.kind}`);
       console.log(`user ${id} events:`, [...new Set(events)].join(', '));
@@ -151,7 +140,7 @@ describe.runIf(live)('inbox against the live backend', () => {
     console.log('manager inbox cards:', managerInbox.map((card) => `${card.kind}`).join(', '));
     for (const card of managerInbox) {
       expect(card.projectId).toBeGreaterThan(0);
-      if (card.kind !== 'performance_review') {
+      if (card.kind === 'task' || card.kind === 'feedback') {
         expect(card.taskId).toBeGreaterThan(0);
         expect(card.taskTitle.length).toBeGreaterThan(0);
       }

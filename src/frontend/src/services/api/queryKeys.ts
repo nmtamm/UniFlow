@@ -7,6 +7,7 @@ export const queryKeys = {
   projectRoles: ['projects', 'roles'] as const,
   /** One project's settings screen: its config and its membership. */
   projectSettings: (projectId: number) => ['projects', 'settings', projectId] as const,
+  projectInvitations: (projectId: number) => ['projects', 'invitations', projectId] as const,
   projectSettingsMembers: (projectId: number) =>
     ['projects', 'settings', 'members', projectId] as const,
   /** One project's own AI provider keys (project-api-key-contract.md). */

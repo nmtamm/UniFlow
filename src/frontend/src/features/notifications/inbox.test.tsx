@@ -2,10 +2,14 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderBoard } from '@/features/tasks/boardTestUtils';
+import { api } from '@/services/api';
 import { useModalsStore } from '@/stores/modalsStore';
 import type { TaskFeedback } from '@/types';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  useModalsStore.getState().closeModal();
+  vi.restoreAllMocks();
+});
 
 /** An inactivity reminder as GET /{user}/notifications serves it (UC 2.13). */
 function reminderCard(overrides: Record<string, unknown> = {}) {
@@ -38,6 +42,51 @@ const scopeFeedback: TaskFeedback = {
   reply: null,
   proposedDueDate: null,
 };
+
+it.each(['Accept', 'Decline'] as const)('can choose %s before joining a project', async (action) => {
+  const invitation = {
+    ...reminderCard({
+      project_id: 88,
+      task_id: null,
+      task_title: null,
+      kind: 'project_invitation',
+      event: 'project_invitation',
+      note: 'Alex invited you to join Alpha as a member.',
+    }),
+    invitation_status: 'pending',
+  };
+  const projects = vi.spyOn(api.projects, 'listProjects').mockResolvedValue([]);
+  const { post } = renderBoard({
+    path: '/notifications',
+    role: 'member',
+    showNotifications: true,
+    extraNotifications: [invitation],
+  });
+  const status = action === 'Accept' ? 'accepted' : 'declined';
+  post.mockImplementationOnce(async () => {
+    invitation.invitation_status = status;
+    invitation.unread = false;
+    return { data: { status } };
+  });
+  await userEvent.click(await screen.findByRole('button', { name: 'Invitations 1' }));
+  expect(screen.getByText(invitation.note)).toBeVisible();
+  await userEvent.click(screen.getByRole('button', { name: 'Project invitation' }));
+  await waitFor(() =>
+    expect(useModalsStore.getState().modal).toEqual({
+      id: 'projectInvitations',
+      notificationIds: [900],
+    }),
+  );
+  await userEvent.click(screen.getByRole('button', { name: action }));
+  expect(post).toHaveBeenCalledExactlyOnceWith(
+    expect.stringMatching(/\/api\/7\/project-invitations\/900\/respond$/),
+    { decision: action.toLowerCase() },
+    { headers: { Authorization: 'Bearer board-test-session' } },
+  );
+  expect(await screen.findByText(action === 'Accept' ? 'Accepted' : 'Declined')).toBeVisible();
+  expect(screen.queryByRole('button', { name: 'Accept' })).not.toBeInTheDocument();
+  expect(projects).toHaveBeenCalledTimes(action === 'Accept' ? 2 : 1);
+});
 
 it('marks only the clicked task notification as read', async () => {
   const { post } = renderBoard({
