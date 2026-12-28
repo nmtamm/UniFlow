@@ -5,7 +5,7 @@
 - **Date:** 2026-12-28
 - **Turn:** Turn 2 (Expanded `TC7` & `TC8` for Telegram/Discord message & server reception per professor feedback)
 - **Spec:** `e2e/tests/inchat-commands.cy.js`
-- **Result:** 8 passing, 0 failing (8 total scenarios, verified live in 711 ms)
+- **Result:** 9 passing, 0 failing (9 total scenarios, verified live in 1s — includes live Discord member discovery)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB`)
 - **Backend unit tests:** 13 passing (`src/backend/tests/test_unit_inchat_commands.py`) + 9 passing (`src/telegram_server/tests/`)
@@ -15,7 +15,7 @@
 
 | Use case | Minimum required scenarios (PA5 c.2) | Automated scenarios | Requirement met? |
 |---|---:|---:|---|
-| F23 / UC 2.7 In-chat command (+ Telegram/Discord message reception) | 5 | 8 | Yes |
+| F23 / UC 2.7 In-chat command (+ Telegram/Discord message reception) | 5 | 9 | Yes |
 
 ## Scenario-to-feature mapping
 
@@ -29,6 +29,7 @@
 | `TC6` | `/summaries` rejects outsiders (`403`) and unknown projects (`404`) | Pass |
 | `TC7` | Telegram message ingestion & retrieval (`GET /api/telegram/messages`) returns persisted messages | Pass |
 | `TC8` | Discord server discovery (`GET /api/discord/servers`) + unknown server / empty summaries guards | Pass |
+| `TC9` | Live Discord member discovery on `Testing Server For Uniflow` (`1587040078922915900`) returns real human member (`tunako`) and filters out `UniFlow` bot | Pass |
 
 ## Turn 1 Defects Exposed (Production Code Frozen)
 
@@ -50,7 +51,7 @@ No defects were found in the In-Chat Command Cypress system tests.
 
 ## Functional coverage contribution
 
-Tests **F23 (In-chat command)** across task listing, status filtering, empty-state handling, summary checkpoint retrieval, membership/project guards, and **Telegram/Discord message & server reception** (`TC7`, `TC8`) directly addressing instructor feedback.
+Tests **F23 (In-chat command)** across task listing, status filtering, empty-state handling, summary checkpoint retrieval, membership/project guards, **Telegram/Discord message & server reception** (`TC7`, `TC8`), and **live Discord Bot API member discovery** (`TC9`) directly addressing instructor feedback.
 
 ## How to run this system test
 

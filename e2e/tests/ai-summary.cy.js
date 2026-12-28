@@ -6,6 +6,9 @@ const MEM_USER = `e2e_sum_mem_${SUFFIX}`;
 const SERVER_ID = `e2e_sum_srv_${SUFFIX}`;
 const TG_CHAT_ID = String(-Math.floor(100000000 + Math.random() * 899999999));
 const PROJECT_NAME = `Cypress AI Summary ${SUFFIX}`;
+const LIVE_DISCORD_SERVER_ID = '1587040078922915900';
+const LIVE_DISCORD_PRIVATE_CHANNEL_ID = '1587040586416783472';
+const LIVE_DISCORD_USER_ID = '682976577956347977';
 
 function loginAs(username) {
   cy.visit('/login');
@@ -136,6 +139,9 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       `
       DELETE FROM [Summary] WHERE [project_id] = ${projectId};
       DELETE FROM [Telegram_Message] WHERE [chat_id] = ${TG_CHAT_ID};
+      UPDATE [Project_Member]
+      SET [private_channel_id] = NULL
+      WHERE [project_id] = ${projectId};
       UPDATE [Project]
       SET [server_id] = N'${SERVER_ID}',
           [platform] = N'Discord',
@@ -488,5 +494,147 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       expect(res.body.reason).to.eq('no_messages');
       expect(res.body.message).to.eq('No new messages to process.');
     });
+  });
+
+  it('TC-AS-14: executes live Discord summarization on real server while excluding private channel secrets (BYO LLM)', () => {
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project]
+      SET [platform] = N'Discord',
+          [server_id] = N'${LIVE_DISCORD_SERVER_ID}',
+          [summarization_status] = N'idle',
+          [latest_summarization_time] = NULL,
+          [summary_cursor_time] = NULL,
+          [summary_cursor_id] = NULL,
+          [last_llm_run_at] = NULL,
+          [ai_run_called_at] = NULL,
+          [ai_run_token] = NULL,
+          [ai_run_expires_at] = NULL,
+          [llm_cooldown_minutes] = 0
+      WHERE [id] = ${projectId};
+
+      UPDATE [Project_Member]
+      SET [messaging_account_id] = N'${LIVE_DISCORD_USER_ID}',
+          [private_channel_id] = N'${LIVE_DISCORD_PRIVATE_CHANNEL_ID}'
+      WHERE [project_id] = ${projectId} AND [user_id] = ${mgrId};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+      timeout: 90_000,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.status).to.eq('completed');
+    });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [summary] FROM [Summary] WHERE [project_id] = ${projectId} ORDER BY [id] DESC;`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      expect(res.rows.length).to.be.at.least(1);
+      const summaryText = res.rows.map((r) => String(r[0] || '')).join('\n');
+      expect(summaryText).to.match(/auth|api|sprint|dashboard|database|task board|release/i);
+      expect(summaryText).to.not.include('SECRET_TOKEN_999');
+      expect(summaryText).to.not.include('ADB_10001_28909_ACC_ADS_LKJ_LMM_OPO');
+    });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT [summary_cursor_time], [summary_cursor_id] FROM [Project] WHERE [id] = ${projectId};`,
+    ).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      expect(res.rows[0][0]).to.not.eq(null);
+      expect(res.rows[0][1]).to.not.eq(null);
+    });
+
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project] SET [server_id] = N'${SERVER_ID}' WHERE [id] = ${projectId};
+      UPDATE [Project_Member] SET [private_channel_id] = NULL WHERE [project_id] = ${projectId};
+      `,
+    ).should('deep.include', { ok: true });
+  });
+
+  it('TC-AS-15: live Discord summary cursor prevents duplicate summarization when no new messages exist (BYO LLM)', () => {
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project]
+      SET [platform] = N'Discord',
+          [server_id] = N'${LIVE_DISCORD_SERVER_ID}',
+          [summarization_status] = N'idle',
+          [latest_summarization_time] = NULL,
+          [summary_cursor_time] = NULL,
+          [summary_cursor_id] = NULL,
+          [last_llm_run_at] = NULL,
+          [ai_run_called_at] = NULL,
+          [ai_run_token] = NULL,
+          [ai_run_expires_at] = NULL,
+          [llm_cooldown_minutes] = 0
+      WHERE [id] = ${projectId};
+
+      UPDATE [Project_Member]
+      SET [messaging_account_id] = N'${LIVE_DISCORD_USER_ID}',
+          [private_channel_id] = N'${LIVE_DISCORD_PRIVATE_CHANNEL_ID}'
+      WHERE [project_id] = ${projectId} AND [user_id] = ${mgrId};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+      timeout: 90_000,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.status).to.eq('completed');
+    });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT COUNT(*) FROM [Summary] WHERE [project_id] = ${projectId};`,
+    ).then((countRes) => {
+      expect(countRes.ok, countRes.error).to.eq(true);
+      const countBefore = Number(countRes.rows[0][0]);
+      expect(countBefore).to.be.at.least(1);
+
+      cy.task(
+        'runSql',
+        `UPDATE [Project] SET [last_llm_run_at] = NULL, [ai_run_called_at] = NULL WHERE [id] = ${projectId};`,
+      ).should('deep.include', { ok: true });
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/${projectId}/summarize`,
+        headers: { Authorization: `Bearer ${mgrToken}` },
+        timeout: 90_000,
+      }).then((secondRes) => {
+        expect(secondRes.status).to.eq(200);
+        expect(secondRes.body.status).to.eq('completed');
+        expect(secondRes.body.reason).to.eq('no_messages');
+      });
+
+      cy.task(
+        'runSqlRows',
+        `SELECT COUNT(*) FROM [Summary] WHERE [project_id] = ${projectId};`,
+      ).then((afterRes) => {
+        expect(afterRes.ok, afterRes.error).to.eq(true);
+        expect(Number(afterRes.rows[0][0])).to.eq(countBefore);
+      });
+    });
+
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project] SET [server_id] = N'${SERVER_ID}' WHERE [id] = ${projectId};
+      UPDATE [Project_Member] SET [private_channel_id] = NULL WHERE [project_id] = ${projectId};
+      `,
+    ).should('deep.include', { ok: true });
   });
 });

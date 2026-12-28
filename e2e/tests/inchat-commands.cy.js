@@ -13,7 +13,7 @@ const TG_INGEST_MSG_ID = 900000 + NUMERIC_SEED;
 const DISC_TMP_SERVER_ID = `disc_inchat_${SUFFIX}`;
 const SEEDED_STATUSES = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'];
 
-describe('System Test (Cypress): In-Chat Command Execution & Message Reception (TC 1 - TC 8)', () => {
+describe('System Test (Cypress): In-Chat Command Execution & Message Reception (TC 1 - TC 9)', () => {
   let primaryUserId = 0;
 
   before(() => {
@@ -233,6 +233,20 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
     }).then((res) => {
       expect(res.status).to.eq(200);
       expect(res.body).to.deep.equal([]);
+    });
+  });
+
+  it('TC9: Live Discord member discovery returns real human member and filters out UniFlow bot', () => {
+    cy.request({
+      url: `${API_BASE}/discord/servers/1587040078922915900/members`,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.members).to.be.an('array');
+      const ids = res.body.members.map((m) => m.id);
+      expect(ids).to.include('682976577956347977');
+      expect(ids).to.not.include('1559820490791460967');
+      const tunako = res.body.members.find((m) => m.id === '682976577956347977');
+      expect(tunako.name).to.eq('tunako');
     });
   });
 });

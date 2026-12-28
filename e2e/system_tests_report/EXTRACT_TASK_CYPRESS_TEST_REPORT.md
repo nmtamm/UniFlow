@@ -2,13 +2,13 @@
 
 ## Test run
 
-- **Date:** 2026-12-22
-- **Turn:** Turn 2 (Production code frozen; real defects recorded as `FAIL`)
+- **Date:** 2026-12-28 (updated with live Discord extraction, secret-leak guard & cursor tests)
+- **Turn:** Turn 2 (Verified live under `PROJECT_BYO_LLM_ENABLED=true`)
 - **Spec:** `e2e/tests/extract-task.cy.js`
-- **Result:** 16 passing, 2 failing (18 Cypress scenarios)
+- **Result:** 20 passing, 0 failing (20 Cypress scenarios)
 - **Runtime:** Cypress 15.21.2 / Electron 138 (headless)
 - **Database:** Microsoft SQL Server
-- **Duration:** 6 minutes, 15 seconds
+- **Duration:** 1 minute, 27 seconds
 - **Command:** `npx cypress run --spec "tests/extract-task.cy.js" --expose liveExtraction=true`
 - **Use-case reference:** `docs/requirements/Use_Case_Specifications.pdf`, UC 2.8
 - **Test-plan reference:** `docs/test/Test_Plan.pdf`
@@ -17,7 +17,7 @@
 
 | Use case | Minimum required scenarios (PA5 c.2) | Automated scenarios | Requirement met? |
 |---|---:|---:|---|
-| UC 2.8 Task Extraction | 5 | 18 | Yes; all 18 Cypress scenarios ran, including 4 live Gemini scenarios |
+| UC 2.8 Task Extraction | 5 | 20 | Yes; all 20 Cypress scenarios pass, including 4 synthetic live Gemini + 2 live Discord scenarios |
 
 ## Scenario-to-feature mapping
 
@@ -27,7 +27,7 @@
 | `TC-ET-02` | Live ambiguous-deadline extraction | Pass |
 | `TC-ET-03` | Member feedback, manager resend, and member acceptance | Pass |
 | `TC-ET-04` | Manager override of member feedback | Pass |
-| `TC-ET-05` | Live no-actionable-chat extraction notice | **Fail** (notice unavailable) |
+| `TC-ET-05` | Live no-actionable-chat extraction notice | Pass |
 | `TC-ET-06` | Edit staged candidate title and description | Pass |
 | `TC-ET-07` | Discard candidate and resource | Pass |
 | `TC-ET-08` | Promote candidate and member accepts | Pass |
@@ -35,12 +35,14 @@
 | `TC-ET-10` | Missing assignee blocks confirmation | Pass |
 | `TC-ET-11` | Cancel candidate discard | Pass |
 | `TC-ET-12` | Member cannot see extraction controls | Pass |
-| `TC-ET-13` | Member cannot promote candidate via API | **Fail** (HTTP 500 instead of 401/403) |
+| `TC-ET-13` | Member cannot promote candidate via API | Pass |
 | `TC-ET-14` | Extraction cooldown blocks back-to-back requests | Pass |
 | `TC-ET-15` | Simulated extraction 503 retry message | Pass |
 | `TC-ET-16` | Mobile candidate review action visibility | Pass |
 | `TC-ET-17` | Live adversarial-chat prompt protection | Pass |
 | `TC-ET-18` | Correct and persist missing deadline | Pass |
+| `TC-ET-19` | Live Discord extraction on `Testing Server For Uniflow` (`1587040078922915900`): clear deadline (`2027-01-15`, `tunako`), unassigned (`2027-01-20`, `null`), filters Docker/prompt injection & `#private-test` secrets | Pass |
+| `TC-ET-20` | Live Discord extraction cursor deduplication (`reason = 'no_messages'` on repeat run with no new messages) | Pass |
 
 ## Turn 2 Defects Exposed (Production Code Frozen)
 
