@@ -10,6 +10,7 @@ import { CountField, DurationField, SettingsField } from './DurationField';
 import { RuleCard } from './RuleCard';
 import { SettingCard } from './SettingCard';
 import { TeamSection } from './TeamSection';
+import { TelegramSetupNote } from './TelegramSetupNote';
 import {
   MAX_MESSAGES_PER_LLM_RUN,
   MIN_AUTOMATION_INTERVAL_MINUTES,
@@ -217,24 +218,7 @@ function SettingsForm({
           'Select Save changes to apply your settings.',
         ]}
       >
-        {settings.platform === 'Telegram' && (
-          <div className="settings-platform-notice" role="note">
-            <div className="settings-platform-notice-head">
-              <span className="settings-platform-badge">Telegram Setup</span>
-              <strong>Topic permissions required</strong>
-            </div>
-            <ol className="settings-platform-steps">
-              <li>
-                Promote the bot to <strong>Admin</strong> with <code>Manage topics</code> enabled (
-                <kbd>Group Settings</kbd> → <kbd>Administrators</kbd> → <kbd>Add Admin</kbd>).
-              </li>
-              <li>
-                Turn on <code>Topics</code> for the group (<kbd>Group Settings</kbd> →{' '}
-                <kbd>Edit</kbd> → <kbd>Topics</kbd>) and save.
-              </li>
-            </ol>
-          </div>
-        )}
+        {settings.platform === 'Telegram' && <TelegramSetupNote />}
         <RuleCard
           id="auto-extract"
           title="Task suggestions"

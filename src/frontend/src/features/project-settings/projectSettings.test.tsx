@@ -125,6 +125,33 @@ describe('project settings screen', () => {
     expect(await screen.findByText('Minh Tâm')).toBeInTheDocument();
   });
 
+  it('walks a Telegram manager through both topic settings', async () => {
+    renderSettings(2);
+
+    const note = await screen.findByRole('note', { name: 'Telegram Setup' });
+    expect(note).toHaveTextContent('Topic permissions required');
+    expect(note).toHaveTextContent('Promote the bot to Admin with Manage topics enabled.');
+    expect(note).toHaveTextContent('Turn on Topics for the group and save.');
+    const paths = within(note)
+      .getAllByRole('list')
+      .slice(1)
+      .map((path) =>
+        within(path)
+          .getAllByRole('listitem')
+          .map((stop) => stop.textContent),
+      );
+    expect(paths).toEqual([
+      ['Group Settings', 'Administrators', 'Add Admin'],
+      ['Group Settings', 'Edit', 'Topics'],
+    ]);
+  });
+
+  it('leaves the Telegram setup out of a Discord project', async () => {
+    renderSettings(1);
+    await screen.findByRole('heading', { name: 'Automation' });
+    expect(screen.queryByRole('note', { name: 'Telegram Setup' })).not.toBeInTheDocument();
+  });
+
   it('starts with both automations off and still saves shared AI limits', async () => {
     renderSettings();
     await screen.findByLabelText('Project name');

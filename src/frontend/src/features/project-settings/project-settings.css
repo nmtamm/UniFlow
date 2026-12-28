@@ -439,75 +439,138 @@
   margin-top: 6px;
 }
 
-.settings-platform-notice {
-  margin-bottom: 16px;
-  padding: 12px 14px;
-  color: var(--ink-secondary);
-  background: var(--primary-light);
-  border: 1px solid var(--primary-border-strong);
-  border-radius: var(--radius-sm);
-  font-size: 13px;
-  line-height: 1.55;
-}
-
-.settings-platform-notice-head {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
-  color: var(--ink);
-  font-size: 13px;
-  font-weight: 700;
-}
-
-.settings-platform-badge {
-  padding: 2px 7px;
-  color: var(--primary-deep);
-  background: var(--clay-card);
-  border: 1px solid var(--primary-border-strong);
-  border-radius: 6px;
-  font-size: 11px;
-  font-weight: 700;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
-
-.settings-platform-steps {
-  display: grid;
-  gap: 6px;
-  margin: 0;
-  padding-inline-start: 18px;
-}
-
-.settings-platform-steps li::marker {
-  color: var(--primary-deep);
-  font-weight: 700;
-}
-
-.settings-platform-steps strong {
-  color: var(--ink);
-  font-weight: 650;
-}
-
-.settings-platform-notice code {
-  padding: 1px 5px;
-  color: var(--primary-deep);
-  background: var(--clay-card);
-  border: 1px solid var(--border);
-  border-radius: 4px;
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.settings-platform-notice kbd {
-  padding: 0 5px;
-  color: var(--ink);
+/* Telegram setup: one row per thing to switch on, on the same fill as the AI source panel.
+   It answers to its own width, because the sidebar makes the viewport a poor guide. */
+.telegram-setup {
+  container-type: inline-size;
+  margin-bottom: 20px;
   background: var(--clay-surface);
   border: 1px solid var(--border);
-  border-radius: 4px;
-  font: 550 12px var(--sans);
+  border-radius: var(--radius-md);
 }
+
+.telegram-setup-head {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: center;
+  column-gap: 12px;
+  padding: 12px 16px;
+}
+
+.telegram-setup-head svg {
+  justify-self: center;
+  color: var(--primary);
+}
+
+.telegram-setup-head h3 {
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.45;
+}
+
+.telegram-setup-head p {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.45;
+}
+
+.telegram-setup-steps {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  column-gap: 12px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  counter-reset: telegram-step;
+}
+
+/* Rows share their columns, so both paths start from the same edge. */
+.telegram-setup-steps > li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: center;
+  padding: 14px 16px;
+  border-top: 1px solid var(--border);
+  counter-increment: telegram-step;
+}
+
+.telegram-setup-steps > li::before {
+  content: counter(telegram-step);
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  color: var(--ink-secondary);
+  background: var(--clay-card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.telegram-setup-steps p {
+  color: var(--ink-secondary);
+  font-size: 13px;
+  line-height: 1.5;
+  text-wrap: pretty;
+}
+
+.telegram-setup-steps strong {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.telegram-setup-path {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.telegram-setup-path li {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--ink-secondary);
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.5;
+}
+
+.telegram-setup-path li:last-child {
+  color: var(--primary-deep);
+  font-weight: 700;
+}
+
+.telegram-setup-path svg {
+  flex: none;
+  color: var(--muted2);
+}
+
+@container (max-width: 680px) {
+  .telegram-setup-head p {
+    grid-column: 2 / -1;
+  }
+
+  .telegram-setup-steps > li {
+    align-items: start;
+    row-gap: 6px;
+  }
+
+  .telegram-setup-steps p {
+    grid-column: 2 / -1;
+    padding-top: 2px;
+  }
+
+  .telegram-setup-path {
+    grid-column: 2 / -1;
+  }
+}
+
 /* Danger zone: red is reserved for this one section of the settings column. */
 .settings-danger {
   display: flex;
