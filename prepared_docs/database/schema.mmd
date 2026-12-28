@@ -24,7 +24,37 @@ flowchart LR
     PRJ9["llm_cooldown_minutes"] ~~~
     PRJ10["max_messages_per_llm_run"] ~~~
     PRJ11["latest_reminder_time"] ~~~
-    PRJ12["reminder_interval_minutes"]
+    PRJ12["reminder_interval_minutes"] ~~~
+    PRJ13["auto_summary_enabled"] ~~~
+    PRJ14["auto_extract_enabled"] ~~~
+    PRJ15["summarization_status"] ~~~
+    PRJ16["extraction_status"] ~~~
+    PRJ17["ai_limits_unlocked"] ~~~
+    PRJ18["ai_key_revision"] ~~~
+    PRJ19["ai_run_token"] ~~~
+    PRJ20["ai_run_expires_at"] ~~~
+    PRJ21["ai_run_called_at"] ~~~
+    PRJ22["last_llm_run_at"] ~~~
+    PRJ23["summary_cursor_time"] ~~~
+    PRJ24["summary_cursor_id"] ~~~
+    PRJ25["extract_cursor_time"] ~~~
+    PRJ26["extract_cursor_id"] ~~~
+    PRJ27["summary_retry_at"] ~~~
+    PRJ28["extract_retry_at"]
+    end
+
+    subgraph PAK ["`**Project_Api_Key**`"]
+    PAK1["`**🔑 id**`"] ~~~
+    PAK2["`*🔗 project_id*`"] ~~~
+    PAK3["key_ciphertext"] ~~~
+    PAK4["key_fingerprint"] ~~~
+    PAK5["key_hint"]
+    end
+
+    subgraph PAMR ["`**Project_Ai_Model_Retry**`"]
+    PAMR1["`**🔑 🔗 key_id**`"] ~~~
+    PAMR2["`**🔑 model**`"] ~~~
+    PAMR3["retry_at"]
     end
 
     subgraph SUM ["`**Summary**`"]
@@ -39,7 +69,9 @@ flowchart LR
     PMB2["`**🔑 🔗 user_id**`"] ~~~
     PMB3["messaging_account_id"] ~~~
     PMB4["`*🔗 role_id*`"] ~~~
-    PMB5["`is_read_remind`"]
+    PMB5["`is_read_remind`"] ~~~
+    PMB6["pending_accept"] ~~~
+    PMB7["private_channel_id"]
     end
 
     subgraph SPR ["`**Sprint**`"]
@@ -48,28 +80,15 @@ flowchart LR
     SPR3["name"] ~~~
     SPR4["description"] ~~~
     SPR5["start_date"] ~~~
-    SPR6["end_date"]
+    SPR6["end_date"] ~~~
+    SPR7["is_proposed"]
     end
 
     subgraph PUR ["`**Purpose**`"]
     PUR1["`**🔑 id**`"] ~~~
     PUR2["`*🔗 project_id*`"] ~~~
-    PUR3["description"]
-    end
-
-    subgraph TSPR ["`**Temp_Sprint**`"]
-    TSPR1["`**🔑 id**`"] ~~~
-    TSPR2["`*🔗 project_id*`"] ~~~
-    TSPR3["name"] ~~~
-    TSPR4["description"] ~~~
-    TSPR5["start_date"] ~~~
-    TSPR6["end_date"]
-    end
-
-    subgraph TPUR ["`**Temp_Purpose**`"]
-    TPUR1["`**🔑 id**`"] ~~~
-    TPUR2["`*🔗 project_id*`"] ~~~
-    TPUR3["description"]
+    PUR3["description"] ~~~
+    PUR4["is_proposed"]
     end
 
     subgraph TSK ["`**Task**`"]
@@ -83,22 +102,23 @@ flowchart LR
     TSK8["description"] ~~~
     TSK9["assigned_time"] ~~~
     TSK10["due_date"] ~~~
-    TSK11["complete_time"] ~~~
-    TSK12["status"] ~~~
-    TSK13["personal"] ~~~
-    TSK14["review"]
+    TSK11["submission_date"] ~~~
+    TSK12["complete_time"] ~~~
+    TSK13["status"] ~~~
+    TSK14["personal"] ~~~
+    TSK15["review"]
     end
 
     subgraph RES ["`**Resource**`"]
     RES1["`**🔑 id**`"] ~~~
     RES2["url"] ~~~
-    RES3["`🔗 task_id`"]
+    RES3["`*🔗 task_id*`"]
     end
 
     subgraph NOT ["`**Notification**`"]
     NOT1["`**🔑 id**`"] ~~~
-    NOT2["`**🔗 project_id**`"] ~~~
-    NOT3["`**🔗 task_id**`"] ~~~
+    NOT2["`*🔗 project_id*`"] ~~~
+    NOT3["`*🔗 task_id*`"] ~~~
     NOT4["content"] ~~~ 
     NOT5["date"] ~~~
     NOT6["event"]
@@ -143,7 +163,7 @@ flowchart LR
 
     subgraph TM ["`**Telegram_Message**`"]
     TM1["`**🔑 id**`"] ~~~
-    TM2["`🌟 message_id`"] ~~~
+    TM2["message_id"] ~~~
     TM3["`chat_id`"] ~~~
     TM4["`sender_id`"] ~~~
     TM5["`content`"] ~~~
@@ -171,7 +191,14 @@ flowchart LR
     subgraph TETRES ["`**Temp_Extracted_Task_Resource**`"]
     TETRES1["`**🔑 id**`"] ~~~
     TETRES2["url"] ~~~
-    TETRES3["`🔗 extracted_task_id`"]
+    TETRES3["`*🔗 extracted_task_id*`"]
+    end
+
+    subgraph TPROP ["`**Temp_Proposal**`"]
+    TPROP1["`**🔑 id**`"] ~~~
+    TPROP2["`*🔗 task_id*`"] ~~~
+    TPROP3["`*🔗 sprint_id*`"] ~~~
+    TPROP4["`*🔗 purpose_id*`"]
     end
 
     subgraph PCY ["`**Performance_Cycle**`"]
@@ -242,8 +269,8 @@ flowchart LR
     PMB4 --> R1
     SPR2 --> PRJ1
     PUR2 --> PRJ1
-    TSPR2 --> PRJ1
-    TPUR2 --> PRJ1
+    PAK2 --> PRJ1
+    PAMR1 --> PAK1
     TSK2 --> PRJ1
     TSK3 --> USR1
     TSK4 --> SPR1
@@ -255,13 +282,16 @@ flowchart LR
     NUS2 --> USR1
     RES3 --> TSK1
     AF2 --> TSK1
-    TTR2 --> TM2
+    TTR2 --> TM1
     TDS2 --> USR1
     TETSK2 --> PRJ1
     TETSK3 --> USR1
     TETSK4 --> SPR1
     TETSK5 --> PUR1
     TETRES3 --> TETSK1
+    TPROP2 --> TSK1
+    TPROP3 --> SPR1
+    TPROP4 --> PUR1
     PCY2 --> PRJ1
     PCY10 --> USR1
     PRV2 --> PCY1
