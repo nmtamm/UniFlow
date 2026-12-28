@@ -20,12 +20,19 @@ class ProjectBackend(Protocol):
     """Persistence operations required by ProjectService."""
 
     def create_project_with_invitations(
-        self, name: str, server_id: str, platform: str, creator_id: int, members: list[ProjectMember]
+        self,
+        name: str,
+        server_id: str,
+        platform: str,
+        creator_id: int,
+        members: list[ProjectMember],
     ) -> None: ...
 
     def list_pending_invitations(self, project_id: int, user_id: int) -> list[dict]: ...
 
-    def respond_to_invitation(self, notification_id: int, user_id: int, decision: str) -> str: ...
+    def respond_to_invitation(
+        self, notification_id: int, user_id: int, decision: str
+    ) -> str: ...
 
     def get_roles(self) -> list[dict[str, Any]] | None: ...
 
@@ -37,7 +44,9 @@ class ProjectBackend(Protocol):
 
     def get_project_members(self, project_id: int) -> list[dict[str, Any]] | None: ...
 
-    def get_pending_project_members(self, project_id: int) -> list[dict[str, Any]] | None: ...
+    def get_pending_project_members(
+        self, project_id: int
+    ) -> list[dict[str, Any]] | None: ...
 
     def get_manager_id(self, user_id: int, project_id: int) -> int | None: ...
 
@@ -96,7 +105,12 @@ class ProjectService:
         )
 
     async def add_project(
-        self, name: str, server_id: str, platform: str, members: list[ProjectMember], creator_id: int
+        self,
+        name: str,
+        server_id: str,
+        platform: str,
+        members: list[ProjectMember],
+        creator_id: int,
     ):
         platform = platform.lower().capitalize()
         if platform not in ("Discord", "Telegram"):
@@ -105,7 +119,11 @@ class ProjectService:
             raise ProjectError(400, "Project name and server ID are required.")
         await asyncio.to_thread(
             self.backend.create_project_with_invitations,
-            name.strip(), server_id, platform, creator_id, members,
+            name.strip(),
+            server_id,
+            platform,
+            creator_id,
+            members,
         )
 
         # Cleanup runs after commit. A failed cleanup must not prompt a duplicate creation.
@@ -120,13 +138,29 @@ class ProjectService:
         except Exception:
             logger.exception("Could not clear temporary %s records", platform)
 
-    async def list_pending_invitations(self, project_id: int, user_id: int) -> list[dict]:
-        return await asyncio.to_thread(self.backend.list_pending_invitations, project_id, user_id)
-
-    async def respond_to_invitation(self, notification_id: int, user_id: int, decision: str) -> str:
+    async def list_pending_invitations(
+        self, project_id: int, user_id: int
+    ) -> list[dict]:
         return await asyncio.to_thread(
-            self.backend.respond_to_invitation, notification_id, user_id, decision
+            self.backend.get_pending_project_members, project_id
         )
+
+    async def respond_to_invitation(
+        self, user_id: int, project_id: int, decision: str
+    ) -> str:
+        if decision not in ("accept", "decline"):
+            raise ProjectError(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Decision must be 'accept' or 'decline'.",
+            )
+        elif decision == "accept":
+            return await asyncio.to_thread(
+                self.backend.accept_invitation, user_id, project_id
+            )
+        elif decision == "decline":
+            return await asyncio.to_thread(
+                self.backend.decline_invitation, user_id, project_id
+            )
 
     async def get_roles(self):
         return await asyncio.to_thread(self.backend.get_roles)

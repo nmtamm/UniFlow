@@ -17,7 +17,7 @@ user gets 403. Only a project manager can send or list pending invitations.
   The pop-up takes both names from that sentence and shows any other wording as is,
   so change the two together. `invitation_status` is
   `pending`, `accepted` or `declined`. Reading a notification does not answer it.
-- `POST /api/{user_id}/project-invitations/{notification_id}/respond` accepts
+- `POST /api/{user_id}/{projects}/{project_id}/invitations/respond` accepts
   `{"decision":"accept"}` or `{"decision":"decline"}`. Only the recipient can answer.
   Success returns 200 with `{"status":"accepted"}` or `{"status":"declined"}`.
   Accept creates the member row and both decisions mark the notification read

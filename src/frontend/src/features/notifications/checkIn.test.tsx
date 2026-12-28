@@ -183,7 +183,7 @@ describe('project invitation prompt', () => {
     expect(within(dialog).getByText('Sam')).toBeVisible();
     await userEvent.click(within(dialog).getByRole('button', { name: 'Accept' }));
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/api\/7\/project-invitations\/91\/respond$/),
+      expect.stringMatching(/\/api\/7\/projects\/1\/invitations\/respond$/),
       { decision: 'accept' },
       expect.anything(),
     );
@@ -266,7 +266,7 @@ describe('project invitation prompt', () => {
     const [first] = within(dialog).getAllByRole('listitem');
     await userEvent.click(within(first).getByRole('button', { name: 'Decline' }));
     expect(post).toHaveBeenCalledWith(
-      expect.stringMatching(/\/project-invitations\/91\/respond$/),
+      expect.stringMatching(/\/\/projects\/1\/invitationsrespond$/),
       { decision: 'decline' },
       expect.anything(),
     );

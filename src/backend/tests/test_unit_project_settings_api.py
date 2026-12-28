@@ -207,7 +207,7 @@ class ProjectSettingsApiTests(unittest.TestCase):
         self.project_service.add_managed_project_members.assert_not_awaited()
 
     def test_only_recipient_can_respond_with_a_valid_decision(self):
-        path = "/api/5/project-invitations/42/respond"
+        path = "/api/5/projects/1/invitations/respond"
         self.project_service.respond_to_invitation = AsyncMock(return_value="accepted")
         self.assertEqual(self.client.post(path, json={"decision": "join"}).status_code, 422)
         self.assertEqual(self.client.post(

@@ -29,12 +29,12 @@ export function NotificationList() {
     },
     ...(managesAny
       ? [
-          {
-            value: 'feedback' as const,
-            label: 'Feedback',
-            count: count('feedback'),
-          },
-        ]
+        {
+          value: 'feedback' as const,
+          label: 'Feedback',
+          count: count('feedback'),
+        },
+      ]
       : []),
   ];
 
@@ -94,6 +94,7 @@ export function NotificationList() {
                 <li key={item.id}>
                   <InvitationCard
                     userId={item.recipientId}
+                    projectId={item.projectId}
                     id={item.id}
                     status={item.invitationStatus}
                     message={item.note}

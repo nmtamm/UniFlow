@@ -12,9 +12,14 @@ from pydantic import (
 
 
 class ProjectMember(BaseModel):
-    user_name: str = Field(..., min_length=1, max_length=100, description="Name of the project member")
+    user_name: str = Field(
+        ..., min_length=1, max_length=100, description="Name of the project member"
+    )
     messaging_account_id: str = Field(
-        ..., min_length=1, max_length=100, description="Messaging account ID of the project member"
+        ...,
+        min_length=1,
+        max_length=100,
+        description="Messaging account ID of the project member",
     )
     role: int = Field(..., description="Role of the project member in the project")
 
@@ -159,7 +164,7 @@ class ProjectSettingsMemberResponse(BaseModel):
     username: str
     fullname: str | None
     messaging_account_id: str
-    role: Literal["manager", "member"]
+    role: Literal["Manager", "Member", "manager", "member"]
 
 
 class AddProjectSettingsMemberRequest(BaseModel):

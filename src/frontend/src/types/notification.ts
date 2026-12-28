@@ -13,7 +13,7 @@ export interface AppNotification {
     body: string; // relevant to note in backend
     time: string; // relevant to created_at in backend
     user_id: number;
-    project_id: ProjectId | null;
+    project_id: ProjectId;
     task_id: number | null;
 }
 

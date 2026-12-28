@@ -71,9 +71,9 @@ export async function listNotifications(user_id: number): Promise<AppNotificatio
   }));
 }
 
-export async function respondToInvitation(userId: number, notificationId: number, decision: 'accept' | 'decline') {
+export async function respondToInvitation(userId: number, projectId: number, decision: 'accept' | 'decline') {
   const { data } = await axios.post<{ status: InvitationStatus }>(
-    `${API_URL}/${userId}/project-invitations/${notificationId}/respond`,
+    `${API_URL}/${userId}/projects/${projectId}/invitations/respond`,
     { decision },
     sessionConfig(),
   );

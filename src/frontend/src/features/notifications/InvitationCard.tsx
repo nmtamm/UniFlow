@@ -9,6 +9,7 @@ import { inboxTime } from './logic';
 
 interface InvitationCardProps {
   userId: number;
+  projectId: number;
   id: number;
   status: InvitationStatus;
   message: string;
@@ -18,6 +19,7 @@ interface InvitationCardProps {
 
 export function InvitationCard({
   userId,
+  projectId,
   id,
   status,
   message,
@@ -55,7 +57,7 @@ export function InvitationCard({
           {unread && <span className="inbox-unread" aria-label="Unread" />}
         </div>
         <p>{message}</p>
-        <InvitationActions userId={userId} id={id} status={status} />
+        <InvitationActions userId={userId} projectId={projectId} id={id} status={status} />
       </div>
     </div>
   );

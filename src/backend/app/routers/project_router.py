@@ -79,7 +79,9 @@ def get_project_service() -> ProjectService:
     return ProjectService()
 
 
-def require_project_user(user_id: int, caller: Annotated[int, Depends(get_verified_user_id)]):
+def require_project_user(
+    user_id: int, caller: Annotated[int, Depends(get_verified_user_id)]
+):
     if user_id != caller:
         raise HTTPException(403, "User mismatch.")
 
@@ -279,18 +281,26 @@ async def add_managed_project_members_router(
     dependencies=[Depends(require_project_user)],
     response_model=list[ProjectSettingsMemberResponse],
 )
-async def list_pending_invitations(user_id: int, project_id: int, service: ProjectDependency):
+async def list_pending_invitations(
+    user_id: int, project_id: int, service: ProjectDependency
+):
     return await service.list_pending_invitations(project_id, user_id)
 
 
 @router.post(
-    "/{user_id}/project-invitations/{notification_id}/respond",
+    "/{user_id}/projects/{project_id}/invitations/respond",
     dependencies=[Depends(require_project_user)],
 )
 async def respond_to_invitation(
-    user_id: int, notification_id: int, request: InvitationDecision, service: ProjectDependency
+    user_id: int,
+    notification_id: int,
+    request: InvitationDecision,
+    service: ProjectDependency,
+    project_id: int,
 ):
-    result = await service.respond_to_invitation(notification_id, user_id, request.decision)
+    result = await service.respond_to_invitation(
+        notification_id, user_id, project_id, request.decision
+    )
     return {"status": result}
 
 
@@ -346,7 +356,11 @@ async def update_project_server_id_router(
         raise HTTPException(status_code=500, detail="Failed to update server ID.")
 
 
-@router.post("/{user_id}/projects", dependencies=[Depends(require_project_user)], summary="Add a new project")
+@router.post(
+    "/{user_id}/projects",
+    dependencies=[Depends(require_project_user)],
+    summary="Add a new project",
+)
 async def add_project_router(
     user_id: int,
     name: str,
