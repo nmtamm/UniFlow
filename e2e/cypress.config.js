@@ -25,6 +25,8 @@ import json, os, pyodbc, sys, time
 from dotenv import load_dotenv
 
 load_dotenv()
+if os.environ.get("SERVER") != "local-mssql,1433":
+    sys.exit("System tests require SERVER=local-mssql,1433")
 conn_str = (
     "Driver={ODBC Driver 18 for SQL Server};"
     "Server=" + os.environ["SERVER"] + ";"
@@ -185,6 +187,14 @@ module.exports = defineConfig({
     video: false,
     screenshotOnRunFailure: true,
     setupNodeEvents(on, config) {
+      on('before:browser:launch', (browser, options) => {
+        if (browser.family === 'chromium' && browser.name !== 'electron') {
+          options.args.push('--mute-audio');
+        } else if (browser.family === 'firefox') {
+          options.preferences['media.volume_scale'] = '0.0';
+        }
+        return options;
+      });
       require('@cypress/code-coverage/task')(on, config);
       on('task', {
         runSql(query) {

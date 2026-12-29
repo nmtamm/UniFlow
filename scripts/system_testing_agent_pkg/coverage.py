@@ -206,10 +206,17 @@ def _aggregate_backend(files: dict, includes: list[str] | None = None) -> dict |
 
 
 def snapshot_backend_json(container: str, process: dict) -> dict:
-    output = _docker([
+    command = [
         "exec", "-w", "/app", container, "python", "-c", _BACKEND_SCRIPT,
         "snapshot", str(process["pid"]), process["start"],
-    ])
+    ]
+    try:
+        output = _docker(command)
+    except CoverageError as exc:
+        if "Backend coverage data was not flushed after SIGUSR2" not in str(exc):
+            raise
+        # Retry only the snapshot, never replay a spec's database writes.
+        output = _docker(command)
     try:
         data = json.loads(output)
         totals = data["totals"]

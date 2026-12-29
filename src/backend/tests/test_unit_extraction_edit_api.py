@@ -20,6 +20,7 @@ from fastapi.testclient import TestClient
 
 from app.error.extraction import ExtractionError
 from app.routers.task_router import router
+from app.utils.auth_token import get_current_user_id
 
 URL = "/api/7/projects/1/extracted-tasks/31"
 CANDIDATE = {
@@ -45,6 +46,7 @@ class ExtractedTaskEditApiTests(unittest.TestCase):
         patcher.start()
         self.addCleanup(patcher.stop)
         app = FastAPI()
+        app.dependency_overrides[get_current_user_id] = lambda: 7
         app.include_router(router, prefix="/api")
         self.client = TestClient(app)
 
@@ -128,6 +130,13 @@ class ExtractedTaskEditApiTests(unittest.TestCase):
         response = self.client.post(URL, json=CANDIDATE)
         self.assertEqual(response.status_code, 500)
         self.assertEqual(response.json()["detail"], "Failed to edit extracted task.")
+
+    def test_user_id_mismatch_answers_403(self):
+        response = self.client.post(
+            "/api/99/projects/1/extracted-tasks/31", json=CANDIDATE
+        )
+        self.assertEqual(response.status_code, 403)
+        self.service.edit_extracted_task.assert_not_called()
 
 
 if __name__ == "__main__":

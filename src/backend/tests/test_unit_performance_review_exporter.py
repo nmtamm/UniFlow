@@ -8,6 +8,7 @@ import struct
 import tempfile
 import unittest
 import zipfile
+import zlib
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -268,6 +269,15 @@ class PerformanceReviewExporterUnitTests(unittest.TestCase):
         type0_id = ttf.append_pdf_objects(objects)
         self.assertEqual(type0_id, 7)
         self.assertIn(b"/CIDFontType2", objects[4])
+
+    def test_pdf_without_system_fonts_preserves_latin1_in_page_stream(self):
+        snap, rev = _sample_snapshot(markdown="Café: Đánh giá")
+        data = exporter.build_final_report_data(snap, rev)
+        with patch.object(exporter, "_find_font_pair", return_value=(None, None)):
+            pdf = exporter.render_pdf_report(data)
+        self.assertIn(b"/Encoding /WinAnsiEncoding", pdf)
+        stream = pdf.split(b"stream\n", 1)[1]
+        self.assertIn(b"Caf\xe9", zlib.decompress(stream))
 
     def test_render_pdf_report_truetype_and_helvetica_multipage(self):
         # Generate enough tasks & markdown blocks to force multi-page layout

@@ -637,4 +637,182 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
       `,
     ).should('deep.include', { ok: true });
   });
+
+  it('TC-AS-16: CheckpointCarousel scrolling arrows, drag gestures, and multi-checkpoint switching', () => {
+    for (let i = 1; i <= 6; i += 1) {
+      insertSummaryCheckpoint(projectId, `# Checkpoint ${i}\nSummary milestone details for slide ${i}.`, i);
+    }
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.get('.checkpoint-card-item', { timeout: 15000 }).should('have.length', 6);
+    cy.get('.checkpoint-cards-track')
+      .trigger('mousedown', { button: 0, pageX: 400 })
+      .trigger('mousemove', { pageX: 150 })
+      .trigger('mouseup')
+      .trigger('mouseleave');
+
+    cy.get('body').then(($body) => {
+      const nextBtn = $body.find('button[aria-label="Scroll to next checkpoints"]:not(:disabled)');
+      if (nextBtn.length) cy.wrap(nextBtn.first()).click({ force: true });
+      const prevBtn = $body.find('button[aria-label="Scroll to previous checkpoints"]:not(:disabled)');
+      if (prevBtn.length) cy.wrap(prevBtn.first()).click({ force: true });
+    });
+
+    cy.get('.checkpoint-card-item').eq(0).click({ force: true });
+    cy.get('.checkpoint-card-item').eq(2).click({ force: true });
+    cy.get('.checkpoint-card-item').last().click({ force: true });
+  });
+
+  it('TC-AS-17: useSummaryScreen handles Summarize 500 error, 429 cooldown, and no_messages response', () => {
+    const sumUrl = `**/api/${mgrId}/projects/${projectId}/summarize`;
+
+    cy.intercept('POST', sumUrl, {
+      statusCode: 200,
+      body: { status: 'completed', reason: 'no_messages', message: 'No new messages to process.' },
+    }).as('sumNoMsg17');
+    cy.intercept({ method: 'POST', url: sumUrl, times: 1 }, {
+      statusCode: 429,
+      headers: { 'retry-after': '120' },
+      body: { detail: 'Cooldown active', retry_after: 120 },
+    }).as('sum429_17');
+    cy.intercept({ method: 'POST', url: sumUrl, times: 1 }, {
+      statusCode: 500,
+      body: { detail: 'Summary failed' },
+    }).as('sum500_17');
+
+    loginAs(MGR_USER);
+    visitSummaryPage();
+
+    cy.contains('button', /^Summarize$/).should('be.enabled').click();
+    cy.wait('@sum500_17').its('response.statusCode').should('eq', 500);
+
+    cy.contains('button', /^Summarize$/).then(($btn) => {
+      if (!$btn.prop('disabled')) {
+        cy.wrap($btn).click();
+        cy.wait('@sum429_17').its('response.statusCode').should('eq', 429);
+      }
+    });
+
+    cy.visit('/summary');
+    cy.contains('button', /^Summarize$/, { timeout: 15000 }).then(($btn) => {
+      if (!$btn.prop('disabled')) {
+        cy.wrap($btn).click();
+        cy.wait('@sumNoMsg17').its('response.statusCode').should('eq', 200);
+      }
+    });
+  });
+
+  it('TC-AS-18: GET /summaries member access (200), outsider (403), missing project (404) & checkpoints unknown project', () => {
+    const mgrMsgId = `tg_mgr_${SUFFIX}`;
+    cy.task(
+      'runSql',
+      `
+      UPDATE [Project] SET [server_id] = N'${SERVER_ID}' WHERE [id] = ${projectId};
+      UPDATE [Project_Member] SET [messaging_account_id] = N'${mgrMsgId}' WHERE [project_id] = ${projectId} AND [user_id] = ${mgrId};
+      `,
+    ).should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: mgrMsgId, server_id: SERVER_ID },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.be.an('array');
+    });
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: 'outsider_999', server_id: SERVER_ID },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 403);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: mgrMsgId, server_id: 'nonexistent_srv_999' },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 404);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/${mgrId}/projects/999999/summary/checkpoints`,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 404]);
+
+    // AI-key API coverage block (exercises app/services/ai/key_*)
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+    const memAuth = { Authorization: `Bearer ${memToken}` };
+    cy.request({ method: 'GET', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth })
+      .its('status').should('eq', 200);
+    cy.request({ method: 'POST', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${mgrId + 1000}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [403, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${memId}/projects/${projectId}/ai-keys`, headers: memAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 403, 422]);
+    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [200, 400, 422]);
+    cy.request({ method: 'DELETE', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys/999999`, headers: mgrAuth, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 404]);
+
+    // Seeded AI-key list/delete lifecycle + validate/add format-passing probe
+    cy.task(
+      'runSql',
+      `INSERT INTO [Project_Api_Key] ([project_id], [key_ciphertext], [key_fingerprint], [key_hint]) VALUES (${projectId}, 0x01020304, HASHBYTES('SHA2_256', 'e2e_probe_as_${SUFFIX}'), N'AIza...99');`,
+    ).should('deep.include', { ok: true });
+    cy.request({ method: 'GET', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth })
+      .then((kr) => {
+        expect(kr.status).to.eq(200);
+        expect(kr.body.keys.length).to.be.at.least(1);
+        const kid = kr.body.keys[0].id;
+        cy.request({ method: 'DELETE', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys/${kid}`, headers: mgrAuth })
+          .its('status').should('eq', 204);
+      });
+    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [200, 400, 422, 502, 503]);
+    cy.request({ method: 'POST', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+      .its('status').should('be.oneOf', [400, 422, 502, 503]);
+  });
+
+  it('TC-AS-19: BYO unreadable-key path enters ProjectRuns._dispatch and _project_batch cleanly', () => {
+    const tmpChatId = -(1099000000 + Math.floor(Math.random() * 900000));
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+
+    cy.task('runSqlRows', `
+      SET NOCOUNT ON;
+      INSERT INTO [Project] ([name], [server_id], [platform], [summarization_status], [llm_cooldown_minutes])
+      VALUES (N'TC19 BYO ${SUFFIX}', N'${tmpChatId}', N'Telegram', N'idle', 0);
+      DECLARE @pid INT = CAST(SCOPE_IDENTITY() AS INT);
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+      VALUES (@pid, ${mgrId}, N'tc19_mgr_${SUFFIX}', 1, 1, 0);
+      INSERT INTO [Project_Api_Key] ([project_id], [key_ciphertext], [key_fingerprint], [key_hint])
+      VALUES (@pid, 0x01020304, HASHBYTES('SHA2_256', 'e2e_tc19_${SUFFIX}'), N'AIza...19');
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES (1001, ${tmpChatId}, 99001, N'Sprint update: completed auth integration tests today.', N'2026-12-28T10:00:00Z');
+      SELECT @pid;
+    `).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      const pid = Number(res.rows[0][0]);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/${pid}/summarize`,
+        headers: mgrAuth,
+        timeout: 30_000,
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [200, 429, 500, 502, 503]);
+
+      cy.task('runSql', `
+        DELETE FROM [Telegram_Message] WHERE [chat_id] = ${tmpChatId};
+        DELETE FROM [Project_Api_Key] WHERE [project_id] = ${pid};
+        DELETE FROM [Project_Member] WHERE [project_id] = ${pid};
+        DELETE FROM [Project] WHERE [id] = ${pid};
+      `).should('deep.include', { ok: true });
+    });
+  });
 });

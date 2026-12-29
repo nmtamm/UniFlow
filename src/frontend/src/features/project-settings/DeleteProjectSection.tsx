@@ -67,17 +67,19 @@ function DeleteProjectModal({
   const confirmed = typed.trim() === settings.name;
   const busy = remove.isPending;
 
-  const onSubmit = (event: FormEvent<HTMLFormElement>) => {
+  const onSubmit = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!confirmed || busy) return;
-    remove.mutate(undefined, {
-      onSuccess: () => {
-        showToast(`Deleted ${settings.name}.`, 'success');
-        onClose();
-        navigate('/dashboard');
-      },
-      onError: (error) => setFailure(deleteProjectError(error)),
-    });
+    // Resetting the project scope can unmount this dialog before per-call callbacks run.
+    try {
+      await remove.mutateAsync();
+    } catch (error) {
+      setFailure(deleteProjectError(error));
+      return;
+    }
+    showToast(`Deleted ${settings.name}.`, 'success');
+    onClose();
+    navigate('/dashboard');
   };
 
   return (

@@ -338,7 +338,13 @@ async def edit_extracted_task_router(
     project_id: int,
     task_id: int,
     request: Request,
+    authenticated_user_id: CurrentUserId,
 ):
+    if authenticated_user_id != user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Authenticated user does not match path user_id.",
+        )
     task, files = await read_extracted_task_edit(request)
     try:
         success = await ExtractionService().edit_extracted_task(task, files=files)
@@ -372,7 +378,13 @@ async def discard_extracted_task_router(
     user_id: int,
     project_id: int,
     task_id: int,
+    authenticated_user_id: CurrentUserId,
 ):
+    if authenticated_user_id != user_id:
+        raise HTTPException(
+            status_code=403,
+            detail="Authenticated user does not match path user_id.",
+        )
     try:
         task_delete_success = await ExtractionService().delete_extracted_task(task_id)
         if not task_delete_success:
@@ -381,6 +393,8 @@ async def discard_extracted_task_router(
             )
 
         return {"success": True, "message": "Extracted task discarded successfully."}
+    except HTTPException:
+        raise
     except ValueError as e:
         raise HTTPException(status_code=400, detail=str(e))
     except Exception as e:

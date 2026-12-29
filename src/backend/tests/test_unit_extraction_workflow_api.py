@@ -116,6 +116,11 @@ class ExtractionWorkflowApiTests(unittest.TestCase):
         response = self.client.delete(f"{URL}/404")
         self.assertEqual(response.status_code, 500)
 
+    def test_discard_rejects_user_id_mismatch(self):
+        response = self.client.delete("/api/99/projects/1/extracted-tasks/31")
+        self.assertEqual(response.status_code, 403)
+        self.extraction.delete_extracted_task.assert_not_awaited()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -26,6 +26,7 @@ BACKEND_DIR = ROOT / "src" / "backend"
 FRONTEND_DIR = ROOT / "src" / "frontend"
 BACKEND_IMAGE = "backend"
 DOCKER_NETWORK = "uniflow-network"
+API_ORIGIN_PLACEHOLDER = "http://__UNIFLOW_API_ORIGIN__"
 
 
 class ServiceError(Exception):
@@ -106,10 +107,44 @@ def _build_frontend(
 
 
 @contextmanager
-def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, None]:
+def build_frontend_template(with_coverage: bool) -> Generator[Path, None, None]:
+    """Build the frontend bundle once with a placeholder API origin for per-worker reuse."""
     node = shutil.which("node")
     vite = FRONTEND_DIR / "node_modules" / "vite" / "bin" / "vite.js"
     if not node or not vite.is_file():
+        raise ServiceError("Node.js or frontend dependencies are missing; run npm ci in src/frontend.")
+    with tempfile.TemporaryDirectory(prefix="uniflow-fe-template-") as temp_dir:
+        dist_dir = Path(temp_dir) / "dist"
+        cache_dir = Path(temp_dir) / "vite-cache"
+        print(
+            "Building instrumented frontend static bundle..."
+            if with_coverage
+            else "Building frontend static bundle...",
+            flush=True,
+        )
+        _build_frontend(node, vite, with_coverage, API_ORIGIN_PLACEHOLDER, dist_dir, cache_dir)
+        yield dist_dir
+
+
+def _materialize_frontend_bundle(template_dir: Path, out_dir: Path, backend_url: str) -> None:
+    """Copy a prebuilt frontend bundle and point its API origin placeholder to backend_url."""
+    shutil.copytree(template_dir, out_dir)
+    for path in out_dir.rglob("*"):
+        if not path.is_file() or path.suffix.lower() not in {".js", ".mjs", ".html", ".json"}:
+            continue
+        text = path.read_text(encoding="utf-8")
+        if API_ORIGIN_PLACEHOLDER in text:
+            path.write_text(text.replace(API_ORIGIN_PLACEHOLDER, backend_url), encoding="utf-8")
+
+
+@contextmanager
+def managed_services(
+    with_coverage: bool,
+    frontend_template: Path | None = None,
+) -> Generator[dict[str, str], None, None]:
+    node = shutil.which("node")
+    vite = FRONTEND_DIR / "node_modules" / "vite" / "bin" / "vite.js"
+    if frontend_template is None and (not node or not vite.is_file()):
         raise ServiceError("Node.js or frontend dependencies are missing; run npm ci in src/frontend.")
     if not (E2E_DIR / "node_modules" / "cypress").is_dir():
         raise ServiceError("Cypress is missing; run npm ci and npx cypress install in e2e.")
@@ -124,6 +159,14 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
     except ServiceError as exc:
         raise ServiceError("Docker network uniflow-network is unavailable. " + str(exc)) from exc
 
+    sql_ip = _docker([
+        "inspect", "--type", "container", "--format",
+        '{{with index .NetworkSettings.Networks "uniflow-network"}}{{.IPAddress}}{{end}}',
+        "local-mssql",
+    ])
+    if not sql_ip:
+        raise ServiceError("Start local-mssql on uniflow-network before running system tests.")
+
     container = ""
     server = None
     server_thread = None
@@ -134,6 +177,7 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
                 "run", "-d", "--name", f"uniflow-system-test-{uuid.uuid4().hex}",
                 "--cidfile", cidfile,
                 "--network", DOCKER_NETWORK, "-p", "127.0.0.1::8000",
+                "--add-host", f"local-mssql:{sql_ip}", "-e", "SERVER=local-mssql,1433",
                 "-v", f"{BACKEND_DIR / 'app'}:/app/app:ro",
                 "-v", f"{BACKEND_DIR / '.env'}:/app/.env:ro",
                 "--tmpfs", "/app/attachments", BACKEND_IMAGE,
@@ -176,8 +220,12 @@ def managed_services(with_coverage: bool) -> Generator[dict[str, str], None, Non
 
             dist_dir = Path(temp_dir) / "dist"
             cache_dir = Path(temp_dir) / "vite-cache"
-            print("Building instrumented frontend static bundle...", flush=True)
-            _build_frontend(node, vite, with_coverage, backend_url, dist_dir, cache_dir)
+            if frontend_template is not None:
+                _materialize_frontend_bundle(frontend_template, dist_dir, backend_url)
+            else:
+                print("Building instrumented frontend static bundle...", flush=True)
+                assert node is not None
+                _build_frontend(node, vite, with_coverage, backend_url, dist_dir, cache_dir)
 
             frontend_port = _free_port()
             frontend_url = f"http://127.0.0.1:{frontend_port}"

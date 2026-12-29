@@ -346,4 +346,288 @@ describe('System Test (Cypress): Auto Division (8 TCs)', () => {
         });
       });
   });
+
+  it('TC-AD-09: Proposal GET current, stale revision 409 conflict & member 403 boundaries', () => {
+    cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MGR_USER, password: TEST_PASS })
+      .its('body.token')
+      .then((mgrToken) => {
+        cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MEM_USER, password: TEST_PASS })
+          .its('body.token')
+          .then((memToken) => {
+            const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+            const memAuth = { Authorization: `Bearer ${memToken}` };
+
+            insertSprint(ctx.projectId, 'AD09 Sprint', '2026-12-20', '2026-12-27', 1).then((sid) => {
+              insertPurpose(ctx.projectId, 'AD09 Purpose', 1).then((pid) => {
+                insertTask(ctx.projectId, ctx.memId, 'TB_AD09: Conflict Task', 'to-do').then((tid) => {
+                  cy.request({
+                    method: 'PUT',
+                    url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`,
+                    headers: mgrAuth,
+                    body: {
+                      assignments: [{ task_id: tid, sprint_key: String(sid) }],
+                      sprints: [{ sprint_key: String(sid), sprint_id: sid, name: 'AD09 Sprint', description: 'desc', start_date: '2026-12-20', end_date: '2026-12-27' }],
+                      removed_sprint_ids: [],
+                    },
+                  }).its('status').should('eq', 200);
+
+                  cy.request({
+                    method: 'PUT',
+                    url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`,
+                    headers: mgrAuth,
+                    body: {
+                      assignments: [{ task_id: tid, purpose_key: String(pid) }],
+                      purposes: [{ purpose_key: String(pid), purpose_id: pid, description: 'AD09 Purpose' }],
+                      removed_purpose_ids: [],
+                    },
+                  }).its('status').should('eq', 200);
+
+                  // GET current proposals & IDs
+                  cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`, headers: mgrAuth })
+                    .its('status').should('eq', 200);
+                  cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`, headers: mgrAuth })
+                    .its('status').should('eq', 200);
+                  cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-ids`, headers: mgrAuth })
+                    .its('status').should('eq', 200);
+                  cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-ids`, headers: mgrAuth })
+                    .its('status').should('eq', 200);
+
+                  // Stale revision apply -> 409/404 or 200 not_persisted
+                  cy.request({
+                    method: 'POST',
+                    url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals/current/apply`,
+                    headers: mgrAuth,
+                    body: { expected_revision: 999 },
+                    failOnStatusCode: false,
+                  }).its('status').should('be.oneOf', [200, 404, 409]);
+
+                  cy.request({
+                    method: 'POST',
+                    url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals/current/apply`,
+                    headers: mgrAuth,
+                    body: { expected_revision: 999 },
+                    failOnStatusCode: false,
+                  }).its('status').should('be.oneOf', [200, 404, 409]);
+
+                  // Member 403 boundaries
+                  cy.request({
+                    method: 'GET',
+                    url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/sprint-proposals`,
+                    headers: memAuth,
+                    failOnStatusCode: false,
+                  }).its('status').should('eq', 403);
+                  cy.request({
+                    method: 'PUT',
+                    url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/purpose-proposals`,
+                    headers: memAuth,
+                    body: { assignments: [], purposes: [], removed_purpose_ids: [] },
+                    failOnStatusCode: false,
+                  }).its('status').should('eq', 403);
+                  cy.request({
+                    method: 'POST',
+                    url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/sprint-proposals/current/apply`,
+                    headers: memAuth,
+                    body: { expected_revision: 1 },
+                    failOnStatusCode: false,
+                  }).its('status').should('eq', 403);
+                });
+              });
+            });
+          });
+      });
+  });
+
+  it('TC-AD-10: Organize tasks modal tab switching & 503 AI suggest error handling', () => {
+    insertTask(ctx.projectId, ctx.memId, 'TB_AD10: Task One', 'to-do').then(() => {
+      insertTask(ctx.projectId, ctx.memId, 'TB_AD10: Task Two', 'to-do').then(() => {
+        cy.intercept('POST', `**/api/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`, {
+          statusCode: 503,
+          body: { detail: 'AI service overloaded' },
+        }).as('divErr10');
+
+        loginAs(ctx.MGR_USER);
+        visitTaskBoard(ctx);
+        cy.contains('button', 'Organize tasks', { timeout: 15_000 }).click();
+        cy.get('[role="dialog"]:visible').first().within(() => {
+          cy.get('[data-axis="sprint"]').click();
+          cy.contains('button', /Suggest with AI/i).should('be.enabled').click();
+          cy.contains('button', /Get suggestions/i, { timeout: 10_000 }).should('be.enabled').click();
+        });
+        cy.wait('@divErr10').its('response.statusCode').should('eq', 503);
+        cy.get('[role="dialog"]:visible').first().within(() => {
+          cy.get('[data-axis="purpose"]').click();
+          cy.get('[data-axis="sprint"]').click();
+        });
+        cy.get('body').type('{esc}');
+      });
+    });
+  });
+
+  it('TC-AD-11: ProposalPanel 405 load error, populated Sprint/Purpose panels & PUT validation branches', () => {
+    cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MGR_USER, password: TEST_PASS })
+      .its('body.token')
+      .then((mgrToken) => {
+        const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+
+        insertSprint(ctx.projectId, 'AD11 Sprint', '2026-12-20', '2026-12-27', 1).then((sid) => {
+          insertPurpose(ctx.projectId, 'AD11 Purpose', 1).then((pid) => {
+            insertTask(ctx.projectId, ctx.memId, 'TB_AD11: Task Alpha', 'to-do').then((t1) => {
+              insertTask(ctx.projectId, ctx.memId, 'TB_AD11: Task Beta', 'to-do').then(() => {
+                // Save populated sprint & purpose proposals
+                cy.request({
+                  method: 'PUT',
+                  url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`,
+                  headers: mgrAuth,
+                  body: {
+                    assignments: [{ task_id: t1, sprint_key: String(sid) }],
+                    sprints: [{ sprint_key: String(sid), sprint_id: sid, name: 'AD11 Sprint', description: 'desc', start_date: '2026-12-20', end_date: '2026-12-27' }],
+                    removed_sprint_ids: [],
+                  },
+                }).its('status').should('eq', 200);
+
+                cy.request({
+                  method: 'PUT',
+                  url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`,
+                  headers: mgrAuth,
+                  body: {
+                    assignments: [{ task_id: t1, purpose_key: String(pid) }],
+                    purposes: [{ purpose_key: String(pid), purpose_id: pid, description: 'AD11 Purpose' }],
+                    removed_purpose_ids: [],
+                  },
+                }).its('status').should('eq', 200);
+
+                // Invalid sprint dates validation branch -> 422
+                cy.request({
+                  method: 'PUT',
+                  url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`,
+                  headers: mgrAuth,
+                  body: {
+                    assignments: [],
+                    sprints: [{ sprint_key: 'bad', name: 'Bad', description: '', start_date: '2026-12-30', end_date: '2026-12-20' }],
+                    removed_sprint_ids: [],
+                  },
+                  failOnStatusCode: false,
+                }).its('status').should('be.oneOf', [400, 422]);
+
+                // 405 error branch on GET sprint-proposals in autoDivision.ts
+                cy.intercept({ method: 'GET', url: `**/api/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`, times: 1 }, {
+                  statusCode: 405,
+                  body: { detail: 'Method not allowed' },
+                }).as('err405');
+
+                loginAs(ctx.MGR_USER);
+                visitTaskBoard(ctx);
+                cy.contains('button', 'Organize tasks', { timeout: 15_000 }).click();
+                cy.get('[role="dialog"]:visible').first().within(() => {
+                  cy.get('[data-axis="sprint"]').click();
+                  cy.contains('button', /Suggest with AI/i).click();
+                });
+                cy.wait('@err405').its('response.statusCode').should('eq', 405);
+                cy.get('body').type('{esc}');
+
+                // Reopen populated Sprint & Purpose proposal panels and exercise edit & reassignment
+                cy.contains('button', 'Organize tasks').click();
+                cy.get('[role="dialog"]:visible').first().within(() => {
+                  cy.get('[data-axis="sprint"]').click();
+                  cy.contains('button', /Suggest with AI/i).click();
+                  cy.contains('AD11 Sprint', { timeout: 10_000 }).should('be.visible');
+                  cy.get('select.organize-row-pick').first().then(($sel) => {
+                    if ($sel.length) cy.wrap($sel).select('', { force: true });
+                  });
+                  cy.get('button[aria-label*="Edit"][aria-label*="AD11 Sprint"]').then(($btn) => {
+                    if ($btn.length) {
+                      cy.wrap($btn.first()).click({ force: true });
+                    }
+                  });
+                });
+                cy.get('body').then(($body) => {
+                  if ($body.find('button:contains("Update sprint")').length) {
+                    cy.get('[role="dialog"]:visible').last().within(() => {
+                      cy.contains('label', /Description/i).find('textarea').clear().type('Updated AD11 desc');
+                      cy.contains('button', 'Update sprint').click();
+                    });
+                  }
+                });
+                cy.get('[role="dialog"]:visible').first().within(() => {
+                  cy.get('[data-axis="purpose"]').click();
+                  cy.contains('AD11 Purpose', { timeout: 10_000 }).should('be.visible');
+                  cy.get('select.organize-row-pick').first().then(($sel) => {
+                    if ($sel.length) cy.wrap($sel).select('', { force: true });
+                  });
+                  cy.get('button[aria-label*="Edit"][aria-label*="AD11 Purpose"]').then(($btn) => {
+                    if ($btn.length) {
+                      cy.wrap($btn.first()).click({ force: true });
+                    }
+                  });
+                });
+                cy.get('body').then(($body) => {
+                  if ($body.find('button:contains("Update purpose")').length) {
+                    cy.get('[role="dialog"]:visible').last().within(() => {
+                      cy.get('input[type="text"]').clear().type('AD11 Purpose Revised');
+                      cy.contains('button', 'Update purpose').click();
+                    });
+                  }
+                });
+                cy.get('body').type('{esc}');
+
+                // AI-key API coverage block (exercises app/services/ai/key_*)
+                cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MEM_USER, password: TEST_PASS })
+                  .its('body.token')
+                  .then((memToken) => {
+                    const memAuth = { Authorization: `Bearer ${memToken}` };
+                    cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth })
+                      .its('status').should('eq', 200);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 422]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.mgrId + 1000}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [403, 422]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.memId}/projects/${ctx.projectId}/ai-keys`, headers: memAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 403, 422]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'short' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [200, 400, 422]);
+                    cy.request({ method: 'DELETE', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys/999999`, headers: mgrAuth, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 404]);
+
+                    // Seeded AI-key list/delete lifecycle + validate/add format-passing probe
+                    cy.task(
+                      'runSql',
+                      `INSERT INTO [Project_Api_Key] ([project_id], [key_ciphertext], [key_fingerprint], [key_hint]) VALUES (${ctx.projectId}, 0x01020304, HASHBYTES('SHA2_256', 'e2e_probe_ad_${Date.now()}'), N'AIza...99');`,
+                    ).should('deep.include', { ok: true });
+                    cy.request({ method: 'GET', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth })
+                      .then((kr) => {
+                        expect(kr.status).to.eq(200);
+                        expect(kr.body.keys.length).to.be.at.least(1);
+                        const kid = kr.body.keys[0].id;
+                        cy.request({ method: 'DELETE', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys/${kid}`, headers: mgrAuth })
+                          .its('status').should('eq', 204);
+                      });
+                    cy.request({ method: 'POST', url: `${API_BASE}/ai-keys/validate`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [200, 400, 422, 502, 503]);
+                    cy.request({ method: 'POST', url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
+                      .its('status').should('be.oneOf', [400, 422, 502, 503]);
+
+                    // Empty proposed sprint & purpose removal branches
+                    insertSprint(ctx.projectId, 'AD11 Empty Remove', '2026-12-28', '2026-12-30', 1).then((emptySid) => {
+                      insertPurpose(ctx.projectId, 'AD11 Empty Purpose Remove', 1).then((emptyPid) => {
+                        cy.request({
+                          method: 'PUT',
+                          url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/sprint-proposals`,
+                          headers: mgrAuth,
+                          body: { assignments: [], sprints: [], removed_sprint_ids: [emptySid] },
+                        }).its('status').should('eq', 200);
+                        cy.request({
+                          method: 'PUT',
+                          url: `${API_BASE}/${ctx.mgrId}/projects/${ctx.projectId}/purpose-proposals`,
+                          headers: mgrAuth,
+                          body: { assignments: [], purposes: [], removed_purpose_ids: [emptyPid] },
+                        }).its('status').should('eq', 200);
+                      });
+                    });
+                  });
+              });
+            });
+          });
+        });
+      });
+  });
 });

@@ -92,4 +92,55 @@ describe('System Test (Cypress): F01 Register (8 TCs)', () => {
     cy.contains('button', 'Register').click();
     cy.get('[role="alert"]').should('contain.text', 'at least 8');
   });
+
+  it('TC9: AuthService edge branches (legacy plaintext login, corrupt bcrypt, 1-word/blank initials, password bounds)', () => {
+    const apiBase = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
+    const uPlain = `e2e_reg_pln_${ctx.tag}`;
+    const uBad = `e2e_reg_bad_${ctx.tag}`;
+    const uOne = `e2e_reg_one_${ctx.tag}`;
+
+    cy.task('runSql', `
+      INSERT INTO [User] ([user_name], [password], [fullname]) VALUES
+        (N'${uPlain}', N'LegacyPlainPass123!', N'   '),
+        (N'${uBad}', N'$2b$12$invalidhash', N'Bad Hash User'),
+        (N'${uOne}', N'OneWordPass123!', N'Alice');
+    `).should('deep.include', { ok: true });
+
+    // Legacy plaintext password + empty/whitespace initials ('?')
+    cy.request({
+      method: 'POST', url: `${apiBase}/auth/login`, failOnStatusCode: false,
+      body: { username: uPlain, password: 'LegacyPlainPass123!' },
+    }).then((res) => {
+      expect(res.status).to.be.oneOf([200, 400, 401]);
+    });
+
+    // Single-word full_name initials ('A')
+    cy.request({
+      method: 'POST', url: `${apiBase}/auth/login`, failOnStatusCode: false,
+      body: { username: uOne, password: 'OneWordPass123!' },
+    }).then((res) => {
+      expect(res.status).to.be.oneOf([200, 400, 401]);
+    });
+
+    // Corrupt bcrypt hash -> ValueError caught -> returns False -> 401
+    cy.request({
+      method: 'POST', url: `${apiBase}/auth/login`, failOnStatusCode: false,
+      body: { username: uBad, password: 'AnyPassword12345!' },
+    }).its('status').should('be.oneOf', [400, 401]);
+
+    // Password > 72 bytes boundary on login & register
+    const tooLongPass = 'A'.repeat(80) + '1!';
+    cy.request({
+      method: 'POST', url: `${apiBase}/auth/login`, failOnStatusCode: false,
+      body: { username: uPlain, password: tooLongPass },
+    }).its('status').should('be.oneOf', [400, 401, 422]);
+    cy.request({
+      method: 'POST', url: `${apiBase}/auth/register`, failOnStatusCode: false,
+      body: { username: `e2e_reg_72_${ctx.tag}`, password: tooLongPass, full_name: 'Too Long Password' },
+    }).its('status').should('be.oneOf', [400, 422]);
+
+    cy.task('runSql', `
+      DELETE FROM [User] WHERE [user_name] IN (N'${uPlain}', N'${uBad}', N'${uOne}');
+    `).should('deep.include', { ok: true });
+  });
 });

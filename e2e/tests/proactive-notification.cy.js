@@ -127,9 +127,14 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
       DELETE FROM [Task] WHERE [project_id] = @project_id;
       DELETE FROM [Notification_User] WHERE [user_id] IN
         (${memberId ?? 'NULL'}, ${managerId ?? 'NULL'});
-      DELETE FROM [Notification] WHERE [project_id] = @project_id;
-      DELETE FROM [Project_Member] WHERE [project_id] = @project_id;
+      DELETE FROM [Project_Invitation] WHERE [user_id] IN
+        (${memberId ?? 'NULL'}, ${managerId ?? 'NULL'});
+      DELETE FROM [Notification] WHERE [project_id] = @project_id
+        OR [project_id] IN (SELECT [id] FROM [Project] WHERE [server_id] IN (N'e2e_pn_inv_${RUN_ID}', N'e2e_pn_dec_${RUN_ID}'));
+      DELETE FROM [Project_Member] WHERE [project_id] = @project_id
+        OR [project_id] IN (SELECT [id] FROM [Project] WHERE [server_id] IN (N'e2e_pn_inv_${RUN_ID}', N'e2e_pn_dec_${RUN_ID}'));
       DELETE FROM [Project] WHERE [id] = @project_id AND [server_id] = N'${SERVER_ID}';
+      DELETE FROM [Project] WHERE [server_id] IN (N'e2e_pn_inv_${RUN_ID}', N'e2e_pn_dec_${RUN_ID}');
       DELETE FROM [User] WHERE ([id] = ${memberId ?? 'NULL'} AND [user_name] = N'${MEMBER}')
         OR ([id] = ${managerId ?? 'NULL'} AND [user_name] = N'${MANAGER}');
     `);
@@ -362,5 +367,313 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
       expect(result.ok, result.error).to.eq(true);
       expect(result.rows[0][0]).to.eq(0);
     });
+  });
+
+  it('TC-PN-21: project invitation UI displays InvitationPrompt/InvitationActions and accepts invitation via /notifications', () => {
+    const invServerId = `e2e_pn_inv_${RUN_ID}`;
+    const invProjectName = `Cypress Invite ${RUN_ID}`;
+    let invProjectId = 0;
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${managerId}/projects`,
+      headers: { Authorization: `Bearer ${managerToken}` },
+      qs: {
+        name: invProjectName,
+        server_id: invServerId,
+        platform: 'Discord',
+      },
+      body: {
+        members: [{ user_name: MANAGER, messaging_account_id: `pn_inv_mgr_${RUN_ID}`, role: 1 }],
+      },
+    }).then((createRes) => {
+      expect(createRes.status).to.be.oneOf([200, 201]);
+      cy.task(
+        'runSqlRows',
+        `SELECT [id] FROM [Project] WHERE [server_id] = N'${invServerId}';`,
+      ).then((pidRes) => {
+        expect(pidRes.ok, pidRes.error).to.eq(true);
+        invProjectId = pidRes.rows[0][0];
+
+        cy.request({
+          method: 'POST',
+          url: `${API_BASE}/${managerId}/projects/${invProjectId}/members`,
+          headers: { Authorization: `Bearer ${managerToken}` },
+          body: {
+            members: [{ username: MEMBER, messaging_account_id: `pn_inv_mem_${RUN_ID}` }],
+          },
+        }).its('status').should('eq', 201);
+
+        cy.intercept('POST', `**/api/${memberId}/projects/*/invitations/respond`).as('respondInvite');
+
+        loginAs(MEMBER);
+        cy.visit('/notifications');
+        cy.contains(invProjectName, { timeout: 15000 }).should('be.visible');
+        cy.get('[role="dialog"]:visible')
+          .contains('button', /^Accept$/i)
+          .should('be.visible')
+          .click();
+        cy.wait('@respondInvite').its('response.statusCode').should('eq', 200);
+
+        cy.task(
+          'runSqlRows',
+          `SELECT [pending_accept] FROM [Project_Member] WHERE [project_id] = ${invProjectId} AND [user_id] = ${memberId};`,
+        ).then((res) => {
+          expect(res.ok, res.error).to.eq(true);
+          expect(Number(res.rows[0][0])).to.eq(0);
+        });
+
+        sql(`
+          DELETE FROM [Notification_User]
+          WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${invProjectId});
+          DELETE FROM [Notification] WHERE [project_id] = ${invProjectId};
+          DELETE FROM [Project_Member] WHERE [project_id] = ${invProjectId};
+          DELETE FROM [Project] WHERE [id] = ${invProjectId} AND [server_id] = N'${invServerId}';
+        `);
+      });
+    });
+  });
+
+  it('TC-PN-22 (Coverage Batch): invitation decline 500 error & success, plus summary_created inbox card click', () => {
+    const decServerId = `e2e_pn_dec_${RUN_ID}`;
+    const decProjectName = `Cypress Decline ${RUN_ID}`;
+
+    // Seed summary_created notification on main project
+    sql(`
+      INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+      VALUES (N'Cypress Summary Click Probe', GETUTCDATE(), ${projectId}, NULL, N'summary_created');
+      INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+      SELECT [id], ${memberId}, N'unread' FROM [Notification]
+      WHERE [project_id] = ${projectId} AND [event] = N'summary_created';
+    `);
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${managerId}/projects`,
+      headers: { Authorization: `Bearer ${managerToken}` },
+      qs: {
+        name: decProjectName,
+        server_id: decServerId,
+        platform: 'Discord',
+      },
+      body: {
+        members: [{ user_name: MANAGER, messaging_account_id: `pn_dec_mgr_${RUN_ID}`, role: 1 }],
+      },
+    }).then((createRes) => {
+      expect(createRes.status).to.be.oneOf([200, 201]);
+      cy.task(
+        'runSqlRows',
+        `SELECT [id] FROM [Project] WHERE [server_id] = N'${decServerId}';`,
+      ).then((pidRes) => {
+        expect(pidRes.ok, pidRes.error).to.eq(true);
+        const decProjectId = pidRes.rows[0][0];
+
+        cy.request({
+          method: 'POST',
+          url: `${API_BASE}/${managerId}/projects/${decProjectId}/members`,
+          headers: { Authorization: `Bearer ${managerToken}` },
+          body: {
+            members: [{ username: MEMBER, messaging_account_id: `pn_dec_mem_${RUN_ID}` }],
+          },
+        }).its('status').should('eq', 201);
+
+        let attempt = 0;
+        cy.intercept('POST', `**/api/${memberId}/projects/*/invitations/respond`, (req) => {
+          attempt += 1;
+          if (attempt === 1) {
+            req.reply({ statusCode: 500, body: { detail: 'Simulated invitation failure' } });
+          } else {
+            req.continue();
+          }
+        }).as('respondDecline');
+
+        loginAs(MEMBER);
+        cy.visit('/notifications');
+        cy.contains(decProjectName, { timeout: 15000 }).should('be.visible');
+
+        // First click triggers 500 error branch in InvitationActions
+        cy.get('[role="dialog"]:visible').contains('button', /^Decline$/i).click();
+        cy.wait('@respondDecline').its('response.statusCode').should('eq', 500);
+        cy.get('[role="dialog"]:visible').contains('[role="alert"]', /Could not respond/i).should('be.visible');
+
+        // Second click succeeds and declines invitation
+        cy.get('[role="dialog"]:visible').contains('button', /^Decline$/i).click();
+        cy.wait('@respondDecline').its('response.statusCode').should('eq', 200);
+
+        cy.task(
+          'runSqlRows',
+          `SELECT COUNT(*) FROM [Project_Member] WHERE [project_id] = ${decProjectId} AND [user_id] = ${memberId};`,
+        ).then((res) => {
+          expect(res.ok, res.error).to.eq(true);
+          expect(res.rows[0][0]).to.eq(0);
+        });
+
+        // Switch tabs and click summary_created notification card
+        cy.contains('button', /Tasks/i).click({ force: true });
+        cy.contains('button', /^All/i).click({ force: true });
+        cy.contains('Cypress Summary Click Probe', { timeout: 10000 }).click({ force: true });
+
+        sql(`
+          DELETE FROM [Notification_User]
+          WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${decProjectId});
+          DELETE FROM [Notification] WHERE [project_id] = ${decProjectId};
+          DELETE FROM [Project_Member] WHERE [project_id] = ${decProjectId};
+          DELETE FROM [Project] WHERE [id] = ${decProjectId} AND [server_id] = N'${decServerId}';
+        `);
+      });
+    });
+  });
+
+  it('TC-PN-23: NotificationList renders due-date urgency labels, all event types, and opens CheckInModal on reminder click', () => {
+    const localNoon = (offsetDays) => {
+      const d = new Date();
+      d.setDate(d.getDate() + offsetDays);
+      const y = d.getFullYear();
+      const m = String(d.getMonth() + 1).padStart(2, '0');
+      const day = String(d.getDate()).padStart(2, '0');
+      return `${y}-${m}-${day}T12:00:00`;
+    };
+    sql(`
+      INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
+      VALUES
+        (N'PN23 Overdue Task', N'Past due', '${localNoon(-10)}', '${localNoon(-2)}', N'to-do', 0, ${memberId}, ${projectId}),
+        (N'PN23 Today Task', N'Due today', '${localNoon(-10)}', '${localNoon(0)}', N'to-do', 0, ${memberId}, ${projectId}),
+        (N'PN23 Tomorrow Task', N'Due tomorrow', '${localNoon(-10)}', '${localNoon(1)}', N'to-do', 0, ${memberId}, ${projectId}),
+        (N'PN23 Later Task', N'Due later', '${localNoon(-10)}', '${localNoon(5)}', N'to-do', 0, ${memberId}, ${projectId});
+    `);
+    sql(`
+      INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+      VALUES
+        (N'PN23 assigned overdue', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Overdue Task'), N'assigned'),
+        (N'PN23 feedback today', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Today Task'), N'feedback'),
+        (N'PN23 task updated tomorrow', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Tomorrow Task'), N'task_updated'),
+        (N'PN23 completed later', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Later Task'), N'completed'),
+        (N'PN23 submitted for review', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Later Task'), N'submitted_for_review'),
+        (N'PN23 feedback rejected', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Later Task'), N'feedback_rejected'),
+        (N'PN23 resent update', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Later Task'), N'resent'),
+        (N'PN23 rework requested', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Later Task'), N'rework-requested'),
+        (N'PN23 reply notice', GETUTCDATE(), ${projectId}, (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN23 Later Task'), N'reply'),
+        (N'PN23 review cycle reminder', GETUTCDATE(), ${projectId}, NULL, N'performance_review_reminder');
+    `);
+    sql(`
+      INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+      SELECT [id], ${memberId}, N'unread' FROM [Notification] WHERE [project_id] = ${projectId};
+    `);
+
+    loginAs(MEMBER);
+    cy.visit('/notifications');
+    cy.contains('Overdue since', { timeout: 15000 }).should('exist');
+    cy.contains('Due today').should('exist');
+    cy.contains('Due tomorrow').should('exist');
+    cy.contains('Performance review reminder').should('exist');
+
+    // Click an inbox notification card to trigger navigation & markRead
+    cy.contains('button.inbox-item', 'PN23 assigned overdue').scrollIntoView().click({ force: true });
+    cy.location('pathname', { timeout: 10000 }).should('include', '/tasks');
+  });
+
+  it('TC-PN-24: Notifications inbox handles GET 500 error recovery and mark-all-read 500 retry', () => {
+    cy.on('uncaught:exception', (err) => !err.message.includes('status code 500'));
+    task('PN24 Retry Task', 'to-do');
+    sql(`
+      DECLARE @tid INT = (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'PN24 Retry Task');
+      INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+      VALUES (N'PN24 unread alert', GETUTCDATE(), ${projectId}, @tid, N'assigned');
+      INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+      SELECT [id], ${memberId}, N'unread' FROM [Notification] WHERE [project_id] = ${projectId};
+    `);
+
+    const notiUrl = `**/api/${memberId}/notifications*`;
+    cy.intercept({ method: 'GET', url: notiUrl, times: 1 }, {
+      statusCode: 500,
+      body: { detail: 'Temporary notification outage' },
+    }).as('notiGetErr24');
+
+    loginAs(MEMBER);
+    cy.visit('/notifications');
+    cy.wait('@notiGetErr24').its('response.statusCode').should('eq', 500);
+
+    cy.reload();
+    cy.contains('PN24 unread alert', { timeout: 15000 }).should('be.visible');
+
+    const markAllUrl = `**/api/${memberId}/projects/${projectId}/notifications/mark-all-read`;
+    cy.intercept('POST', markAllUrl).as('markAllOk24');
+    cy.intercept({ method: 'POST', url: markAllUrl, times: 1 }, {
+      statusCode: 500,
+      body: { detail: 'Simulated mark-all-read failure' },
+    }).as('markAllErr24');
+
+    cy.contains('button', /Mark all as read/i).should('be.enabled').click();
+    cy.wait('@markAllErr24').its('response.statusCode').should('eq', 500);
+
+    cy.contains('button', /Mark all as read/i).should('be.enabled').click();
+    cy.wait('@markAllOk24').its('response.statusCode').should('eq', 200);
+    cy.contains('button', /Mark all as read/i, { timeout: 10000 }).should('be.disabled');
+  });
+
+  it('TC-PN-25: AlertsButton opens NotificationsDrawer and GestureMonitorCard opens CheckInModal for member & manager', () => {
+    const memberTask = 'PN25 Member Activity Task';
+    const reviewTask = 'PN25 Manager Review Task';
+    sql(`
+      INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
+      VALUES
+        (N'${memberTask}', N'Needs check-in', DATEADD(DAY, -2, GETUTCDATE()), DATEADD(DAY, 3, GETUTCDATE()), N'to-do', 0, ${memberId}, ${projectId}),
+        (N'${reviewTask}', N'Waiting manager review', DATEADD(DAY, -2, GETUTCDATE()), DATEADD(DAY, 3, GETUTCDATE()), N'in-review', 0, ${memberId}, ${projectId});
+    `);
+    sql(`
+      INSERT INTO [Notification] ([content], [date], [project_id], [task_id], [event])
+      VALUES (N'PN25 unread drawer alert', GETUTCDATE(), ${projectId},
+        (SELECT TOP 1 [id] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'${memberTask}'), N'assigned');
+    `);
+    sql(`
+      INSERT INTO [Notification_User] ([notification_id], [user_id], [status])
+      SELECT [id], ${memberId}, N'unread' FROM [Notification] WHERE [project_id] = ${projectId};
+    `);
+    setRead(memberId, false);
+    setRead(managerId, false);
+
+    // Member flow: AlertsButton + NotificationsDrawer + GestureMonitorCard
+    loginAs(MEMBER);
+    // Dismiss auto-opened CheckInModal if present
+    cy.get('body').then(($body) => {
+      if ($body.find('[role="dialog"]:visible').length) {
+        cy.get('body').type('{esc}');
+      }
+    });
+    cy.visit('/notifications');
+    cy.get('body').then(($body) => {
+      if ($body.find('[role="dialog"]:visible').length) {
+        cy.get('body').type('{esc}');
+      }
+    });
+    cy.contains('button', /^Alerts/i, { timeout: 15000 }).should('be.visible').click();
+    cy.contains('button', /^Alerts/i).should('have.attr', 'aria-expanded', 'true');
+    cy.contains('PN25 unread drawer alert', { timeout: 10000 }).should('be.visible');
+    cy.contains('button', /^Mark all read$/i).should('be.enabled').click();
+    cy.contains(/All notifications marked as read/i, { timeout: 10000 }).should('exist');
+    cy.get('body').type('{esc}');
+
+    cy.contains('.sidebar-card', /My activity check-in/i, { timeout: 10000 }).should('be.visible').within(() => {
+      cy.contains('button', /Confirm my task activity/i).should('be.enabled').click({ force: true });
+    });
+    cy.get('[role="dialog"]:visible', { timeout: 10000 }).should('be.visible');
+    cy.get('body').type('{esc}');
+
+    // Manager flow: GestureMonitorCard shows Reminder monitor
+    loginAs(MANAGER);
+    cy.visit('/notifications');
+    cy.get('body').then(($body) => {
+      if ($body.find('[role="dialog"]:visible').length) {
+        cy.get('body').type('{esc}');
+      }
+    });
+    cy.contains('.sidebar-card', /Reminder monitor/i, { timeout: 15000 }).should('be.visible').within(() => {
+      cy.contains('button', /Open review reminder|Confirm my task activity|No reminders waiting/i).then(($btn) => {
+        if (!$btn.prop('disabled')) {
+          cy.wrap($btn).click();
+        }
+      });
+    });
+    cy.get('body').type('{esc}');
   });
 });

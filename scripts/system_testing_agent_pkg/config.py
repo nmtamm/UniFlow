@@ -102,6 +102,20 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         ],
         "fe_cov_exclude": ["*.test.*", "*/index.ts"],
     },
+    "project-settings": {
+        "be_cov_include": [
+            "app/routers/project_router.py",
+            "app/services/projects/*",
+            "app/schemas/project.py",
+            "app/error/project.py",
+        ],
+        "fe_cov_include": [
+            "src/features/project-settings/*",
+            "src/pages/ProjectSettings/*",
+            "src/services/api/projectSettings.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
     "add-project": {
         "be_cov_include": [
             "app/routers/project_router.py",
@@ -129,6 +143,7 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
             "src/pages/Summary/SummaryPage.tsx",
             "src/features/extraction/SummaryCard.tsx",
             "src/features/extraction/CheckpointCarousel.tsx",
+            "src/features/extraction/checkpointFilter.ts",
             "src/features/extraction/useSummaryScreen.ts",
             "src/features/extraction/MarkdownDocument.tsx",
             "src/services/api/summary.ts",
@@ -156,6 +171,8 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
             "*/index.ts",
             "src/features/extraction/SummaryCard.tsx",
             "src/features/extraction/CheckpointCarousel.tsx",
+            "src/features/extraction/checkpointFilter.ts",
+            "src/features/extraction/MarkdownDocument.tsx",
             "src/features/extraction/useSummaryScreen.ts",
         ],
     },

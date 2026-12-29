@@ -1,5 +1,27 @@
-import { Button } from '@/components/ui';
+import { Button, type ButtonSize, type ButtonVariant } from '@/components/ui';
+import { useModals } from '@/hooks/useModals';
 import { useExtractionStatus } from './useExtraction';
+
+export function TaskDivisionButton({
+  size = 'sm',
+  variant = 'ghost',
+}: {
+  size?: ButtonSize;
+  variant?: ButtonVariant;
+} = {}) {
+  const { openModal } = useModals();
+  return (
+    <Button
+      size={size}
+      variant={variant}
+      icon="star"
+      onClick={() => openModal({ id: 'taskDivision' })}
+      title="Review AI task division and approve candidates"
+    >
+      Task division
+    </Button>
+  );
+}
 
 /** Top-bar action on the Task extraction screen: managers extract again, members refresh. */
 export function ExtractTasksButton() {
