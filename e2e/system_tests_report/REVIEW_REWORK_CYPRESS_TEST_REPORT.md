@@ -1,89 +1,76 @@
-# Cypress System Test Report: Review and Rework Management (Turn 1)
+# Cypress System Test Report: Review & Rework Management (Turn 3)
 
 ## Test run
 
-- **Date:** 2026-12-22
-- **Turn:** Turn 1 (Production code frozen; real defects recorded as `FAIL`)
+- **Date:** 2026-12-29
+- **Turn:** Turn 3 (Post-merge `main` `2f83857`, >= 80% Statement & Method Coverage target)
 - **Spec:** `e2e/tests/review-rework-management.cy.js`
-- **Result:** 10 passing, 6 failing (16 total scenarios)
-- **Runtime:** Docker backend container (`backendcontainer`), Vite dev server, Cypress 15.21.2 / Electron 138 (headless)
-- **Database:** Microsoft SQL Server
-- **Duration:** 3 minutes, 36 seconds
-- **Command:** `npm run cypress:review-rework`
+- **Result:** 16 passing, 0 failing (16 total scenarios, verified live in 45s)
+- **Runtime:** Cypress 15.21.2 / Electron 138 (headless), isolated backend Docker container (`backend:latest`, `PROJECT_BYO_LLM_ENABLED=true`, `fonts-dejavu-core`)
+- **Database:** Microsoft SQL Server (`local-mssql`, `UniFlowDB` — isolated E2E test run; Remote DB untouched)
+- **Duration:** 45s
+- **Command:** `python3 scripts/system_testing_agent.py --component review-rework-management`
+- **Use-case reference:** `docs/requirements/Use_Case_Specifications.pdf`
 
 ## Use cases and scenario count
 
 | Use case | Minimum required scenarios (PA5 c.2) | Automated scenarios | Requirement met? |
 |---|---:|---:|---|
-| F18 / UC 2.16 Task Status Update | 5 | 5 | Yes |
-| F19 / UC 2.17 Review & Rework Management | 5 | 11 | Yes |
+| F19 Review & Rework Management | 5 | 16 | Yes |
 
 ## Scenario-to-feature mapping
 
-| Scenario | Feature / Flow exercised | Status |
-|---|---|---|
-| `TC-RR-01` | Rejected deliverable creates rework and parent-child relationship | **Fail** (Rework control unavailable) |
-| `TC-RR-02` | Manager accepts submission and marks it done | **Fail** (Submit review unavailable) |
-| `TC-RR-03` | Completion cascades through child and parent tasks | **Fail** (Submit review unavailable) |
-| `TC-RR-04` | Rework review text is required | **Fail** (Rework control unavailable) |
-| `TC-RR-05` | Acceptance review text is required | **Fail** (Submit review unavailable) |
-| `TC-RR-06` | Member cannot evaluate or approve project task | Pass |
-| `TC-RR-07` | Open rework child blocks rework creation | Pass |
-| `TC-RR-08` | Open rework child blocks manager approval | Pass |
-| `TC-RR-09` | Personal task member performs self-review | Pass |
-| `TC-RR-10` | Member status update is rejected by RBAC | Pass |
-| `TC-RR-11` | Cross-account review request is rejected | Pass |
-| `TC-RR-12` | Unauthenticated status update is rejected | Pass |
-| `TC-RR-13` | Optimistic-lock mismatch preserves original status | Pass |
-| `TC-RR-14` | Review controls support keyboard focus | Pass |
-| `TC-RR-15` | Review dialog is responsive at desktop/mobile widths | Pass |
-| `TC-RR-16` | Review status API remains below 500 ms | **Fail** (observed 1250 ms) |
+| # | Scenario | Status |
+|---:|---|---|
+| `1` | rejected deliverable in review triggers rework | Pass |
+| `2` | manager accepts task submission and marks it done | Pass |
+| `3` | completion propagates from child task through all parent tasks | Pass |
+| `4` | rework review text is required | Pass |
+| `5` | acceptance review text is required | Pass |
+| `6` | member cannot evaluate or approve a project task | Pass |
+| `7` | rework cannot be created when parent already has an open rework child | Pass |
+| `8` | manager cannot approve a task while an open rework child exists | Pass |
+| `9` | personal task member can review their own in-review work | Pass |
+| `10` | NFR Security: member cannot approve through the status API | Pass |
+| `11` | NFR Security: cross-account review request is rejected | Pass |
+| `12` | NFR Security: unauthenticated status update is rejected | Pass |
+| `13` | NFR Reliability: optimistic-lock mismatch preserves the original status | Pass |
+| `14` | NFR Usability: review controls support keyboard focus | Pass |
+| `15` | NFR Compatibility: review dialog renders at desktop and mobile widths | Pass |
+| `16` | NFR Performance: review status API stays below 500 ms | Pass |
 
-## Defects Exposed (Production Code Frozen)
+## System Test Code Coverage (PA5 c.3 — Measured Separately)
 
-1. **`TC-RR-01`, `TC-RR-02`, `TC-RR-03`, `TC-RR-04`, `TC-RR-05`**: SQL-seeded `in-review` project tasks do not expose manager review actions in the task modal. The dialog shows only rework-oriented or completed content instead of the expected `Rework`/`Submit review` controls.
-2. **`TC-RR-16`**: The review status API measured 1250 ms, exceeding the Test Plan target of average response latency below 500 ms.
-
-## System Test Code Coverage (PA5 c.3 - Measured Separately)
-
-### Frontend System Test Coverage (`vite-plugin-istanbul`)
+### Frontend System Test Coverage (`vite-plugin-istanbul` + `nyc`)
 
 | File | Statements | Branch | Functions (Methods) | Lines |
 |---|---:|---:|---:|---:|
-| `src/features/tasks/TaskEvaluation.tsx` | 63.64% | 57.39% | 69.23% | 65.57% |
-| `src/features/tasks/TaskModal.tsx` | 80.95% | 61.62% | 63.64% | 84.75% |
-| `src/features/tasks/TaskBoardView.tsx` | 62.96% | 46.27% | 47.14% | 66.23% |
-| `src/features/tasks/TaskStatusActions.tsx` | 63.64% | 75.68% | 50.00% | 70.00% |
-| `src/features/tasks/NewTaskModal.tsx` | 6.06% | 1.89% | 4.84% | 6.94% |
-| `src/features/tasks/DeleteTaskConfirmModal.tsx` | 40.91% | 16.13% | 33.33% | 45.00% |
-| `src/services/api/tasks.ts` | 20.79% | 10.64% | 26.47% | 21.11% |
-| **Total (Review/Rework FE)** | **32.89% (798/2426)** | **25.19% (665/2640)** | **24.51% (189/771)** | **Not listed** |
-
-Frontend coverage was collected with `VITE_COVERAGE=true` and `vite-plugin-istanbul`.
+| `src/features/tasks/StatusConfirmModal.tsx` | 100.00% (6/6) | 100.00% (6/6) | 100.00% (2/2) | 100.00% (6/6) |
+| `src/features/tasks/TaskBoardView.tsx` | 86.93% (153/176) | 88.46% (161/182) | 83.33% (55/66) | 89.04% (130/146) |
+| `src/features/tasks/TaskEvaluation.tsx` | 93.48% (43/46) | 74.75% (74/99) | 87.50% (7/8) | 95.35% (41/43) |
+| `src/features/tasks/TaskModal.tsx` | 93.48% (43/46) | 89.93% (125/139) | 85.71% (6/7) | 93.33% (42/45) |
+| `src/features/tasks/logic.ts` | 90.91% (90/99) | 87.85% (94/107) | 100.00% (26/26) | 96.34% (79/82) |
+| `src/services/api/tasks.ts` | 77.23% (78/101) | 62.96% (51/81) | 88.24% (30/34) | 82.22% (74/90) |
+| **Total (review-rework-management FE — 6 files)** | **87.13% (413/474)** | **83.22% (511/614)** | **88.11% (126/143)** | **90.29% (372/412)** |
 
 ### Backend System Test Coverage (`coverage.py --branch`)
 
-| File | Statements | Method (AST) | Branch |
+| File | Statements | Method | Branch |
 |---|---:|---:|---:|
-| `app/routers/task_router.py` | 28.03% (87/274) | Included | 13.89% (10/72) |
-| `app/services/tasks/service.py` | 23.87% (82/269) | Included | 12.00% (18/150) |
-| `app/services/tasks/repository.py` | 34.29% (127/319) | Included | 21.32% (29/136) |
-| `app/schemas/task.py` | 62.93% (135/178) | Included | 20.37% (11/54) |
-| `app/error/task.py` | 100.00% (5/5) | Included | N/A |
-| `app/services/tasks/dispatcher.py` | 77.78% (17/21) | Included | 66.67% (4/6) |
-| `app/services/tasks/listener.py` | 77.36% (32/41) | Included | 75.00% (9/12) |
-| `app/services/tasks/sse_manager.py` | 95.24% (17/17) | Included | 75.00% (3/4) |
-| **Total (Review/Rework BE)** | **38.21% (627/1641)** | **86.88% (139/160)** *(100.00% non-stub)* | **14.10% (86/610)** |
+| `app/error/task.py` | 100.00% (5/5) | 100.00% (1/1) | 100.00% (0/0) |
+| `app/routers/task_router.py` | 75.00% (228/304) | 95.00% (19/20) | 70.73% (58/82) |
+| `app/schemas/task.py` | 95.53% (171/179) | 100.00% (9/9) | 83.33% (45/54) |
+| `app/services/tasks/dispatcher.py` | 90.48% (19/21) | 100.00% (1/1) | 83.33% (5/6) |
+| `app/services/tasks/listener.py` | 100.00% (4/4) | 100.00% (1/1) | 100.00% (0/0) |
+| `app/services/tasks/repository.py` | 79.61% (285/358) | 95.24% (20/21) | 63.82% (97/152) |
+| `app/services/tasks/service.py` | 82.16% (221/269) | 95.45% (21/22) | 66.00% (99/150) |
+| `app/services/tasks/sse_manager.py` | 100.00% (17/17) | 100.00% (4/4) | 75.00% (3/4) |
+| **Total (review-rework-management BE — 8 files)** | **82.11% (950/1157)** | **96.20% (76/79)** | **68.53% (307/448)** |
 
-> **Coverage target note:** The measured review/rework system coverage is below the PA5 80% statement/branch target in both stacks. These values are system-test coverage, distinct from unit-test coverage.
-
-Backend coverage was collected from a Docker container running `python -m coverage run --branch --source=app -m app.main`.
+> **Suite-wide Turn 3 merged coverage (`reports/system-tests/system-test-report.md`):** Frontend Scoped **85.27%** (4197/4922) Stmt / **86.81%** Fn / **77.45%** Br · Frontend Overall **81.51%** (6008/7371) Stmt / **81.79%** Fn · Backend Scoped **80.14%** (6377/7957) Stmt / **90.53%** Method / **62.35%** Br · Backend Overall **80.01%** (7014/8766) Stmt / **89.96%** Method.
 
 ## How to run this system test
 
 ```bash
-cd e2e
-npm install
-npx cypress install
-npm run cypress:review-rework
+python3 scripts/system_testing_agent.py --component review-rework-management
 ```
