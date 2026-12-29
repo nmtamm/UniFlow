@@ -88,23 +88,28 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
     dialog().within(() => {
       fillTitleAndDescription('CYPRESS MT: Link validation', 'Validate draft resources.');
       const input = 'input[placeholder^="Paste URL"]';
-      for (const url of ['ftp://example.com', 'https://example.com/a b', 'invalid']) {
-        cy.get(input).clear().type(url + '{enter}');
-        cy.contains('[role="alert"]', 'Enter a complete HTTP or HTTPS link').should('be.visible');
+      for (const url of ['ftp://example.com', 'javascript:alert(1)', 'invalid']) {
+        cy.get(input).clear().type(url);
+        cy.contains('button', /^Add link$/).click();
+        cy.contains('[role="alert"]', 'Enter a complete HTTP or HTTPS link').scrollIntoView().should('be.visible');
       }
       const link = 'https://example.com/reference';
       cy.get(input).clear().type(link);
-      cy.contains('button', 'Create task').click();
-      cy.contains('[role="alert"]', 'Add or clear this link').should('be.visible');
-      cy.get('[aria-label="Attach a link"]').click();
-      cy.get(input).type(link + '{enter}');
-      cy.contains('[role="alert"]', 'This link is already attached').should('be.visible');
-      cy.get('.task-resource-name').should('have.length', 1);
+      cy.contains('button', 'Create task').should('be.disabled');
+      cy.contains('[role="tooltip"]', 'Add or clear this link').should('exist');
+      cy.contains('button', /^Add link$/).click();
+      cy.get(input).type(link);
+      cy.contains('button', /^Add link$/).click();
+      cy.contains('[role="alert"]', 'This link is already attached').scrollIntoView().should('be.visible');
+      cy.get('button[aria-label^="Remove link "]').should('have.length', 1);
       cy.get(input).clear().type('https://example.com/second');
-      cy.get('[aria-label="Add link"]').click();
-      cy.get(`[aria-label="Remove ${link}"]`).click();
-      cy.get('.task-resource-name').should('have.length', 1).and('have.text', 'https://example.com/second');
+      cy.contains('button', /^Add link$/).click();
+      cy.get('button[aria-label^="Remove link "]').first().click();
+      cy.get('button[aria-label^="Remove link "]').should('have.length', 1);
       cy.contains('button', 'Cancel').click();
+    });
+    cy.get('body').then(($b) => {
+      if ($b.find('button:contains("Discard")').length) cy.contains('button', /^Discard$/).click({ force: true });
     });
   });
 
@@ -681,15 +686,15 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
     dialog().within(() => {
       // Invalid URL validation
       cy.get('input[placeholder*="Paste URL"]').should('be.visible').type('not-a-valid-url');
-      cy.get('button[aria-label="Add link"]').click();
+      cy.contains('button', /^Add link$/).click();
       cy.get('input[placeholder*="Paste URL"]').should('have.attr', 'aria-invalid', 'true');
 
       // Valid URL add & remove
       cy.get('input[placeholder*="Paste URL"]').clear().type('https://example.com/fe-cov-doc');
-      cy.get('button[aria-label="Add link"]').click();
-      cy.contains('https://example.com/fe-cov-doc').should('be.visible');
-      cy.get('button[aria-label="Remove https://example.com/fe-cov-doc"]').click();
-      cy.contains('https://example.com/fe-cov-doc').should('not.exist');
+      cy.contains('button', /^Add link$/).click();
+      cy.contains('a', /fe-cov-doc|example\.com/i).should('exist');
+      cy.get('button[aria-label^="Remove link "]').first().click();
+      cy.get('button[aria-label^="Remove link "]').should('not.exist');
 
       // Toggle Attach a file tab & back to link
       cy.get('button[aria-label="Attach a file"]').click();
@@ -700,6 +705,9 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
       cy.get('input[type="checkbox"]').uncheck({ force: true }).should('not.be.checked');
 
       cy.contains('button', 'Cancel').click();
+    });
+    cy.get('body').then(($b) => {
+      if ($b.find('button:contains("Discard")').length) cy.contains('button', /^Discard$/).click({ force: true });
     });
     cy.get('[role="dialog"]').should('not.exist');
   });
@@ -811,6 +819,9 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
     });
     dialog().within(() => {
       cy.contains('button', 'Cancel').click();
+    });
+    cy.get('body').then(($b) => {
+      if ($b.find('button:contains("Discard")').length) cy.contains('button', /^Discard$/).click({ force: true });
     });
 
     // 2. RejectForm flow: member sends feedback -> manager clicks Reject -> Cancel -> Reject -> submit
@@ -1401,6 +1412,259 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
             'runSql',
             `DELETE FROM [Task] WHERE [id] IN (${lifeId}, ${editId});`,
           ).should('deep.include', { ok: true });
+        });
+      });
+    });
+  });
+
+  it('BE Coverage Boost: feedback router full CRUD/reply lifecycle & task GET guards', () => {
+    cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MANAGER, password: ctx.TEST_PASS }).then((mgrLogin) => {
+      cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MEMBER, password: ctx.TEST_PASS }).then((memLogin) => {
+        const mgrId = mgrLogin.body.user.id;
+        const memId = memLogin.body.user.id;
+        const mgrAuth = { Authorization: `Bearer ${mgrLogin.body.token}` };
+        const memAuth = { Authorization: `Bearer ${memLogin.body.token}` };
+
+        cy.task('runSqlRows', `
+          SET NOCOUNT ON;
+          INSERT INTO [Task] ([project_id], [user_id], [title], [description], [due_date], [status], [personal])
+          VALUES (${ctx.projectId}, ${memId}, N'CYPRESS MT: Feedback Boost', N'Cover feedback_router', DATEADD(day, 5, GETUTCDATE()), N'pending-accept', 0);
+          SELECT CAST(SCOPE_IDENTITY() AS INT);
+        `).then((ins) => {
+          expect(ins.ok, ins.error).to.eq(true);
+          const tid = Number(ins.rows[0][0]);
+
+          // 1. Create feedback via POST /feedbacks
+          cy.request({
+            method: 'POST',
+            url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}/feedbacks`,
+            headers: memAuth,
+            body: {
+              id: null,
+              task_id: tid,
+              project_id: ctx.projectId,
+              requester_id: memId,
+              reason: 'scope',
+              member_feedback: 'Need clearer acceptance criteria',
+              manager_response: null,
+              requested_due_date: null,
+              status: 'open',
+            },
+          }).its('status').should('eq', 200);
+
+          // 2. Fetch all feedbacks and project feedbacks
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${mgrId}/feedbacks`,
+            headers: mgrAuth,
+          }).then((res) => {
+            expect(res.status).to.eq(200);
+            expect(res.body).to.be.an('array');
+            const created = res.body.find((f) => Number(f.task_id) === tid);
+            expect(created, 'created feedback in global list').to.exist;
+            const fid = Number(created.id);
+
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/feedbacks`,
+              headers: mgrAuth,
+            }).then((projRes) => {
+              expect(projRes.status).to.eq(200);
+              expect(projRes.body.some((f) => Number(f.id) === fid)).to.eq(true);
+            });
+
+            // 3. Get feedback by ID (valid + missing)
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}/feedbacks/${fid}`,
+              headers: mgrAuth,
+            }).then((oneRes) => {
+              expect(oneRes.status).to.eq(200);
+              expect(Number(oneRes.body.id)).to.eq(fid);
+            });
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}/feedbacks/999999`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [404, 500]);
+
+            // 4. Reply to feedback (valid + missing)
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/feedbacks/${fid}/reply`,
+              headers: mgrAuth,
+              body: { manager_feedback: 'Scope clarified and approved.', status: 'resent' },
+            }).its('status').should('eq', 200);
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/feedbacks/999999/reply`,
+              headers: mgrAuth,
+              body: { manager_feedback: 'Missing target', status: 'resent' },
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [404, 500]);
+
+            // 5. Task GET guards (403 mismatch, 404 missing, 200 valid)
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+            }).its('status').should('eq', 200);
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/999999`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('eq', 404);
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('eq', 403);
+
+            // 6. Edit task & resource error branches
+            const baseTask = {
+              id: tid,
+              project_id: ctx.projectId,
+              user_id: memId,
+              title: 'CYPRESS MT: Feedback Boost',
+              description: 'Cover edit_task_router',
+              assigned_time: new Date().toISOString(),
+              due_date: new Date(Date.now() + 5 * 86400000).toISOString(),
+              status: 'pending-accept',
+              personal: false,
+              parent_task_id: null,
+              sprint_id: null,
+              purpose_id: null,
+              resources: [],
+            };
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+              body: { task: baseTask },
+              failOnStatusCode: false,
+            }).its('status').should('eq', 403);
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/999999`,
+              headers: mgrAuth,
+              body: { task: baseTask },
+              failOnStatusCode: false,
+            }).its('status').should('eq', 404);
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+              body: { task: { ...baseTask, status: null } },
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [400, 422]);
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+              body: {
+                task: baseTask,
+                feedback: {
+                  id: 999999,
+                  task_id: tid,
+                  project_id: ctx.projectId,
+                  requester_id: memId,
+                  reason: 'scope',
+                  member_feedback: 'missing feedback row',
+                  manager_response: null,
+                  requested_due_date: null,
+                  status: 'open',
+                },
+              },
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [404, 500]);
+            cy.request({
+              method: 'DELETE',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}/resources/999999`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('eq', 403);
+            cy.request({
+              method: 'DELETE',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}/resources/999999`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [204, 400, 404]);
+
+            // 7. Additional Task Router & Service guard branches
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}/accept`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [400, 403]);
+            cy.request({
+              method: 'POST',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/999999/accept`,
+              headers: memAuth,
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [404, 400]);
+            cy.request({
+              method: 'PATCH',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}/status`,
+              headers: mgrAuth,
+              body: { status: 'to-do', expected_status: 'pending-accept' },
+              failOnStatusCode: false,
+            }).its('status').should('eq', 403);
+            cy.request({
+              method: 'PATCH',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}/status`,
+              headers: mgrAuth,
+              body: { status: 'done', expected_status: 'in-review' },
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [400, 409]);
+            cy.request({
+              method: 'PATCH',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/999999/status`,
+              headers: mgrAuth,
+              body: { status: 'to-do', expected_status: 'pending-accept' },
+              failOnStatusCode: false,
+            }).its('status').should('eq', 404);
+            cy.request({
+              method: 'PATCH',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+              body: { title: 'Mismatch' },
+              failOnStatusCode: false,
+            }).its('status').should('eq', 403);
+            cy.request({
+              method: 'PATCH',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+              body: { title: '   ' },
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [400, 422]);
+            cy.request({
+              method: 'PATCH',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/${tid}`,
+              headers: mgrAuth,
+              body: { sprint_id: 999999 },
+              failOnStatusCode: false,
+            }).its('status').should('be.oneOf', [400, 404, 409]);
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${memId}/projects/${ctx.projectId}/tasks/${tid}/resources`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('eq', 403);
+            cy.request({
+              method: 'GET',
+              url: `${API_BASE}/${mgrId}/projects/${ctx.projectId}/tasks/999999/resources`,
+              headers: mgrAuth,
+              failOnStatusCode: false,
+            }).its('status').should('eq', 404);
+
+            // Cleanup
+            cy.task('runSql', `DELETE FROM [Feedback] WHERE [task_id] = ${tid}; DELETE FROM [Task] WHERE [id] = ${tid};`)
+              .should('deep.include', { ok: true });
+          });
         });
       });
     });

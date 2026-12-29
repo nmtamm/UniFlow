@@ -404,7 +404,7 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
           },
         }).its('status').should('eq', 201);
 
-        cy.intercept('POST', `**/api/${memberId}/project-invitations/*/respond`).as('respondInvite');
+        cy.intercept('POST', `**/api/${memberId}/projects/*/invitations/respond`).as('respondInvite');
 
         loginAs(MEMBER);
         cy.visit('/notifications');
@@ -417,24 +417,16 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
 
         cy.task(
           'runSqlRows',
-          `SELECT [status] FROM [Project_Invitation] WHERE [project_id] = ${invProjectId} AND [user_id] = ${memberId};`,
+          `SELECT [pending_accept] FROM [Project_Member] WHERE [project_id] = ${invProjectId} AND [user_id] = ${memberId};`,
         ).then((res) => {
           expect(res.ok, res.error).to.eq(true);
-          expect(res.rows[0][0]).to.eq('accepted');
-        });
-        cy.task(
-          'runSqlRows',
-          `SELECT COUNT(*) FROM [Project_Member] WHERE [project_id] = ${invProjectId} AND [user_id] = ${memberId};`,
-        ).then((res) => {
-          expect(res.ok, res.error).to.eq(true);
-          expect(res.rows[0][0]).to.eq(1);
+          expect(Number(res.rows[0][0])).to.eq(0);
         });
 
         sql(`
           DELETE FROM [Notification_User]
           WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${invProjectId});
           DELETE FROM [Notification] WHERE [project_id] = ${invProjectId};
-          DELETE FROM [Project_Invitation] WHERE [project_id] = ${invProjectId};
           DELETE FROM [Project_Member] WHERE [project_id] = ${invProjectId};
           DELETE FROM [Project] WHERE [id] = ${invProjectId} AND [server_id] = N'${invServerId}';
         `);
@@ -486,7 +478,7 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
         }).its('status').should('eq', 201);
 
         let attempt = 0;
-        cy.intercept('POST', `**/api/${memberId}/project-invitations/*/respond`, (req) => {
+        cy.intercept('POST', `**/api/${memberId}/projects/*/invitations/respond`, (req) => {
           attempt += 1;
           if (attempt === 1) {
             req.reply({ statusCode: 500, body: { detail: 'Simulated invitation failure' } });
@@ -510,10 +502,10 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
 
         cy.task(
           'runSqlRows',
-          `SELECT [status] FROM [Project_Invitation] WHERE [project_id] = ${decProjectId} AND [user_id] = ${memberId};`,
+          `SELECT COUNT(*) FROM [Project_Member] WHERE [project_id] = ${decProjectId} AND [user_id] = ${memberId};`,
         ).then((res) => {
           expect(res.ok, res.error).to.eq(true);
-          expect(res.rows[0][0]).to.eq('declined');
+          expect(res.rows[0][0]).to.eq(0);
         });
 
         // Switch tabs and click summary_created notification card
@@ -525,7 +517,6 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
           DELETE FROM [Notification_User]
           WHERE [notification_id] IN (SELECT [id] FROM [Notification] WHERE [project_id] = ${decProjectId});
           DELETE FROM [Notification] WHERE [project_id] = ${decProjectId};
-          DELETE FROM [Project_Invitation] WHERE [project_id] = ${decProjectId};
           DELETE FROM [Project_Member] WHERE [project_id] = ${decProjectId};
           DELETE FROM [Project] WHERE [id] = ${decProjectId} AND [server_id] = N'${decServerId}';
         `);

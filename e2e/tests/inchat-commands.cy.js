@@ -560,38 +560,7 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
       `,
     ).should('deep.include', { ok: true });
 
-    // 3. Telegram admins lookup via platform-members
-    cy.task(
-      'runSqlRows',
-      `SELECT [id] FROM [Project] WHERE [server_id] = N'${EMPTY_SERVER_ID}';`,
-    ).then((pRes) => {
-      expect(pRes.ok, pRes.error).to.eq(true);
-      const emptyPid = pRes.rows[0][0];
-      cy.task(
-        'runSqlRows',
-        `SELECT [id] FROM [User] WHERE [user_name] = N'${EMPTY_USERNAME}';`,
-      ).then((uRes) => {
-        expect(uRes.ok, uRes.error).to.eq(true);
-        const emptyUid = uRes.rows[0][0];
-        cy.task(
-          'runSql',
-          `UPDATE [Project_Member] SET [role_id] = 1 WHERE [project_id] = ${emptyPid} AND [user_id] = ${emptyUid};`,
-        ).should('deep.include', { ok: true });
-
-        cy.request({
-          method: 'GET',
-          url: `${API_BASE}/${emptyUid}/projects/${emptyPid}/platform-members`,
-          failOnStatusCode: false,
-        }).its('status').should('be.oneOf', [200, 502, 503]);
-
-        cy.task(
-          'runSql',
-          `UPDATE [Project_Member] SET [role_id] = 2 WHERE [project_id] = ${emptyPid} AND [user_id] = ${emptyUid};`,
-        ).should('deep.include', { ok: true });
-      });
-    });
-
-    // 4. Telegram AI messages query via summarize
+    // 3. Telegram AI messages query + authenticated platform-members admins lookup
     const aiUser = `e2e_ic_ai_${SUFFIX}`;
     const aiPass = 'E2eTestPass123!';
     const aiSrv = String(TG_INGEST_CHAT_ID);
@@ -623,6 +592,13 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
         ).then((pidRes) => {
           expect(pidRes.ok, pidRes.error).to.eq(true);
           const aiPid = pidRes.rows[0][0];
+
+          cy.request({
+            method: 'GET',
+            url: `${API_BASE}/${aiUid}/projects/${aiPid}/platform-members`,
+            headers: aiAuth,
+            failOnStatusCode: false,
+          }).its('status').should('be.oneOf', [200, 502, 503]);
 
           cy.request({
             method: 'POST',

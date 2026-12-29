@@ -568,4 +568,43 @@ describe('Non-Functional Tests: Add Project, Performance Review & In-Chat Comman
       expect(names).to.include(NFR_PROJECT_NAME);
     });
   });
+
+  it('NFR-SEC-04 (Token Hardening & AI Activity): Rejects missing/malformed/bad-sig/demo tokens and exposes private ai/activity', () => {
+    const activityUrl = `${API_BASE}/ai/activity`;
+    const keyRoute = `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`;
+
+    // Missing, empty bearer, no dot, bad signature -> 401
+    for (const headers of [
+      {},
+      { Authorization: 'Bearer ' },
+      { Authorization: 'Bearer invalidnodot' },
+      { Authorization: 'Bearer e30.invalidsignature' },
+    ]) {
+      cy.request({ method: 'GET', url: activityUrl, headers, failOnStatusCode: false })
+        .its('status').should('eq', 401);
+    }
+
+    // Expired/negative-sub-shaped valid-format check + demo token rules
+    cy.request({
+      method: 'GET', url: activityUrl,
+      headers: { Authorization: 'Bearer sprint-demo-user-1' },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 200);
+
+    cy.request({
+      method: 'GET', url: keyRoute,
+      headers: { Authorization: 'Bearer sprint-demo-user-1' },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 401);
+
+    // Valid signed token -> 200 with Cache-Control: no-store
+    cy.request({
+      method: 'GET', url: activityUrl,
+      headers: { Authorization: `Bearer ${mgrToken}` },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.headers['cache-control']).to.include('no-store');
+      expect(res.body).to.be.an('array');
+    });
+  });
 });

@@ -83,9 +83,9 @@ describe('Project settings for a managed project', () => {
     cy.contains('button', 'Add key').click();
     cy.get('.api-key-hint').should('have.text', 'AQ.s…1234');
     cy.get('#project-api-key').should('have.value', '');
-    cy.get('.api-key-source').should('have.attr', 'data-source', 'project');
+    cy.contains('.api-key-source', /Using your project/i).scrollIntoView().should('be.visible');
     cy.get('.api-key-remove').click();
-    cy.get('.api-key-source').should('have.attr', 'data-source', 'shared');
+    cy.contains('.api-key-source', /Using UniFlow.*shared keys/i).scrollIntoView().should('be.visible');
     cy.get('.api-key-item').should('not.exist');
   });
 
@@ -335,7 +335,7 @@ describe('Project settings for a managed project', () => {
 
         cy.request({
           method: 'POST',
-          url: `${api}/${mgrId}/project-invitations/999999/respond`,
+          url: `${api}/${mgrId}/projects/999999/invitations/respond`,
           headers: mgrAuth,
           body: { decision: 'accept' },
           failOnStatusCode: false,
@@ -412,37 +412,27 @@ describe('Project settings for a managed project', () => {
               headers: mgrAuth,
             }).its('status').should('eq', 200);
 
+            cy.request({
+              method: 'POST',
+              url: `${api}/${invId}/projects/${ctx.projectId}/invitations/respond`,
+              headers: invAuth,
+              body: { decision: 'accept' },
+            }).its('status').should('eq', 200);
+
+            cy.request({
+              method: 'DELETE',
+              url: `${api}/${mgrId}/projects/${ctx.projectId}/members/${invId}`,
+              headers: mgrAuth,
+            }).its('status').should('eq', 204);
+
             cy.task(
-              'runSqlRows',
-              `SELECT TOP 1 [notification_id] FROM [Project_Invitation] WHERE [project_id] = ${ctx.projectId} AND [user_id] = ${invId} ORDER BY [notification_id] DESC;`,
-            ).then((nRes) => {
-              expect(nRes.ok, nRes.error).to.eq(true);
-              expect(nRes.rows.length).to.eq(1);
-              const notifId = nRes.rows[0][0];
-
-              cy.request({
-                method: 'POST',
-                url: `${api}/${invId}/project-invitations/${notifId}/respond`,
-                headers: invAuth,
-                body: { decision: 'accept' },
-              }).its('status').should('eq', 200);
-
-              cy.request({
-                method: 'DELETE',
-                url: `${api}/${mgrId}/projects/${ctx.projectId}/members/${invId}`,
-                headers: mgrAuth,
-              }).its('status').should('eq', 204);
-
-              cy.task(
-                'runSql',
-                `
-                DELETE FROM [Notification_User] WHERE [user_id] = ${invId};
-                DELETE FROM [Project_Invitation] WHERE [user_id] = ${invId};
-                DELETE FROM [Project_Member] WHERE [user_id] = ${invId};
-                DELETE FROM [User] WHERE [id] = ${invId};
-                `,
-              ).should('deep.include', { ok: true });
-            });
+              'runSql',
+              `
+              DELETE FROM [Notification_User] WHERE [user_id] = ${invId};
+              DELETE FROM [Project_Member] WHERE [user_id] = ${invId};
+              DELETE FROM [User] WHERE [id] = ${invId};
+              `,
+            ).should('deep.include', { ok: true });
           });
         });
 
@@ -495,30 +485,21 @@ describe('Project settings for a managed project', () => {
               body: { members: [{ username: decUser, messaging_account_id: `dec_${ctx.tag}` }] },
             }).its('status').should('eq', 201);
 
+            cy.request({
+              method: 'POST',
+              url: `${api}/${decId}/projects/${ctx.projectId}/invitations/respond`,
+              headers: decAuth,
+              body: { decision: 'decline' },
+            }).its('status').should('eq', 200);
+
             cy.task(
-              'runSqlRows',
-              `SELECT TOP 1 [notification_id] FROM [Project_Invitation] WHERE [project_id] = ${ctx.projectId} AND [user_id] = ${decId} ORDER BY [notification_id] DESC;`,
-            ).then((nRes) => {
-              expect(nRes.ok, nRes.error).to.eq(true);
-              const notifId = nRes.rows[0][0];
-
-              cy.request({
-                method: 'POST',
-                url: `${api}/${decId}/project-invitations/${notifId}/respond`,
-                headers: decAuth,
-                body: { decision: 'decline' },
-              }).its('status').should('eq', 200);
-
-              cy.task(
-                'runSql',
-                `
-                DELETE FROM [Notification_User] WHERE [user_id] = ${decId};
-                DELETE FROM [Project_Invitation] WHERE [user_id] = ${decId};
-                DELETE FROM [Project_Member] WHERE [user_id] = ${decId};
-                DELETE FROM [User] WHERE [id] = ${decId};
-                `,
-              ).should('deep.include', { ok: true });
-            });
+              'runSql',
+              `
+              DELETE FROM [Notification_User] WHERE [user_id] = ${decId};
+              DELETE FROM [Project_Member] WHERE [user_id] = ${decId};
+              DELETE FROM [User] WHERE [id] = ${decId};
+              `,
+            ).should('deep.include', { ok: true });
           });
         });
 

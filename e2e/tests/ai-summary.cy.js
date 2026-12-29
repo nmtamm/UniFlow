@@ -778,4 +778,41 @@ describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
     cy.request({ method: 'POST', url: `${API_BASE}/${mgrId}/projects/${projectId}/ai-keys`, headers: mgrAuth, body: { api_key: 'AIzaSyDummyKeyForCoverageValidation123456' }, failOnStatusCode: false })
       .its('status').should('be.oneOf', [400, 422, 502, 503]);
   });
+
+  it('TC-AS-19: BYO unreadable-key path enters ProjectRuns._dispatch and _project_batch cleanly', () => {
+    const tmpChatId = -(1099000000 + Math.floor(Math.random() * 900000));
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+
+    cy.task('runSqlRows', `
+      SET NOCOUNT ON;
+      INSERT INTO [Project] ([name], [server_id], [platform], [summarization_status], [llm_cooldown_minutes])
+      VALUES (N'TC19 BYO ${SUFFIX}', N'${tmpChatId}', N'Telegram', N'idle', 0);
+      DECLARE @pid INT = CAST(SCOPE_IDENTITY() AS INT);
+      INSERT INTO [Project_Member] ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
+      VALUES (@pid, ${mgrId}, N'tc19_mgr_${SUFFIX}', 1, 1, 0);
+      INSERT INTO [Project_Api_Key] ([project_id], [key_ciphertext], [key_fingerprint], [key_hint])
+      VALUES (@pid, 0x01020304, HASHBYTES('SHA2_256', 'e2e_tc19_${SUFFIX}'), N'AIza...19');
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES (1001, ${tmpChatId}, 99001, N'Sprint update: completed auth integration tests today.', N'2026-12-28T10:00:00Z');
+      SELECT @pid;
+    `).then((res) => {
+      expect(res.ok, res.error).to.eq(true);
+      const pid = Number(res.rows[0][0]);
+
+      cy.request({
+        method: 'POST',
+        url: `${API_BASE}/${mgrId}/projects/${pid}/summarize`,
+        headers: mgrAuth,
+        timeout: 30_000,
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [200, 429, 500, 502, 503]);
+
+      cy.task('runSql', `
+        DELETE FROM [Telegram_Message] WHERE [chat_id] = ${tmpChatId};
+        DELETE FROM [Project_Api_Key] WHERE [project_id] = ${pid};
+        DELETE FROM [Project_Member] WHERE [project_id] = ${pid};
+        DELETE FROM [Project] WHERE [id] = ${pid};
+      `).should('deep.include', { ok: true });
+    });
+  });
 });

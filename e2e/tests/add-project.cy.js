@@ -619,7 +619,7 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
           body: { decision: 'accept' },
         }).its('body.status').should('eq', 'accepted');
         // Replaying the same decision must not duplicate membership.
-        const url = `${API_BASE}/${extraId}/project-invitations/${invitation.id}/respond`;
+        const url = `${API_BASE}/${extraId}/projects/${managedProjectId}/invitations/respond`;
         cy.request({ method: 'POST', url, headers: recipient, body: { decision: 'accept' } })
           .its('body.status').should('eq', 'accepted');
         cy.request({
