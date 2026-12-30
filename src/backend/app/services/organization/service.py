@@ -215,31 +215,6 @@ class OrganizationService:
             row["task_id"] for row in pending
         }
 
-    async def create_sprint_proposal(
-        self,
-        client,
-        project_id: int,
-        unsprinted_tasks: list[TaskResponse],
-        existing_sprints: list[Sprint],
-    ):
-        unsprinted_tasks = [
-            task for task in unsprinted_tasks if is_divisible(task, sprint=True)
-        ]
-        if not unsprinted_tasks:
-            return None
-        result = await asyncio.to_thread(
-            self.external_services.gemini.sprint_propose,
-            client=client,
-            unsprinted_tasks=unsprinted_tasks,
-            existing_sprints=existing_sprints,
-        )
-
-        if result is None:
-            return None
-
-        await self.save_sprint_proposal(project_id, unsprinted_tasks, existing_sprints, result)
-        return result
-
     async def save_sprint_proposal(self, project_id, unsprinted_tasks, existing_sprints, result):
         available = await self._remaining_ids(project_id, unsprinted_tasks, sprint=True)
         valid_ids = {item.id for item in existing_sprints}
@@ -327,31 +302,6 @@ class OrganizationService:
             sprint_id,
             is_proposed,
         )
-
-    async def create_purpose_proposal(
-        self,
-        client,
-        project_id: int,
-        unpurposed_tasks: list[TaskResponse],
-        existing_purposes: list[Purpose],
-    ):
-        unpurposed_tasks = [
-            task for task in unpurposed_tasks if is_divisible(task, sprint=False)
-        ]
-        if not unpurposed_tasks:
-            return None
-        result = await asyncio.to_thread(
-            self.external_services.gemini.purpose_propose,
-            client=client,
-            unpurposed_tasks=unpurposed_tasks,
-            existing_purposes=existing_purposes,
-        )
-
-        if result is None:
-            return None
-
-        await self.save_purpose_proposal(project_id, unpurposed_tasks, existing_purposes, result)
-        return result
 
     async def save_purpose_proposal(self, project_id, unpurposed_tasks, existing_purposes, result):
         available = await self._remaining_ids(

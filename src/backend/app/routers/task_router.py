@@ -1,9 +1,6 @@
 import logging
 import os
 
-from google import genai
-
-
 from typing import Optional, List, Annotated, Union
 from fastapi import (
     APIRouter,
@@ -38,17 +35,14 @@ from ..schemas.task import (
     ResourceCreate,
     TaskResource,
 )
-from ..schemas.project import AutoServiceStatus
 
 # Import all necessary services
-from ..services.organization.service import OrganizationService
 from ..services.tasks.service import TaskService
 from ..services.extraction.service import ExtractionService
 from ..services.feedback.service import FeedbackService
 from ..services.projects.service import ProjectService
 
 # Import all necessary utilities
-from ..utils.config import GEMINI_API_KEYS
 from ..utils.auth_token import get_current_user_id
 from .project_ai_run_routes import (
     get_project_runs,
@@ -56,7 +50,6 @@ from .project_ai_run_routes import (
     get_project_ai_caller,
     run_project_ai,
 )
-from ..services.ai.feature import project_byo_enabled
 
 # Import all necessary error classes
 from ..error.extraction import ExtractionError
@@ -83,91 +76,8 @@ async def request_auto_extract_task_router(
     runs=Depends(get_project_runs),
 ):
     with manual_ai_request(user_id, project_id, "extract"):
-        if not project_byo_enabled():
-            return await legacy_extract_project(user_id, project_id, ExtractionService())
         return await run_project_ai(
             runs, response, project_id, "extract", user_id, caller_id
-        )
-
-
-async def legacy_extract_project(
-    user_id: int,
-    project_id: int,
-    extraction_service: ExtractionService,
-):
-    # Get current summarization status
-    project = await ProjectService().get_project(project_id)
-    if project is None:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND, detail="Project not found."
-        )
-
-    # Check if LLM is enabled or not
-    llm_enabled = await ProjectService().llm_call_enabled(project_id)
-    if not llm_enabled:
-        logger.info(
-            "Extraction skipped for project %s due to LLM call restriction", project_id
-        )
-        return ExtractionStatusResponse(
-            project_id=project_id,
-            status=project.extraction_status,
-            message="Extraction skipped due to LLM call restriction.",
-        )
-
-    extraction_status = (
-        project.extraction_status
-        if project.extraction_status
-        else AutoServiceStatus.IDLE
-    )
-
-    if extraction_status == AutoServiceStatus.PROCESSING:
-        return ExtractionStatusResponse(
-            project_id=project_id,
-            status=extraction_status,
-            message="Extraction is already in progress.",
-        )
-    else:
-        sprints = await OrganizationService().get_project_sprint_names(project_id)
-        purposes = await OrganizationService().get_project_purpose_descriptions(
-            project_id
-        )
-
-        for index, api_key in enumerate(GEMINI_API_KEYS):
-            try:
-                result = await ExtractionService().auto_extract_task(
-                    genai.Client(
-                        api_key=api_key,
-                        http_options={
-                            "timeout": 25000,
-                            "retry_options": {"attempts": 1},
-                        },
-                    ),
-                    project_id,
-                    sprints=sprints,
-                    purposes=purposes,
-                )
-
-                if result is not None:
-                    project = await ProjectService().get_project(project_id)
-                    if project is None:
-                        raise HTTPException(
-                            status_code=status.HTTP_404_NOT_FOUND,
-                            detail=f"Project with ID {project_id} not found.",
-                        )
-                    return ExtractionStatusResponse(
-                        project_id=project_id,
-                        status=project.extraction_status,
-                        message="Extraction completed successfully.",
-                    )
-            except Exception as e:
-                logger.error(
-                    f"Error during task extraction with GEMINI_API_KEY index {index}: {e}"
-                )
-                continue  # Try the next API key
-        return ExtractionStatusResponse(
-            project_id=project_id,
-            status=AutoServiceStatus.FAILED,
-            message="Extraction failed after trying all API keys.",
         )
 
 

@@ -324,54 +324,7 @@ class TaskRouterBoardUnitTests(unittest.TestCase):
             res = self.client.delete("/api/7/projects/1/tasks/10")
         self.assertEqual(res.status_code, 409)
 
-    def test_legacy_extract_project_and_router_error_paths(self):
-        # legacy_extract_project branches under PROJECT_BYO_LLM_ENABLED=false
-        proj_idle = SimpleNamespace(extraction_status="idle")
-        proj_proc = SimpleNamespace(extraction_status="processing")
-        proj_svc = MagicMock()
-        org_svc = MagicMock()
-        org_svc.get_project_sprint_names = AsyncMock(return_value=["S1"])
-        org_svc.get_project_purpose_descriptions = AsyncMock(return_value=["P1"])
-        ext_svc = MagicMock()
-
-        with (
-            patch.dict("os.environ", {"PROJECT_BYO_LLM_ENABLED": "false"}),
-            patch("app.routers.task_router.ProjectService", return_value=proj_svc),
-            patch("app.routers.task_router.OrganizationService", return_value=org_svc),
-            patch("app.routers.task_router.ExtractionService", return_value=ext_svc),
-            patch("app.routers.task_router.GEMINI_API_KEYS", ["k1", "k2"]),
-            patch("app.routers.task_router.genai.Client"),
-        ):
-            # 404 when project missing
-            proj_svc.get_project = AsyncMock(return_value=None)
-            self.assertEqual(self.client.post("/api/7/projects/1/extracted-tasks").status_code, 404)
-
-            # LLM disabled skip
-            proj_svc.get_project = AsyncMock(return_value=proj_idle)
-            proj_svc.llm_call_enabled = AsyncMock(return_value=False)
-            r_skip = self.client.post("/api/7/projects/1/extracted-tasks")
-            self.assertEqual(r_skip.status_code, 200)
-            self.assertIn("skipped", r_skip.json()["message"])
-
-            # Already processing skip
-            proj_svc.llm_call_enabled = AsyncMock(return_value=True)
-            proj_svc.get_project = AsyncMock(return_value=proj_proc)
-            r_proc = self.client.post("/api/7/projects/1/extracted-tasks")
-            self.assertEqual(r_proc.json()["status"], "processing")
-
-            # Retry across keys then succeed
-            proj_svc.get_project = AsyncMock(side_effect=[proj_idle, SimpleNamespace(extraction_status="completed")])
-            ext_svc.auto_extract_task = AsyncMock(side_effect=[RuntimeError("k1 err"), ["t1"]])
-            r_ok = self.client.post("/api/7/projects/1/extracted-tasks")
-            self.assertEqual(r_ok.status_code, 200)
-            self.assertEqual(r_ok.json()["status"], "completed")
-
-            # All keys fail -> status failed
-            proj_svc.get_project = AsyncMock(return_value=proj_idle)
-            ext_svc.auto_extract_task = AsyncMock(side_effect=RuntimeError("boom"))
-            r_fail = self.client.post("/api/7/projects/1/extracted-tasks")
-            self.assertEqual(r_fail.json()["status"], "failed")
-
+    def test_task_router_resource_and_error_paths(self):
         # Resource routes 403 mismatch & TaskError mapping
         self.assertEqual(self.client.get("/api/8/projects/1/tasks/10/resources").status_code, 403)
         self.assertEqual(self.client.delete("/api/8/projects/1/tasks/10/resources/20").status_code, 403)

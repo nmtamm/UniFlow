@@ -54,8 +54,8 @@ existing Service Broker setup also handles invitations.
 ## Project-owned Gemini keys (BYO-LLM)
 
 Use the [BYO-LLM SQL Server handoff](../../prepared_docs/api-contract/project-byo-llm-database.md)
-for the schema, upgrade, trigger patch and SQL Server acceptance checks. Keep
-`PROJECT_BYO_LLM_ENABLED=false` until the database changes are deployed and verified.
+for the schema, upgrade, trigger patch and SQL Server acceptance checks. The
+BYO-LLM runtime is always enabled and requires the migrated schema.
 
 ## Seed user data 
 Run [mock_data.sql](/src/backend/app/database/mock_data.sql). **DO NOT RUN EVERYTHING IN THIS SCRIPT**

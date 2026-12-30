@@ -82,14 +82,6 @@ class ProjectBackend(Protocol):
 
     def delete_managed_project(self, project_id: int, user_id: int) -> None: ...
 
-    def update_project_summarization_status(
-        self, project_id: int, status: AutoServiceStatus
-    ) -> None: ...
-
-    def update_project_extraction_status(
-        self, project_id: int, status: AutoServiceStatus
-    ) -> None: ...
-
     def update_server_id(self, old_server_id: str, new_server_id: str) -> None: ...
 
     def get_all_projects(self) -> list[Project] | None: ...
@@ -203,13 +195,6 @@ class ProjectService:
             self.backend.update_latest_reminder_time, server_id
         )
 
-    async def update_project_summarization_status(
-        self, project_id: int, status: AutoServiceStatus
-    ):
-        return await asyncio.to_thread(
-            self.backend.update_project_summarization_status, project_id, status
-        )
-
     async def update_private_channel_id(
         self, project_id: int, user_id: int, private_channel_id: str
     ):
@@ -223,59 +208,6 @@ class ProjectService:
     async def get_private_channels_ids(self, project_id: int) -> list[str] | None:
         return await asyncio.to_thread(
             self.backend.get_private_channels_ids, project_id
-        )
-
-    async def llm_call_enabled(self, project_id: int) -> bool:
-        project = await asyncio.to_thread(self.backend.get_project, project_id)
-        if not project:
-            raise ProjectError(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail=f"Project with ID {project_id} not found.",
-            )
-        # Block if either LLM operation is currently running
-        if (
-            project.extraction_status == AutoServiceStatus.PROCESSING
-            or project.summarization_status == AutoServiceStatus.PROCESSING
-        ):
-            logger.info(
-                "LLM operation already processing for project %s.",
-                project.id,
-            )
-            return False
-
-        latest_times = [
-            project.latest_extraction_time,
-            project.latest_summarization_time,
-        ]
-
-        latest_times = [t for t in latest_times if t is not None]
-
-        if not latest_times:
-            return True
-
-        normalized_times = []
-
-        for timestamp in latest_times:
-
-            if isinstance(timestamp, str):
-                timestamp = datetime.fromisoformat(timestamp)
-
-            if timestamp.tzinfo is None:
-                timestamp = timestamp.replace(tzinfo=timezone.utc)
-
-            normalized_times.append(timestamp)
-
-        latest_time = max(normalized_times)
-
-        elapsed = (datetime.now(timezone.utc) - latest_time).total_seconds()
-
-        return elapsed >= project.llm_cooldown_minutes * 60
-
-    async def update_project_extraction_status(
-        self, project_id: int, status: AutoServiceStatus
-    ):
-        return await asyncio.to_thread(
-            self.backend.update_project_extraction_status, project_id, status
         )
 
     async def get_settings(self, project_id: int, user_id: int) -> dict:

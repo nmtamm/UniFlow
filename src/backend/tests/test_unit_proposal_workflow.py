@@ -126,18 +126,17 @@ class ProposalWorkflowTests(unittest.IsolatedAsyncioTestCase):
         candidates = [self.items[2], private]
         self.service.database_services = Mock()
         self.service.database_services.tasks.get_project_tasks.return_value = candidates
-        self.service.external_services = Mock()
-        gemini = self.service.external_services.gemini
-        for kind, field in [
-            ("sprint", "unsprinted_tasks"),
-            ("purpose", "unpurposed_tasks"),
-        ]:
+        for kind in ("sprint", "purpose"):
+            self.tasks.get_project_tasks.return_value = [private]
+            empty_plan = await self.load(kind)
+            self.assertEqual(empty_plan.remaining(), [])
+
+            self.tasks.get_project_tasks.return_value = candidates
             plan = await self.load(kind)
-            generate = getattr(self.service, f"create_{kind}_proposal")
-            invoke = getattr(gemini, f"{kind}_propose")
-            await generate(Mock(), 1, [private], list(plan.targets.values()))
-            invoke.assert_not_called()
-            invoke.return_value = SimpleNamespace(
+            self.assertEqual([t.id for t in plan.remaining()], [3])
+
+            save = getattr(self.service, f"save_{kind}_proposal")
+            result = SimpleNamespace(
                 proposals=[
                     SimpleNamespace(
                         task_ids=[3, 5],
@@ -145,32 +144,22 @@ class ProposalWorkflowTests(unittest.IsolatedAsyncioTestCase):
                     )
                 ]
             )
-            await generate(Mock(), 1, candidates, list(plan.targets.values()))
-            self.assertEqual([t.id for t in invoke.call_args.kwargs[field]], [3])
+            await save(1, plan.remaining(), list(plan.targets.values()), result)
         self.assertIn((3, 11, 22), self.rows())
         self.assertNotIn(5, [row[0] for row in self.rows()])
 
     async def test_task_becoming_personal_during_generation_is_skipped(self):
         self.service.database_services = Mock()
         self.service.database_services.tasks.get_project_tasks.return_value = self.items
-        self.service.external_services = Mock()
-
-        def generate(**kwargs):
-            self.items[2].personal = True
-            return SimpleNamespace(
-                proposals=[
-                    SimpleNamespace(task_ids=[3], purpose=SimpleNamespace(id=22))
-                ]
-            )
-
-        self.service.external_services.gemini.purpose_propose.side_effect = generate
         before = self.rows()
-        await self.service.create_purpose_proposal(
-            Mock(),
-            1,
-            [self.items[2]],
-            list((await self.load("purpose")).targets.values()),
+        targets = list((await self.load("purpose")).targets.values())
+        self.items[2].personal = True
+        result = SimpleNamespace(
+            proposals=[
+                SimpleNamespace(task_ids=[3], purpose=SimpleNamespace(id=22))
+            ]
         )
+        await self.service.save_purpose_proposal(1, [self.items[2]], targets, result)
         self.assertEqual(self.rows(), before)
 
     async def test_edit_only_changed_fields_and_apply(self):
@@ -358,17 +347,14 @@ class ProposalWorkflowTests(unittest.IsolatedAsyncioTestCase):
         self.service.database_services = Mock()
         self.items[2].purpose_id = 22
         self.service.database_services.tasks.get_project_tasks.return_value = self.items
-        self.service.external_services = Mock()
-        self.service.external_services.gemini.purpose_propose.return_value = (
-            SimpleNamespace(
-                proposals=[
-                    SimpleNamespace(
-                        purpose=SimpleNamespace(id=22), task_ids=[1, 2, 3, 9]
-                    )
-                ]
-            )
+        result = SimpleNamespace(
+            proposals=[
+                SimpleNamespace(
+                    purpose=SimpleNamespace(id=22), task_ids=[1, 2, 3, 9]
+                )
+            ]
         )
-        await self.service.create_purpose_proposal(
-            Mock(), 1, self.items, await self.service.get_project_purposes(1)
+        await self.service.save_purpose_proposal(
+            1, self.items, await self.service.get_project_purposes(1), result
         )
         self.assertEqual(self.rows(), [(1, 11, 21), (2, 12, 22), (9, 19, 29)])

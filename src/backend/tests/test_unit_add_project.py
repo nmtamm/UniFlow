@@ -221,9 +221,8 @@ class AddProjectRouterUnitTests(unittest.TestCase):
 
 
 class ProjectServiceAdditionalUnitTests(unittest.IsolatedAsyncioTestCase):
-    async def test_service_delegates_and_llm_call_enabled(self):
-        from datetime import datetime, timedelta, timezone
-        from app.schemas.project import AutoServiceStatus, Project
+    async def test_service_delegates(self):
+        from app.schemas.project import Project
 
         backend = MagicMock()
         svc = ProjectService(backend=backend)
@@ -266,31 +265,8 @@ class ProjectServiceAdditionalUnitTests(unittest.IsolatedAsyncioTestCase):
         )
         backend.get_project.return_value = proj
         self.assertEqual(await svc.get_project(5), proj)
-        self.assertTrue(await svc.llm_call_enabled(5))
-
-        proj_proc = Project(
-            id=5, name="P", server_id="s", platform="Discord",
-            extraction_status=AutoServiceStatus.PROCESSING,
-        )
-        backend.get_project.return_value = proj_proc
-        self.assertFalse(await svc.llm_call_enabled(5))
-
-        recent = (datetime.now(timezone.utc) - timedelta(minutes=5)).isoformat()
-        proj_cool = Project(
-            id=5, name="P", server_id="s", platform="Discord",
-            llm_cooldown_minutes=30, latest_extraction_time=recent,
-        )
-        backend.get_project.return_value = proj_cool
-        self.assertFalse(await svc.llm_call_enabled(5))
-
-        backend.get_project.return_value = None
-        with self.assertRaises(ProjectError) as ctx_404:
-            await svc.llm_call_enabled(5)
-        self.assertEqual(ctx_404.exception.status_code, 404)
 
         await svc.update_latest_reminder_time("s")
-        await svc.update_project_summarization_status(5, AutoServiceStatus.IDLE)
-        await svc.update_project_extraction_status(5, AutoServiceStatus.COMPLETED)
         await svc.update_private_channel_id(5, 1, "ch-1")
         await svc.get_private_channels_ids(5)
         await svc.get_settings(5, 1)
@@ -375,8 +351,6 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         cursor.fetchone.return_value = None
         self.assertIsNone(repo.get_manager_id(2, 10))
 
-        repo.update_latest_extraction_time("srv-1")
-        repo.update_latest_summarization_time("srv-1")
         repo.update_latest_reminder_time("srv-1")
 
         cursor.fetchall.return_value = [(10,), (11,)]
@@ -391,8 +365,6 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         self.assertEqual(repo.get_project(10).id, 10)
         self.assertIsNone(repo.get_project(999))
 
-        repo.update_project_summarization_status(10, AutoServiceStatus.COMPLETED)
-        repo.update_project_extraction_status(10, AutoServiceStatus.FAILED)
         repo.update_private_channel_id(2, 10, "pc-9")
         repo.update_server_id("srv-1", "srv-2")
 
@@ -404,14 +376,10 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         repo.get_pending_project_members(10)
         repo.get_role(2, 10)
         repo.get_manager_id(2, 10)
-        repo.update_latest_extraction_time("srv-1")
-        repo.update_latest_summarization_time("srv-1")
         repo.update_latest_reminder_time("srv-1")
         repo.get_unread_project_ids(2)
         repo.mark_project_reminders_read(2, 10)
         repo.get_all_projects()
-        repo.update_project_summarization_status(10, AutoServiceStatus.IDLE)
-        repo.update_project_extraction_status(10, AutoServiceStatus.IDLE)
         repo.update_private_channel_id(2, 10, "pc-9")
         repo.update_server_id("srv-1", "srv-2")
         with self.assertRaises(RuntimeError):
@@ -473,28 +441,22 @@ class ProjectRepositoryUnitTests(unittest.TestCase):
         self.assertEqual(repo.lock_ai_policy(cursor, 1), (True, 2))
         repo.reset_ai_policy(cursor, 1)
 
-        # update_settings: cover both feature-flag paths without depending on .env.
-        for byo_enabled in (False, True):
-            with self.subTest(byo_enabled=byo_enabled), patch(
-                "app.services.projects.repository.project_byo_enabled",
-                return_value=byo_enabled,
-            ):
-                repo, conn, cursor = self._make_repo()
-                cursor.fetchone.side_effect = (
-                    [(False, 0)] if byo_enabled else []  # lock_ai_policy
-                ) + [
-                    (1, "Manager"),  # _require_project_manager
-                    None,  # duplicate name check
-                    (1, "Beta", "srv-1", "Discord", False, 30, False, 60, 200, 30, 1440, 2),
-                ]
-                cursor.rowcount = 1
-                updated = repo.update_settings(1, 5, {"name": "Beta"})
-                self.assertEqual(updated["name"], "Beta")
-                self.assertEqual(updated["platform"], "Discord")
-                self.assertEqual(updated["member_count"], 2)
-                self.assertEqual(cursor.fetchone.call_count, 4 if byo_enabled else 3)
-                conn.commit.assert_called_once()
-                conn.rollback.assert_not_called()
+        # update_settings: active BYO path always executes lock_ai_policy.
+        repo, conn, cursor = self._make_repo()
+        cursor.fetchone.side_effect = [
+            (False, 0),  # lock_ai_policy
+            (1, "Manager"),  # _require_project_manager
+            None,  # duplicate name check
+            (1, "Beta", "srv-1", "Discord", False, 30, False, 60, 200, 30, 1440, 2),
+        ]
+        cursor.rowcount = 1
+        updated = repo.update_settings(1, 5, {"name": "Beta"})
+        self.assertEqual(updated["name"], "Beta")
+        self.assertEqual(updated["platform"], "Discord")
+        self.assertEqual(updated["member_count"], 2)
+        self.assertEqual(cursor.fetchone.call_count, 4)
+        conn.commit.assert_called_once()
+        conn.rollback.assert_not_called()
 
 
 if __name__ == "__main__":

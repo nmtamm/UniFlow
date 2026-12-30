@@ -33,10 +33,7 @@ from app.services.performance_review.repository import (
     PerformanceReviewRepository,
 )
 from app.services.performance_review.scheduler import PerformanceReviewScheduler
-from app.services.performance_review.service import (
-    PerformanceReviewService,
-    _is_invalid_gemini_key,
-)
+from app.services.performance_review.service import PerformanceReviewService
 
 
 def _feedback_item(**overrides):
@@ -766,11 +763,6 @@ class PerformanceReviewServiceUnitTests(unittest.TestCase):
                 ),
             )
         self.assertEqual(ce2.exception.status_code, 400)
-
-    def test_invalid_gemini_key_helper(self):
-        self.assertTrue(_is_invalid_gemini_key(SimpleNamespace(code=401, details=None)))
-        self.assertFalse(_is_invalid_gemini_key(SimpleNamespace(code=400, details="not-dict")))
-        self.assertFalse(_is_invalid_gemini_key(SimpleNamespace(code=400, details={"error": "not-dict"})))
 
 
 if __name__ == "__main__":

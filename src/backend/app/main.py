@@ -38,7 +38,6 @@ from .discord_bot.bot import start_discord_client, client
 # Import Service Broker worker
 from .services.notifications.listener import notification_worker
 from .services.projects.scheduler import ProjectScheduler
-from .services.ai.feature import project_byo_enabled
 from .services.ai.key_crypto import KeyProtection
 from .services.ai.run_repository import RunRepository
 from .services.projects.listener import (
@@ -57,11 +56,10 @@ from .services.tasks.listener import task_worker
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    if project_byo_enabled():
-        if not os.getenv("AUTH_SECRET"):
-            raise RuntimeError("AUTH_SECRET is required for project AI key management.")
-        KeyProtection()
-        await asyncio.to_thread(RunRepository().verify_ready)
+    if not os.getenv("AUTH_SECRET"):
+        raise RuntimeError("AUTH_SECRET is required for project AI key management.")
+    KeyProtection()
+    await asyncio.to_thread(RunRepository().verify_ready)
 
     # Verify project loading before starting any background tasks.
     projects = await ProjectService().get_all_projects()

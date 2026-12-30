@@ -12,16 +12,13 @@ authorize the operation.
 
 ### `POST /api/{user_id}/projects/{project_id}/extracted-tasks`
 
-No request body is read. The route supports two execution modes depending on
-`PROJECT_BYO_LLM_ENABLED`:
+No request body is read. The route always runs through the BYO-LLM
+`ProjectRuns` runtime (legacy fallback mode has been removed):
 
-- When `PROJECT_BYO_LLM_ENABLED=true`, it verifies a signed Bearer token and
-  checks that `user_id` matches the caller (`403` on mismatch, `401` if missing
-  or invalid), then delegates to `ProjectRuns.run(..., "extract", ...)` (returning
-  `ExtractionStatusResponse` and `Retry-After` when in cooldown).
-- When `PROJECT_BYO_LLM_ENABLED=false` (legacy mode), it loads the project
-  (`404` if missing), checks `llm_call_enabled` and `extraction_status`, and
-  calls `ExtractionService().auto_extract_task(...)` with `GEMINI_API_KEYS`.
+- It verifies a signed Bearer token and checks that `user_id` matches the
+  caller (`403` on mismatch, `401` if missing or invalid), then delegates to
+  `ProjectRuns.run(..., "extract", ...)` (returning `ExtractionStatusResponse`
+  and `Retry-After` when in cooldown).
 
 Returns `200` with `ExtractionStatusResponse`:
 
@@ -33,9 +30,6 @@ Returns `200` with `ExtractionStatusResponse`:
   "message": "Extraction completed successfully."
 }
 ```
-
-If all configured Gemini API keys fail in legacy mode, the endpoint returns
-`200` with `"status": "failed"` and `"message": "Extraction failed after trying all API keys."`.
 
 The current response does not return the candidate array. Fetch candidates using
 the GET endpoint below.

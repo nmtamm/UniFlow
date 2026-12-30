@@ -107,13 +107,11 @@ class DatabaseErrorTests(unittest.TestCase):
 
 
 class MainLifespanTests(unittest.TestCase):
-    def test_lifespan_byo_missing_secret_raises(self):
+    def test_lifespan_missing_secret_raises(self):
         import app.main as main_mod
 
         async def _run():
-            with patch.object(main_mod, "project_byo_enabled", return_value=True), patch.dict(
-                os.environ, {}, clear=True
-            ):
+            with patch.dict(os.environ, {}, clear=True):
                 async with main_mod.lifespan(main_mod.app):
                     pass
 
@@ -125,9 +123,14 @@ class MainLifespanTests(unittest.TestCase):
 
         fake_project_svc = MagicMock()
         fake_project_svc.get_all_projects = AsyncMock(return_value=None)
+        fake_run_repo = MagicMock()
 
         async def _run():
-            with patch.object(main_mod, "project_byo_enabled", return_value=False), patch.object(
+            with patch.dict(os.environ, {"AUTH_SECRET": "test-secret"}), patch.object(
+                main_mod, "KeyProtection"
+            ), patch.object(
+                main_mod, "RunRepository", return_value=fake_run_repo
+            ), patch.object(
                 main_mod, "ProjectService", return_value=fake_project_svc
             ):
                 async with main_mod.lifespan(main_mod.app):
@@ -155,7 +158,7 @@ class MainLifespanTests(unittest.TestCase):
             raise asyncio.CancelledError()
 
         async def _run():
-            with patch.object(main_mod, "project_byo_enabled", return_value=True), patch.dict(
+            with patch.dict(
                 os.environ, {"AUTH_SECRET": "test-secret"}
             ), patch.object(main_mod, "KeyProtection"), patch.object(
                 main_mod, "RunRepository", return_value=fake_run_repo

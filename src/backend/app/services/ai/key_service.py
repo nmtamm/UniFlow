@@ -2,7 +2,6 @@
 
 import re
 
-from .feature import project_byo_enabled
 from .key_crypto import KeyProtection, KeyProtectionError
 from .key_repository import ProjectKeyRepository
 from .provider import Failure, GeminiProvider
@@ -22,13 +21,7 @@ class ProjectKeyService:
         self.repository = repository if repository is not None else ProjectKeyRepository()
         self.provider = provider if provider is not None else GeminiProvider()
 
-    @staticmethod
-    def _require_storage():
-        if not project_byo_enabled():
-            raise ProjectSettingsError(503, "Project AI key storage is not enabled.")
-
     def list_keys(self, project_id, user_id):
-        self._require_storage()
         return self.repository.list_keys(project_id, user_id)
 
     def _validate(self, key):
@@ -49,7 +42,6 @@ class ProjectKeyService:
         }
 
     def add_key(self, project_id, user_id, value):
-        self._require_storage()
         self.repository.require_manager(project_id, user_id)
         key = normalize_key(value)
         if not self._validate(key):
@@ -61,5 +53,4 @@ class ProjectKeyService:
         return self.repository.add_key(project_id, user_id, protected)
 
     def delete_key(self, project_id, user_id, key_id):
-        self._require_storage()
         self.repository.delete_key(project_id, user_id, key_id)

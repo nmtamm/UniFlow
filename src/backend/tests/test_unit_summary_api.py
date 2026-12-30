@@ -204,71 +204,13 @@ class SummaryApiTests(unittest.TestCase):
         self.app.dependency_overrides[get_project_runs] = lambda: runs
         headers = {"Authorization": f"Bearer {create_access_token(5)}"}
 
-        with patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"}):
-            ok = self.client.post("/api/5/projects/1/summarize", headers=headers)
-            forged = self.client.post("/api/6/projects/1/summarize", headers=headers)
+        ok = self.client.post("/api/5/projects/1/summarize", headers=headers)
+        forged = self.client.post("/api/6/projects/1/summarize", headers=headers)
 
         self.assertEqual(ok.status_code, 200)
         self.assertEqual(ok.json()["reason"], "cooldown")
         self.assertEqual(ok.headers["Retry-After"], "90")
         self.assertEqual(forged.status_code, 403)
-
-    def test_summarize_legacy_mode_handles_success_and_skips(self):
-        with (
-            patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"}),
-            patch("app.routers.summary_router.GEMINI_API_KEYS", ["key-1", "key-2"]),
-            patch("app.routers.summary_router.genai.Client") as client_cls,
-        ):
-            response = self.client.post("/api/5/projects/1/summarize")
-
-        self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json()["status"], "completed")
-        client_cls.assert_called_once_with(
-            api_key="key-1",
-            http_options={"timeout": 25000, "retry_options": {"attempts": 1}},
-        )
-        self.summary_service.summarize.assert_awaited_once()
-
-    def test_summarize_legacy_mode_skips_when_llm_restricted_or_processing(self):
-        self.project_service.get_project = AsyncMock(
-            return_value=_sample_project(summarization_status=AutoServiceStatus.IDLE)
-        )
-        self.project_service.llm_call_enabled = AsyncMock(return_value=False)
-        with patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"}):
-            skipped = self.client.post("/api/5/projects/1/summarize")
-        self.assertEqual(skipped.status_code, 200)
-        self.assertIn("restrictions", skipped.json()["message"])
-        self.summary_service.summarize.assert_not_awaited()
-
-        self.project_service.llm_call_enabled = AsyncMock(return_value=True)
-        self.project_service.get_project = AsyncMock(
-            return_value=_sample_project(
-                summarization_status=AutoServiceStatus.PROCESSING
-            )
-        )
-        with patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"}):
-            processing = self.client.post("/api/5/projects/1/summarize")
-        self.assertEqual(processing.status_code, 200)
-        self.assertEqual(processing.json()["status"], "processing")
-        self.summary_service.summarize.assert_not_awaited()
-
-    def test_summarize_legacy_mode_retries_503_and_reports_failed_when_all_fail(self):
-        self.project_service.get_project = AsyncMock(
-            return_value=_sample_project(summarization_status=AutoServiceStatus.IDLE)
-        )
-        self.summary_service.summarize = AsyncMock(
-            side_effect=SummaryError(503, "Model overloaded")
-        )
-        with (
-            patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"}),
-            patch("app.routers.summary_router.GEMINI_API_KEYS", ["key-1", "key-2"]),
-            patch("app.routers.summary_router.genai.Client") as client_cls,
-        ):
-            failed = self.client.post("/api/5/projects/1/summarize")
-
-        self.assertEqual(failed.status_code, 200)
-        self.assertEqual(failed.json()["status"], "failed")
-        self.assertEqual(client_cls.call_count, 2)
 
     def test_invalid_project_id_is_rejected(self):
         headers = {"Authorization": f"Bearer {create_access_token(5)}"}
@@ -297,50 +239,6 @@ class SummaryServiceTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(len(checkpoints), 2)
         self.assertFalse(checkpoints[0].is_latest)
         self.assertTrue(checkpoints[1].is_latest)
-
-    async def test_summarize_batches_messages_saves_summaries_and_updates_status(self):
-        repo = MemorySummaryRepository()
-        service = SummaryService(backend=repo, clock=lambda: NOW)
-        service.database_services = Mock()
-        service.database_services.projects.get_project.return_value = _sample_project(
-            max_messages_per_llm_run=2
-        )
-        service.external_services = Mock()
-        service.external_services.gemini.summarize.side_effect = [
-            SimpleNamespace(text="Batch 1 summary"),
-            SimpleNamespace(text="Batch 2 summary"),
-        ]
-        messages = [
-            {"id": "1", "content": "msg 1", "timestamp": "2026-11-13T10:00:00"},
-            {"id": "2", "content": "msg 2", "timestamp": "2026-11-13T10:05:00"},
-            {"id": "3", "content": "msg 3", "timestamp": "2026-11-13T10:10:00"},
-        ]
-
-        with patch("app.services.summaries.service.MessagingService") as messaging_cls:
-            messaging_cls.return_value.get_discord_messages = AsyncMock(
-                return_value=messages
-            )
-            result = await service.summarize(Mock(), 1)
-
-        self.assertEqual(len(result), 2)
-        self.assertEqual(
-            repo.saves,
-            [
-                (1, "Batch 1 summary"),
-                (1, "Batch 2 summary"),
-            ],
-        )
-        self.assertTrue(repo.closed)
-        self.assertFalse(repo.busy)
-        service.database_services.projects.update_latest_summarization_time.assert_called_once_with(
-            "server-1"
-        )
-        service.database_services.projects.update_project_summarization_status.assert_any_call(
-            1, AutoServiceStatus.PROCESSING
-        )
-        service.database_services.projects.update_project_summarization_status.assert_any_call(
-            1, AutoServiceStatus.COMPLETED
-        )
 
 
 class SummaryRepositoryTests(unittest.TestCase):

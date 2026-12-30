@@ -19,9 +19,9 @@ class AiActivityTests(unittest.IsolatedAsyncioTestCase):
         app.dependency_overrides[summary_router.get_project_ai_caller] = lambda: 7
         app.dependency_overrides[summary_router.get_project_runs] = lambda: None
         async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as client:
-            for module, kind, path, handler in (
-                (summary_router, "summary", "summarize", "legacy_summarize_project"),
-                (task_router, "extract", "extracted-tasks", "legacy_extract_project"),
+            for module, kind, path in (
+                (summary_router, "summary", "summarize"),
+                (task_router, "extract", "extracted-tasks"),
             ):
                 started, finish = asyncio.Event(), asyncio.Event()
 
@@ -30,9 +30,7 @@ class AiActivityTests(unittest.IsolatedAsyncioTestCase):
                     await finish.wait()
                     return {"project_id": 1, "status": "completed", "message": "Ready"}
 
-                with patch.object(module, "project_byo_enabled", return_value=False), \
-                     patch.object(module, handler, new=delayed), \
-                     patch.object(task_router, "ExtractionService"):
+                with patch.object(module, "run_project_ai", new=delayed):
                     url = f"/7/projects/1/{path}"
                     pending = asyncio.create_task(client.post(url))
                     try:

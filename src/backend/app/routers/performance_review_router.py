@@ -29,7 +29,6 @@ from ..schemas.performance_review import (
 )
 from ..services.performance_review.repository import PerformanceReviewError
 from ..services.performance_review.service import PerformanceReviewService, ReviewAIError
-from ..services.ai.feature import project_byo_enabled
 from ..utils.auth_token import get_current_user_id
 from .project_ai_run_routes import get_project_ai_caller, manual_ai_request
 
@@ -50,8 +49,7 @@ CurrentUserId = Annotated[int, Depends(get_current_user_id)]
 
 
 def get_review_ai_user(authorization: str | None = Header(default=None)) -> int:
-    caller = get_project_ai_caller(authorization)
-    return caller if caller is not None else get_current_user_id(authorization)
+    return get_project_ai_caller(authorization)
 
 
 def execute(operation):
@@ -291,7 +289,7 @@ def generate_ai_report(
     service: Service,
     user_id: int,
 ):
-    if project_byo_enabled() and caller_id != user_id:
+    if caller_id != user_id:
         raise HTTPException(403, "You cannot start an AI request as another user.")
     with manual_ai_request(
         caller_id, project_id, "review", cycle_id=str(cycle_id),

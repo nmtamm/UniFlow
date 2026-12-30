@@ -7,10 +7,6 @@ from typing import Any, Optional, Protocol
 
 # Import all necessary schemas
 from ...schemas.task import ExtractedTask, ExtractedTaskResponse, TaskResponse
-from ...schemas.project import AutoServiceStatus
-
-# Import all necessary services
-from ..messaging.service import MessagingService
 
 # Import all necessary repositories
 from ..database_services import DatabaseServices
@@ -33,8 +29,6 @@ class ExtractionBackend(Protocol):
     """Persistence operations required by extraction use cases."""
 
     def save_extracted_task(self, task: ExtractedTask, project_id: int) -> None: ...
-
-    def update_latest_extraction_time(self, server_id: str) -> None: ...
 
     def get_extracted_tasks(self, project_id: int) -> Optional[list[TaskResponse]]: ...
 
@@ -131,92 +125,3 @@ class ExtractionService:
         )
         task.attachments = merge_attachments(kept, uploaded)
         return await asyncio.to_thread(self.backend.edit_extracted_task, task)
-
-    async def auto_extract_task(
-        self,
-        client,
-        project_id: int,
-        sprints: Optional[list[str]],
-        purposes: Optional[list[str]],
-    ):
-        """Run the legacy auto-extraction workflow through the shared extraction pipeline."""
-        # Get project
-        project = await asyncio.to_thread(
-            self.database_services.projects.get_project, project_id
-        )
-        if project is None:
-            raise ValueError(f"Project with ID {project_id} not found.")
-
-        # Update the project extraction status to "processing"
-        await asyncio.to_thread(
-            self.database_services.projects.update_project_extraction_status,
-            project_id=project_id,
-            status=AutoServiceStatus.PROCESSING,
-        )
-
-        try:
-            return await self._extract_batches(client, project, project_id, sprints, purposes)
-        except (Exception, asyncio.CancelledError):
-            await asyncio.to_thread(
-                self.database_services.projects.update_project_extraction_status,
-                project_id=project_id,
-                status=AutoServiceStatus.FAILED,
-            )
-            raise
-
-    async def _extract_batches(self, client, project, project_id, sprints, purposes):
-        platform = project.platform
-
-        if platform is None:
-            raise ValueError(f"Server with ID {project_id} not found.")
-
-        latestTimestamp = project.latest_extraction_time
-
-        server_id = project.server_id
-        if platform == "Discord":
-            messages = await MessagingService().get_discord_messages(
-                server_id, latestTimestamp
-            )
-        elif platform == "Telegram":
-            messages = await MessagingService().get_telegram_messages(
-                server_id, latestTimestamp
-            )
-        else:
-            raise ValueError(f"Unsupported messaging platform: {platform}")
-
-        purposes = purposes or []
-        sprints = sprints or []
-        batch_size = project.max_messages_per_llm_run
-        total_tasks = []
-        for start in range(0, len(messages), batch_size):
-            batch_messages = messages[start : start + batch_size]
-            tasks = await asyncio.to_thread(
-                self.external_services.gemini.extract_task,
-                client,
-                purposes,
-                sprints,
-                batch_messages,
-            )
-            if tasks is None or tasks.no_task_reason is not None:
-                continue
-            refined_tasks = tasks.tasks or []
-            if not refined_tasks:
-                continue
-            for task in refined_tasks:
-                await asyncio.to_thread(
-                    self.backend.save_extracted_task, task, project_id
-                )
-            total_tasks.extend(refined_tasks)
-
-        # Update latest extraction time after processing all messages
-        await asyncio.to_thread(
-            self.database_services.projects.update_latest_extraction_time, server_id
-        )
-
-        # Update the project extraction status to "completed"
-        await asyncio.to_thread(
-            self.database_services.projects.update_project_extraction_status,
-            project_id=project_id,
-            status=AutoServiceStatus.COMPLETED,
-        )
-        return total_tasks

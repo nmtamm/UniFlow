@@ -126,10 +126,9 @@ Set these variables in `src/backend/.env` or in the backend deployment environme
 
 | Variable | Value | Purpose |
 | --- | --- | --- |
-| `PROJECT_BYO_LLM_ENABLED` | `false` by default | Enables storage of project keys and the BYO-LLM runtime when set to `true`. |
 | `PROJECT_AI_KEY_ENCRYPTION_KEY` | A Fernet key generated with `Fernet.generate_key()` | Encrypts project Gemini keys before storage and decrypts them when making provider requests. |
 | `PROJECT_AI_KEY_HMAC_KEY` | 32 random bytes encoded as 64 hexadecimal characters | Produces the project-scoped HMAC-SHA256 fingerprint used to detect duplicate keys. |
-| `AUTH_SECRET` | The deployment's session-signing secret | Signs and verifies the bearer tokens used to authenticate API requests. Startup requires it when BYO-LLM is enabled. |
+| `AUTH_SECRET` | The deployment's session-signing secret | Signs and verifies the bearer tokens used to authenticate API requests. Startup always requires it. |
 
 Use distinct secrets for encryption, fingerprinting and session signing. All
 backend instances serving the same deployment must use the same values so they
@@ -138,10 +137,9 @@ same sessions. The existing `GEMINI_API_KEY_1` through `GEMINI_API_KEY_10`
 remain the Gemini credentials for shared-quota requests. Keep these values in
 backend configuration.
 
-After the database migration is deployed and verified, set
-`PROJECT_BYO_LLM_ENABLED=true` and restart the backend. The standalone
-validation endpoint can verify Gemini credentials while project key storage is
-disabled. [Backend environment sample](../../src/backend/.env.sample) ·
+After the database migration is deployed and verified, the backend starts with
+BYO-LLM project key storage enabled by default (legacy fallback mode has been
+removed). [Backend environment sample](../../src/backend/.env.sample) ·
 [SQL Server handoff](./project-byo-llm-database.md)
 
 ## Client updates

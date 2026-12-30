@@ -556,25 +556,19 @@ class ProjectSettingsRepositoryTests(unittest.TestCase):
         self.assertTrue(conn.closed)
 
     def test_project_latest_timestamp_updates_use_naive_utc_datetime(self):
-        for method_name, column_name in (
-            ("update_latest_extraction_time", "[latest_extraction_time]"),
-            ("update_latest_summarization_time", "[latest_summarization_time]"),
-            ("update_latest_reminder_time", "[latest_reminder_time]"),
-        ):
-            with self.subTest(method=method_name):
-                conn = Mock()
-                conn.cursor.return_value.rowcount = 1
-                repository = ProjectRepository(lambda: conn)
+        conn = Mock()
+        conn.cursor.return_value.rowcount = 1
+        repository = ProjectRepository(lambda: conn)
 
-                getattr(repository, method_name)("srv-1")
+        repository.update_latest_reminder_time("srv-1")
 
-                sql, value, server_id = conn.cursor.return_value.execute.call_args.args
-                self.assertIn(f"{column_name} = ?", sql)
-                self.assertIsInstance(value, datetime)
-                self.assertIsNone(value.tzinfo)
-                self.assertEqual(server_id, "srv-1")
-                conn.commit.assert_called_once_with()
-                conn.close.assert_called_once_with()
+        sql, value, server_id = conn.cursor.return_value.execute.call_args.args
+        self.assertIn("[latest_reminder_time] = ?", sql)
+        self.assertIsInstance(value, datetime)
+        self.assertIsNone(value.tzinfo)
+        self.assertEqual(server_id, "srv-1")
+        conn.commit.assert_called_once_with()
+        conn.close.assert_called_once_with()
 
 
 class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
@@ -589,8 +583,9 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
         )
 
         self.assertIsNotNone(get_project_runs())
-        with patch("app.routers.project_ai_run_routes.project_byo_enabled", return_value=False):
-            self.assertIsNone(get_project_ai_caller(None))
+        with self.assertRaises(HTTPException) as ctx_401:
+            get_project_ai_caller(None)
+        self.assertEqual(ctx_401.exception.status_code, 401)
 
         runs = Mock()
         now = datetime(2026, 1, 1, tzinfo=timezone.utc)
@@ -655,8 +650,6 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
             (10, "Alpha", "srv-1", "Discord", None, None, 60, 30, 30, None, 1440, "idle", "completed", False, True, 200)
         ]
         self.assertEqual(repo.get_project(10).id, 10)
-        repo.update_project_summarization_status(10, AutoServiceStatus.IDLE)
-        repo.update_project_extraction_status(10, AutoServiceStatus.COMPLETED)
         repo.update_private_channel_id(2, 10, "pc-9")
         repo.update_server_id("srv-1", "srv-2")
 
@@ -685,11 +678,7 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
         asyncio.run(svc.require_manager(1, 1))
         backend.get_project_members.return_value = [{"user_id": 1}]
         self.assertEqual(asyncio.run(svc.get_project_member_ids(1)), [1])
-        backend.get_project.return_value = Project(id=1, name="A", server_id="s", platform="Discord")
-        self.assertTrue(asyncio.run(svc.llm_call_enabled(1)))
         asyncio.run(svc.update_latest_reminder_time("s"))
-        asyncio.run(svc.update_project_summarization_status(1, AutoServiceStatus.IDLE))
-        asyncio.run(svc.update_project_extraction_status(1, AutoServiceStatus.IDLE))
         asyncio.run(svc.update_private_channel_id(1, 1, "c"))
         asyncio.run(svc.get_private_channels_ids(1))
         asyncio.run(svc.update_server_id("a", "b"))
@@ -764,17 +753,6 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
         with self.assertRaises(ProjectError):
             asyncio.run(svc.require_manager(1, 1))
 
-        backend.get_project.return_value = None
-        with self.assertRaises(ProjectError):
-            asyncio.run(svc.llm_call_enabled(1))
-
-        recent = (datetime.now(timezone.utc) - timedelta(minutes=1)).isoformat()
-        backend.get_project.return_value = Project(
-            id=1, name="A", server_id="s", platform="Discord",
-            llm_cooldown_minutes=30, latest_extraction_time=recent,
-        )
-        self.assertFalse(asyncio.run(svc.llm_call_enabled(1)))
-
         conn = MagicMock()
         cursor = conn.cursor.return_value
         conn.__enter__ = MagicMock(return_value=conn)
@@ -793,8 +771,6 @@ class ProjectSettingsAdditionalCoverageTests(unittest.TestCase):
         repo.get_unread_project_ids(1)
         repo.mark_project_reminders_read(1, 1)
         repo.get_all_projects()
-        repo.update_project_summarization_status(1, AutoServiceStatus.IDLE)
-        repo.update_project_extraction_status(1, AutoServiceStatus.IDLE)
         repo.update_private_channel_id(1, 1, "c")
         repo.update_server_id("a", "b")
         with self.assertRaises(RuntimeError):

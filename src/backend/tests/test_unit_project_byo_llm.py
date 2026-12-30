@@ -36,7 +36,6 @@ class ProjectKeyTests(unittest.TestCase):
         self.env = patch.dict(
             os.environ,
             {
-                "PROJECT_BYO_LLM_ENABLED": "true",
                 "PROJECT_AI_KEY_ENCRYPTION_KEY": Fernet.generate_key().decode(),
                 "PROJECT_AI_KEY_HMAC_KEY": "21" * 32,
             },
@@ -135,11 +134,6 @@ class ProjectKeyTests(unittest.TestCase):
                 self.assertEqual(response.status_code, 409)
                 self.assertEqual(response.json()["code"], code)
 
-    def test_feature_off_keeps_storage_unavailable(self):
-        with patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"}):
-            self.assertEqual(self.client.get("/api/5/projects/1/ai-keys", headers=self.headers).status_code, 503)
-        self.repository.list_keys.assert_not_called()
-
 
 class ManualRoutesTests(unittest.TestCase):
     def test_both_routes_keep_success_shape_and_surface_wait(self):
@@ -155,7 +149,7 @@ class ManualRoutesTests(unittest.TestCase):
         runs.run = wait
         app.dependency_overrides[get_project_runs] = lambda: runs
         headers = {"Authorization": f"Bearer {create_access_token(5)}"}
-        with TestClient(app) as client, patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"}):
+        with TestClient(app) as client:
             for endpoint in ("summarize", "extracted-tasks"):
                 path = f"/api/5/projects/1/{endpoint}"
                 response = client.post(path, headers=headers)

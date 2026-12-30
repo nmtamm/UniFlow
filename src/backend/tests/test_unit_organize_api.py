@@ -41,9 +41,6 @@ def make_client() -> TestClient:
 
 class OrganizeApiTests(unittest.TestCase):
     def setUp(self):
-        feature = patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "false"})
-        feature.start()
-        self.addCleanup(feature.stop)
         self.org_service = Mock()
         self.org_service.require_manager = AsyncMock(return_value=None)
         self.org_service.validate_sprint_dates.side_effect = (
@@ -91,7 +88,6 @@ class OrganizeApiTests(unittest.TestCase):
         self.client = make_client()
         self.addCleanup(self.client.close)
 
-    @patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"})
     def test_proposal_generation_requires_signed_manager_before_loading_project(self):
         path = "/api/1/projects/1/sprint-proposals"
         headers = {"Authorization": f"Bearer {create_access_token(1)}"}
@@ -105,7 +101,6 @@ class OrganizeApiTests(unittest.TestCase):
         self.assertEqual(self.client.post(path, headers=headers, json={}).status_code, 403)
         self.task_service.get_project_tasks.assert_not_awaited()
 
-    @patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"})
     def test_byo_generation_filters_candidates_and_returns_reloaded_assignments(self):
         backend = Mock()
         service = OrganizationService(backend)
@@ -176,7 +171,6 @@ class OrganizeApiTests(unittest.TestCase):
                     task_ids=[10],
                 )
 
-    @patch.dict(os.environ, {"PROJECT_BYO_LLM_ENABLED": "true"})
     def test_byo_generation_preserves_draft_shape_and_surfaces_wait(self):
         runs = Mock()
         runs.now.return_value = datetime(2026, 1, 1)
@@ -221,7 +215,8 @@ class OrganizeApiTests(unittest.TestCase):
         empty = {"proposal": None, "remaining_task_count": 0}
         self.assertEqual(self.client.get(path).json(), empty)
         self.org_service.delete_proposal.assert_not_awaited()
-        self.assertEqual(self.client.post(path, json={}).json(), empty)
+        headers = {"Authorization": f"Bearer {create_access_token(1)}"}
+        self.assertEqual(self.client.post(path, headers=headers, json={}).json(), empty)
         self.org_service.delete_proposal.assert_awaited_once_with(
             task_id=5, sprint=False, purpose=True
         )
@@ -417,16 +412,17 @@ class OrganizeApiTests(unittest.TestCase):
         self.org_service.get_proposal_assignments.return_value = [
             {"task_id": 10, "sprint_id": 11, "purpose_id": None}
         ]
-        self.org_service.create_sprint_proposal.return_value = object()
+        runs = Mock()
+        runs.now.return_value = datetime(2026, 1, 1)
+        runs.run_proposal = AsyncMock(return_value=RunResult("completed", "Generated"))
+        self.client.app.dependency_overrides[get_project_runs] = lambda: runs
+        headers = {"Authorization": f"Bearer {create_access_token(1)}"}
 
-        with (
-            patch.object(organize_router, "GEMINI_API_KEYS", ["test-key"]),
-            patch("app.routers.organize_router.genai.Client"),
-        ):
-            generated = self.client.post(
-                "/api/1/projects/1/sprint-proposals",
-                json={"expected_proposal": None},
-            )
+        generated = self.client.post(
+            "/api/1/projects/1/sprint-proposals",
+            headers=headers,
+            json={"expected_proposal": None},
+        )
         self.assertEqual(generated.status_code, 200)
         self.assertEqual(generated.json()["remaining_task_count"], 1)
         self.assertEqual(
@@ -478,16 +474,17 @@ class OrganizeApiTests(unittest.TestCase):
         self.org_service.get_proposal_assignments.return_value = [
             {"task_id": 10, "sprint_id": None, "purpose_id": 21}
         ]
-        self.org_service.create_purpose_proposal.return_value = object()
+        runs = Mock()
+        runs.now.return_value = datetime(2026, 1, 1)
+        runs.run_proposal = AsyncMock(return_value=RunResult("completed", "Generated"))
+        self.client.app.dependency_overrides[get_project_runs] = lambda: runs
+        headers = {"Authorization": f"Bearer {create_access_token(1)}"}
 
-        with (
-            patch.object(organize_router, "GEMINI_API_KEYS", ["test-key"]),
-            patch("app.routers.organize_router.genai.Client"),
-        ):
-            generated = self.client.post(
-                "/api/1/projects/1/purpose-proposals",
-                json={"expected_proposal": None},
-            )
+        generated = self.client.post(
+            "/api/1/projects/1/purpose-proposals",
+            headers=headers,
+            json={"expected_proposal": None},
+        )
         self.assertEqual(generated.status_code, 200)
         self.assertEqual(
             generated.json()["proposal"]["assignments"],
@@ -589,21 +586,19 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
         ]
         self.service.database_services.tasks.get_project_tasks.return_value = candidates
         self.backend.get_proposal_assignments.return_value = []
-        self.service.external_services.gemini.sprint_propose.return_value = (
-            GeneratedSprintProposals(
-                proposals=[
-                    GeneratedSprintProposal(
-                        sprint=GeneratedSprint(
-                            id=None,
-                            name="Sprint AI",
-                            description="Auto",
-                            start_date="2026-12-01",
-                            end_date="2026-12-08",
-                        ),
-                        task_ids=[10, 11],
-                    )
-                ]
-            )
+        sprint_result = GeneratedSprintProposals(
+            proposals=[
+                GeneratedSprintProposal(
+                    sprint=GeneratedSprint(
+                        id=None,
+                        name="Sprint AI",
+                        description="Auto",
+                        start_date="2026-12-01",
+                        end_date="2026-12-08",
+                    ),
+                    task_ids=[10, 11],
+                )
+            ]
         )
         self.backend.create_sprint.return_value = Sprint(
             id=11,
@@ -615,11 +610,11 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
             is_proposed=True,
         )
 
-        await self.service.create_sprint_proposal(
-            client=Mock(),
+        await self.service.save_sprint_proposal(
             project_id=1,
             unsprinted_tasks=candidates,
             existing_sprints=[],
+            result=sprint_result,
         )
         self.backend.create_sprint.assert_called_once()
         self.backend.add_or_update_proposal.assert_called_once_with(
@@ -627,27 +622,25 @@ class OrganizationServiceTests(unittest.IsolatedAsyncioTestCase):
         )
 
         self.backend.add_or_update_proposal.reset_mock()
-        self.service.external_services.gemini.purpose_propose.return_value = (
-            GeneratedPurposeProposals(
-                proposals=[
-                    GeneratedPurposeProposal(
-                        purpose=GeneratedPurpose(
-                            id=None, description="Testing", project_id=1
-                        ),
-                        task_ids=[10],
-                    )
-                ]
-            )
+        purpose_result = GeneratedPurposeProposals(
+            proposals=[
+                GeneratedPurposeProposal(
+                    purpose=GeneratedPurpose(
+                        id=None, description="Testing", project_id=1
+                    ),
+                    task_ids=[10],
+                )
+            ]
         )
         self.backend.create_purpose.return_value = Purpose(
             id=21, description="Testing", project_id=1, is_proposed=True
         )
 
-        await self.service.create_purpose_proposal(
-            client=Mock(),
+        await self.service.save_purpose_proposal(
             project_id=1,
             unpurposed_tasks=candidates,
             existing_purposes=[],
+            result=purpose_result,
         )
         self.backend.create_purpose.assert_called_once()
         self.backend.add_or_update_proposal.assert_called_once_with(

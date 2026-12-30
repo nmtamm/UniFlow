@@ -298,13 +298,9 @@ class ProjectDispatcherSSEAndSchedulerTests(unittest.IsolatedAsyncioTestCase):
             auto_summary_enabled=True, auto_summary_interval_minutes=30,
             auto_extract_enabled=True, auto_extract_interval_minutes=30,
         )
-        with patch("app.services.projects.scheduler.project_byo_enabled", return_value=False):
-            sched.update_project(proj)
-
-        with patch("app.services.projects.scheduler.project_byo_enabled", return_value=True):
-            sched.update_project(proj)
-            proj_off = proj.model_copy(update={"auto_summary_enabled": False, "auto_extract_enabled": False})
-            sched.update_project(proj_off)
+        sched.update_project(proj)
+        proj_off = proj.model_copy(update={"auto_summary_enabled": False, "auto_extract_enabled": False})
+        sched.update_project(proj_off)
 
         sched.remove_project(1)
 

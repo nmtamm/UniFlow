@@ -11,7 +11,6 @@ from ...schemas.sprint import Sprint
 from ...utils.datetime import to_utc_isoformat
 from typing import Optional
 
-from ..ai.feature import project_byo_enabled
 from .ai_policy import AI_INTERVALS, AUTOMATIONS, shared_settings
 
 logger = logging.getLogger(__name__)
@@ -179,11 +178,7 @@ class ProjectRepository:
     def update_settings(self, project_id: int, user_id: int, updates: dict) -> dict:
         with self.settings_connection(transactional=True) as conn:
             cursor = conn.cursor()
-            unlocked, _ = (
-                self.lock_ai_policy(cursor, project_id)
-                if project_byo_enabled()
-                else (False, 0)
-            )
+            unlocked, _ = self.lock_ai_policy(cursor, project_id)
             self._require_project_manager(cursor, project_id, user_id)
 
             if set(updates).intersection(AI_INTERVALS) or any(
@@ -199,8 +194,7 @@ class ProjectRepository:
                     )
                 for enabled, interval in AUTOMATIONS:
                     if (
-                        project_byo_enabled()
-                        and merged[enabled]
+                        merged[enabled]
                         and merged["llm_cooldown_minutes"] > merged[interval]
                     ):
                         raise ProjectSettingsError(
@@ -977,44 +971,6 @@ class ProjectRepository:
             finally:
                 conn.close()
 
-    def update_latest_extraction_time(self, server_id: str):
-        conn = self.connection_factory()
-        latest_extraction_time = datetime.now(timezone.utc).replace(tzinfo=None)
-        if conn:
-            try:
-                cursor = conn.cursor()
-                self.update_project_record(
-                    cursor,
-                    {"latest_extraction_time": latest_extraction_time},
-                    server_id=server_id,
-                )
-                conn.commit()
-            except Exception as e:
-                logger.error(
-                    f"Error updating latest extraction time for server_id {server_id}: {e}"
-                )
-            finally:
-                conn.close()
-
-    def update_latest_summarization_time(self, server_id: str):
-        conn = self.connection_factory()
-        latest_summarization_time = datetime.now(timezone.utc).replace(tzinfo=None)
-        if conn:
-            try:
-                cursor = conn.cursor()
-                self.update_project_record(
-                    cursor,
-                    {"latest_summarization_time": latest_summarization_time},
-                    server_id=server_id,
-                )
-                conn.commit()
-            except Exception as e:
-                logger.error(
-                    f"Error updating latest summarization time for server_id {server_id}: {e}"
-                )
-            finally:
-                conn.close()
-
     def update_latest_reminder_time(self, server_id: str):
         logger.info("Updating latest reminder time for server_id: %s", server_id)
         conn = self.connection_factory()
@@ -1124,48 +1080,6 @@ class ProjectRepository:
                 return projects
             except Exception as e:
                 logger.error(f"Error retrieving all projects: {e}")
-            finally:
-                conn.close()
-
-    def update_project_summarization_status(
-        self, project_id: int, status: AutoServiceStatus
-    ):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                self.update_project_record(
-                    conn.cursor(),
-                    {"summarization_status": status.value},
-                    project_id=project_id,
-                )
-                conn.commit()
-            except Exception as e:
-                logger.error(
-                    f"Error updating summarization status for project_id {project_id}: {e}"
-                )
-                conn.rollback()
-            finally:
-                conn.close()
-
-    def update_project_extraction_status(
-        self, project_id: int, status: AutoServiceStatus
-    ):
-        conn = self.connection_factory()
-
-        if conn:
-            try:
-                self.update_project_record(
-                    conn.cursor(),
-                    {"extraction_status": status.value},
-                    project_id=project_id,
-                )
-                conn.commit()
-            except Exception as e:
-                logger.error(
-                    f"Error updating extraction status for project_id {project_id}: {e}"
-                )
-                conn.rollback()
             finally:
                 conn.close()
 

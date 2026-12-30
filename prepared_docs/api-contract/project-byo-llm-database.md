@@ -4,8 +4,8 @@ The SQL Server team owns the schema, data migration, trigger changes and
 deployment checks for project-owned Gemini keys. The Python repositories
 already issue parameterized SQL directly. The database deliverables are changes
 to the fresh-install scripts, an upgrade path for existing databases, and the
-SQL Server verification below. Keep `PROJECT_BYO_LLM_ENABLED=false` until that
-handoff passes.
+SQL Server verification below. The BYO-LLM runtime is always enabled and
+requires this schema.
 [Project AI Keys API](./project-api-key-contract.md) ·
 [Project Settings API](./project-settings-api-contract.md)
 
@@ -153,19 +153,11 @@ cutoff. Discord orders by UTC message time and uses the message ID to break ties
    credentials and need restricted access.
 5. **Activate.** Configure the same `PROJECT_AI_KEY_ENCRYPTION_KEY` (Fernet key),
    `PROJECT_AI_KEY_HMAC_KEY` (32 random bytes encoded in hex) and deployment
-   `AUTH_SECRET` on all backend instances. Restart the staging backend with
-   `PROJECT_BYO_LLM_ENABLED=true` against the migrated database. Startup probes
-   the required columns and checks for missing protected fields. Run the SQL
-   Server checks below and verify the real key and settings endpoints before enabling
-   `VITE_PROJECT_API_KEY_API` and `VITE_PROJECT_SETTINGS_API`. The standalone
-   validation endpoint can run before storage is enabled.
-
-For rollback, disable the frontend key flag, drain active AI runs and pause
-dispatch while normalizing projects to shared policy. Keep the protected
-credentials and their deployment secrets, then restart with the backend flag
-off. Before reactivating, reconcile the message checkpoints if the legacy path
-ran while the flag was off. A stale BYO checkpoint can replay messages processed
-during rollback.
+   `AUTH_SECRET` on all backend instances. Restart the staging backend against
+   the migrated database; startup unconditionally probes the required columns
+   and checks for missing protected fields. Run the SQL Server checks below and
+   verify the real key and settings endpoints. (Legacy fallback mode has been
+   removed.)
 
 ## 5. SQL Server acceptance checks
 

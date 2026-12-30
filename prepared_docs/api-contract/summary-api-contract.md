@@ -12,18 +12,18 @@ All paths include the `/api` prefix.
 | Method | Path                                                   | Status | Behavior                                                                      |
 | :----- | :----------------------------------------------------- | :----: | :---------------------------------------------------------------------------- |
 | GET    | `/{user_id}/projects/{project_id}/summary/checkpoints` |  200   | Retrieve historical summary checkpoints in chronological order.               |
-| POST   | `/{user_id}/projects/{project_id}/summarize`           |  200   | Trigger summarization via BYO-LLM `ProjectRuns` or the legacy Gemini runner.  |
+| POST   | `/{user_id}/projects/{project_id}/summarize`           |  200   | Trigger summarization via BYO-LLM `ProjectRuns`.                            |
 | GET    | `/summaries`                                           |  200   | Retrieve historical checkpoints for a Telegram project member by server ID.   |
 
 All path IDs represent positive SQL Server `INT` values (`1–2147483647` validated
 on `POST /{user_id}/projects/{project_id}/summarize`).
 
 **Authentication and authorization:**
-- When `PROJECT_BYO_LLM_ENABLED=true`, `POST /{user_id}/projects/{project_id}/summarize`
-  requires a signed Bearer token matching `user_id` (`401` if missing/invalid, `403`
-  on user mismatch).
-- `GET /{user_id}/projects/{project_id}/summary/checkpoints` and legacy `POST .../summarize`
-  do not verify `user_id` against a Bearer token.
+- `POST /{user_id}/projects/{project_id}/summarize` always runs in BYO-LLM mode
+  (legacy fallback mode has been removed) and requires a signed Bearer token
+  matching `user_id` (`401` if missing/invalid, `403` on user mismatch).
+- `GET /{user_id}/projects/{project_id}/summary/checkpoints` does not verify
+  `user_id` against a Bearer token.
 - `GET /summaries` checks that `messaging_account_id` belongs to the project
   identified by `server_id` (`403` if not a member, `404` if project not found).
 
@@ -42,15 +42,10 @@ current router. Project summary cadence/automation settings live in
 
 No request body is read.
 
-- **BYO-LLM mode (`PROJECT_BYO_LLM_ENABLED=true`):**
+- **BYO-LLM mode (always enabled):**
   Delegates to `run_project_ai(runs, response, project_id, "summary", user_id, caller_id)`.
   Returns `SummaryStatusResponse` (and sets `Retry-After` header in seconds when
   `retry_at` is returned, e.g. on `cooldown`).
-- **Legacy mode (`PROJECT_BYO_LLM_ENABLED=false`):**
-  Checks `ProjectService().get_project(project_id)` (`404` if missing),
-  `ProjectService().llm_call_enabled(project_id)`, and `project.summarization_status`
-  (`processing` short-circuits), then calls `SummaryService().summarize(client, project_id)`
-  across `GEMINI_API_KEYS` (retrying on `SummaryError(503, ...)`).
 
 Example response (`200`, `SummaryStatusResponse`):
 

@@ -3,28 +3,21 @@ import logging
 
 from datetime import datetime, timedelta, timezone
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
-from google import genai
-from fastapi import HTTPException
 
 logger = logging.getLogger(__name__)
 
 # Import necessary schemas
-from ...schemas.project import Project, AutoServiceStatus
+from ...schemas.project import Project
 
 from .dispatcher import handle_project_event
 from .service import ProjectService
 from ..reminders.service import ReminderService
 from ..messaging.service import MessagingService
-from ..summaries.service import SummaryService
-from ..extraction.service import ExtractionService
-from ..organization.service import OrganizationService
 
 # Import necessary SSE managers
 from .see_manager import reminder_sse_manager
 
 # Import necessary utilities
-from ...utils.config import GEMINI_API_KEYS
-from ..ai.feature import project_byo_enabled
 from ..ai.project_runs import ProjectRuns
 
 # Import necessary error classes
@@ -54,26 +47,6 @@ class ProjectScheduler:
             latest_time=project.latest_reminder_time,
             callback=self.send_reminder,
         )
-
-        if not project_byo_enabled():
-            # Update automatic summarization
-            self._update_job(
-                job_id=f"summary_{project_id}",
-                enabled=project.auto_summary_enabled,
-                interval=project.auto_summary_interval_minutes,
-                latest_time=project.latest_summarization_time,
-                callback=self.auto_summarize,
-            )
-
-            # Update automatic extraction
-            self._update_job(
-                job_id=f"extract_{project_id}",
-                enabled=project.auto_extract_enabled,
-                interval=project.auto_extract_interval_minutes,
-                latest_time=project.latest_extraction_time,
-                callback=self.auto_extract,
-            )
-            return
 
         if project.auto_summary_enabled or project.auto_extract_enabled:
             settings = (
@@ -182,8 +155,6 @@ class ProjectScheduler:
         self.ai_settings.pop(project_id, None)
         self._remove_job(f"reminder_{project_id}")
         self._remove_job(f"ai_{project_id}")
-        self._remove_job(f"summary_{project_id}")
-        self._remove_job(f"extract_{project_id}")
 
         logger.info("Removed all jobs for project %s", project_id)
 
@@ -274,93 +245,6 @@ class ProjectScheduler:
         except Exception:
             logger.exception("Failed to send reminder for project %s", project_id)
             raise
-
-    async def auto_summarize(self, project_id):
-        llm_enabled = await ProjectService().llm_call_enabled(project_id)
-        if not llm_enabled:
-            logger.info(
-                "Automatic summarization skipped for project %s due to LLM call restrictions.",
-                project_id,
-            )
-            return
-
-        project = await self._get_project(project_id)
-
-        if project is None or not project.auto_summary_enabled:
-            return
-
-        # Call your summarization service here
-        logger.info("Starting automatic summarization: %s", project_id)
-
-        for index, api_key in enumerate(GEMINI_API_KEYS):
-            try:
-                result = await SummaryService().summarize(
-                    genai.Client(api_key=api_key), project_id
-                )
-                if (
-                    result is not None
-                ):  # Prevent continuing summarization if the result is empty or None
-                    return
-            except Exception as exc:
-                if exc.status_code == 503 and index < len(GEMINI_API_KEYS) - 1:
-                    logger.warning(
-                        "Gemini API key %d failed with 503, trying next key.", index + 1
-                    )
-                    continue
-                raise HTTPException(exc.status_code, exc.detail) from exc
-
-        # If all API keys fail, update the project summarization status to "failed"
-        await ProjectService().update_project_summarization_status(
-            project_id, AutoServiceStatus.FAILED
-        )
-        return
-
-    async def auto_extract(self, project_id):
-        llm_enabled = await ProjectService().llm_call_enabled(project_id)
-        if not llm_enabled:
-            logger.info(
-                "Automatic extraction skipped for project %s due to LLM call restrictions.",
-                project_id,
-            )
-            return
-
-        project = await self._get_project(project_id)
-
-        if project is None or not project.auto_extract_enabled:
-            return
-
-        # Call your extraction service here
-        logger.info("Starting automatic extraction: %s", project_id)
-
-        sprints = await OrganizationService().get_project_sprint_names(project_id)
-        purposes = await OrganizationService().get_project_purpose_descriptions(
-            project_id
-        )
-
-        for index, api_key in enumerate(GEMINI_API_KEYS):
-            try:
-                result = await ExtractionService().auto_extract_task(
-                    genai.Client(api_key=api_key),
-                    project_id,
-                    sprints=sprints,
-                    purposes=purposes,
-                )
-                if (
-                    result is not None
-                ):  # Prevent continuing extraction if the result is empty or None
-                    return
-            except Exception as exc:
-                if exc.status_code == 503 and index < len(GEMINI_API_KEYS) - 1:
-                    logger.warning(
-                        "Gemini API key %d failed with 503, trying next key.", index + 1
-                    )
-                    continue
-                raise HTTPException(exc.status_code, exc.detail) from exc
-        # If all API keys fail, update the project extraction status to "failed"
-        await ProjectService().update_project_extraction_status(
-            project_id, AutoServiceStatus.FAILED
-        )
-        return
 
     def shutdown(self):
         if self.scheduler.running:
