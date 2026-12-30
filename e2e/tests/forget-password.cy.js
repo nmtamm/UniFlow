@@ -11,7 +11,7 @@ const {
 
 const ctx = createAccountContext('fpw');
 
-describe('System Test (Cypress): UC 2.5 Forget Password (7 TCs)', () => {
+describe('System Test (Cypress): UC 2.5 Forget Password (8 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['reset'] });
   });
@@ -113,5 +113,22 @@ describe('System Test (Cypress): UC 2.5 Forget Password (7 TCs)', () => {
     })
       .its('status')
       .should('be.oneOf', [400, 422]);
+  });
+
+  it('TC8 (BVA): reset password boundaries (14 chars & 73 UTF-8 bytes rejected 400; 15 chars & 72 UTF-8 bytes accepted 200)', () => {
+    const cases = [
+      ['A'.repeat(14), 400],
+      ['B'.repeat(15), 200],
+      ['C'.repeat(72), 200],
+      ['D'.repeat(73), 400],
+    ];
+    cases.forEach(([newPassword, expected]) => {
+      cy.request({
+        method: 'POST',
+        url: `${ctx.API_BASE}/auth/reset-password`,
+        body: { username: ctx.USERS.reset, new_password: newPassword },
+        failOnStatusCode: false,
+      }).its('status').should('eq', expected);
+    });
   });
 });

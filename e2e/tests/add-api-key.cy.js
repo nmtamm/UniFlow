@@ -8,7 +8,7 @@ const {
 
 const ctx = createManualTaskContext('apikey');
 
-describe('System Test (Cypress): UC 2.8 Add API Key (6 TCs)', () => {
+describe('System Test (Cypress): UC 2.8 Add API Key (7 TCs)', () => {
   before(() => {
     seedManualTaskProject(ctx);
   });
@@ -21,8 +21,7 @@ describe('System Test (Cypress): UC 2.8 Add API Key (6 TCs)', () => {
       UPDATE [Project] SET [ai_limits_unlocked] = 0 WHERE [id] = ${ctx.projectId};
       `,
     ).should('deep.include', { ok: true });
-    loginAs(ctx.MANAGER);
-    cy.visit('/project-settings');
+    loginAs(ctx.MANAGER, '/project-settings');
     cy.get('#project-name').should('have.value', ctx.MT_PROJECT_NAME);
   });
 
@@ -232,6 +231,56 @@ describe('System Test (Cypress): UC 2.8 Add API Key (6 TCs)', () => {
             .should('eq', 204);
         });
       });
+    });
+  });
+
+  it('TC7 (BVA): API key length boundaries (19 & 501 chars rejected 422; 20 & 500 chars pass format validation)', () => {
+    getLoggedInSession().then((mgrSession) => {
+      const mgrId = mgrSession.member.id;
+      const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
+      const validateUrl = `${ctx.API_BASE}/ai-keys/validate`;
+
+      cy.request({
+        method: 'POST',
+        url: validateUrl,
+        qs: { user_id: mgrId },
+        headers: mgrAuth,
+        body: { api_key: `AIza${'a'.repeat(15)}` }, // 19 chars
+        failOnStatusCode: false,
+      }).then((res) => {
+        expect(res.status).to.eq(422);
+        expect(res.body.code).to.eq('api_key_malformed');
+      });
+
+      cy.request({
+        method: 'POST',
+        url: validateUrl,
+        qs: { user_id: mgrId },
+        headers: mgrAuth,
+        body: { api_key: `AIza${'a'.repeat(497)}` }, // 501 chars
+        failOnStatusCode: false,
+      }).then((res) => {
+        expect(res.status).to.eq(422);
+        expect(res.body.code).to.eq('api_key_malformed');
+      });
+
+      cy.request({
+        method: 'POST',
+        url: validateUrl,
+        qs: { user_id: mgrId },
+        headers: mgrAuth,
+        body: { api_key: `AIza${'a'.repeat(16)}` }, // 20 chars
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [200, 502, 503]);
+
+      cy.request({
+        method: 'POST',
+        url: validateUrl,
+        qs: { user_id: mgrId },
+        headers: mgrAuth,
+        body: { api_key: `AIza${'a'.repeat(496)}` }, // 500 chars
+        failOnStatusCode: false,
+      }).its('status').should('be.oneOf', [200, 502, 503]);
     });
   });
 });

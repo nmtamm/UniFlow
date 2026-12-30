@@ -696,4 +696,67 @@ describe('System Test: UC 2.24 Proactive Notification', () => {
       expect(res.body.map((item) => item.task.title)).to.deep.eq(['PN26 Manager Review Task']);
     });
   });
+
+  it('TC-PN-27 (BVA): user_id mismatch (0) & reminder_interval_minutes (29/30/2147483648) & scope boundaries', () => {
+    const mgrAuth = { Authorization: `Bearer ${managerToken}` };
+    const memAuth = { Authorization: `Bearer ${memberToken}` };
+    const settingsUrl = `${API_BASE}/${managerId}/projects/${projectId}/settings`;
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/0/reminders`,
+      qs: { project_id: projectId, scope: 'self' },
+      headers: memAuth,
+      failOnStatusCode: false,
+    }).its('status').should('eq', 403);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/${memberId}/reminders`,
+      qs: { project_id: projectId, scope: 'invalid' },
+      headers: memAuth,
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+
+    cy.request({
+      method: 'GET',
+      url: `${API_BASE}/${memberId}/reminders`,
+      qs: { project_id: 2147483648, scope: 'self' },
+      headers: memAuth,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [200, 404, 422, 500]);
+
+    cy.request({
+      method: 'PATCH',
+      url: settingsUrl,
+      headers: mgrAuth,
+      body: { reminder_interval_minutes: 29 },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+
+    cy.request({
+      method: 'PATCH',
+      url: settingsUrl,
+      headers: mgrAuth,
+      body: { reminder_interval_minutes: 30 },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.reminder_interval_minutes).to.eq(30);
+    });
+
+    cy.request({
+      method: 'PATCH',
+      url: settingsUrl,
+      headers: mgrAuth,
+      body: { reminder_interval_minutes: 2147483648 },
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+
+    cy.request({
+      method: 'PATCH',
+      url: settingsUrl,
+      headers: mgrAuth,
+      body: { reminder_interval_minutes: 1440 },
+    }).its('status').should('eq', 200);
+  });
 });

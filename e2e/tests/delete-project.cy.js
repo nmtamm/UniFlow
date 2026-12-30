@@ -18,8 +18,7 @@ describe('System Test (Cypress): UC 2.12 Delete Project (5 TCs)', () => {
   });
 
   beforeEach(() => {
-    loginAs(ctx.MANAGER);
-    cy.visit('/project-settings');
+    loginAs(ctx.MANAGER, '/project-settings');
     cy.get('#project-name').should('have.value', ctx.MT_PROJECT_NAME);
   });
 

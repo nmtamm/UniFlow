@@ -8,7 +8,7 @@ const {
 
 const ctx = createManualTaskContext('addmem');
 
-describe('System Test (Cypress): UC 2.10 Add Project Members (6 TCs)', () => {
+describe('System Test (Cypress): UC 2.10 Add Project Members (7 TCs)', () => {
   before(() => {
     seedManualTaskProject(ctx);
   });
@@ -18,8 +18,7 @@ describe('System Test (Cypress): UC 2.10 Add Project Members (6 TCs)', () => {
   });
 
   beforeEach(() => {
-    loginAs(ctx.MANAGER);
-    cy.visit('/project-settings');
+    loginAs(ctx.MANAGER, '/project-settings');
     cy.get('#project-name').should('have.value', ctx.MT_PROJECT_NAME);
   });
 
@@ -292,6 +291,73 @@ describe('System Test (Cypress): UC 2.10 Add Project Members (6 TCs)', () => {
         })
           .its('status')
           .should('be.oneOf', [400, 404]);
+      });
+    });
+  });
+
+  it('TC7 (BVA): members list (0), username/messaging_account_id (0 & 101 rejected 422; 1 & 100-char messaging_account_id accepted 201)', () => {
+    getLoggedInSession().then((mgrSession) => {
+      const mgrId = mgrSession.member.id;
+      const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
+      const membersUrl = `${ctx.API_BASE}/${mgrId}/projects/${ctx.projectId}/members`;
+
+      const invalidPayloads = [
+        { members: [] },
+        { members: [{ username: '   ', messaging_account_id: 'valid_1' }] },
+        { members: [{ username: 'u'.repeat(101), messaging_account_id: 'valid_1' }] },
+        { members: [{ username: 'valid_user', messaging_account_id: '   ' }] },
+        { members: [{ username: 'valid_user', messaging_account_id: 'm'.repeat(101) }] },
+      ];
+      invalidPayloads.forEach((body) => {
+        cy.request({
+          method: 'POST',
+          url: membersUrl,
+          headers: mgrAuth,
+          body,
+          failOnStatusCode: false,
+        }).its('status').should('eq', 422);
+      });
+
+      const uMin = `bva_min_${ctx.tag}`;
+      const uMax = `bva_max_${ctx.tag}`;
+      cy.task(
+        'runSqlRows',
+        `
+        SET NOCOUNT ON;
+        DELETE FROM [Notification_User] WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${uMin}', N'${uMax}'));
+        DELETE FROM [Project_Member] WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${uMin}', N'${uMax}'));
+        DELETE FROM [User] WHERE [user_name] IN (N'${uMin}', N'${uMax}');
+        INSERT INTO [User] ([user_name], [password], [fullname]) VALUES
+          (N'${uMin}', N'DummyPlainPass12345!', N'BVA Min Member'),
+          (N'${uMax}', N'DummyPlainPass12345!', N'BVA Max Member');
+        SELECT [id] FROM [User] WHERE [user_name] IN (N'${uMin}', N'${uMax}') ORDER BY [id];
+        `,
+      ).then((rowsRes) => {
+        expect(rowsRes.ok, rowsRes.error).to.eq(true);
+        const ids = rowsRes.rows.map((r) => Number(r[0]));
+
+        cy.request({
+          method: 'POST',
+          url: membersUrl,
+          headers: mgrAuth,
+          body: { members: [{ username: uMin, messaging_account_id: 'x' }] },
+        }).its('status').should('eq', 201);
+
+        cy.request({
+          method: 'POST',
+          url: membersUrl,
+          headers: mgrAuth,
+          body: { members: [{ username: uMax, messaging_account_id: 'm'.repeat(100) }] },
+        }).its('status').should('eq', 201);
+
+        cy.task(
+          'runSql',
+          `
+          DELETE FROM [Notification_User] WHERE [user_id] IN (${ids.join(', ')});
+          DELETE FROM [Project_Member] WHERE [user_id] IN (${ids.join(', ')});
+          DELETE FROM [User] WHERE [id] IN (${ids.join(', ')});
+          `,
+        ).should('deep.include', { ok: true });
       });
     });
   });

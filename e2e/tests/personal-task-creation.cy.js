@@ -23,8 +23,7 @@ describe('System Test (Cypress): UC 2.17 Personal Task Creation (7 TCs)', () => 
   });
 
   it('TC1: creates a personal task for the manager and keeps the assignee locked', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       cy.get('input[type="checkbox"]').check();
@@ -44,8 +43,7 @@ describe('System Test (Cypress): UC 2.17 Personal Task Creation (7 TCs)', () => 
   });
 
   it('TC2: opens a personal-only, locked form for a member', () => {
-    loginAs(ctx.MEMBER);
-    openCreateTask();
+    openCreateTask(ctx.MEMBER);
 
     dialog().within(() => {
       cy.get('input[type="checkbox"]').should('be.checked').and('be.disabled');
@@ -60,16 +58,14 @@ describe('System Test (Cypress): UC 2.17 Personal Task Creation (7 TCs)', () => 
   it('TC3: member creates a personal task and it is isolated from the manager view', () => {
     createPersonalTask(ctx, 'CYPRESS MT: Member private task', true);
     logout();
-    loginAs(ctx.MANAGER);
-    cy.visit('/tasks');
+    loginAs(ctx.MANAGER, '/tasks');
     cy.contains('CYPRESS MT: Member private task').should('not.exist');
   });
 
   it('TC4: manager creates a personal task and it is isolated from the member view', () => {
     createPersonalTask(ctx, 'CYPRESS MT: Manager private task', false);
     logout();
-    loginAs(ctx.MEMBER);
-    cy.visit('/tasks');
+    loginAs(ctx.MEMBER, '/tasks');
     cy.contains('CYPRESS MT: Manager private task').should('not.exist');
   });
 
@@ -111,21 +107,20 @@ describe('System Test (Cypress): UC 2.17 Personal Task Creation (7 TCs)', () => 
   });
 
   it('TC6: personal task rejects an empty title', () => {
-    loginAs(ctx.MEMBER);
-    openCreateTask();
+    openCreateTask(ctx.MEMBER);
     dialog().within(() => {
       cy.get('input[type="checkbox"]').should('be.checked').and('be.disabled');
       cy.contains('label', /^Task title/i).find('input').should('have.value', '');
       cy.contains('label', /^Description/i)
         .find('textarea')
         .clear()
-        .type('Personal task without a title must be rejected.');
+        .type('Personal task without a title must be rejected.', { delay: 0 });
       cy.contains('button', 'Create task').should('be.disabled');
     });
   });
 
   it('TC7 (BVA): personal task title boundaries (whitespace & 101 chars rejected; 1 & 100 chars accepted)', () => {
-    loginAs(ctx.MEMBER);
+    loginAs(ctx.MEMBER, '/tasks');
     cy.window().then((win) => {
       const raw = win.sessionStorage.getItem('uniflow.session');
       expect(raw).to.exist;

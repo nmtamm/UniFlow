@@ -7,7 +7,7 @@ const {
 
 const ctx = createAccountContext('reg');
 
-describe('System Test (Cypress): UC 2.1 Register (10 TCs)', () => {
+describe('System Test (Cypress): UC 2.1 Register (11 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['login'] });
   });
@@ -173,5 +173,48 @@ describe('System Test (Cypress): UC 2.1 Register (10 TCs)', () => {
     cy.contains('button', 'Register').click();
     cy.get('#reg-password').should('have.attr', 'aria-invalid', 'true');
     cy.get('#reg-password-meter').should('contain.text', '72 UTF-8 bytes');
+  });
+
+  it('TC11 (BVA): username (4/5/24/25 chars), full name (7/8/50/51 chars), and password (15/72 bytes) boundaries', () => {
+    const apiBase = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
+    const u5 = `b${ctx.tag}0000`.slice(0, 5);
+    const u24 = `bva_${ctx.tag}_${'x'.repeat(24)}`.slice(0, 24);
+
+    // Rejected boundaries via UI (0 POST /auth/register calls to avoid rate-limit consumption)
+    cy.visit('/register');
+    cy.get('#reg-username').clear().type('ab12');
+    cy.get('#reg-fullname').clear().type('Valid Full Name');
+    cy.get('#reg-password').clear().type(TEST_PASS);
+    cy.get('#reg-retype-password').clear().type(TEST_PASS);
+    cy.contains('button', 'Register').click();
+    cy.get('[role="alert"]').should('contain.text', 'Username must be at least 5');
+
+    cy.get('#reg-username').clear().type('a'.repeat(25));
+    cy.contains('button', 'Register').click();
+    cy.get('[role="alert"]').should('contain.text', 'Username must be at most 24');
+
+    cy.get('#reg-username').clear().type(u5);
+    cy.get('#reg-fullname').clear().type('A'.repeat(7));
+    cy.contains('button', 'Register').click();
+    cy.get('[role="alert"]').should('contain.text', 'Full name must be at least 8');
+
+    // Accepted exact min & max boundaries via API (2 calls total)
+    cy.task('runSql', `DELETE FROM [User] WHERE [user_name] IN (N'${u5}', N'${u24}');`)
+      .should('deep.include', { ok: true });
+
+    cy.request({
+      method: 'POST',
+      url: `${apiBase}/auth/register`,
+      body: { username: u5, full_name: 'A'.repeat(8), password: 'P'.repeat(15) },
+    }).its('status').should('eq', 201);
+
+    cy.request({
+      method: 'POST',
+      url: `${apiBase}/auth/register`,
+      body: { username: u24, full_name: 'B'.repeat(50), password: 'Q'.repeat(72) },
+    }).its('status').should('eq', 201);
+
+    cy.task('runSql', `DELETE FROM [User] WHERE [user_name] IN (N'${u5}', N'${u24}');`)
+      .should('deep.include', { ok: true });
   });
 });

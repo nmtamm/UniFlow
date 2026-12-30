@@ -1906,4 +1906,84 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       cy.contains('button', /^Cancel$/i).click();
     });
   });
+
+  it('TC21 (BVA): 0-char draft allowed, 49 vs 50 non-whitespace char submit/publish boundary, and rating 0/1/5/6 bounds', () => {
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
+    const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+    const memAuth = { Authorization: `Bearer ${memToken}` };
+
+    cy.request({
+      method: 'POST',
+      url: mgrBase,
+      headers: mgrAuth,
+      body: {
+        name: `Cypress PR BVA ${SUFFIX}`,
+        preset: 'custom',
+        startDate: '2026-12-01',
+        endDate: '2026-12-10',
+        deadline: '2027-01-15T23:59:00Z',
+        assignments: [
+          { revieweeId: String(memId), excluded: false, peerIds: [] },
+          { revieweeId: String(mem2Id), excluded: false, peerIds: [] },
+        ],
+      },
+    }).then((res) => {
+      expect(res.status).to.eq(201);
+      const cid = Number(res.body.id);
+
+      // peer_reviewing: 0-char draft allowed; 0 / 49 non-ws submit rejected; 50 non-ws accepted
+      cy.request({
+        method: 'PUT', url: `${memBase}/${cid}/reviews/self`, headers: memAuth,
+        body: { targetUserId: String(memId), kind: 'self', markdown: '', submit: false },
+      }).its('status').should('eq', 200);
+
+      cy.request({
+        method: 'PUT', url: `${memBase}/${cid}/reviews/self`, headers: memAuth, failOnStatusCode: false,
+        body: { targetUserId: String(memId), kind: 'self', markdown: '   \n\t  ', submit: true },
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'PUT', url: `${memBase}/${cid}/reviews/self`, headers: memAuth, failOnStatusCode: false,
+        body: { targetUserId: String(memId), kind: 'self', markdown: `${'a'.repeat(49)}   \n\t  `, submit: true },
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'PUT', url: `${memBase}/${cid}/reviews/self`, headers: memAuth,
+        body: { targetUserId: String(memId), kind: 'self', markdown: 'a'.repeat(50), submit: true },
+      }).its('status').should('eq', 200);
+
+      // manager_reviewing: publish 49 non-ws & rating 0/6 rejected; rating 1 & 5 with 50 non-ws accepted
+      cy.task('runSql', `UPDATE [Performance_Cycle] SET [status] = N'manager_reviewing' WHERE [id] = ${cid};`)
+        .should('deep.include', { ok: true });
+
+      cy.request({
+        method: 'POST', url: `${mgrBase}/${cid}/reviewees/${memId}/publish`, headers: mgrAuth, failOnStatusCode: false,
+        body: { rating: 1, markdown: `${'b'.repeat(49)}   ` },
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST', url: `${mgrBase}/${cid}/reviewees/${memId}/publish`, headers: mgrAuth, failOnStatusCode: false,
+        body: { rating: 0, markdown: 'b'.repeat(50) },
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST', url: `${mgrBase}/${cid}/reviewees/${memId}/publish`, headers: mgrAuth, failOnStatusCode: false,
+        body: { rating: 6, markdown: 'b'.repeat(50) },
+      }).its('status').should('eq', 422);
+
+      cy.request({
+        method: 'POST', url: `${mgrBase}/${cid}/reviewees/${memId}/publish`, headers: mgrAuth,
+        body: { rating: 1, markdown: 'b'.repeat(50) },
+      }).its('status').should('eq', 200);
+
+      cy.request({
+        method: 'POST', url: `${mgrBase}/${cid}/reviewees/${mem2Id}/publish`, headers: mgrAuth,
+        body: { rating: 5, markdown: 'c'.repeat(50) },
+      }).its('status').should('eq', 200);
+
+      cy.request({ method: 'DELETE', url: `${mgrBase}/${cid}`, headers: mgrAuth })
+        .its('status').should('be.oneOf', [200, 204]);
+    });
+  });
 });

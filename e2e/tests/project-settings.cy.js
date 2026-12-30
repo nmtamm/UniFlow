@@ -8,7 +8,7 @@ const {
 
 const ctx = createManualTaskContext('settings');
 
-describe('System Test (Cypress): UC 2.9 Adjust Project Settings (8 TCs)', () => {
+describe('System Test (Cypress): UC 2.9 Adjust Project Settings (9 TCs)', () => {
   before(() => seedManualTaskProject(ctx));
 
   after(() => {
@@ -20,8 +20,7 @@ describe('System Test (Cypress): UC 2.9 Adjust Project Settings (8 TCs)', () => 
   });
 
   beforeEach(() => {
-    loginAs(ctx.MANAGER);
-    cy.visit('/project-settings');
+    loginAs(ctx.MANAGER, '/project-settings');
     cy.get('#project-name').should('have.value', ctx.MT_PROJECT_NAME);
   });
 
@@ -282,6 +281,46 @@ describe('System Test (Cypress): UC 2.9 Adjust Project Settings (8 TCs)', () => 
           .its('status')
           .should('eq', 200);
       });
+    });
+  });
+
+  it('TC9 (BVA): project name (0/1/60/61), max_messages_per_llm_run (0/1/200/201), and interval boundaries (0/29/30)', () => {
+    getLoggedInSession().then((mgrSession) => {
+      const mgrId = mgrSession.member.id;
+      const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
+      const settingsUrl = `${ctx.API_BASE}/${mgrId}/projects/${ctx.projectId}/settings`;
+
+      const patchSettings = (body, expectedStatus, check) => {
+        cy.request({
+          method: 'PATCH',
+          url: settingsUrl,
+          headers: mgrAuth,
+          body,
+          failOnStatusCode: false,
+        }).then((res) => {
+          expect(res.status).to.eq(expectedStatus);
+          if (check) check(res.body);
+        });
+      };
+
+      patchSettings({ name: '   ' }, 422);
+      patchSettings({ name: 'A' }, 200, (b) => expect(b.name).to.eq('A'));
+      patchSettings({ name: 'P'.repeat(60) }, 200, (b) => expect(b.name).to.have.length(60));
+      patchSettings({ name: 'P'.repeat(61) }, 422);
+
+      patchSettings({ max_messages_per_llm_run: 0 }, 422);
+      patchSettings({ max_messages_per_llm_run: 1 }, 200, (b) => expect(b.max_messages_per_llm_run).to.eq(1));
+      patchSettings({ max_messages_per_llm_run: 200 }, 200, (b) => expect(b.max_messages_per_llm_run).to.eq(200));
+      patchSettings({ max_messages_per_llm_run: 201 }, 422);
+
+      patchSettings({ reminder_interval_minutes: 29 }, 422);
+      patchSettings({ reminder_interval_minutes: 30 }, 200, (b) => expect(b.reminder_interval_minutes).to.eq(30));
+      patchSettings({ llm_cooldown_minutes: 0 }, 422);
+
+      patchSettings(
+        { name: ctx.MT_PROJECT_NAME, max_messages_per_llm_run: 100, reminder_interval_minutes: 1440 },
+        200,
+      );
     });
   });
 });

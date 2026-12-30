@@ -9,7 +9,7 @@ const {
 
 const ctx = createAccountContext('ufn');
 
-describe('System Test (Cypress): UC 2.3 Update Full Name (5 TCs)', () => {
+describe('System Test (Cypress): UC 2.3 Update Full Name (6 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['account'] });
   });
@@ -60,5 +60,52 @@ describe('System Test (Cypress): UC 2.3 Update Full Name (5 TCs)', () => {
     cy.get('#account-name').clear().type('Tiny');
     cy.contains('button', 'Save changes').click();
     cy.get('[role="alert"]').should('contain.text', 'at least 8');
+  });
+
+  it('TC6 (BVA): full name length boundaries (7 & 51 chars rejected 400; 8 & 50 chars accepted 200)', () => {
+    loginAs(ctx.USERS.account);
+    cy.window().then((win) => {
+      const session = JSON.parse(win.sessionStorage.getItem('uniflow.session'));
+      const userId = session.member.id;
+      const auth = { Authorization: `Bearer ${session.token}` };
+      const minName = 'A'.repeat(8);
+      const maxName = 'B'.repeat(50);
+
+      cy.request({
+        method: 'PUT',
+        url: `${ctx.API_BASE}/users/${userId}`,
+        headers: auth,
+        body: { full_name: 'A'.repeat(7) },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 400);
+
+      cy.request({
+        method: 'PUT',
+        url: `${ctx.API_BASE}/users/${userId}`,
+        headers: auth,
+        body: { full_name: 'A'.repeat(51) },
+        failOnStatusCode: false,
+      }).its('status').should('eq', 400);
+
+      cy.request({
+        method: 'PUT',
+        url: `${ctx.API_BASE}/users/${userId}`,
+        headers: auth,
+        body: { full_name: minName },
+      }).then((res) => {
+        expect(res.status).to.eq(200);
+        expect(res.body.fullName).to.eq(minName);
+      });
+
+      cy.request({
+        method: 'PUT',
+        url: `${ctx.API_BASE}/users/${userId}`,
+        headers: auth,
+        body: { full_name: maxName },
+      }).then((res) => {
+        expect(res.status).to.eq(200);
+        expect(res.body.fullName).to.eq(maxName);
+      });
+    });
   });
 });

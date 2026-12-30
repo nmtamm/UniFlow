@@ -1,6 +1,7 @@
 const {
   API_BASE,
   createManualTaskContext,
+  getAuthSession,
   loginAs,
   dialog,
   openCreateTask,
@@ -25,8 +26,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('creates an official task for a selected assignee', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       cy.get('input[type="checkbox"]').should('not.be.checked');
@@ -50,30 +50,28 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('rejects an official task with a missing title', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       cy.contains('label', /^Task title/i).find('input').should('have.value', '');
       cy.contains('label', /^Description/i)
         .find('textarea')
         .clear()
-        .type('This official task should require a title.');
+        .type('This official task should require a title.', { delay: 0 });
       cy.contains('.field-label', /^Assignee/i).should('exist');
       cy.contains('button', 'Create task').should('be.disabled');
     });
   });
 
   it('adds a valid link and cancels without creating the draft', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       fillTitleAndDescription(
         'CYPRESS MT: Cancelled draft',
         'This draft must remain unsaved.',
       );
-      cy.get('input[placeholder^="Paste URL"]').clear().type('https://example.com/spec{enter}');
+      cy.get('input[placeholder^="Paste URL"]').clear().type('https://example.com/spec{enter}', { delay: 0 });
       cy.contains('https://example.com/spec').should('be.visible');
       cy.contains('button', 'Cancel').click();
       cy.contains('button', 'Discard').click();
@@ -83,26 +81,25 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('validates pending, malformed and duplicate links before submission', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
     dialog().within(() => {
       fillTitleAndDescription('CYPRESS MT: Link validation', 'Validate draft resources.');
       const input = 'input[placeholder^="Paste URL"]';
       for (const url of ['ftp://example.com', 'javascript:alert(1)', 'invalid']) {
-        cy.get(input).clear().type(url);
+        cy.get(input).clear().type(url, { delay: 0 });
         cy.contains('button', /^Add link$/).click();
         cy.contains('[role="alert"]', 'Enter a complete HTTP or HTTPS link').scrollIntoView().should('be.visible');
       }
       const link = 'https://example.com/reference';
-      cy.get(input).clear().type(link);
+      cy.get(input).clear().type(link, { delay: 0 });
       cy.contains('button', 'Create task').should('be.disabled');
       cy.contains('[role="tooltip"]', 'Add or clear this link').should('exist');
       cy.contains('button', /^Add link$/).click();
-      cy.get(input).type(link);
+      cy.get(input).type(link, { delay: 0 });
       cy.contains('button', /^Add link$/).click();
       cy.contains('[role="alert"]', 'This link is already attached').scrollIntoView().should('be.visible');
       cy.get('button[aria-label^="Remove link "]').should('have.length', 1);
-      cy.get(input).clear().type('https://example.com/second');
+      cy.get(input).clear().type('https://example.com/second', { delay: 0 });
       cy.contains('button', /^Add link$/).click();
       cy.get('button[aria-label^="Remove link "]').first().click();
       cy.get('button[aria-label^="Remove link "]').should('have.length', 1);
@@ -114,8 +111,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('stages multiple files, removes one and keeps the other when switching to links', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
     dialog().within(() => {
       cy.get('[aria-label="Attach a file"]').click();
       cy.get('input[type="file"]').selectFile(
@@ -134,8 +130,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('manager manually assigns an official task to the team member', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       cy.get('input[type="checkbox"]').should('not.be.checked');
@@ -161,19 +156,20 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     it(`member rejects ${source} allocation and manager approves it`, () => {
       const scenarioTitle = `${title} - approve`;
       insertPendingTask(ctx, scenarioTitle);
-      loginAs(ctx.MEMBER);
-      openTaskByTitle(scenarioTitle);
+      openTaskByTitle(scenarioTitle, ctx.MEMBER);
 
+      cy.intercept('POST', `**/api/*/projects/${ctx.projectId}/tasks/*/feedbacks`).as('sendFeedback');
       dialog().within(() => {
         cy.contains('button', 'Send feedback').click();
         cy.get('textarea').filter(':visible').last().clear()
-          .type(`Rejecting ${source} task allocation.`);
+          .type(`Rejecting ${source} task allocation.`, { delay: 0 });
         cy.contains('button', 'Send feedback').click();
       });
+      cy.wait('@sendFeedback').its('response.statusCode').should('be.within', 200, 299);
+      cy.get('[role="dialog"]').should('not.exist');
 
-      logout();
-      loginAs(ctx.MANAGER);
-      openTaskByTitle(scenarioTitle);
+      if (source === 'manual') logout();
+      openTaskByTitle(scenarioTitle, ctx.MANAGER);
       cy.intercept('POST', '**/tasks/*').as('approveFeedback');
       dialog().within(() => {
         cy.contains('button', 'Reject').click();
@@ -190,19 +186,19 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     it(`member rejects ${source} allocation and manager overrides it`, () => {
       const scenarioTitle = `${title} - override`;
       insertPendingTask(ctx, scenarioTitle);
-      loginAs(ctx.MEMBER);
-      openTaskByTitle(scenarioTitle);
+      openTaskByTitle(scenarioTitle, ctx.MEMBER);
 
+      cy.intercept('POST', `**/api/*/projects/${ctx.projectId}/tasks/*/feedbacks`).as('sendFeedback');
       dialog().within(() => {
         cy.contains('button', 'Send feedback').click();
         cy.get('textarea').filter(':visible').last().clear()
-          .type(`Please override ${source} allocation.`);
+          .type(`Please override ${source} allocation.`, { delay: 0 });
         cy.contains('button', 'Send feedback').click();
       });
+      cy.wait('@sendFeedback').its('response.statusCode').should('be.within', 200, 299);
+      cy.get('[role="dialog"]').should('not.exist');
 
-      logout();
-      loginAs(ctx.MANAGER);
-      openTaskByTitle(scenarioTitle);
+      openTaskByTitle(scenarioTitle, ctx.MANAGER);
       dialog().within(() => {
         cy.contains('button', 'Resend update').click();
       });
@@ -214,8 +210,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('manager deletes a pending-accept task', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       fillTitleAndDescription(
@@ -242,8 +237,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('attaches an embedded Google Drive document link to Task A', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       fillTitleAndDescription(
@@ -252,7 +246,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
       );
       cy.get('input[placeholder^="Paste URL"]')
         .clear()
-        .type('https://drive.google.com/file/d/system-test-document/view{enter}');
+        .type('https://drive.google.com/file/d/system-test-document/view{enter}', { delay: 0 });
       cy.contains('https://drive.google.com/file/d/system-test-document/view').should('exist');
       cy.contains('.field-label', /^Assignee/i).parent().find('[role="combobox"]').click();
     });
@@ -265,8 +259,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('uploads a file selected from the device for Task A', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     dialog().within(() => {
       fillTitleAndDescription(
@@ -292,8 +285,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
 
   it('F14: cancelling pending-task deletion leaves the task unchanged', () => {
     insertPendingTask(ctx, 'CYPRESS MT: Cancel delete');
-    loginAs(ctx.MANAGER);
-    openTaskByTitle('CYPRESS MT: Cancel delete');
+    openTaskByTitle('CYPRESS MT: Cancel delete', ctx.MANAGER);
     cy.get('[role="dialog"]').within(() => {
       cy.contains('button', 'Delete task').click();
     });
@@ -305,8 +297,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
 
   it('F14: member cannot delete a pending project task through the API', () => {
     insertPendingTask(ctx, 'CYPRESS MT: Member delete denied');
-    loginAs(ctx.MEMBER);
-    getLoggedInSession().then((session) => {
+    getAuthSession(ctx.MEMBER).then((session) => {
       cy.task(
         'runSqlRows',
         `SELECT [id] FROM [Task] WHERE [project_id] = ${ctx.projectId} AND [title] = N'CYPRESS MT: Member delete denied';`,
@@ -341,8 +332,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
       `,
     ).should('deep.include', { ok: true });
 
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((session) => {
+    getAuthSession(ctx.MANAGER).then((session) => {
       cy.task(
         'runSqlRows',
         `SELECT [id] FROM [Task] WHERE [project_id] = ${ctx.projectId} AND [title] = N'CYPRESS MT: Accepted delete denied';`,
@@ -359,8 +349,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('F14: deleting an unknown task returns not found', () => {
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((session) => {
+    getAuthSession(ctx.MANAGER).then((session) => {
       cy.request({
         method: 'DELETE',
         url: `${API_BASE}/${session.member.id}/projects/${ctx.projectId}/tasks/999999999`,
@@ -386,8 +375,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('NFR Security: member cannot create an official project task through the API', () => {
-    loginAs(ctx.MEMBER);
-    getLoggedInSession().then((session) => {
+    getAuthSession(ctx.MEMBER).then((session) => {
       cy.request({
         method: 'POST',
         url: `${API_BASE}/${session.member.id}/projects/${ctx.projectId}/tasks`,
@@ -426,8 +414,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('NFR Usability: task creation dialog supports keyboard navigation', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
     dialog().within(() => {
       cy.contains('label', /^Task title/i).find('input')
         .focus()
@@ -440,10 +427,11 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('NFR Compatibility: task creation renders at desktop and mobile widths', () => {
-    loginAs(ctx.MANAGER);
+    loginAs(ctx.MANAGER, '/tasks');
     [1440, 375].forEach((width) => {
       cy.viewport(width, 812);
-      openCreateTask();
+      cy.contains('button', 'Create task').click();
+      dialog().should('be.visible');
       dialog().within(() => {
         cy.contains('label', /^Task title/i).find('input').should('be.visible');
         cy.contains('button', 'Create task').should('exist');
@@ -456,8 +444,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('NFR Performance: task list API stays below 500 ms', () => {
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((session) => {
+    getAuthSession(ctx.MANAGER).then((session) => {
       cy.request({
         method: 'GET',
         url: `${API_BASE}/${session.member.id}/projects/${ctx.projectId}/tasks`,
@@ -486,12 +473,11 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('NewTaskModal multi-link/toggle interactions and Task Router error boundaries', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
     cy.get('[role="dialog"]:visible').first().within(() => {
       cy.get('input[placeholder*="https://"], input[type="url"]').then(($inputs) => {
         if ($inputs.length) {
-          cy.wrap($inputs.first()).type('https://example.com/spec-doc');
+          cy.wrap($inputs.first()).type('https://example.com/spec-doc', { delay: 0 });
         }
       });
       cy.contains('button', 'Cancel').click();
@@ -542,8 +528,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('BVA: task title length boundaries (0/whitespace & 101 chars rejected; 1 & 100 chars accepted)', () => {
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((session) => {
+    getAuthSession(ctx.MANAGER).then((session) => {
       const uid = session.member.id;
       const dueDate = new Date(Date.now() + 7 * 86400_000).toISOString();
       const postTask = (win, title) => {
@@ -587,8 +572,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('Branch Coverage: Task schema validation branches & NewTaskModal 500 error handling', () => {
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((session) => {
+    loginAs(ctx.MANAGER, '/tasks').then((session) => {
       const uid = session.member.id;
       const auth = { Authorization: `Bearer ${session.token}` };
       const dueDate = new Date(Date.now() + 7 * 86400_000).toISOString();
@@ -660,7 +644,8 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
       body: { detail: 'Simulated task creation failure' },
     }).as('failCreateTask');
 
-    openCreateTask();
+    cy.contains('button', 'Create task').click();
+    dialog().should('be.visible');
     dialog().within(() => {
       fillTitleAndDescription(
         'CYPRESS MT: 500 Error Probe',
@@ -682,16 +667,15 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('FE UI Coverage: NewTaskModal link validation, add/remove link, file tab toggle & personal switch', () => {
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
     dialog().within(() => {
       // Invalid URL validation
-      cy.get('input[placeholder*="Paste URL"]').should('be.visible').type('not-a-valid-url');
+      cy.get('input[placeholder*="Paste URL"]').should('be.visible').type('not-a-valid-url', { delay: 0 });
       cy.contains('button', /^Add link$/).click();
       cy.get('input[placeholder*="Paste URL"]').should('have.attr', 'aria-invalid', 'true');
 
       // Valid URL add & remove
-      cy.get('input[placeholder*="Paste URL"]').clear().type('https://example.com/fe-cov-doc');
+      cy.get('input[placeholder*="Paste URL"]').clear().type('https://example.com/fe-cov-doc', { delay: 0 });
       cy.contains('button', /^Add link$/).click();
       cy.contains('a', /fe-cov-doc|example\.com/i).should('exist');
       cy.get('button[aria-label^="Remove link "]').first().click();
@@ -717,17 +701,17 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     const scenarioTitle = 'CYPRESS MT: Resend UI Boost';
     insertPendingTask(ctx, scenarioTitle);
 
-    loginAs(ctx.MEMBER);
-    openTaskByTitle(scenarioTitle);
+    openTaskByTitle(scenarioTitle, ctx.MEMBER);
+    cy.intercept('POST', `**/api/*/projects/${ctx.projectId}/tasks/*/feedbacks`).as('sendFeedback');
     dialog().within(() => {
       cy.contains('button', 'Send feedback').click();
-      cy.get('textarea').filter(':visible').last().clear().type('Please adjust deadline and details.');
+      cy.get('textarea').filter(':visible').last().clear().type('Please adjust deadline and details.', { delay: 0 });
       cy.contains('button', 'Send feedback').click();
     });
+    cy.wait('@sendFeedback').its('response.statusCode').should('be.within', 200, 299);
+    cy.get('[role="dialog"]').should('not.exist');
 
-    logout();
-    loginAs(ctx.MANAGER);
-    openTaskByTitle(scenarioTitle);
+    openTaskByTitle(scenarioTitle, ctx.MANAGER);
     dialog().within(() => {
       cy.contains('button', 'Resend update').click();
     });
@@ -742,14 +726,14 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
 
     cy.intercept('POST', `**/api/*/projects/${ctx.projectId}/tasks/*`).as('resendTask13');
     cy.get('[role="dialog"]:visible').filter(':contains("Update and resend task")').should('be.visible').within(() => {
-      cy.get('input[type="text"]').not('[readonly]').first().clear().type(`${scenarioTitle} v2`);
-      cy.get('textarea').first().clear().type('Updated description via ResendTaskModal.');
+      cy.get('input[type="text"]').not('[readonly]').first().clear().type(`${scenarioTitle} v2`, { delay: 0 });
+      cy.get('textarea').first().clear().type('Updated description via ResendTaskModal.', { delay: 0 });
       // Past date validation branch (isDateInvalid)
       cy.get('input[type="date"]').clear().type('2020-01-01').should('have.attr', 'aria-invalid', 'true');
       cy.contains('button', /^Update and resend task$/i).should('be.disabled');
       // Valid future date
       cy.get('input[type="date"]').clear().type('2027-01-20');
-      cy.get('textarea').last().clear().type('Resent with updated deadline.');
+      cy.get('textarea').last().clear().type('Resent with updated deadline.', { delay: 0 });
       cy.contains('button', /^Update and resend task$/i).should('be.enabled').click();
     });
 
@@ -758,7 +742,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     cy.get('body', { timeout: 15_000 }).then(($body) => {
       const search = $body.find('input[type="search"], input[placeholder*="Search"], input[placeholder*="search"]');
       if (search.length && search.first().is(':visible')) {
-        cy.wrap(search.first()).clear().type('Resend UI Boost');
+        cy.wrap(search.first()).clear().type('Resend UI Boost', { delay: 0 });
         cy.wrap(search.first()).clear();
       }
     });
@@ -780,8 +764,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     ).should('deep.include', { ok: true });
 
     // 1. NewTaskModal: stage file & remove, pick Sprint/Purpose, past date, cancel
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
     dialog().within(() => {
       cy.get('button[aria-label="Attach a file"]').click();
       cy.get('input[aria-label="Files to attach"]').selectFile(
@@ -827,24 +810,23 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
 
     // 2. RejectForm flow: member sends feedback -> manager clicks Reject -> Cancel -> Reject -> submit
     insertPendingTask(ctx, rejectTitle);
-    logout();
-    loginAs(ctx.MEMBER);
-    openTaskByTitle(rejectTitle);
+    openTaskByTitle(rejectTitle, ctx.MEMBER);
+    cy.intercept('POST', `**/api/*/projects/${ctx.projectId}/tasks/*/feedbacks`).as('sendFeedback');
     dialog().within(() => {
       cy.contains('button', 'Send feedback').click();
-      cy.get('textarea').filter(':visible').last().clear().type('Requesting scope tweak for batch test.');
+      cy.get('textarea').filter(':visible').last().clear().type('Requesting scope tweak for batch test.', { delay: 0 });
       cy.contains('button', 'Send feedback').click();
     });
+    cy.wait('@sendFeedback').its('response.statusCode').should('be.within', 200, 299);
+    cy.get('[role="dialog"]').should('not.exist');
 
-    logout();
-    loginAs(ctx.MANAGER);
-    openTaskByTitle(rejectTitle);
+    openTaskByTitle(rejectTitle, ctx.MANAGER);
     cy.intercept('POST', `**/api/*/projects/${ctx.projectId}/tasks/*`).as('rejectFeedbackBatch');
     dialog().within(() => {
       cy.contains('button', /^Reject$/).should('be.visible').click();
       cy.contains('button', /^Cancel$/).should('be.visible').click();
       cy.contains('button', /^Reject$/).should('be.visible').click();
-      cy.get('textarea[aria-label="Note to member"]').clear().type('Keeping task scope unchanged.');
+      cy.get('textarea[aria-label="Note to member"]').clear().type('Keeping task scope unchanged.', { delay: 0 });
       cy.contains('button', /^Reject feedback$/).click();
     });
     cy.wait('@rejectFeedbackBatch', { timeout: 10_000 }).its('response.statusCode').should('be.oneOf', [200, 201, 204]);
@@ -887,8 +869,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
       `,
     ).should('deep.include', { ok: true });
 
-    loginAs(ctx.MANAGER);
-    openTaskByTitle(title);
+    openTaskByTitle(title, ctx.MANAGER);
 
     dialog().within(() => {
       cy.get('details.feedback-history summary').click();
@@ -907,7 +888,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     }).as('replyErr');
 
     dialog().within(() => {
-      cy.get('textarea[aria-label="Reply to member"]').clear().type('Manager reply test');
+      cy.get('textarea[aria-label="Reply to member"]').clear().type('Manager reply test', { delay: 0 });
       cy.contains('button', /^Send reply$/).click();
     });
     cy.wait('@replyErr').its('response.statusCode').should('eq', 500);
@@ -927,14 +908,13 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     const inlineSprint = 'CYPRESS MT Inline Sprint';
     const inlinePurpose = 'CYPRESS MT Inline Purpose';
 
-    loginAs(ctx.MANAGER);
-    openCreateTask();
+    openCreateTask(ctx.MANAGER);
 
     // Inline New sprint
     cy.get('[role="dialog"]:visible').first().contains('.field-label', /^Sprint$/).parent().find('[role="combobox"]').click();
     cy.contains('button, [role="option"]', /New sprint/i).click({ force: true });
     cy.get('[role="dialog"]:visible').last().within(() => {
-      cy.contains('label', /Sprint name/i).find('input').type(inlineSprint);
+      cy.contains('label', /Sprint name/i).find('input').type(inlineSprint, { delay: 0 });
       cy.contains('label', /Start date/i).find('input').type('2026-12-20');
       cy.contains('label', /End date/i).find('input').type('2026-12-30');
       cy.contains('button', /^Create sprint$/).should('be.enabled').click();
@@ -945,7 +925,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
     cy.get('[role="dialog"]:visible').first().contains('.field-label', /^Purpose$/).parent().find('[role="combobox"]').click();
     cy.contains('button, [role="option"]', /New purpose/i).click({ force: true });
     cy.get('[role="dialog"]:visible').last().within(() => {
-      cy.get('input[type="text"]').type(inlinePurpose);
+      cy.get('input[type="text"]').type(inlinePurpose, { delay: 0 });
       cy.contains('button', /^Create purpose$/).should('be.enabled').click();
     });
     cy.contains('Purpose created', { timeout: 10_000 }).should('exist');
@@ -979,8 +959,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
       `,
     ).should('deep.include', { ok: true });
 
-    loginAs(ctx.MANAGER);
-    cy.visit('/tasks');
+    loginAs(ctx.MANAGER, '/tasks');
     cy.contains(filterTask, { timeout: 15_000 }).should('be.visible');
 
     // Filter by status
@@ -1016,17 +995,13 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('BE Statement Boost: personal task guards & task resource CRUD/multipart/error branches', () => {
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((mgrSession) => {
+    getAuthSession(ctx.MANAGER).then((mgrSession) => {
       const mgrId = mgrSession.member.id;
       const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
 
-      cy.request('POST', `${API_BASE}/auth/login`, {
-        username: ctx.MEMBER,
-        password: ctx.PASSWORD || 'E2eTestPass123!',
-      }).then((memLogin) => {
-        const memId = memLogin.body.user.id;
-        const memAuth = { Authorization: `Bearer ${memLogin.body.token}` };
+      getAuthSession(ctx.MEMBER).then((memSession) => {
+        const memId = memSession.member.id;
+        const memAuth = { Authorization: `Bearer ${memSession.token}` };
 
         cy.task(
           'runSql',
@@ -1168,17 +1143,13 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('BE Statement Boost 2: task URL auth mismatch, accept/status/delete transition guards', () => {
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((mgrSession) => {
+    getAuthSession(ctx.MANAGER).then((mgrSession) => {
       const mgrId = mgrSession.member.id;
       const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
 
-      cy.request('POST', `${API_BASE}/auth/login`, {
-        username: ctx.MEMBER,
-        password: ctx.PASSWORD || 'E2eTestPass123!',
-      }).then((memLogin) => {
-        const memId = memLogin.body.user.id;
-        const memAuth = { Authorization: `Bearer ${memLogin.body.token}` };
+      getAuthSession(ctx.MEMBER).then((memSession) => {
+        const memId = memSession.member.id;
+        const memAuth = { Authorization: `Bearer ${memSession.token}` };
 
         cy.task(
           'runSql',
@@ -1267,7 +1238,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
           }).its('status').should('be.oneOf', [400, 409]);
 
           // Visit board with overdue to-do, in-review, done cards rendered (rework-requested parent is intentionally hidden)
-          cy.visit('/tasks');
+          loginAs(ctx.MANAGER, '/tasks');
           cy.contains('CYPRESS MT: BE2 Todo', { timeout: 15_000 }).should('exist');
           cy.contains('CYPRESS MT: BE2 Review').should('exist');
           cy.contains('CYPRESS MT: BE2 Done').should('exist');
@@ -1302,17 +1273,13 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('BE+FE Statement Boost 3: in-chat GET /tasks, update/delete guards & full UI status lifecycle', () => {
-    loginAs(ctx.MANAGER);
-    getLoggedInSession().then((mgrSession) => {
+    getAuthSession(ctx.MANAGER).then((mgrSession) => {
       const mgrId = mgrSession.member.id;
       const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
 
-      cy.request('POST', `${API_BASE}/auth/login`, {
-        username: ctx.MEMBER,
-        password: ctx.PASSWORD || 'E2eTestPass123!',
-      }).then((memLogin) => {
-        const memId = memLogin.body.user.id;
-        const memAuth = { Authorization: `Bearer ${memLogin.body.token}` };
+      getAuthSession(ctx.MEMBER).then((memSession) => {
+        const memId = memSession.member.id;
+        const memAuth = { Authorization: `Bearer ${memSession.token}` };
         const memMsgId = `cypress_acc_${ctx.MEMBER}`;
 
         cy.task(
@@ -1385,8 +1352,7 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
           }).its('status').should('eq', 404);
 
           // 3. UI flow: Member accepts -> moves to On Going -> moves to In Review
-          loginAs(ctx.MEMBER);
-          cy.visit('/tasks');
+          loginAs(ctx.MEMBER, '/tasks');
           cy.contains('CYPRESS MT: BE3 Lifecycle', { timeout: 15_000 }).scrollIntoView().click({ force: true });
           cy.get('[role="dialog"]:visible').first().within(() => {
             cy.contains('button', /Accept task/i).click();
@@ -1419,12 +1385,12 @@ describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending
   });
 
   it('BE Coverage Boost: feedback router full CRUD/reply lifecycle & task GET guards', () => {
-    cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MANAGER, password: ctx.TEST_PASS }).then((mgrLogin) => {
-      cy.request('POST', `${API_BASE}/auth/login`, { username: ctx.MEMBER, password: ctx.TEST_PASS }).then((memLogin) => {
-        const mgrId = mgrLogin.body.user.id;
-        const memId = memLogin.body.user.id;
-        const mgrAuth = { Authorization: `Bearer ${mgrLogin.body.token}` };
-        const memAuth = { Authorization: `Bearer ${memLogin.body.token}` };
+    getAuthSession(ctx.MANAGER).then((mgrSession) => {
+      getAuthSession(ctx.MEMBER).then((memSession) => {
+        const mgrId = mgrSession.member.id;
+        const memId = memSession.member.id;
+        const mgrAuth = { Authorization: `Bearer ${mgrSession.token}` };
+        const memAuth = { Authorization: `Bearer ${memSession.token}` };
 
         cy.task('runSqlRows', `
           SET NOCOUNT ON;

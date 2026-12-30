@@ -1,5 +1,36 @@
 const API_BASE = Cypress.expose('apiBaseUrl') || 'http://localhost:8000/api';
 const TEST_PASS = 'E2eTestPass123!';
+const sessionCache = new Map();
+
+function writeBrowserSession(win, session) {
+  win.localStorage.removeItem('uniflow.session');
+  win.sessionStorage.removeItem('uniflow.navCache');
+  win.sessionStorage.setItem('uniflow.session', JSON.stringify(session));
+}
+
+function getAuthSession(username) {
+  const cacheKey = `${API_BASE}|${username}`;
+  if (sessionCache.has(cacheKey)) {
+    return cy.wrap(sessionCache.get(cacheKey), { log: false });
+  }
+  return cy
+    .request({
+      method: 'POST',
+      url: `${API_BASE}/auth/login`,
+      body: { username, password: TEST_PASS },
+      log: false,
+    })
+    .then((res) => {
+      expect(res.status, `API login for ${username}`).to.eq(200);
+      const session = {
+        member: res.body.user,
+        ...(res.body.token ? { token: res.body.token } : {}),
+        role: 'member',
+      };
+      sessionCache.set(cacheKey, session);
+      return session;
+    });
+}
 
 function createManualTaskContext(prefix) {
   const SUFFIX = Math.random().toString(36).slice(2, 7);
@@ -37,27 +68,55 @@ function registerAndAttach(ctx, username, fullName, roleId) {
   ).should('deep.include', { ok: true });
 }
 
-function loginAs(username) {
-  cy.visit('/login');
-  cy.get('#login-username').clear().type(username);
-  cy.get('#login-password').clear().type(TEST_PASS);
-  cy.contains('button', 'Log in').click();
-  cy.location('pathname').should('not.eq', '/login');
+function loginAs(username, visitPath = null) {
+  return getAuthSession(username).then((session) => {
+    if (visitPath) {
+      cy.visit(visitPath, {
+        onBeforeLoad(win) {
+          writeBrowserSession(win, session);
+        },
+      });
+      return cy.wrap(session, { log: false });
+    }
+    const baseUrl = Cypress.config('baseUrl') || '';
+    let expectedOrigin = '';
+    try {
+      expectedOrigin = baseUrl ? new URL(baseUrl).origin : '';
+    } catch {
+      expectedOrigin = '';
+    }
+    return cy.window({ log: false }).then((win) => {
+      if (expectedOrigin && win.location && win.location.origin === expectedOrigin) {
+        writeBrowserSession(win, session);
+      } else {
+        cy.visit('/login', {
+          onBeforeLoad(win2) {
+            writeBrowserSession(win2, session);
+          },
+        });
+      }
+      return session;
+    });
+  });
 }
 
 function dialog() {
   return cy.get('[role="dialog"]:visible').first();
 }
 
-function openCreateTask() {
-  cy.visit('/tasks');
+function openCreateTask(username = null) {
+  if (username) {
+    loginAs(username, '/tasks');
+  } else {
+    cy.visit('/tasks');
+  }
   cy.contains('button', 'Create task').click();
   dialog().should('be.visible');
 }
 
 function fillTitleAndDescription(title, description) {
-  cy.contains('label', /^Task title/i).find('input').clear().type(title);
-  cy.contains('label', /^Description/i).find('textarea').clear().type(description);
+  cy.contains('label', /^Task title/i).find('input').clear().type(title, { delay: 0 });
+  cy.contains('label', /^Description/i).find('textarea').clear().type(description, { delay: 0 });
 }
 
 function insertPendingTask(ctx, title, assigneeUsername = ctx.MEMBER, personal = false) {
@@ -80,15 +139,18 @@ function insertPendingTask(ctx, title, assigneeUsername = ctx.MEMBER, personal =
   ).should('deep.include', { ok: true });
 }
 
-function openTaskByTitle(title) {
-  cy.visit('/tasks');
+function openTaskByTitle(title, username = null) {
+  if (username) {
+    loginAs(username, '/tasks');
+  } else {
+    cy.visit('/tasks');
+  }
   cy.contains('h3', title, { timeout: 15_000 }).scrollIntoView().click({ force: true });
   dialog().should('be.visible');
 }
 
 function createPersonalTask(ctx, title, asMember = false) {
-  loginAs(asMember ? ctx.MEMBER : ctx.MANAGER);
-  openCreateTask();
+  openCreateTask(asMember ? ctx.MEMBER : ctx.MANAGER);
   dialog().within(() => {
     cy.get('input[type="checkbox"]').then(($toggle) => {
       if (!$toggle.prop('disabled') && !$toggle.prop('checked')) {
@@ -136,6 +198,8 @@ function seedManualTaskProject(ctx) {
 }
 
 function cleanupManualTaskProject(ctx) {
+  sessionCache.delete(`${API_BASE}|${ctx.MANAGER}`);
+  sessionCache.delete(`${API_BASE}|${ctx.MEMBER}`);
   const projectCleanup = ctx.projectId
     ? `
       DELETE FROM [Feedback]
@@ -171,6 +235,7 @@ module.exports = {
   TEST_PASS,
   createManualTaskContext,
   registerAndAttach,
+  getAuthSession,
   loginAs,
   dialog,
   openCreateTask,

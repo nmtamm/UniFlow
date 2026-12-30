@@ -815,4 +815,29 @@ describe('System Test (Cypress): UC 2.22 Intelligent Chat Summarization', () => 
       `).should('deep.include', { ok: true });
     });
   });
+
+  it('TC-AS-20 (BVA): summarize project_id Path boundaries (0 & 2147483648 rejected 422; 2147483647 passes path validation)', () => {
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/0/summarize`,
+      headers: mgrAuth,
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/2147483648/summarize`,
+      headers: mgrAuth,
+      failOnStatusCode: false,
+    }).its('status').should('eq', 422);
+
+    cy.request({
+      method: 'POST',
+      url: `${API_BASE}/${mgrId}/projects/2147483647/summarize`,
+      headers: mgrAuth,
+      failOnStatusCode: false,
+    }).its('status').should('be.oneOf', [403, 404]);
+  });
 });
