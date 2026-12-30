@@ -20,6 +20,10 @@ concurrency:
 permissions:
   contents: read
 
+env:
+  DOCKER_BUILD_RECORD_UPLOAD: false
+  DOCKER_BUILD_SUMMARY: false
+
 jobs:
   frontend:
     name: Build frontend
@@ -101,14 +105,6 @@ jobs:
           if [ -f reports/unit-tests/unit-test-report.md ]; then
             cat reports/unit-tests/unit-test-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Upload Unit Test Report
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: unit-test-report
-          path: reports/unit-tests
-          if-no-files-found: ignore
-          retention-days: 14
 
   system-testing-agent:
     name: System Tests (Shard ${{ matrix.shard }}/4)
@@ -225,8 +221,6 @@ jobs:
               "UID": "sa",
               "PWD": os.environ["MSSQL_SA_PASSWORD"],
               "DATABASE": os.environ["SYSTEM_TEST_DB_NAME"],
-              "REMINDER_DEMO_DATA": "false",
-              "PROJECT_BYO_LLM_ENABLED": "true",
               "AUTH_SECRET": auth_secret,
               "PROJECT_AI_KEY_ENCRYPTION_KEY": enc_key,
               "PROJECT_AI_KEY_HMAC_KEY": hmac_key,
@@ -309,19 +303,10 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: system-test-shard-${{ matrix.shard }}
-          path: reports/system-tests-shard-${{ matrix.shard }}
+          path: reports/system-tests-shard-${{ matrix.shard }}/.checkpoint
           include-hidden-files: true
           if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload Failure Screenshots
-        if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: system-test-screenshots-shard-${{ matrix.shard }}
-          path: e2e/cypress/screenshots
-          if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 1
 
       - name: Teardown local-mssql & test containers
         if: always()
@@ -333,6 +318,9 @@ jobs:
     if: ${{ always() && needs.system-testing-agent.result != 'skipped' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: read
+      actions: write
     steps:
       - uses: actions/checkout@v7
         with:
@@ -380,11 +368,14 @@ jobs:
           if [ -f reports/system-tests/system-test-report.md ]; then
             cat reports/system-tests/system-test-report.md >> "$GITHUB_STEP_SUMMARY"
           fi
-      - name: Upload Unified System Test Report
+      - name: Delete temporary shard artifacts
         if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: system-test-report
-          path: reports/system-tests
-          if-no-files-found: ignore
-          retention-days: 14
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          ids="$(gh api "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts?per_page=100" \
+            --jq '.artifacts[] | select(.name | startswith("system-test-shard-")) | .id')"
+          for id in $ids; do
+            gh api -X DELETE "repos/${{ github.repository }}/actions/runs/${{ github.run_id }}/artifacts/${id}" || true
+          done

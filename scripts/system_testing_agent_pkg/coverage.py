@@ -21,18 +21,28 @@ import sys
 import time
 
 data_file = "/tmp/uniflow-system-coverage"
+ack_file = "/tmp/uniflow-system-coverage.ack"
 
 def process(pid):
     with open(f"/proc/{pid}/cmdline", "rb") as file:
         args = file.read().decode().split("\0")
     with open(f"/proc/{pid}/stat", encoding="utf-8") as file:
         start = file.read().rsplit(")", 1)[1].split()[19]
+    is_coverage_cli = args[1:4] == ["-m", "coverage", "run"]
+    is_launcher_cli = args[1:3] == ["/tmp/coverage_launcher.py", "run"]
     required = {"--branch", "--source=app", "--save-signal=USR2", "--data-file=" + data_file}
-    if args[1:4] != ["-m", "coverage", "run"] or not required.issubset(args):
+    if not (is_coverage_cli or is_launcher_cli) or not required.issubset(args):
         return None
     if "--append" in args or args[-3:-1] != ["-m", "app.main"]:
         return None
-    return start
+    return start, is_launcher_cli
+
+def _read_ack():
+    try:
+        with open(ack_file, encoding="utf-8") as file:
+            return file.read()
+    except FileNotFoundError:
+        return None
 
 try:
     if sys.argv[1] == "find":
@@ -41,9 +51,9 @@ try:
             if not name.isdigit():
                 continue
             try:
-                start = process(name)
-                if start is not None:
-                    found.append({"pid": int(name), "start": start})
+                info = process(name)
+                if info is not None:
+                    found.append({"pid": int(name), "start": info[0]})
             except (FileNotFoundError, ProcessLookupError, PermissionError, UnicodeDecodeError):
                 continue
         if len(found) != 1:
@@ -51,21 +61,29 @@ try:
         print(json.dumps(found[0]))
     else:
         pid, start = sys.argv[2], sys.argv[3]
-        if process(pid) != start:
+        info = process(pid)
+        if info is None or info[0] != start:
             raise RuntimeError("The instrumented backend process changed during the test run.")
+        uses_ack = info[1]
+        old_ack = _read_ack() if uses_ack else None
         try:
-            old = os.stat(data_file).st_mtime_ns
+            old_mtime = os.stat(data_file).st_mtime_ns
         except FileNotFoundError:
-            old = None
+            old_mtime = None
         os.kill(int(pid), signal.SIGUSR2)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
-            try:
-                if os.stat(data_file).st_mtime_ns != old:
+            if uses_ack:
+                current_ack = _read_ack()
+                if current_ack is not None and current_ack != old_ack and os.path.isfile(data_file):
                     break
-            except FileNotFoundError:
-                pass
-            time.sleep(0.1)
+            else:
+                try:
+                    if os.stat(data_file).st_mtime_ns != old_mtime:
+                        break
+                except FileNotFoundError:
+                    pass
+            time.sleep(0.05)
         else:
             raise RuntimeError("Backend coverage data was not flushed after SIGUSR2.")
         result = subprocess.run(

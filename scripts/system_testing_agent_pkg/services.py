@@ -437,6 +437,11 @@ class WorkerServiceSession:
                 command.extend(["--add-host", f"uniflow-mock-external:{self.mock_external_ip}"])
             for key, val in self.extra_backend_env.items():
                 command.extend(["-e", f"{key}={val}"])
+            if self.with_coverage:
+                coverage_launcher = Path(__file__).resolve().parent / "coverage_launcher.py"
+                if not coverage_launcher.is_file():
+                    raise ServiceError(f"Missing coverage_launcher.py at {coverage_launcher}.")
+                command.extend(["-v", f"{coverage_launcher}:/tmp/coverage_launcher.py:ro"])
             command.extend([
                 "-v", f"{BACKEND_DIR / 'app'}:/app/app:ro",
                 "-v", f"{BACKEND_DIR / '.env'}:/app/.env:ro",
@@ -444,7 +449,7 @@ class WorkerServiceSession:
             ])
             if self.with_coverage:
                 command.extend([
-                    "python", "-m", "coverage", "run", "--branch", "--source=app",
+                    "python", "/tmp/coverage_launcher.py", "run", "--branch", "--source=app",
                     "--save-signal=USR2", "--data-file=/tmp/uniflow-system-coverage",
                     "-m", "app.main",
                 ])

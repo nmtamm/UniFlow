@@ -19,7 +19,7 @@ if str(SCRIPTS_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPTS_DIR))
 
 import init_local_mssql  # noqa: E402
-from system_testing_agent_pkg import cli, config, mock_external, reporters, runner  # noqa: E402
+from system_testing_agent_pkg import cli, config, coverage, coverage_launcher, mock_external, reporters, runner, services  # noqa: E402
 from unit_testing_agent_pkg import models as unit_models, reporters as unit_reporters, runners as unit_runners  # noqa: E402
 
 
@@ -624,6 +624,127 @@ class TestUnitAgentFailureReporting(unittest.TestCase):
             unit_reporters.write_markdown_report(md_path, "2026-12-30T00:00:00Z", "Linux", "all", [suite])
             md = md_path.read_text(encoding="utf-8")
             self.assertIn("- `a.test.tsx::works`: `TypeError: Invalid URL`", md)
+
+
+class TestBackendCoverageFlush(unittest.TestCase):
+    def test_coverage_launcher_writes_distinct_ack_on_repeat_sigusr2_and_skips_on_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            ack_path = Path(tmp) / "cov.ack"
+            tmp_ack_path = Path(tmp) / "cov.ack.tmp"
+            with mock.patch.object(coverage_launcher, "ACK_FILE", str(ack_path)), mock.patch.object(
+                coverage_launcher, "_flush_seq", 0
+            ):
+                ok_save = mock.MagicMock()
+                with mock.patch.object(coverage_launcher, "_orig_do_signal_save", ok_save):
+                    coverage_launcher._do_signal_save_with_ack(object(), 12, None)
+                    ack1 = ack_path.read_text(encoding="utf-8")
+                    self.assertTrue(ack1.startswith("1:"), f"Unexpected ack1: {ack1!r}")
+                    self.assertFalse(tmp_ack_path.exists())
+
+                    coverage_launcher._do_signal_save_with_ack(object(), 12, None)
+                    ack2 = ack_path.read_text(encoding="utf-8")
+                    self.assertTrue(ack2.startswith("2:"), f"Unexpected ack2: {ack2!r}")
+                    self.assertNotEqual(ack1, ack2)
+                    self.assertFalse(tmp_ack_path.exists())
+                self.assertEqual(ok_save.call_count, 2)
+
+                fail_save = mock.MagicMock(side_effect=RuntimeError("disk full"))
+                with mock.patch.object(coverage_launcher, "_orig_do_signal_save", fail_save):
+                    with self.assertRaises(RuntimeError):
+                        coverage_launcher._do_signal_save_with_ack(object(), 12, None)
+                self.assertEqual(ack_path.read_text(encoding="utf-8"), ack2)
+
+    def test_backend_script_compiles_and_supports_launcher_and_legacy(self) -> None:
+        compile(coverage._BACKEND_SCRIPT, "<backend_script>", "exec")
+        self.assertIn("/tmp/coverage_launcher.py", coverage._BACKEND_SCRIPT)
+        self.assertIn("/tmp/uniflow-system-coverage.ack", coverage._BACKEND_SCRIPT)
+        self.assertIn('"-m", "coverage", "run"', coverage._BACKEND_SCRIPT)
+
+    def test_snapshot_backend_json_retries_only_on_sigusr2_flush_error(self) -> None:
+        valid_payload = json.dumps({"meta": {}, "files": {"app/a.py": {}}, "totals": {"num_statements": 1}})
+
+        with mock.patch.object(coverage, "_docker", return_value=valid_payload) as mock_docker:
+            data = coverage.snapshot_backend_json("cid-1", {"pid": 1, "start": "s1"})
+            self.assertEqual(data["totals"]["num_statements"], 1)
+            self.assertEqual(mock_docker.call_count, 1)
+
+        with mock.patch.object(
+            coverage,
+            "_docker",
+            side_effect=[
+                coverage.CoverageError("Docker coverage command failed: Backend coverage data was not flushed after SIGUSR2."),
+                valid_payload,
+            ],
+        ) as mock_docker:
+            data = coverage.snapshot_backend_json("cid-1", {"pid": 1, "start": "s1"})
+            self.assertEqual(data["totals"]["num_statements"], 1)
+            self.assertEqual(mock_docker.call_count, 2)
+
+        with mock.patch.object(
+            coverage,
+            "_docker",
+            side_effect=coverage.CoverageError("Docker is not installed or not on PATH."),
+        ) as mock_docker:
+            with self.assertRaises(coverage.CoverageError):
+                coverage.snapshot_backend_json("cid-1", {"pid": 1, "start": "s1"})
+            self.assertEqual(mock_docker.call_count, 1)
+
+    def test_worker_service_session_mounts_coverage_launcher(self) -> None:
+        captured_cmds: list[list[str]] = []
+
+        def fake_docker(args: list[str]) -> str:
+            if args and args[0] == "run":
+                captured_cmds.append(args)
+                return "a" * 64
+            if args[:2] == ["inspect", "--type"]:
+                return "172.18.0.2"
+            if args and args[0] == "port":
+                return "127.0.0.1:18001"
+            return ""
+
+        fake_server = mock.MagicMock()
+        fake_thread = mock.MagicMock()
+        fake_thread.is_alive.return_value = True
+
+        with tempfile.TemporaryDirectory() as tmp:
+            tpl = Path(tmp) / "tpl"
+            tpl.mkdir()
+            session = services.WorkerServiceSession(with_coverage=True, frontend_template=tpl)
+            with mock.patch.object(services, "_docker", side_effect=fake_docker), mock.patch.object(
+                services, "_wait_http"
+            ), mock.patch.object(services, "_free_port", return_value=15173), mock.patch.object(
+                services, "_materialize_frontend_bundle"
+            ), mock.patch.object(
+                services.http.server, "ThreadingHTTPServer", return_value=fake_server
+            ), mock.patch.object(
+                services.threading, "Thread", return_value=fake_thread
+            ), mock.patch.object(
+                services.Path, "is_dir", return_value=True
+            ), mock.patch.object(
+                services.Path, "is_file", return_value=True
+            ):
+                session.start()
+                session.stop(raise_errors=False)
+
+        self.assertEqual(len(captured_cmds), 1)
+        cmd = captured_cmds[0]
+        img_idx = cmd.index(services.BACKEND_IMAGE)
+        launcher_mount = f"{Path(services.__file__).resolve().parent / 'coverage_launcher.py'}:/tmp/coverage_launcher.py:ro"
+        self.assertIn(launcher_mount, cmd[:img_idx])
+        self.assertEqual(
+            cmd[img_idx + 1 :],
+            [
+                "python",
+                "/tmp/coverage_launcher.py",
+                "run",
+                "--branch",
+                "--source=app",
+                "--save-signal=USR2",
+                "--data-file=/tmp/uniflow-system-coverage",
+                "-m",
+                "app.main",
+            ],
+        )
 
 
 if __name__ == "__main__":
