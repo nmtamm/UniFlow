@@ -13,7 +13,10 @@ const TG_INGEST_MSG_ID = 900000 + NUMERIC_SEED;
 const DISC_TMP_SERVER_ID = `disc_inchat_${SUFFIX}`;
 const SEEDED_STATUSES = ['pending-accept', 'to-do', 'on-going', 'in-review', 'done'];
 
-describe('System Test (Cypress): In-Chat Command Execution & Message Reception (TC 1 - TC 9)', () => {
+// Note: UC 2.26 v2.0 mentions /summarize (deferred LLM) and /report (manager-only),
+// which are not implemented in discord_bot or telegram_server yet; these tests cover
+// all implemented bot commands (/tasks, status-filtered task commands, /summaries, /summary <n>).
+describe('System Test (Cypress): UC 2.26 In-Chat Command Execution (Implemented Bot Commands)', () => {
   let primaryUserId = 0;
 
   before(() => {
@@ -620,5 +623,44 @@ describe('System Test (Cypress): In-Chat Command Execution & Message Reception (
         });
       });
     });
+  });
+
+  it('TC16: /summary <n> checkpoint indexing, empty project response, and missing query param validation', () => {
+    cy.request({
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: MEMBER_CHAT_ID, server_id: SERVER_ID },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.have.length(2);
+      res.body.forEach((cp) => {
+        expect(cp.checkpoint).to.be.a('string').and.not.be.empty;
+        expect(cp.summary).to.be.a('string').and.not.be.empty;
+      });
+      // 1-based index selection used by /summary 1 and /summary 2
+      expect(res.body[0].summary).to.eq('Checkpoint 1: Kickoff decisions');
+      expect(res.body[1].summary).to.eq('Checkpoint 2: API integration complete');
+    });
+
+    cy.request({
+      url: `${API_BASE}/summaries`,
+      qs: { messaging_account_id: EMPTY_MEMBER_CHAT_ID, server_id: EMPTY_SERVER_ID },
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body).to.deep.equal([]);
+    });
+
+    cy.request({
+      url: `${API_BASE}/tasks`,
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 422);
+
+    cy.request({
+      url: `${API_BASE}/summaries`,
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('eq', 422);
   });
 });

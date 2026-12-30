@@ -4,7 +4,7 @@ import asyncio
 import logging
 import os
 import urllib.parse
-from datetime import timedelta, timezone
+from datetime import datetime, timedelta, timezone
 from io import BytesIO
 from typing import Any, Optional, Protocol
 
@@ -178,6 +178,31 @@ class MessagingService:
     async def get_members(self, code: str):
         print(f"Type of code: {type(code)}, Value of code: {code}")
         try:
+            mock_base = (os.getenv("DISCORD_MOCK_API_BASE_URL") or "").strip()
+            if mock_base:
+                guild_id = int(code)
+                resp = await asyncio.to_thread(
+                    requests.get,
+                    f"{mock_base.rstrip('/')}/discord/servers/{guild_id}/members",
+                    timeout=10,
+                )
+                if resp.status_code == 404:
+                    raise Exception("Guild not found or not cached.")
+                resp.raise_for_status()
+                return [
+                    {
+                        "id": str(member["id"]),
+                        "name": member["name"],
+                        "roles": [
+                            role
+                            for role in (member.get("roles") or [])
+                            if role != "@everyone"
+                        ],
+                    }
+                    for member in resp.json()
+                    if not member.get("bot")
+                ]
+
             if not client.is_ready():
                 raise Exception("Discord client is not ready. Please try again later.")
 
@@ -405,6 +430,51 @@ class MessagingService:
     async def get_discord_ai_messages(
         self, project_id, server_id, cursor_time, cursor_id, limit, *, with_attachments
     ):
+        mock_base = (os.getenv("DISCORD_MOCK_API_BASE_URL") or "").strip()
+        if mock_base:
+            private_ids = await asyncio.to_thread(
+                self.database_services.projects.get_private_channel_ids, project_id
+            )
+            if private_ids is None:
+                raise RuntimeError("Discord private channels could not be resolved.")
+            private_set = {str(channel_id) for channel_id in private_ids}
+            resp = await asyncio.to_thread(
+                requests.get,
+                f"{mock_base.rstrip('/')}/discord/servers/{server_id}/messages",
+                timeout=10,
+            )
+            resp.raise_for_status()
+            raw_items = resp.json()
+            candidates = []
+            for item in raw_items:
+                if str(item.get("channel_id", "")) in private_set:
+                    continue
+                ts_raw = str(item.get("timestamp", "")).rstrip("Z")
+                timestamp = datetime.fromisoformat(ts_raw)
+                if timestamp.tzinfo is not None:
+                    timestamp = timestamp.astimezone(timezone.utc).replace(tzinfo=None)
+                msg_id = int(item["message_id"])
+                if cursor_time is not None and (
+                    timestamp < cursor_time
+                    or (
+                        timestamp == cursor_time
+                        and (cursor_id is None or msg_id <= cursor_id)
+                    )
+                ):
+                    continue
+                candidates.append((timestamp, msg_id, item))
+            candidates.sort(key=lambda entry: (entry[0], entry[1]))
+            return [
+                {
+                    "message_id": str(item["message_id"]),
+                    "sender_id": str(item["sender_id"]),
+                    "timestamp": timestamp.isoformat(),
+                    "content": str(item.get("content", "")),
+                    "attachments": list(item.get("attachments") or []) if with_attachments else [],
+                }
+                for timestamp, _msg_id, item in candidates[:limit]
+            ]
+
         if not client.is_ready():
             raise RuntimeError("Discord is unavailable.")
         guild = client.get_guild(int(server_id))

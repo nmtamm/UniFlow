@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from enum import Enum
 from math import ceil
+import os
 
 from google import genai
 from google.genai import errors, types
@@ -65,12 +66,17 @@ def classify(exc: errors.APIError) -> Attempt:
 class GeminiProvider:
     @staticmethod
     def _client(key: str):
+        base_url = (os.getenv("GEMINI_API_BASE_URL") or "").strip() or None
+        http_options_kwargs: dict = {
+            "timeout": 25000,
+            "retry_options": types.HttpRetryOptions(attempts=1),
+        }
+        if base_url:
+            http_options_kwargs["base_url"] = base_url
         return genai.Client(
             api_key=key,
             vertexai=False,
-            http_options=types.HttpOptions(
-                timeout=25000, retry_options=types.HttpRetryOptions(attempts=1)
-            ),
+            http_options=types.HttpOptions(**http_options_kwargs),
         )
 
     def validate(self, key: str) -> Attempt:

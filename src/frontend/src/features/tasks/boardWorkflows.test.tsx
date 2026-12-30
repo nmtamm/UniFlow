@@ -30,7 +30,7 @@ describe('Request rework', () => {
       const parent = rows.find(({ id }) => id === 4)!;
       parent.user_id = 7;
       post.mockImplementation((url, ...args) => {
-        if (new URL(url).pathname !== createReworkPath) return originalPost(url, ...args);
+        if (new URL(url, 'http://localhost').pathname !== createReworkPath) return originalPost(url, ...args);
         const body = JSON.parse(String((args[0] as FormData).get('task'))) as {
           title: string;
           description: string;
@@ -54,7 +54,7 @@ describe('Request rework', () => {
       patch.mockImplementation(async (url, ...args) => {
         const response = await originalPatch(url, ...args);
         const payload = args[0] as { status?: string };
-        if (new URL(url).pathname.endsWith('/tasks/22/status') && payload.status === 'done') {
+        if (new URL(url, 'http://localhost').pathname.endsWith('/tasks/22/status') && payload.status === 'done') {
           parent.status = 'done';
         }
         return response;
@@ -396,7 +396,7 @@ describe('Manual sprint management', () => {
       { ...unsprinted, id: 29, title: 'Private checklist', personal: true },
     );
     post.mockImplementation(async (url, payload) => {
-      const path = new URL(url).pathname;
+      const path = new URL(url, 'http://localhost').pathname;
       if (path === '/api/7/projects/1/sprints') {
         const saved = { ...(payload as { name: string }), id: 12, project_id: 1 };
         sprints.push(saved);
@@ -711,7 +711,7 @@ describe('Sprint proposals', () => {
         assignments: [{ task_id: 7, [`${kind}_key`]: '42' }],
       };
       get.mockImplementation((url, ...args) =>
-        new URL(url).pathname === path
+        new URL(url, 'http://localhost').pathname === path
           ? Promise.resolve({ data: { proposal: draft, remaining_task_count: 0 } })
           : originalGet(url, ...args),
       );
@@ -826,7 +826,7 @@ describe('Sprint proposals', () => {
     const originalGet = get.getMockImplementation()!;
     const proposal = { ...draft, proposal_id: 'plan', revision: 1 };
     get.mockImplementation((url, ...args) =>
-      new URL(url).pathname === proposalPath
+      new URL(url, 'http://localhost').pathname === proposalPath
         ? Promise.resolve({ data: { proposal, remaining_task_count: 0 } })
         : originalGet(url, ...args),
     );
@@ -881,12 +881,12 @@ describe('Sprint proposals', () => {
       return { data: pending };
     });
     get.mockImplementation((url, ...args) =>
-      new URL(url).pathname === proposalPath
+      new URL(url, 'http://localhost').pathname === proposalPath
         ? Promise.resolve({ data: pending })
         : originalGet(url, ...args),
     );
     post.mockImplementation(async (url) => {
-      const path = new URL(url).pathname;
+      const path = new URL(url, 'http://localhost').pathname;
       if (path === proposalPath) {
         const current = pending.proposal!;
         pending = {
@@ -1007,7 +1007,7 @@ describe('Sprint proposals', () => {
     const originalGet = get.getMockImplementation()!;
     let proposal = { ...draft, proposal_id: 'old', revision: 1 };
     get.mockImplementation((url, ...args) =>
-      new URL(url).pathname === proposalPath
+      new URL(url, 'http://localhost').pathname === proposalPath
         ? Promise.resolve({ data: { proposal, remaining_task_count: 0 } })
         : originalGet(url, ...args),
     );
@@ -1074,7 +1074,7 @@ it('lets a manager edit a purpose proposal and review a fresh one on conflict', 
     return { data: readDraft() };
   });
   get.mockImplementation((url, ...args) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     if (path === proposalPath)
       return Promise.resolve({ data: readDraft() });
     if (path.endsWith('/sprint-proposals')) {

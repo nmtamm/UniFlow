@@ -36,7 +36,7 @@ describe('useNotificationEvents', () => {
     useProjectScopeStore.getState().setScope(1);
 
     vi.spyOn(axios, 'get').mockImplementation((url: string) => {
-      const path = new URL(url).pathname;
+      const path = new URL(url, 'http://localhost').pathname;
       if (path === '/api/7/projects') return Promise.resolve({ data: [{ id: 1, name: 'UniFlow' }] });
       if (path.endsWith('/role')) return Promise.resolve({ data: 'member' });
       return Promise.resolve({ data: [] });

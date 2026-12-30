@@ -11,7 +11,7 @@ const {
 
 const ctx = createAccountContext('fpw');
 
-describe('System Test (Cypress): F03 Forget Password (6 TCs)', () => {
+describe('System Test (Cypress): UC 2.5 Forget Password (7 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['reset'] });
   });
@@ -84,5 +84,34 @@ describe('System Test (Cypress): F03 Forget Password (6 TCs)', () => {
     cy.get('#reset-confirm-password').clear().type(TEST_PASS);
     cy.contains('button', 'Reset password').click();
     cy.get('[role="alert"]').should('contain.text', 'different from current');
+  });
+
+  it('TC7 (Alt 3): rejects reset password exceeding 72 UTF-8 bytes on UI and API', () => {
+    const ascii73 = 'A'.repeat(73);
+    const multiByte74 = 'é'.repeat(37); // 74 UTF-8 bytes
+
+    cy.visit('/login');
+    openResetModal();
+    cy.get('#reset-username').clear().type(ctx.USERS.reset);
+    cy.contains('button', 'Verify').click();
+
+    cy.get('#reset-new-password').clear().type(ascii73);
+    cy.get('#reset-confirm-password').clear().type(ascii73);
+    cy.contains('button', 'Reset password').click();
+    cy.get('[role="alert"]').should('contain.text', '72 UTF-8 bytes');
+
+    cy.get('#reset-new-password').clear().type(multiByte74);
+    cy.get('#reset-confirm-password').clear().type(multiByte74);
+    cy.contains('button', 'Reset password').click();
+    cy.get('[role="alert"]').should('contain.text', '72 UTF-8 bytes');
+
+    cy.request({
+      method: 'POST',
+      url: `${ctx.API_BASE}/auth/reset-password`,
+      body: { username: ctx.USERS.reset, new_password: ascii73 },
+      failOnStatusCode: false,
+    })
+      .its('status')
+      .should('be.oneOf', [400, 422]);
   });
 });

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from pathlib import Path
 
 from ..config import (
@@ -80,7 +81,9 @@ def run_frontend_suite(
 
     total = passed = failed = skipped = 0
     failed_cases: list[str] = []
+    failed_details: dict[str, str] = {}
     runner_error: str | None = None
+    ansi_re = re.compile(r"\x1b\[[0-9;]*m")
 
     if vitest_json_file.is_file():
         vdata = json.loads(vitest_json_file.read_text(encoding="utf-8"))
@@ -93,7 +96,20 @@ def run_frontend_suite(
             for assertion in suite.get("assertionResults", []):
                 if assertion.get("status") == "failed":
                     full_name = assertion.get("fullName") or assertion.get("title") or "unknown"
-                    failed_cases.append(f"{rel_file}::{full_name}")
+                    case_key = f"{rel_file}::{full_name}"
+                    failed_cases.append(case_key)
+                    raw_msgs = assertion.get("failureMessages") or []
+                    if raw_msgs:
+                        cleaned = ansi_re.sub("", str(raw_msgs[0]))
+                        non_empty = [ln.strip() for ln in cleaned.splitlines() if ln.strip()]
+                        if non_empty:
+                            summary = non_empty[0]
+                            if len(summary) < 80 and len(non_empty) > 1:
+                                summary = f"{summary} | {non_empty[1]}"
+                            summary = re.sub(r"\s+", " ", summary).strip()
+                            if len(summary) > 240:
+                                summary = summary[:237] + "..."
+                            failed_details[case_key] = summary
     elif rc != 0:
         runner_error = output.strip()[-500:] if output.strip() else f"Exited with code {rc}"
 
@@ -126,5 +142,6 @@ def run_frontend_suite(
         exit_code=rc,
         runner_error=runner_error,
         failed_cases=failed_cases,
+        failed_details=failed_details,
         coverage=cov_metrics,
     )

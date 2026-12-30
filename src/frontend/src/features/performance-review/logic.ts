@@ -194,7 +194,7 @@ export function validateCycleDeadline(
   if (!deadline) return 'Submission deadline is required.';
   if (/^\d{4}-\d{2}-\d{2}$/.test(endDate)) {
     const minDate = addDays(endDate, 1);
-    if (new Date(deadline).getTime() < Date.parse(`${minDate}T00:00:00+07:00`)) {
+    if (new Date(deadline).getTime() < new Date(`${minDate}T00:00`).getTime()) {
       return `Submission deadline must be at least ${minDate} 00:00 (after End Date).`;
     }
   }

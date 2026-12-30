@@ -50,11 +50,17 @@ async function main() {
           spec: relSpec,
           error: run.error,
           stats: run.stats,
-          tests: (run.tests || []).map((test) => ({
-            title: test.title,
-            state: test.state,
-            error: test.displayError,
-          })),
+          tests: (run.tests || []).map((test) => {
+            const attempts = Array.isArray(test.attempts) ? test.attempts.length : 1;
+            return {
+              title: test.title,
+              state: test.state,
+              duration: typeof test.duration === 'number' ? test.duration : 0,
+              attempts,
+              flaky: test.state === 'passed' && attempts > 1,
+              error: test.displayError,
+            };
+          }),
         });
       }
     }

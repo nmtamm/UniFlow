@@ -15,7 +15,7 @@ const {
 
 const ctx = createManualTaskContext('mta');
 
-describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending (22 TCs)', () => {
+describe('System Test (Cypress): UC 2.16 Manual Task Assignment & Delete Pending (37 TCs)', () => {
   before(() => {
     seedManualTaskProject(ctx);
   });
@@ -228,6 +228,7 @@ describe('System Test (Cypress): F11 Manual Task Assignment & F14 Delete Pending
     dialog().within(() => {
       cy.contains('button', 'Create task').should('be.enabled').click();
     });
+    cy.get('[role="dialog"]').should('not.exist');
 
     openTaskByTitle('CYPRESS MT: Pending task to delete');
     cy.get('[role="dialog"]').within(() => {

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import json
+import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent.parent
@@ -102,6 +104,21 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         ],
         "fe_cov_exclude": ["*.test.*", "*/index.ts"],
     },
+    "add-api-key": {
+        "be_cov_include": [
+            "app/routers/project_ai_key_router.py",
+            "app/services/ai/key_*",
+            "app/services/projects/repository.py",
+        ],
+        "fe_cov_include": [
+            "src/features/project-settings/ApiKeySection.tsx",
+            "src/features/project-settings/SettingCard.tsx",
+            "src/features/project-settings/logic.ts",
+            "src/features/project-settings/useProjectSettings.ts",
+            "src/services/api/projectApiKey.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
     "project-settings": {
         "be_cov_include": [
             "app/routers/project_router.py",
@@ -110,8 +127,60 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
             "app/error/project.py",
         ],
         "fe_cov_include": [
-            "src/features/project-settings/*",
+            "src/features/project-settings/ProjectSettingsScreen.tsx",
+            "src/features/project-settings/DurationField.tsx",
+            "src/features/project-settings/RuleCard.tsx",
+            "src/features/project-settings/SettingCard.tsx",
+            "src/features/project-settings/SettingsHelp.tsx",
+            "src/features/project-settings/logic.ts",
+            "src/features/project-settings/useProjectSettings.ts",
             "src/pages/ProjectSettings/*",
+            "src/services/api/projectSettings.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "add-project-members": {
+        "be_cov_include": [
+            "app/routers/project_router.py",
+            "app/services/projects/repository.py",
+            "app/services/projects/service.py",
+            "app/schemas/project.py",
+            "app/error/project.py",
+        ],
+        "fe_cov_include": [
+            "src/features/project-settings/TeamSection.tsx",
+            "src/features/projects/DiscordRoleModal.tsx",
+            "src/features/projects/RoleReviewModal.tsx",
+            "src/features/projects/UsernameSearch.tsx",
+            "src/features/project-settings/useProjectSettings.ts",
+            "src/services/api/projectSettings.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "remove-project-members": {
+        "be_cov_include": [
+            "app/routers/project_router.py",
+            "app/services/projects/repository.py",
+            "app/services/projects/service.py",
+            "app/error/project.py",
+        ],
+        "fe_cov_include": [
+            "src/features/project-settings/TeamSection.tsx",
+            "src/features/project-settings/useProjectSettings.ts",
+            "src/services/api/projectSettings.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*", "*/index.ts"],
+    },
+    "delete-project": {
+        "be_cov_include": [
+            "app/routers/project_router.py",
+            "app/services/projects/repository.py",
+            "app/services/projects/service.py",
+            "app/error/project.py",
+        ],
+        "fe_cov_include": [
+            "src/features/project-settings/DeleteProjectSection.tsx",
+            "src/features/project-settings/useProjectSettings.ts",
             "src/services/api/projectSettings.ts",
         ],
         "fe_cov_exclude": ["*.test.*", "*/index.ts"],
@@ -290,11 +359,25 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         ],
         "fe_cov_exclude": ["*.test.*"],
     },
-    "add-project-sprint-and-purpose": {
+    "add-project-sprints": {
         "be_cov_include": [
             "app/routers/organize_router.py",
             "app/services/organization/*",
             "app/schemas/sprint.py",
+        ],
+        "fe_cov_include": [
+            "src/features/tasks/SprintSetupModals.tsx",
+            "src/features/tasks/organizeBench.tsx",
+            "src/features/tasks/TaskBoardView.tsx",
+            "src/services/api/autoDivision.ts",
+            "src/services/api/tasks.ts",
+        ],
+        "fe_cov_exclude": ["*.test.*"],
+    },
+    "add-project-purposes": {
+        "be_cov_include": [
+            "app/routers/organize_router.py",
+            "app/services/organization/*",
             "app/schemas/purpose.py",
         ],
         "fe_cov_include": [
@@ -302,6 +385,7 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
             "src/features/tasks/organizeBench.tsx",
             "src/features/tasks/TaskBoardView.tsx",
             "src/services/api/autoDivision.ts",
+            "src/services/api/tasks.ts",
         ],
         "fe_cov_exclude": ["*.test.*"],
     },
@@ -356,3 +440,96 @@ SYSTEM_COMPONENT_SCOPES: dict[str, dict[str, list[str]]] = {
         "fe_cov_exclude": ["*.test.*"],
     },
 }
+
+DEFAULT_SPEC_WEIGHT = 45
+
+SPEC_ESTIMATED_SECONDS: dict[str, int] = {
+    "manual-task-assignment": 352,
+    "performance-review": 233,
+    "extract-task": 201,
+    "add-project": 127,
+    "auto-division": 126,
+    "ai-summary": 85,
+    "non-functional": 81,
+    "review-rework-management": 77,
+    "personal-task-creation": 68,
+    "edit-task-detail-and-delete-task": 65,
+    "add-project-sprints": 60,
+    "proactive-notification": 53,
+    "project-settings": 47,
+    "delete-account": 46,
+    "add-project-purposes": 43,
+    "update-password": 41,
+    "add-project-members": 37,
+    "add-api-key": 37,
+    "task-status-update": 33,
+    "progress-tracking": 31,
+    "register": 31,
+    "forget-password": 29,
+    "delete-project": 26,
+    "remove-project-members": 24,
+    "update-full-name": 19,
+    "login": 17,
+    "inchat-commands": 9,
+}
+
+
+def load_spec_timings(path: Path | None) -> dict[str, float]:
+    """Load measured spec durations from spec-timings.json, returning {} if absent or invalid."""
+    if path is None or not path.is_file():
+        return {}
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as exc:
+        print(f"Warning: could not load timings file {path}: {exc}", file=sys.stderr)
+        return {}
+    if not isinstance(raw, dict):
+        print(f"Warning: timings file {path} must be a JSON object.", file=sys.stderr)
+        return {}
+    timings: dict[str, float] = {}
+    for key, val in raw.items():
+        if isinstance(key, str) and isinstance(val, (int, float)) and not isinstance(val, bool) and val > 0:
+            timings[key] = float(val)
+    return timings
+
+
+def _spec_weight(name: str, weights: dict[str, float] | None = None) -> float:
+    if weights and name in weights:
+        return float(weights[name])
+    return float(SPEC_ESTIMATED_SECONDS.get(name, DEFAULT_SPEC_WEIGHT))
+
+
+def sort_specs_by_weight(
+    selected: list[tuple[str, str]],
+    weights: dict[str, float] | None = None,
+) -> list[tuple[str, str]]:
+    """Sort specs descending by estimated duration (longest first, tie-break by name)."""
+    return sorted(
+        selected,
+        key=lambda item: (-_spec_weight(item[0], weights), item[0]),
+    )
+
+
+def assign_shard(
+    selected: list[tuple[str, str]],
+    shard_index: int,
+    shard_total: int,
+    weights: dict[str, float] | None = None,
+) -> list[tuple[str, str]]:
+    """Partition selected specs into shard_total LPT-balanced buckets and return 1-indexed shard_index."""
+    if shard_total < 1:
+        raise ValueError(f"shard_total must be >= 1, got {shard_total}.")
+    if not 1 <= shard_index <= shard_total:
+        raise ValueError(f"shard_index must be between 1 and {shard_total}, got {shard_index}.")
+
+    ordered = sort_specs_by_weight(selected, weights=weights)
+    buckets: list[list[tuple[str, str]]] = [[] for _ in range(shard_total)]
+    loads = [0.0] * shard_total
+
+    for item in ordered:
+        target_idx = min(range(shard_total), key=lambda idx: (loads[idx], idx))
+        buckets[target_idx].append(item)
+        loads[target_idx] += _spec_weight(item[0], weights)
+
+    return buckets[shard_index - 1]
+

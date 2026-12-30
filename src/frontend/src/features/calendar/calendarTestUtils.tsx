@@ -65,7 +65,7 @@ export function renderCalendar(
 
   const response = (data: unknown) => Promise.resolve({ data });
   const get = vi.spyOn(axios, 'get').mockImplementation((url: string) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     if (path === `/api/${MEMBER_ID}/projects`)
       return response([
         { id: 1, name: 'First Project', short_name: 'ONE', platform: 'Discord' },

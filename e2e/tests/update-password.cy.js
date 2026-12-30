@@ -11,7 +11,7 @@ const {
 
 const ctx = createAccountContext('upw');
 
-describe('System Test (Cypress): F05 Update Password (5 TCs)', () => {
+describe('System Test (Cypress): UC 2.4 Update Password (7 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['account'] });
   });
@@ -103,5 +103,43 @@ describe('System Test (Cypress): F05 Update Password (5 TCs)', () => {
     cy.get('#pw-confirm').clear().type(TEST_PASS);
     cy.contains('button', 'Update password').click();
     cy.contains('Password changed.', { timeout: 15_000 }).should('exist');
+  });
+
+  it('TC7 (Alt 3): rejects new password exceeding 72 UTF-8 bytes on UI and API', () => {
+    const ascii73 = 'A'.repeat(73);
+    const multiByte74 = 'é'.repeat(37); // 74 UTF-8 bytes
+
+    loginAs(ctx.USERS.account);
+    openAccountPage();
+
+    cy.get('#pw-current').clear().type(TEST_PASS);
+    cy.get('#pw-new').clear().type(ascii73);
+    cy.get('#pw-confirm').clear().type(ascii73);
+    cy.contains('button', 'Update password').click();
+    cy.get('#pw-new').should('have.attr', 'aria-invalid', 'true');
+    cy.get('#pw-new-meter').should('contain.text', '72 UTF-8 bytes');
+
+    cy.get('#pw-new').clear().type(multiByte74);
+    cy.get('#pw-confirm').clear().type(multiByte74);
+    cy.contains('button', 'Update password').click();
+    cy.get('#pw-new').should('have.attr', 'aria-invalid', 'true');
+    cy.get('#pw-new-meter').should('contain.text', '72 UTF-8 bytes');
+
+    cy.window().then((win) => {
+      const session = JSON.parse(win.sessionStorage.getItem('uniflow.session'));
+      cy.request({
+        method: 'POST',
+        url: `${ctx.API_BASE}/auth/change-password`,
+        headers: { Authorization: `Bearer ${session.token}` },
+        body: {
+          user_id: session.member.id,
+          current_password: TEST_PASS,
+          new_password: ascii73,
+        },
+        failOnStatusCode: false,
+      })
+        .its('status')
+        .should('be.oneOf', [400, 422]);
+    });
   });
 });

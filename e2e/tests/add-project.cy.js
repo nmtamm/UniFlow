@@ -35,7 +35,7 @@ function selectRoleForMember(memberDisplayName, roleName) {
   cy.get(`select[aria-label="Role for ${memberDisplayName}"]`).select(roleName);
 }
 
-describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
+describe('System Test (Cypress): UC 2.7 Add Project (2.7.1 Discord & 2.7.2 Telegram)', () => {
   before(() => {
     cy.request('POST', `${API_BASE}/auth/register`, {
       username: MGR_USER,
@@ -236,9 +236,11 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     cy.contains('button', /Review assignments/i).should('not.be.disabled').click();
     cy.contains('Confirm new project').should('be.visible');
     cy.contains(projectName).should('be.visible');
+    cy.intercept('POST', '**/api/*/projects*').as('createTgProject');
     cy.contains('button', /^Add project$/i).click();
 
-    cy.contains(`"${projectName}" created and invitations sent.`).should('be.visible');
+    cy.wait('@createTgProject').its('response.statusCode').should('eq', 200);
+    cy.get('[role="dialog"]').should('not.exist');
     cy.screenshot('tc2-telegram-project-created');
 
     cy.task(
@@ -249,6 +251,14 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
       expect(res.rows.length).to.eq(1);
       expect(res.rows[0][0]).to.eq('Telegram');
       expect(res.rows[0][1]).to.eq(projectName);
+    });
+
+    cy.task(
+      'runSqlRows',
+      `SELECT COUNT(*) FROM [Temp_Telegram_Group] WHERE [chat_id] = ${TG_CHAT_ID};`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows[0][0]).to.eq(0);
     });
   });
 
@@ -998,16 +1008,21 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
     selectUsernameFromDropdown('TG Dev', MGR_USER);
     cy.contains('button', /Review assignments/i).should('be.disabled');
 
+    cy.intercept('DELETE', '**/api/telegram/messages*').as('clearTg13');
     cy.contains('button', /^Cancel$/i).click();
     cy.contains('Discard unsaved progress?').should('be.visible');
     cy.contains('button', /Back to edit/i).click();
     cy.contains('button', /^Cancel$/i).click();
     cy.contains('button', /Discard & Exit/i).click();
+    cy.wait('@clearTg13').its('response.statusCode').should('be.oneOf', [200, 404]);
 
     cy.task(
-      'runSql',
-      `DELETE FROM [Temp_Telegram_Group] WHERE [chat_id] = ${tgChat13};`,
-    ).should('deep.include', { ok: true });
+      'runSqlRows',
+      `SELECT COUNT(*) FROM [Temp_Telegram_Group] WHERE [chat_id] = ${tgChat13};`,
+    ).then((res) => {
+      expect(res.ok).to.eq(true);
+      expect(res.rows[0][0]).to.eq(0);
+    });
   });
 
   it('TC14: ServerModal error state, empty server list, and empty bot URL fallback', () => {
@@ -1155,5 +1170,96 @@ describe('System Test (Cypress): Add Project (TC 1 - TC 8)', () => {
         });
       });
     });
+  });
+
+  it('TC17 (UC 2.7.2 Alt 2): Telegram missing or non-dropdown member username disables Review assignments', () => {
+    const tgChat17 = 93000000 + NUMERIC_SEED;
+    const tgTok17 = `tg_tc17_${SUFFIX}`;
+
+    cy.intercept('GET', '**/api/telegram/members*', {
+      statusCode: 200,
+      body: {
+        group: {
+          chat_id: String(tgChat17),
+          chat_name: `TC17_Group_${SUFFIX}`,
+          members: [
+            { id: `tg17_mgr_${SUFFIX}`, name: 'TG Valid Manager', roles: ['creator'] },
+            { id: `tg17_missing_${SUFFIX}`, name: 'TG Unregistered Member', roles: ['member'] },
+          ],
+        },
+      },
+    }).as('tc17Group');
+
+    loginAs(MGR_USER);
+    cy.visit('/dashboard', {
+      onBeforeLoad(win) {
+        win.sessionStorage.setItem('telegram_token_payload', tgTok17);
+      },
+    });
+    cy.wait('@tc17Group');
+
+    selectUsernameFromDropdown('TG Valid Manager', MGR_USER);
+    selectRoleForMember('TG Valid Manager', 'Manager');
+
+    cy.contains('.form-error', /All members must have a username\./i).should('be.visible');
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+
+    cy.contains('.participant-row', 'TG Unregistered Member').within(() => {
+      cy.get('input[placeholder="Enter username"]')
+        .click()
+        .clear()
+        .type(`not_in_dropdown_${SUFFIX}`);
+    });
+    cy.contains(
+      '.form-error',
+      /Please select a username from the dropdown for every member\./i,
+    ).should('be.visible');
+    cy.contains('button', /Review assignments/i).should('be.disabled');
+  });
+
+  it('TC18 (UC 2.7.2 Review & Back): Telegram RoleReviewModal shows summary and Back to edit preserves state', () => {
+    const tgChat18 = 94000000 + NUMERIC_SEED;
+    const tgTok18 = `tg_tc18_${SUFFIX}`;
+    const groupName = `TC18_Group_${SUFFIX}`;
+
+    cy.intercept('GET', '**/api/telegram/members*', {
+      statusCode: 200,
+      body: {
+        group: {
+          chat_id: String(tgChat18),
+          chat_name: groupName,
+          members: [
+            { id: `tg18_mgr_${SUFFIX}`, name: 'TG Lead', roles: ['creator'] },
+            { id: `tg18_mem_${SUFFIX}`, name: 'TG Dev', roles: ['member'] },
+          ],
+        },
+      },
+    }).as('tc18Group');
+
+    loginAs(MGR_USER);
+    cy.visit('/dashboard', {
+      onBeforeLoad(win) {
+        win.sessionStorage.setItem('telegram_token_payload', tgTok18);
+      },
+    });
+    cy.wait('@tc18Group');
+
+    selectUsernameFromDropdown('TG Lead', MGR_USER);
+    selectRoleForMember('TG Lead', 'Manager');
+    selectUsernameFromDropdown('TG Dev', MEM_USER);
+    selectRoleForMember('TG Dev', 'Member');
+
+    cy.contains('button', /Review assignments/i).should('be.enabled').click();
+    cy.get('[role="dialog"]').within(() => {
+      cy.contains('Confirm new project').should('be.visible');
+      cy.contains(groupName).should('be.visible');
+      cy.contains('2 members').should('be.visible');
+      cy.contains(MGR_USER).should('be.visible');
+      cy.contains(MEM_USER).should('be.visible');
+      cy.contains('button', /Back to edit/i).click();
+    });
+
+    cy.contains('Confirm member roles').should('be.visible');
+    cy.contains('button', /Review assignments/i).should('be.enabled');
   });
 });

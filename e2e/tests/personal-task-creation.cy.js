@@ -13,7 +13,7 @@ const {
 
 const ctx = createManualTaskContext('ptc');
 
-describe('System Test (Cypress): F10 Personal Task Creation (6 TCs)', () => {
+describe('System Test (Cypress): UC 2.17 Personal Task Creation (7 TCs)', () => {
   before(() => {
     seedManualTaskProject(ctx);
   });

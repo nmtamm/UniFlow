@@ -143,26 +143,35 @@ Run Cypress system tests from one command. The agent discovers `*.cy.js` files r
 ### Prerequisites
 
 - Install Python, Node.js, Docker, the frontend dependencies (`npm ci` in `src/frontend`), and the Cypress dependencies (`npm ci` followed by `npx cypress install` in `e2e`).
-- Configure `src/backend/.env` and a SQL Server database using the backend and database setup guides above. The agent uses that configured database; it does not create one.
-- Build the Docker image with `docker build -t backend src/backend` from the repository root, and create the `uniflow-network` Docker network as described above. For coverage, the image needs `coverage.py` with `--save-signal` and function-level JSON support.
+- Configure `src/backend/.env` and bootstrap the ephemeral `local-mssql` SQL Server container (keeps any remote/Tailscale `src/backend/.env` untouched):
+  ```bash
+  docker build -t backend src/backend
+  python3 scripts/init_local_mssql.py
+  # Optional flags: --no-host-port (skip binding 127.0.0.1:1433), --reset, --teardown
+  ```
+- For coverage, the `backend` image needs `coverage.py` with `--save-signal` and function-level JSON support (included in `src/backend/requirements.txt`).
 - Some tests also require configured live AI or messaging integrations.
 
-**Warning:** Use a disposable test database, not production data. Tests create, change, and delete isolated test fixtures during execution. Starting another backend also starts its background workers and may connect to configured integrations. Do not run multiple suites concurrently against the same database. Interrupted runs may leave test data behind.
+**Warning:** Use the disposable `local-mssql` test database, not production data. Tests create, change, and delete isolated test fixtures during execution. Starting another backend also starts its background workers and may connect to configured integrations. Do not run multiple suites concurrently against the same database. Interrupted runs may leave test data behind.
 
 ### Running cross-platform
 
 From the repository root, use `python3` on Linux/macOS:
 
 ```bash
-# Run all specs with coverage (also the default without --all)
-python3 scripts/system_testing_agent.py --all
+# Run all specs with per-worker isolated DBs and deterministic external stubs
+python3 scripts/system_testing_agent.py --all --workers 4 --isolate-db --mock-external
 
 # List specs or run a single spec
 python3 scripts/system_testing_agent.py --list
 python3 scripts/system_testing_agent.py --component ai-summary
 
-# Use a different installed browser and report directory
-python3 scripts/system_testing_agent.py --browser chrome --report-dir reports/custom-system-tests
+# Re-run only failed/incomplete specs from checkpoints
+python3 scripts/system_testing_agent.py --all --rerun-failed --workers 4
+
+# Run sharded CI slices (with dynamic timings) and merge shard reports
+python3 scripts/system_testing_agent.py --all --shard 1/4 --timings-file reports/system-tests/spec-timings.json --report-dir reports/shard-1
+python3 scripts/system_testing_agent.py --all --merge-reports reports/shard-* --report-dir reports/system-tests
 
 # Skip coverage reporting
 python3 scripts/system_testing_agent.py --all --no-coverage
@@ -173,9 +182,21 @@ On Windows PowerShell, use `python` in place of `python3`.
 ### CLI options
 
 - `--all`: Run all discovered specs. This is equivalent to `--component all` and cannot be combined with `--component`.
-- `--component <name>`: Run one spec, using its path relative to `e2e/tests` without the `.cy.js` suffix. The default is `all`. Current names are `account-management`, `add-project`, `ai-summary`, `extract-task`, `inchat-commands`, `manual-task-creation`, `performance-review`, `proactive-notification`, `review-rework-management`, and `task-board`.
+- `--component <name>`: Run one or more comma-separated specs, using paths relative to `e2e/tests` without the `.cy.js` suffix. The default is `all`. Current names are `add-api-key`, `add-project`, `add-project-members`, `add-project-purposes`, `add-project-sprints`, `ai-summary`, `auto-division`, `delete-account`, `delete-project`, `edit-task-detail-and-delete-task`, `extract-task`, `forget-password`, `inchat-commands`, `login`, `manual-task-assignment`, `non-functional`, `performance-review`, `personal-task-creation`, `proactive-notification`, `progress-tracking`, `project-settings`, `register`, `remove-project-members`, `review-rework-management`, `task-status-update`, `update-full-name`, and `update-password`.
 - `--list`: List discovered component names without running tests.
 - `--browser <name>`: Select an installed Cypress browser; the default is headless `electron`.
+- `--workers <n>`: Parallel spec workers; each worker gets an isolated backend container (default `1`; recommended `4-6` on multi-core hosts).
+- `--retries <n>`: Auto-retries per spec on infrastructure/timeout failure, recycling unhealthy backend containers (default `2`).
+- `--test-retries <n>`: Cypress per-test retries in run mode (default `1`; `0` to disable).
+- `--retry-backoff <sec>`: Seconds to wait before retrying a crashed/timed-out spec (default `3.0`).
+- `--spec-timeout <sec>`: Per-spec wall-clock timeout in seconds (default `600`).
+- `--stall-timeout <sec>`: Kill and retry a spec after this many seconds with no meaningful output (default `180`; `0` to disable).
+- `--resume` / `--rerun-failed`: Skip already-passed specs in `<report-dir>/.checkpoint` and re-run failed or incomplete specs.
+- `--shard <K/N>`: Run 1-indexed duration-balanced shard `K` of `N` (e.g. `1/4`).
+- `--timings-file <path>`: Optional JSON map of component -> seconds (e.g. `spec-timings.json`) for dynamic shard balancing.
+- `--isolate-db`: Provision an isolated `UniFlowDB_wN_*` database per worker on `local-mssql` and drop it on exit.
+- `--mock-external`: Start a deterministic local stub server for Gemini AI, Backblaze B2/S3, and Discord messages/members instead of calling live external APIs.
+- `--merge-reports <paths...>`: Merge shard report/checkpoint directories into `--report-dir` without running Cypress.
 - `--no-coverage`: Run the managed services without coverage reporting.
 - `--existing-services`: Use already-running services instead of starting dedicated ones. By default, Cypress uses the frontend on port 5173 and the backend on port 8000; set `BACKEND_CONTAINER` if the Docker container is not named `backendcontainer` or `mycontainer`.
 - `--report-dir <path>`: Set the report directory; the default is `reports/system-tests/`.
@@ -183,8 +204,15 @@ On Windows PowerShell, use `python` in place of `python3`.
 
 With `--existing-services`, use `--no-coverage` for normally started services. To collect coverage instead, start the frontend with `VITE_COVERAGE=true` and run the backend container with `python -m coverage run --branch --source=app --save-signal=USR2 --data-file=/tmp/uniflow-system-coverage -m app.main`. The agent snapshots backend coverage without restarting that container.
 
-### Reports and exit status
+### Reports, CI/CD secrets, and exit status
 
-The report directory contains `system-test-report.json` and `system-test-report.md`. When coverage is collected, it also contains `backend-coverage.json` and `frontend-coverage/`, including `index.html` and `coverage-summary.json`. Backend function coverage counts functions with at least one executed body statement. Backend coverage includes startup and all requests since the backend process started; frontend coverage includes only instrumented modules loaded during the run. API-only specs that do not load the frontend can be run with `--no-coverage`.
+The report directory contains `system-test-report.json`, `system-test-report.md`, `junit.xml`, `spec-timings.json`, and per-spec logs under `logs/<spec>.log`. When coverage is collected, it also contains `backend-coverage.json` and `frontend-coverage/`, including `index.html` and `coverage-summary.json`. Backend function coverage counts functions with at least one executed body statement. Backend coverage includes startup and all requests since the backend process started; frontend coverage includes only instrumented modules loaded during the run. API-only specs that do not load the frontend can be run with `--no-coverage`.
+
+In GitHub Actions (`.github/workflows/build.yml`):
+- **Both `push` to `main` and `pull_request`** run `--mock-external` by default so CI executes deterministically with zero required GitHub Repository Secrets.
+- **`workflow_dispatch` with `live_external=true`** runs **live** Gemini AI, Backblaze B2, and Discord APIs using Repository Secrets (**Settings → Secrets and variables → Actions**):
+  - **Required for live AI & attachment tests:** `GEMINI_API_KEY_1`..`GEMINI_API_KEY_10` (or `GEMINI_API_KEY`), `BACKBLAZE_B2_ENDPOINT`, `BACKBLAZE_B2_ACCOUNT_ID`, `BACKBLAZE_B2_APPLICATION_KEY`, `BACKBLAZE_B2_BUCKET_NAME`, `DISCORD_BOT_TOKEN`.
+  - **Optional (ephemeral defaults generated in CI if omitted):** `MSSQL_SA_PASSWORD`, `AUTH_SECRET`, `PROJECT_AI_KEY_ENCRYPTION_KEY`, `PROJECT_AI_KEY_HMAC_KEY`, `DISCORD_CLIENT_ID`, `DISCORD_CLIENT_SECRET`, `TELEGRAM_BOT_TOKEN`.
+- Passing merged runs cache `spec-timings.json` via `actions/cache` for dynamic shard balancing on subsequent runs.
 
 The agent exits nonzero when tests fail, a spec does not run, the runner fails, or requested coverage is missing. It does not enforce a coverage percentage threshold.

@@ -108,7 +108,7 @@ describe('Interactive Task Board', () => {
     expect(await screen.findByText('Build project board')).toBeVisible();
     expect(screen.getByText('My review in second project')).toBeVisible();
     expect(screen.queryByText('Private in second project')).not.toBeInTheDocument();
-    const paths = get.mock.calls.map(([url]) => new URL(url).pathname);
+    const paths = get.mock.calls.map(([url]) => new URL(url, 'http://localhost').pathname);
     expect(paths).toEqual(
       expect.arrayContaining(['/api/7/projects/1/tasks', '/api/7/projects/2/tasks']),
     );
@@ -412,7 +412,7 @@ describe('Interactive Task Board', () => {
     ).toBeVisible();
     await waitFor(() =>
       expect(
-        get.mock.calls.filter(([url]) => new URL(url).pathname === '/api/7/projects/1/tasks'),
+        get.mock.calls.filter(([url]) => new URL(url, 'http://localhost').pathname === '/api/7/projects/1/tasks'),
       ).toHaveLength(2),
     );
     expect(patch).toHaveBeenCalledTimes(1);

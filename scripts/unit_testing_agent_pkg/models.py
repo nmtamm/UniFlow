@@ -29,4 +29,5 @@ class SuiteResult:
     exit_code: int = 0
     runner_error: str | None = None
     failed_cases: list[str] = field(default_factory=list)
+    failed_details: dict[str, str] = field(default_factory=dict)
     coverage: CoverageMetrics | None = None

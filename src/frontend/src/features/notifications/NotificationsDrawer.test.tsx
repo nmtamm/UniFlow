@@ -28,7 +28,7 @@ function setupDrawer(options: { notifications?: unknown[]; reminders?: unknown[]
   useModalsStore.getState().setDrawerOpen(true);
 
   vi.spyOn(axios, 'get').mockImplementation((url: string) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     if (path === '/api/7/notifications') return Promise.resolve({ data: notifications });
     if (path === '/api/7/reminders') return Promise.resolve({ data: reminders });
     if (path === '/api/7/projects')

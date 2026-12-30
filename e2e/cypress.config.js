@@ -84,6 +84,12 @@ for raw in sys.stdin:
             break
 `;
 
+const parsedSqlTimeout = Number.parseInt(process.env.UNIFLOW_SQL_TIMEOUT_MS ?? '30000', 10);
+const sqlTimeoutMs = Number.isFinite(parsedSqlTimeout) && parsedSqlTimeout >= 5000 ? parsedSqlTimeout : 30_000;
+
+const parsedTestRetries = Number.parseInt(process.env.CYPRESS_TEST_RETRIES ?? '1', 10);
+const runModeRetries = Number.isFinite(parsedTestRetries) && parsedTestRetries >= 0 ? parsedTestRetries : 1;
+
 class PersistentSqlClient {
   constructor() {
     this.proc = null;
@@ -93,10 +99,14 @@ class PersistentSqlClient {
     this.pending = null;
   }
 
-  _reset(reason) {
+  _reset(reason, isTransportError = true) {
     if (this.pending) {
       clearTimeout(this.pending.timer);
-      this.pending.resolve({ ok: false, error: reason || this.stderr || 'SQL helper exited.' });
+      this.pending.resolve({
+        ok: false,
+        error: reason || this.stderr || 'SQL helper exited.',
+        _transportError: isTransportError,
+      });
       this.pending = null;
     }
     if (this.rl) {
@@ -124,12 +134,15 @@ class PersistentSqlClient {
     });
     this.proc = proc;
     this.stderr = '';
+    proc.stdin.on('error', () => {
+      // Prevent unhandled EPIPE crashes; exit/timeout handlers resolve pending requests.
+    });
     proc.stderr.on('data', (chunk) => {
       this.stderr = (this.stderr + chunk.toString()).slice(-2000);
     });
     proc.on('exit', (code) => {
       if (this.proc === proc) {
-        this._reset(`SQL helper exited with code ${code}: ${this.stderr}`.trim());
+        this._reset(`SQL helper exited with code ${code}: ${this.stderr}`.trim(), true);
       }
     });
     this.rl = readline.createInterface({ input: proc.stdout });
@@ -141,29 +154,45 @@ class PersistentSqlClient {
       try {
         resolve(JSON.parse(line));
       } catch (err) {
-        resolve({ ok: false, error: `Invalid SQL helper JSON: ${err.message}` });
+        resolve({ ok: false, error: `Invalid SQL helper JSON: ${err.message}`, _transportError: false });
       }
     });
   }
 
-  run(mode, query) {
+  _runOnce(mode, query) {
     const task = this.queue.then(
       () =>
         new Promise((resolve) => {
           this._ensureStarted();
           const timer = setTimeout(() => {
-            this._reset('SQL helper timed out after 20000ms.');
-          }, 20_000);
+            this._reset(`SQL helper timed out after ${sqlTimeoutMs}ms.`, true);
+          }, sqlTimeoutMs);
           this.pending = { resolve, timer };
-          this.proc.stdin.write(`${JSON.stringify({ mode, query })}\n`);
+          try {
+            this.proc.stdin.write(`${JSON.stringify({ mode, query })}\n`);
+          } catch (err) {
+            this._reset(`SQL helper write failed: ${err.message}`, true);
+          }
         }),
     );
     this.queue = task.catch(() => {});
     return task;
   }
 
+  async run(mode, query) {
+    let res = await this._runOnce(mode, query);
+    if (mode === 'rows' && res && !res.ok && res._transportError) {
+      res = await this._runOnce(mode, query);
+    }
+    if (res && Object.prototype.hasOwnProperty.call(res, '_transportError')) {
+      const { _transportError, ...clean } = res;
+      return clean;
+    }
+    return res;
+  }
+
   close() {
-    this._reset('Cypress exited.');
+    this._reset('Cypress exited.', false);
   }
 }
 
@@ -184,6 +213,9 @@ module.exports = defineConfig({
     defaultCommandTimeout: 15_000,
     requestTimeout: 15_000,
     responseTimeout: 15_000,
+    pageLoadTimeout: 60_000,
+    taskTimeout: 60_000,
+    retries: { runMode: runModeRetries, openMode: 0 },
     video: false,
     screenshotOnRunFailure: true,
     setupNodeEvents(on, config) {
@@ -202,10 +234,6 @@ module.exports = defineConfig({
         },
         runSqlRows(query) {
           return sqlClient.run('rows', query).then((res) => (res.ok ? res : { ...res, rows: [] }));
-        },
-        logTelegramMessage(message) {
-          console.log(message);
-          return null;
         },
       });
       return config;

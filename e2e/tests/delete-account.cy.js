@@ -13,7 +13,7 @@ const {
 
 const ctx = createAccountContext('del');
 
-describe('System Test (Cypress): F06 Delete Account & Account NFR (12 TCs)', () => {
+describe('System Test (Cypress): UC 2.6 Delete Account & Account NFR (12 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, {
       withProject: true,

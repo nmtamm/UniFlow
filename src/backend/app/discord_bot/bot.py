@@ -19,6 +19,10 @@ DISCORD_BOT_TOKEN = os.getenv("DISCORD_BOT_TOKEN")
 
 
 async def start_discord_client():
+    token = (os.getenv("DISCORD_BOT_TOKEN") or DISCORD_BOT_TOKEN or "").strip()
+    if (os.getenv("DISCORD_MOCK_API_BASE_URL") or "").strip() or not token:
+        logger.info("Skipping live Discord Gateway connection (mock mode active or DISCORD_BOT_TOKEN not configured).")
+        return
     backoff = 2  # Start with a 2-second wait
     while True:
         try:

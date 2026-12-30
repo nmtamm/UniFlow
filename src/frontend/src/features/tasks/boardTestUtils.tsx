@@ -143,7 +143,7 @@ export function renderBoard(
     status: entry.status,
   });
   const get = vi.spyOn(axios, 'get').mockImplementation((url: string) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     if (path === `/api/${memberId}/projects`)
       return response([
         { id: 1, name: 'First Project', platform: 'Discord' },
@@ -242,7 +242,7 @@ export function renderBoard(
           };
         }
       | undefined;
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     const edit = path.match(/^\/api\/7\/projects\/(\d+)\/tasks\/(\d+)$/);
     if (legacyTaskApi && edit && body?.task) {
       const row = rows.find(
@@ -399,7 +399,7 @@ export function renderBoard(
     return Promise.reject(new Error(`Unexpected POST ${url}`));
   });
   const patch = vi.spyOn(axios, 'patch').mockImplementation((url, data) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     const status = path.match(/\/tasks\/(\d+)\/status$/);
     if (status) {
       const row = rows.find(({ id }) => id === Number(status[1]))!;
@@ -426,7 +426,7 @@ export function renderBoard(
     return Promise.reject(new Error(`Unexpected PATCH ${url}`));
   });
   const del = vi.spyOn(axios, 'delete').mockImplementation((url) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     const taskMatch = path.match(/^\/api\/(\d+)\/projects\/(\d+)\/tasks\/(\d+)$/);
     if (taskMatch) {
       const userId = Number(taskMatch[1]);

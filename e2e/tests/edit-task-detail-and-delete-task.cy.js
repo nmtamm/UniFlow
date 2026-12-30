@@ -16,7 +16,7 @@ const {
 
 const ctx = createTaskBoardContext('et');
 
-describe('System Test (Cypress): Edit Task Detail and Delete Task (8 TCs)', () => {
+describe('System Test (Cypress): UC 2.18 Edit Task Detail & Delete Task (11 TCs)', () => {
   before(() => {
     seedTaskBoardProject(ctx);
   });
@@ -280,6 +280,74 @@ describe('System Test (Cypress): Edit Task Detail and Delete Task (8 TCs)', () =
           cy.request({ method: 'PATCH', url, headers: auth, body: { title: 'Z'.repeat(100) } })
             .its('status').should('eq', 200);
         });
+    });
+  });
+
+  it('TC-ET-10 (UC 2.18.2 Alt 1): Member deletes their own personal task across any status (on-going, in-review, done)', () => {
+    insertTask(ctx.projectId, ctx.memId, 'TB_ET10: Personal Ongoing', 'on-going', { personal: true }).then((id1) => {
+      insertTask(ctx.projectId, ctx.memId, 'TB_ET10: Personal Review', 'in-review', { personal: true }).then((id2) => {
+        insertTask(ctx.projectId, ctx.memId, 'TB_ET10: Personal Done', 'done', { personal: true }).then((id3) => {
+          loginAs(ctx.MEM_USER);
+          visitTaskBoard(ctx);
+
+          for (const [title, tid] of [
+            ['TB_ET10: Personal Ongoing', id1],
+            ['TB_ET10: Personal Review', id2],
+            ['TB_ET10: Personal Done', id3],
+          ]) {
+            cy.intercept('DELETE', `**/projects/${ctx.projectId}/tasks/${tid}`).as(`delPersonal_${tid}`);
+            cy.contains('h3', title, { timeout: 15_000 }).scrollIntoView().click({ force: true });
+            cy.contains('[role="dialog"]:visible', title).within(() => {
+              cy.contains('button', 'Delete task').click();
+            });
+            cy.contains('[role="dialog"]:visible', 'Delete personal task?')
+              .should('contain', title)
+              .within(() => {
+                cy.contains('button', 'Delete task').click();
+              });
+            cy.wait(`@delPersonal_${tid}`).its('response.statusCode').should('eq', 204);
+            cy.get('[role="dialog"]').should('not.exist');
+            cy.contains('h3', title).should('not.exist');
+            queryTaskRow(tid).should('eq', null);
+          }
+        });
+      });
+    });
+  });
+
+  it('TC-ET-11 (UC 2.18.2 Alt 2): Cancelling delete task confirmation rolls back for Manager and Member', () => {
+    insertTask(ctx.projectId, ctx.memId, 'TB_ET11: Cancel Official Delete', 'pending-accept').then((officialId) => {
+      insertTask(ctx.projectId, ctx.memId, 'TB_ET11: Cancel Personal Delete', 'to-do', { personal: true }).then((personalId) => {
+        loginAs(ctx.MGR_USER);
+        visitTaskBoard(ctx);
+        cy.contains('h3', 'TB_ET11: Cancel Official Delete', { timeout: 15_000 })
+          .scrollIntoView()
+          .click({ force: true });
+        dialog().within(() => {
+          cy.contains('button', 'Delete task').click();
+        });
+        dialog().within(() => {
+          cy.contains('button', 'Cancel').click();
+        });
+        cy.get('body').type('{esc}');
+        cy.contains('h3', 'TB_ET11: Cancel Official Delete').should('be.visible');
+        queryTaskRow(officialId).should('not.eq', null);
+
+        loginAs(ctx.MEM_USER);
+        visitTaskBoard(ctx);
+        cy.contains('h3', 'TB_ET11: Cancel Personal Delete', { timeout: 15_000 })
+          .scrollIntoView()
+          .click({ force: true });
+        dialog().within(() => {
+          cy.contains('button', 'Delete task').click();
+        });
+        cy.contains('[role="dialog"]:visible', 'Delete personal task?').within(() => {
+          cy.contains('button', 'Cancel').click();
+        });
+        cy.get('body').type('{esc}');
+        cy.contains('h3', 'TB_ET11: Cancel Personal Delete').should('be.visible');
+        queryTaskRow(personalId).should('not.eq', null);
+      });
     });
   });
 });

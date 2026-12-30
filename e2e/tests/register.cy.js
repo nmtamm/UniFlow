@@ -7,7 +7,7 @@ const {
 
 const ctx = createAccountContext('reg');
 
-describe('System Test (Cypress): F01 Register (8 TCs)', () => {
+describe('System Test (Cypress): UC 2.1 Register (10 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['login'] });
   });
@@ -27,10 +27,20 @@ describe('System Test (Cypress): F01 Register (8 TCs)', () => {
     cy.location('pathname').should('not.eq', '/register');
   });
 
-  it('TC2: register with empty required field', () => {
+  it('TC2 (Alt 1): register with empty required fields notifies in order (username -> full name -> password)', () => {
     cy.visit('/register');
     cy.contains('button', 'Register').click();
-    cy.get('#reg-username').should('have.attr', 'aria-invalid', 'true');
+    cy.get('#reg-username').should('have.attr', 'aria-invalid', 'true').and('be.focused');
+    cy.get('#reg-fullname').should('not.have.attr', 'aria-invalid', 'true');
+
+    cy.get('#reg-username').type(`cypress_am_ord_${ctx.tag}`);
+    cy.contains('button', 'Register').click();
+    cy.get('#reg-fullname').should('have.attr', 'aria-invalid', 'true').and('be.focused');
+    cy.get('#reg-password').should('not.have.attr', 'aria-invalid', 'true');
+
+    cy.get('#reg-fullname').type('Sequential Order User');
+    cy.contains('button', 'Register').click();
+    cy.get('#reg-password').should('have.attr', 'aria-invalid', 'true').and('be.focused');
   });
 
   it('TC3: register with duplicate username', () => {
@@ -142,5 +152,26 @@ describe('System Test (Cypress): F01 Register (8 TCs)', () => {
     cy.task('runSql', `
       DELETE FROM [User] WHERE [user_name] IN (N'${uPlain}', N'${uBad}', N'${uOne}');
     `).should('deep.include', { ok: true });
+  });
+
+  it('TC10 (Alt 5): UI rejects registration password exceeding 72 UTF-8 bytes (ASCII and multi-byte)', () => {
+    const ascii73 = 'A'.repeat(73);
+    const multiByte74 = 'é'.repeat(37); // 37 chars, 74 UTF-8 bytes
+
+    cy.visit('/register');
+    cy.get('#reg-username').clear().type(`cypress_am_72b_${ctx.tag}`);
+    cy.get('#reg-fullname').clear().type('Cypress Byte Limit');
+
+    cy.get('#reg-password').clear().type(ascii73);
+    cy.get('#reg-retype-password').clear().type(ascii73);
+    cy.contains('button', 'Register').click();
+    cy.get('#reg-password').should('have.attr', 'aria-invalid', 'true');
+    cy.get('#reg-password-meter').should('contain.text', '72 UTF-8 bytes');
+
+    cy.get('#reg-password').clear().type(multiByte74);
+    cy.get('#reg-retype-password').clear().type(multiByte74);
+    cy.contains('button', 'Register').click();
+    cy.get('#reg-password').should('have.attr', 'aria-invalid', 'true');
+    cy.get('#reg-password-meter').should('contain.text', '72 UTF-8 bytes');
   });
 });

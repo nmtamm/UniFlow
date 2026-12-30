@@ -27,7 +27,7 @@ function loginAs(username) {
   cy.contains(/Performance review/i).should('be.visible');
 }
 
-describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
+describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () => {
   let projectId = 0;
   let mgrToken = '';
   let mgrId = 0;
@@ -1809,6 +1809,101 @@ describe('System Test (Cypress): Performance Review (TC 1 - TC 8)', () => {
       // Cleanup
       cy.request({ method: 'DELETE', url: `${mgrBase}/${cid}`, headers: mgrAuth })
         .its('status').should('be.oneOf', [200, 204]);
+    });
+  });
+
+  it('TC20 (Alt 1, Alt 5, Alt 6, Alt 7): CreateCycleModal UI & API validation for empty name, date bounds, deadline bounds, and insufficient data notice', () => {
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+
+    // API Alt 7: deadline on endDate (before endDate + 1 day 00:00+07:00) and past deadline -> 400/422
+    cy.request({
+      method: 'POST',
+      url: mgrBase,
+      headers: mgrAuth,
+      failOnStatusCode: false,
+      body: {
+        name: 'Deadline Before EndPlus1',
+        preset: 'custom',
+        startDate: '2026-12-01',
+        endDate: '2026-12-15',
+        deadline: '2026-12-15T23:59:00+07:00',
+        assignments: [{ revieweeId: String(memId), excluded: false, peerIds: [] }],
+      },
+    })
+      .its('status')
+      .should('be.oneOf', [400, 422]);
+
+    cy.request({
+      method: 'POST',
+      url: mgrBase,
+      headers: mgrAuth,
+      failOnStatusCode: false,
+      body: {
+        name: 'Past Deadline',
+        preset: 'custom',
+        startDate: '2025-01-01',
+        endDate: '2025-01-10',
+        deadline: '2025-02-01T00:00:00Z',
+        assignments: [{ revieweeId: String(memId), excluded: false, peerIds: [] }],
+      },
+    })
+      .its('status')
+      .should('be.oneOf', [400, 422]);
+
+    loginAs(MGR_USER);
+    cy.visit('/performance-review');
+    cy.contains('button', /Create Review Cycle/i, { timeout: 15_000 }).click();
+
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      // Alt 5: Empty cycle name disables Launch Review Cycle & shows tooltip message
+      cy.get('#cycle-name-input').clear();
+      cy.contains('button', /Launch Review Cycle/i).should('be.disabled');
+      cy.get('#cycle-launch-error').should('contain.text', 'Please enter a cycle name.');
+
+      // Alt 1: Insufficient Task Data warning shown when members have <= 2 tasks in period
+      cy.get('.cycle-low-task-note')
+        .should('be.visible')
+        .and('contain.text', 'minimal task count')
+        .and('contain.text', 'qualitative-only');
+
+      // Fill valid name so date/deadline errors surface
+      cy.get('#cycle-name-input').type(`TC20 Validation ${SUFFIX}`);
+
+      // Alt 6: End Date before Start Date via DateTimePicker
+      cy.get('#cycle-end-date').click();
+    });
+
+    cy.get('[role="dialog"][aria-label="Choose date"]:visible').within(() => {
+      cy.get('button[aria-label="Previous month"]').click().click();
+      cy.get('.dtp-grid button').contains(/^1$/).click();
+    });
+
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /Launch Review Cycle/i).should('be.disabled');
+      cy.get('#cycle-launch-error').should('contain.text', 'End date must be on or after start date.');
+
+      // Restore valid End Date -> Today
+      cy.get('#cycle-end-date').click();
+    });
+    cy.get('[role="dialog"][aria-label="Choose date"]:visible').within(() => {
+      cy.contains('button.dtp-link', 'Today').click();
+    });
+
+    // Alt 7: Submission Deadline <= now / < endDate + 1 via DateTimePicker (Now -> Done)
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get('#cycle-deadline').click();
+    });
+    cy.get('[role="dialog"][aria-label="Choose date"]:visible').within(() => {
+      cy.contains('button.dtp-link', 'Now').click();
+      cy.contains('button.dtp-done', 'Done').click();
+    });
+
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get('.cycle-deadline-error[role="alert"]').should('be.visible');
+      cy.get('#cycle-deadline').should('contain.text', '-- --, ----, --:--');
+      cy.contains('button', /Launch Review Cycle/i).should('be.disabled');
+      cy.contains('button', /^Cancel$/i).click();
     });
   });
 });

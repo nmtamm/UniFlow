@@ -9,7 +9,7 @@ const {
 
 const ctx = createAccountContext('ufn');
 
-describe('System Test (Cypress): F04 Update Full Name (5 TCs)', () => {
+describe('System Test (Cypress): UC 2.3 Update Full Name (5 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['account'] });
   });

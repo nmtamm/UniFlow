@@ -15,7 +15,7 @@ const {
 
 const ctx = createTaskBoardContext('tsu');
 
-describe('System Test (Cypress): Task Status Update (5 TCs)', () => {
+describe('System Test (Cypress): UC 2.20 Task Status Update (5 TCs)', () => {
   before(() => {
     seedTaskBoardProject(ctx);
   });
@@ -38,6 +38,8 @@ describe('System Test (Cypress): Task Status Update (5 TCs)', () => {
       dialog().within(() => {
         cy.contains('button', 'Accept task').click();
       });
+      cy.get('[role="dialog"]').should('not.exist');
+      cy.contains(/Moved "TB_PT04: Forward Flow" to To Do/i, { timeout: 15_000 }).should('exist');
       queryTaskRow(taskId).then((r) => expect(r[0]).to.eq('to-do'));
 
       // To Do -> On Going
@@ -45,6 +47,8 @@ describe('System Test (Cypress): Task Status Update (5 TCs)', () => {
       dialog().within(() => {
         cy.contains('button', 'Move to On Going').click();
       });
+      cy.get('[role="dialog"]').should('not.exist');
+      cy.contains(/Moved "TB_PT04: Forward Flow" to On Going/i, { timeout: 15_000 }).should('exist');
       queryTaskRow(taskId).then((r) => expect(r[0]).to.eq('on-going'));
 
       // On Going -> In Review
@@ -52,6 +56,8 @@ describe('System Test (Cypress): Task Status Update (5 TCs)', () => {
       dialog().within(() => {
         cy.contains('button', 'Move to In Review').click();
       });
+      cy.get('[role="dialog"]').should('not.exist');
+      cy.contains(/Moved "TB_PT04: Forward Flow" to In Review/i, { timeout: 15_000 }).should('exist');
       queryTaskRow(taskId).then((r) => expect(r[0]).to.eq('in-review'));
     });
   });

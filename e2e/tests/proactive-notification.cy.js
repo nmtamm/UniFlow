@@ -6,7 +6,7 @@ const MANAGER = `pn_mgr_${RUN_ID}`;
 const SERVER_ID = `cypress_pn_${RUN_ID}`;
 const PROJECT_NAME = `Cypress reminders ${RUN_ID}`;
 
-describe('System Test: Proactive Notification (UC 2.19)', () => {
+describe('System Test: UC 2.24 Proactive Notification', () => {
   let projectId;
   let memberId;
   let managerId;
@@ -126,8 +126,6 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
       DELETE FROM [Feedback] WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = @project_id);
       DELETE FROM [Task] WHERE [project_id] = @project_id;
       DELETE FROM [Notification_User] WHERE [user_id] IN
-        (${memberId ?? 'NULL'}, ${managerId ?? 'NULL'});
-      DELETE FROM [Project_Invitation] WHERE [user_id] IN
         (${memberId ?? 'NULL'}, ${managerId ?? 'NULL'});
       DELETE FROM [Notification] WHERE [project_id] = @project_id
         OR [project_id] IN (SELECT [id] FROM [Project] WHERE [server_id] IN (N'e2e_pn_inv_${RUN_ID}', N'e2e_pn_dec_${RUN_ID}'));
@@ -675,5 +673,27 @@ describe('System Test: Proactive Notification (UC 2.19)', () => {
       });
     });
     cy.get('body').type('{esc}');
+  });
+
+  it('TC-PN-26: reminder cadence advance resets read flags for both member self-reminders and manager team-reminders', () => {
+    task('PN26 Member Active Task', 'to-do');
+    task('PN26 Manager Review Task', 'in-review');
+    setRead(memberId, true);
+    setRead(managerId, true);
+
+    reminders(memberId, memberToken, 'self').its('body').should('deep.eq', []);
+    reminders(managerId, managerToken, 'team').its('body').should('deep.eq', []);
+
+    // Simulate due reminder cycle advancing latest_reminder_time
+    sql(`UPDATE [Project] SET [latest_reminder_time] = DATEADD(SECOND, 2, [latest_reminder_time]) WHERE [id] = ${projectId};`);
+
+    reminders(memberId, memberToken, 'self').then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.map((item) => item.task.title)).to.deep.eq(['PN26 Member Active Task']);
+    });
+    reminders(managerId, managerToken, 'team').then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.map((item) => item.task.title)).to.deep.eq(['PN26 Manager Review Task']);
+    });
   });
 });

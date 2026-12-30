@@ -12,7 +12,7 @@ const {
 
 const ctx = createTaskBoardContext('pt');
 
-describe('System Test (Cypress): Progress Tracking (5 TCs)', () => {
+describe('System Test (Cypress): UC 2.19 Progress Tracking (5 TCs)', () => {
   before(() => {
     seedTaskBoardProject(ctx);
   });

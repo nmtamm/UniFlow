@@ -104,7 +104,7 @@ function getLoggedInSession() {
   });
 }
 
-describe('Review and Rework management', () => {
+describe('System Test (Cypress): UC 2.21 Review & Rework Management', () => {
   before(() => {
     cy.task('runSql', `
       INSERT INTO [Project] ([name], [server_id], [platform])

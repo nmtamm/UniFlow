@@ -16,7 +16,7 @@ const {
 
 const ctx = createTaskBoardContext('ad');
 
-describe('System Test (Cypress): Auto Division (8 TCs)', () => {
+describe('System Test (Cypress): UC 2.15 Organize Tasks (2.15.1 Auto Division & 2.15.2 Manual Assignment)', () => {
   before(() => {
     seedTaskBoardProject(ctx);
   });
@@ -629,5 +629,98 @@ describe('System Test (Cypress): Auto Division (8 TCs)', () => {
           });
         });
       });
+  });
+
+  it('TC-AD-12 (UC 2.15.2): Switches Suggest with AI -> Choose manually, creates inline sprint, and moves multiple tasks', () => {
+    insertTask(ctx.projectId, ctx.memId, 'TB_AD12: Multi Sprint One', 'to-do').then((t1) => {
+      insertTask(ctx.projectId, ctx.memId, 'TB_AD12: Multi Sprint Two', 'to-do').then((t2) => {
+        loginAs(ctx.MGR_USER);
+        visitTaskBoard(ctx);
+
+        cy.contains('button', 'Organize tasks').click();
+        dialog().within(() => {
+          cy.contains('button', /Suggest with AI/i).click();
+          cy.contains('button', /Suggest with AI/i).should('have.attr', 'aria-pressed', 'true');
+          cy.contains('button', /Choose manually/i).should('be.enabled').click();
+          cy.contains('button', /Choose manually/i).should('have.attr', 'aria-pressed', 'true');
+          cy.contains('button', /Select all shown/i).click();
+          cy.contains('button', /New sprint/i).click();
+        });
+
+        dialog().within(() => {
+          cy.contains('label', 'Sprint name').find('input').type('Inline Manual Sprint');
+          cy.contains('label', 'Start date').find('input').type('2026-12-20');
+          cy.contains('label', 'End date').find('input').type('2026-12-30');
+          cy.contains('button', 'Create sprint').should('be.enabled').click();
+        });
+        cy.contains('Sprint created.', { timeout: 10_000 }).should('exist');
+
+        dialog().within(() => {
+          cy.contains('button', 'Move to sprint').should('be.enabled').click();
+        });
+
+        cy.contains('Sprint assignments saved.', { timeout: 10_000 }).should('exist');
+        queryTaskRow(t1).then((row) => expect(row[1]).to.not.eq(null));
+        queryTaskRow(t2).then((row) => expect(row[1]).to.not.eq(null));
+      });
+    });
+  });
+
+  it('TC-AD-13 (UC 2.15.2): Creates inline purpose and tags multiple tasks manually', () => {
+    insertTask(ctx.projectId, ctx.memId, 'TB_AD13: Multi Purpose One', 'to-do').then((t1) => {
+      insertTask(ctx.projectId, ctx.memId, 'TB_AD13: Multi Purpose Two', 'to-do').then((t2) => {
+        loginAs(ctx.MGR_USER);
+        visitTaskBoard(ctx);
+
+        cy.contains('button', 'Organize tasks').click();
+        dialog().within(() => {
+          cy.get('[data-axis="purpose"]').click();
+          cy.contains('button', /Select all shown/i).click();
+          cy.contains('button', /New purpose/i).click();
+        });
+
+        dialog().within(() => {
+          cy.get('input[type="text"]').type('Inline Manual Purpose');
+          cy.contains('button', 'Create purpose').should('be.enabled').click();
+        });
+        cy.contains('Purpose created', { timeout: 10_000 }).should('exist');
+
+        dialog().within(() => {
+          cy.contains('button', 'Tag with purpose').should('be.enabled').click();
+        });
+
+        cy.contains('Purpose assignments saved.', { timeout: 10_000 }).should('exist');
+        queryTaskRow(t1).then((row) => expect(row[2]).to.not.eq(null));
+        queryTaskRow(t2).then((row) => expect(row[2]).to.not.eq(null));
+      });
+    });
+  });
+
+  it('TC-AD-14 (UC 2.15.2): Enforces task/destination selection guardrails and filters unsorted tasks', () => {
+    insertSprint(ctx.projectId, 'Guard Sprint', '2026-12-20', '2026-12-30');
+    insertTask(ctx.projectId, ctx.memId, 'TB_AD14: Alpha Search', 'to-do');
+    insertTask(ctx.projectId, ctx.memId, 'TB_AD14: Beta Hidden', 'to-do');
+
+    loginAs(ctx.MGR_USER);
+    visitTaskBoard(ctx);
+
+    cy.contains('button', 'Organize tasks').click();
+    dialog().within(() => {
+      cy.contains('button', 'Move to sprint').should('be.disabled');
+
+      cy.get('input[type="search"][placeholder="Search tasks"]').type('Alpha');
+      cy.contains('TB_AD14: Alpha Search').should('be.visible');
+      cy.contains('TB_AD14: Beta Hidden').should('not.exist');
+
+      cy.contains('label', 'TB_AD14: Alpha Search').find('input[type="checkbox"]').check({ force: true });
+      cy.contains('Choose where').should('be.visible');
+      cy.contains('button', 'Move to sprint').should('be.disabled');
+
+      cy.contains('label', 'Guard Sprint').find('input[type="radio"]').check({ force: true });
+      cy.contains('button', 'Move to sprint').should('be.enabled');
+
+      cy.contains('label', 'TB_AD14: Alpha Search').find('input[type="checkbox"]').uncheck({ force: true });
+      cy.contains('button', 'Move to sprint').should('be.disabled');
+    });
   });
 });

@@ -10,10 +10,8 @@ const LINK = 'https://example.com/cypress-extraction-reference.pdf';
 const LIVE_DISCORD_SERVER_ID = '1587040078922915900';
 const LIVE_DISCORD_PRIVATE_CHANNEL_ID = '1587040586416783472';
 const LIVE_DISCORD_USER_ID = '682976577956347977';
-const LIVE_TELEGRAM_PROJECT_ID = 221;
-const LIVE_TELEGRAM_CHAT_ID = '-5460778827';
 
-describe('System Test: Task Extraction (UC 2.8)', () => {
+describe('System Test: UC 2.23 Task Extraction', () => {
   let projectId;
   let managerId;
   let memberId;
@@ -198,8 +196,7 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
       DELETE FROM [Feedback] WHERE [task_id] IN (SELECT [id] FROM [Task] WHERE [project_id] = ${projectId});
       DELETE FROM [Task] WHERE [project_id] = ${projectId};
       DELETE FROM [Notification] WHERE [project_id] = ${projectId};
-      DELETE FROM [Telegram_Message] WHERE [chat_id] = ${CHAT_ID} AND [message_id] = ${CHAT_ID}
-        AND [sender_id] = ${MEMBER_CHAT_ID};
+      DELETE FROM [Telegram_Message] WHERE [chat_id] = ${CHAT_ID};
       UPDATE [Project_Member]
       SET [messaging_account_id] = N'${MEMBER_CHAT_ID}',
           [private_channel_id] = NULL
@@ -237,8 +234,7 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
       DELETE FROM [Project] WHERE [id] = @project_id AND [server_id] = N'${CHAT_ID}';
       DELETE FROM [User] WHERE ([id] = ${managerId ?? 'NULL'} AND [user_name] = N'${MANAGER}')
         OR ([id] = ${memberId ?? 'NULL'} AND [user_name] = N'${MEMBER}');
-      DELETE FROM [Telegram_Message] WHERE [chat_id] = ${CHAT_ID} AND [message_id] = ${CHAT_ID}
-        AND [sender_id] = ${MEMBER_CHAT_ID};`);
+      DELETE FROM [Telegram_Message] WHERE [chat_id] = ${CHAT_ID};`);
   });
 
   it('TC-ET-01: extract a clear synthetic chat assignment and display its candidate', () => {
@@ -627,6 +623,65 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
     });
   });
 
+  it('TC-ET-21: extracts multiple Telegram assignments in one batch and advances cursor without duplicates', () => {
+    const due1 = new Date(Date.now() + 10 * 86400000).toISOString().slice(0, 10);
+    const due2 = new Date(Date.now() + 14 * 86400000).toISOString().slice(0, 10);
+    const msgId1 = (BigInt(CHAT_ID) + 1n).toString();
+    const msgId2 = (BigInt(CHAT_ID) + 2n).toString();
+
+    sql(`
+      UPDATE [Project] SET [llm_cooldown_minutes] = 0 WHERE [id] = ${projectId};
+      INSERT INTO [Telegram_Message] ([message_id], [chat_id], [sender_id], [content], [timestamp])
+      VALUES
+        (${msgId1}, ${CHAT_ID}, ${MEMBER_CHAT_ID}, N'I will build the AI Summary export module by ${due1} at 23:59 UTC.', CONVERT(NVARCHAR(30), GETUTCDATE(), 127) + N'Z'),
+        (${msgId2}, ${CHAT_ID}, ${MEMBER_CHAT_ID}, N'I will finish the Performance Review calibration guide by ${due2} at 23:59 UTC.', CONVERT(NVARCHAR(30), DATEADD(SECOND, 1, GETUTCDATE()), 127) + N'Z');
+    `);
+
+    cy.request({
+      method: 'POST',
+      url: extractionPath(managerId),
+      headers: { Authorization: `Bearer ${managerToken}` },
+      timeout: 90_000,
+    }).then((res) => {
+      expect(res.status).to.eq(200);
+      expect(res.body.status).to.eq('completed');
+      expect(res.body.reason).to.not.eq('no_messages');
+    });
+
+    requestAs(managerToken, { method: 'GET', url: extractionPath(managerId) }).then((firstRes) => {
+      expect(firstRes.status).to.eq(200);
+      expect(firstRes.body).to.be.an('array');
+      expect(firstRes.body.length).to.be.at.least(2);
+      const textOf = (item) => `${item.title || ''} ${item.description || ''}`;
+      const summaryTask = firstRes.body.find((item) => /summary|summariz/i.test(textOf(item)));
+      const reviewTask = firstRes.body.find((item) => /performance\s*review|calibration/i.test(textOf(item)));
+      expect(summaryTask, `AI Summary task in ${JSON.stringify(firstRes.body)}`).to.exist;
+      expect(summaryTask.user_id).to.eq(memberId);
+      expect(summaryTask.due_date && summaryTask.due_date.slice(0, 10)).to.eq(due1);
+      expect(reviewTask, `Performance Review task in ${JSON.stringify(firstRes.body)}`).to.exist;
+      expect(reviewTask.user_id).to.eq(memberId);
+      expect(reviewTask.due_date && reviewTask.due_date.slice(0, 10)).to.eq(due2);
+
+      const countBefore = firstRes.body.length;
+      sql(`UPDATE [Project] SET [last_llm_run_at] = NULL, [ai_run_called_at] = NULL WHERE [id] = ${projectId};`);
+
+      cy.request({
+        method: 'POST',
+        url: extractionPath(managerId),
+        headers: { Authorization: `Bearer ${managerToken}` },
+        timeout: 90_000,
+      }).then((secondRes) => {
+        expect(secondRes.status).to.eq(200);
+        expect(secondRes.body.status).to.eq('completed');
+        expect(secondRes.body.reason).to.eq('no_messages');
+      });
+
+      requestAs(managerToken, { method: 'GET', url: extractionPath(managerId) }).then((afterRes) => {
+        expect(afterRes.status).to.eq(200);
+        expect(afterRes.body).to.have.length(countBefore);
+      });
+    });
+  });
 
   it('TC-ET-22: ExtractedTaskModal edits candidate details, guards blockers, validates link & stages/removes file', () => {
     const title = 'CYPRESS ET22 Candidate';
@@ -972,184 +1027,45 @@ describe('System Test: Task Extraction (UC 2.8)', () => {
     cy.get('body').type('{esc}');
     sql(`DELETE FROM [Temp_Extracted_Task] WHERE [project_id] = ${projectId} AND [title] = N'${errCand}';`);
   });
-});
 
+  it('TC-ET-28 (Alt 1 — Missing Assignee): Manager assigns missing assignee in UI Edit modal and confirms candidate', () => {
+    const title = 'CYPRESS ET28 Missing Assignee';
+    seedCandidate(title, { assignee: null, deadline: true });
 
-
-const liveTelegramIngestionOnly = String(Cypress.expose('liveTelegramIngestionOnly')) === 'true';
-const liveTelegramSuite = String(Cypress.expose('liveTelegramOnly')) === 'true'
-  ? describe.only : describe.skip;
-
-liveTelegramSuite('System Test: Live Telegram Task Extraction', () => {
-  let telegramProjectId;
-  let managerId;
-  let managerToken;
-
-  function sql(query) {
-    return cy.task('runSql', query).then((result) => {
-      expect(result.ok, result.error).to.eq(true);
-    });
-  }
-
-  function rows(query) {
-    return cy.task('runSqlRows', query).then((result) => {
-      expect(result.ok, result.error).to.eq(true);
-      return result.rows;
-    });
-  }
-
-  function candidates() {
-    return cy.request({
-      method: 'GET',
-      url: `${API_BASE}/${managerId}/projects/${telegramProjectId}/extracted-tasks`,
-      headers: { Authorization: `Bearer ${managerToken}` },
-      log: false,
-    }).then((response) => {
-      expect(response.status).to.eq(200);
-      expect(response.body).to.be.an('array');
-      return response.body;
-    });
-  }
-
-  before(() => {
-    const projectInput = String(Cypress.expose('telegramProjectId') ?? LIVE_TELEGRAM_PROJECT_ID);
-    const chatInput = String(Cypress.expose('telegramChatId') ?? LIVE_TELEGRAM_CHAT_ID);
-    expect(projectInput, 'telegramProjectId must be a positive integer').to.match(/^[1-9]\d*$/);
-    expect(chatInput, 'telegramChatId must be a Telegram group ID').to.match(/^-[1-9]\d*$/);
-    expect(Number.isSafeInteger(Number(projectInput)), 'project ID must be safe to represent').to.eq(true);
-    expect(Number.isSafeInteger(Number(chatInput)), 'chat ID must be safe to represent').to.eq(true);
-    telegramProjectId = Number(projectInput);
-
-    rows(`SELECT COUNT(*) FROM [Project]
-      WHERE [id] = ${telegramProjectId} AND [platform] = N'Telegram'
-        AND [server_id] = N'${chatInput}';`).then((result) => {
-      expect(result[0][0], 'project must be linked to the supplied Telegram chat').to.eq(1);
+    loginAs(MANAGER);
+    openCandidate(title);
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Confirm ${title}"]`).should('be.disabled');
+      cy.contains('button', /^Edit$/).click();
     });
 
-    rows(`SELECT COUNT(*) FROM (
-        SELECT m.[content], ROW_NUMBER() OVER (ORDER BY m.[id]) AS [position],
-          CASE WHEN p.[max_messages_per_llm_run] < 200
-            THEN p.[max_messages_per_llm_run] ELSE 200 END AS [message_limit]
-        FROM [Project] p JOIN [Telegram_Message] m ON m.[chat_id] = ${chatInput}
-        WHERE p.[id] = ${telegramProjectId}
-          AND ((p.[extract_cursor_id] IS NOT NULL AND m.[id] > p.[extract_cursor_id])
-            OR (p.[extract_cursor_id] IS NULL
-              AND (p.[extract_cursor_time] IS NULL OR m.[timestamp] > p.[extract_cursor_time])))
-      ) pending
-      WHERE [position] <= [message_limit]
-        AND [content] LIKE N'%AI Summary%' AND [content] LIKE N'%Performance Review%';`)
-      .then((result) => {
-        expect(result[0][0], 'the next extraction batch must contain the supplied Telegram assignments')
-          .to.be.greaterThan(0);
+    cy.contains('[role="dialog"]', 'Edit extracted task').within(() => {
+      cy.contains('.field-label', /^Assignee/i)
+        .parent()
+        .find('[role="combobox"]')
+        .click();
+    });
+    cy.get('[role="option"]').first().click();
+
+    cy.contains('[role="dialog"]', 'Edit extracted task').within(() => {
+      cy.contains('button', 'Save changes').should('be.enabled').click();
+    });
+
+    cy.contains(`Saved changes to "${title}"`, { timeout: 10000 }).should('be.visible');
+    cy.intercept('POST', `**/api/${managerId}/projects/${projectId}/extracted-tasks/*/promote`).as('promoteET28');
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.get(`button[aria-label="Confirm ${title}"]`).should('be.enabled').click();
+    });
+    cy.get('[role="dialog"]:visible').first().within(() => {
+      cy.contains('button', /^Confirm task$/).click();
+    });
+    cy.wait('@promoteET28').its('response.statusCode').should('eq', 200);
+    cy.get('[role="dialog"]').should('not.exist');
+
+    rows(`SELECT [status] FROM [Task] WHERE [project_id] = ${projectId} AND [title] = N'${title}';`)
+      .then((res) => {
+        expect(res).to.have.length(1);
+        expect(res[0][0]).to.eq('pending-accept');
       });
-
-    cy.request('POST', `${API_BASE}/auth/register`, {
-      username: MANAGER, password: PASSWORD, full_name: 'Cypress Extraction Tester',
-    }).then((response) => { managerId = response.body.user.id; });
-    cy.request({
-      method: 'POST', url: `${API_BASE}/auth/login`, log: false,
-      body: { username: MANAGER, password: PASSWORD },
-    }).then((response) => { managerToken = response.body.token; });
-    cy.then(() => sql(`INSERT INTO [Project_Member]
-      ([project_id], [user_id], [messaging_account_id], [role_id], [is_read_remind], [pending_accept])
-      VALUES (${telegramProjectId}, ${managerId}, N'mgr_${RUN_ID}',
-        (SELECT [id] FROM [Role] WHERE LOWER([name]) = N'manager'), 1, 0);`));
   });
-
-  after(() => {
-    if (!managerId) return;
-    sql(`DELETE FROM [Project_Member]
-        WHERE [project_id] = ${telegramProjectId} AND [user_id] = ${managerId};
-      DELETE FROM [Notification_User] WHERE [user_id] = ${managerId};
-      DELETE FROM [User] WHERE [id] = ${managerId} AND [user_name] = N'${MANAGER}';`);
-  });
-
-  it('TC-ET-21: extracts new candidates from real Telegram assignments', () => {
-    cy.request({
-      method: 'GET',
-      url: `${API_BASE}/${managerId}/projects/${telegramProjectId}/ai-keys`,
-      headers: { Authorization: `Bearer ${managerToken}` },
-      log: false,
-    }).its('status').should('eq', 200);
-
-    candidates().then((before) => {
-      const existingIds = new Set(before.map((task) => task.id));
-      cy.request({
-        method: 'POST',
-        url: `${API_BASE}/${managerId}/projects/${telegramProjectId}/extracted-tasks`,
-        headers: { Authorization: `Bearer ${managerToken}` },
-        timeout: 180_000,
-        log: false,
-      }).then((response) => {
-        expect(response.status).to.eq(200);
-        expect(response.body.status).to.eq('completed');
-        expect(response.body.reason).not.to.eq('no_messages');
-      });
-
-      candidates().then((after) => {
-        const newTasks = after.filter((task) => !existingIds.has(task.id));
-        const textOf = (task) => `${task.title || ''} ${task.description || ''}`;
-        expect(newTasks, 'newly extracted candidates').not.to.be.empty;
-        expect(newTasks.some((task) => /summary|summariz|tóm tắt/iu.test(textOf(task))),
-          'AI summary task').to.eq(true);
-        expect(newTasks.some((task) => /performance|đánh giá.*(hiệu suất|năng lực)/iu.test(textOf(task))),
-          'performance review task').to.eq(true);
-      });
-    });
-  });
-});
-
-const telegramIngestionSuite = liveTelegramIngestionOnly ? describe.only : describe.skip;
-
-telegramIngestionSuite('System Test: Live Telegram Message Ingestion', () => {
-  it('TC-ET-22: receives a new message from a Telegram group', () => {
-    const projectId = String(Cypress.expose('telegramProjectId') ?? LIVE_TELEGRAM_PROJECT_ID);
-    const chatId = String(Cypress.expose('telegramChatId') ?? LIVE_TELEGRAM_CHAT_ID);
-    expect(projectId, 'telegramProjectId must be a positive integer').to.match(/^[1-9]\d*$/);
-    expect(chatId, 'telegramChatId must be a Telegram group ID').to.match(/^-[1-9]\d*$/);
-    expect(Number.isSafeInteger(Number(projectId)), 'project ID must be safe to represent').to.eq(true);
-    expect(Number.isSafeInteger(Number(chatId)), 'chat ID must be safe to represent').to.eq(true);
-
-    const message = `E2E Telegram ingestion ${RUN_ID}: I will prepare release notes.`;
-    cy.task('runSqlRows', `SELECT COUNT(*) FROM [Project]
-      WHERE [id] = ${projectId} AND [platform] = N'Telegram'
-        AND [server_id] = N'${chatId}';`).then((result) => {
-      expect(result.ok, result.error).to.eq(true);
-      expect(result.rows[0][0], 'project must be linked to the Telegram chat').to.eq(1);
-    });
-    cy.task('runSqlRows', `SELECT CONVERT(VARCHAR(20), COALESCE(MAX([id]), 0))
-      FROM [Telegram_Message] WHERE [chat_id] = ${chatId};`).then((result) => {
-      expect(result.ok, result.error).to.eq(true);
-      const lastId = result.rows[0][0];
-      expect(lastId, 'last stored message ID').to.match(/^\d+$/);
-
-      cy.task('logTelegramMessage',
-        `\nSend this exact text as a new message in Telegram chat ${chatId} within 5 minutes:\n${message}\n`);
-
-      const deadline = Date.now() + 300_000;
-      function waitForMessage() {
-        return cy.task('runSqlRows', `SELECT TOP (1) CONVERT(VARCHAR(20), [id]),
-            CONVERT(VARCHAR(20), [message_id]), CONVERT(VARCHAR(20), [sender_id]), [timestamp]
-          FROM [Telegram_Message]
-          WHERE [chat_id] = ${chatId} AND [id] > ${lastId}
-            AND [content] COLLATE Latin1_General_100_BIN2 = N'${message}'
-            AND DATALENGTH([content]) = DATALENGTH(N'${message}')
-          ORDER BY [id];`, { log: false }).then((response) => {
-          expect(response.ok, response.error).to.eq(true);
-          if (response.rows.length === 0) {
-            expect(Date.now(), 'waiting for the new Telegram message').to.be.lessThan(deadline);
-            return cy.wait(1500, { log: false }).then(waitForMessage);
-          }
-          const [id, messageId, senderId, timestamp] = response.rows[0];
-          expect(id, 'stored message ID').to.match(/^[1-9]\d*$/);
-          expect(messageId, 'Telegram message ID').to.match(/^[1-9]\d*$/);
-          expect(senderId, 'Telegram sender ID').to.match(/^[1-9]\d*$/);
-          expect(timestamp, 'Telegram message timestamp').to.be.a('string').and.not.be.empty;
-        });
-      }
-
-      return waitForMessage();
-    });
-  });
-
 });

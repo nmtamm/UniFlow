@@ -106,7 +106,7 @@ function renderCheckIn(
   let reviewing = [...toReview];
   const response = (data: unknown) => Promise.resolve({ data });
   const get = vi.spyOn(axios, 'get').mockImplementation((url: string, config?: unknown) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     const scope = (config as { params?: { scope?: string } } | undefined)?.params?.scope;
     if (path === `/api/${memberId}/reminders`) {
       return response(scope === 'team' ? reviewing : pending);
@@ -125,7 +125,7 @@ function renderCheckIn(
   });
 
   const post = vi.spyOn(axios, 'post').mockImplementation((url: string) => {
-    const path = new URL(url).pathname;
+    const path = new URL(url, 'http://localhost').pathname;
     if (path === `/api/${memberId}/projects/1/reminders/read`) {
       pending = [];
       reviewing = [];

@@ -2,18 +2,25 @@ version: '3.8'
 
 services:
   db:
-    image: mcr.microsoft.com/mssql/server:2022-latest
+    image: ${MSSQL_IMAGE:-mcr.microsoft.com/mssql/server:2022-CU16-ubuntu-22.04}
     container_name: local-mssql
     restart: unless-stopped
     environment:
       - ACCEPT_EULA=Y
-      - MSSQL_SA_PASSWORD=LocalStrongPassword123!
+      - MSSQL_PID=Developer
+      - MSSQL_SA_PASSWORD=${MSSQL_SA_PASSWORD:-LocalStrongPassword123!}
     ports:
-      - "1433:1433"
+      - "127.0.0.1:1433:1433"
     volumes:
       - mssql_data:/var/opt/mssql
+    healthcheck:
+      test: ["CMD-SHELL", "/opt/mssql-tools18/bin/sqlcmd -C -S localhost -U sa -P \"$$MSSQL_SA_PASSWORD\" -Q \"SELECT 1\" -b -o /dev/null || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 15s
     networks:
-      - uniflow-net
+      - uniflow-network
 
   backend:
     build:
@@ -28,16 +35,17 @@ services:
     environment:
       - SERVER=local-mssql,1433
       - UID=sa
-      - PWD=LocalStrongPassword123!
+      - PWD=${MSSQL_SA_PASSWORD:-LocalStrongPassword123!}
       - DATABASE=UniFlowDB
     depends_on:
-      - db
+      db:
+        condition: service_healthy
     networks:
-      - uniflow-net
+      - uniflow-network
 
 networks:
-  uniflow-net:
-    name: uniflow-net
+  uniflow-network:
+    name: uniflow-network
 
 volumes:
   mssql_data:

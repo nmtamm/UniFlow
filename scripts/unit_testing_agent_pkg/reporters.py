@@ -70,6 +70,9 @@ def print_console_summary(
             print(f"Failed / Errored Cases in {s.name} ({len(s.failed_cases)}):")
             for case in s.failed_cases:
                 print(f"  - {case}")
+                detail = s.failed_details.get(case)
+                if detail:
+                    print(f"      {detail}")
             print()
 
     print("Reports saved:")
@@ -130,7 +133,12 @@ def write_markdown_report(
             if s.runner_error:
                 lines.append(f"- Runner error: `{s.runner_error}`")
             for case in s.failed_cases:
-                lines.append(f"- `{case}`")
+                detail = s.failed_details.get(case)
+                if detail:
+                    safe_detail = detail.replace("`", "'").replace("\n", " ")
+                    lines.append(f"- `{case}`: `{safe_detail}`")
+                else:
+                    lines.append(f"- `{case}`")
             lines.append("")
 
     path.write_text("\n".join(lines), encoding="utf-8")

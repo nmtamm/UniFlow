@@ -10,6 +10,25 @@ from ..env import build_backend_env, check_backend_preflight, run_subprocess
 from ..models import CoverageMetrics, SuiteResult
 
 
+def extract_unittest_failure_details(output: str) -> dict[str, str]:
+    """Extract a concise last-line error summary per failing/errored unittest case."""
+    details: dict[str, str] = {}
+    pattern = re.compile(
+        r"={20,}\r?\n(?:FAIL|ERROR):\s+(.+?)\r?\n-{20,}\r?\n(.*?)(?=\r?\n={20,}|\r?\n-{20,}\r?\nRan |\Z)",
+        flags=re.DOTALL,
+    )
+    for case_raw, body in pattern.findall(output):
+        case = case_raw.strip()
+        lines = [ln.strip() for ln in body.splitlines() if ln.strip()]
+        if not lines:
+            continue
+        summary = re.sub(r"\s+", " ", lines[-1]).strip()
+        if len(summary) > 240:
+            summary = summary[:237] + "..."
+        details[case] = summary
+    return details
+
+
 def parse_unittest_output(output: str) -> tuple[int, int, int, int, list[str]]:
     """Parse Python unittest -v output for counts and failing/errored test names."""
     total = 0
@@ -41,7 +60,7 @@ def parse_unittest_output(output: str) -> tuple[int, int, int, int, list[str]]:
                 elif key == "skipped":
                     skipped = val
 
-    failed_cases = re.findall(r"^(?:FAIL|ERROR):\s+(.+)$", output, flags=re.MULTILINE)
+    failed_cases = [c.strip() for c in re.findall(r"^(?:FAIL|ERROR):\s+(.+)$", output, flags=re.MULTILINE)]
     passed = max(0, total - failed - errored - skipped)
     return total, passed, failed, errored, failed_cases
 
@@ -83,6 +102,7 @@ def execute_python_unittest_suite(
 
     rc, output, elapsed = run_subprocess(cmd, work_dir, env=env)
     total, passed, failed, errored, failed_cases = parse_unittest_output(output)
+    failed_details = extract_unittest_failure_details(output) if failed_cases else {}
     skipped = max(0, total - passed - failed - errored)
 
     runner_error = None
@@ -129,5 +149,6 @@ def execute_python_unittest_suite(
         exit_code=rc,
         runner_error=runner_error,
         failed_cases=failed_cases,
+        failed_details=failed_details,
         coverage=cov_metrics,
     )

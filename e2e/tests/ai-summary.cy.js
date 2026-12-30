@@ -41,7 +41,7 @@ function insertSummaryCheckpoint(projectId, markdown, hoursAgo) {
   `).should('deep.include', { ok: true });
 }
 
-describe('System Test (Cypress): AI Summary (UC 2.5)', () => {
+describe('System Test (Cypress): UC 2.22 Intelligent Chat Summarization', () => {
   let mgrId = 0;
   let memId = 0;
   let mgrToken = '';

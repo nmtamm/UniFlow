@@ -165,7 +165,7 @@ describe('Task board details', () => {
     const baseGet = get.getMockImplementation()!;
     let resolveFeedback!: (value: { data: unknown[] }) => void;
     get.mockImplementation((url: string, config?: unknown) => {
-      if (new URL(url).pathname.endsWith('/feedbacks')) {
+      if (new URL(url, 'http://localhost').pathname.endsWith('/feedbacks')) {
         return new Promise((resolve) => {
           resolveFeedback = resolve;
         }) as ReturnType<typeof baseGet>;
@@ -225,7 +225,7 @@ describe('Task board details', () => {
     const baseGet = get.getMockImplementation()!;
     let blockNextDetailGet = false;
     get.mockImplementation((url: string, config?: unknown) => {
-      if (blockNextDetailGet && new URL(url).pathname.endsWith('/tasks/3')) {
+      if (blockNextDetailGet && new URL(url, 'http://localhost').pathname.endsWith('/tasks/3')) {
         return new Promise(() => {}) as ReturnType<typeof baseGet>;
       }
       return baseGet(url, config as never);

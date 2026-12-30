@@ -8,7 +8,7 @@ const {
 
 const ctx = createAccountContext('login');
 
-describe('System Test (Cypress): F02 Log In (6 TCs)', () => {
+describe('System Test (Cypress): UC 2.2 Log In (7 TCs)', () => {
   before(() => {
     seedAccountFixture(ctx, { userKeys: ['login'] });
   });
@@ -46,7 +46,9 @@ describe('System Test (Cypress): F02 Log In (6 TCs)', () => {
     cy.location('pathname').should('not.eq', '/login');
   });
 
-  it('TC6: login with capitalized username', () => {
+  it('TC6: login enforces exact username casing (accepts capitalized match, rejects lowercase mismatch)', () => {
+    loginAs(ctx.USERS.login.toLowerCase(), TEST_PASS, false);
+    cy.get('[role="alert"]').should('have.text', 'Username or password is incorrect.');
     loginAs(ctx.USERS.login);
     cy.location('pathname').should('not.eq', '/login');
   });
