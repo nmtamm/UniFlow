@@ -5,7 +5,7 @@ const reportDir = process.env.UNIFLOW_COVERAGE_REPORT_DIR;
 
 module.exports = rawDir && reportDir
   ? {
-      cwd: path.resolve(__dirname, '..', 'src', 'frontend'),
+      cwd: path.resolve(__dirname, '..', 'frontend'),
       'temp-dir': rawDir,
       'report-dir': reportDir,
       reporter: ['json-summary', 'html'],

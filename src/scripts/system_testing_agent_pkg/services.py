@@ -39,7 +39,7 @@ _REGISTRY_LOCK = threading.Lock()
 
 
 def _load_init_local_mssql():
-    scripts_dir = str(ROOT / "scripts")
+    scripts_dir = str(ROOT / "src" / "scripts")
     if scripts_dir not in sys.path:
         sys.path.insert(0, scripts_dir)
     import init_local_mssql  # type: ignore[import-not-found]
@@ -369,7 +369,7 @@ class WorkerServiceSession:
         if self.frontend_template is None and (not self._node or not self._vite.is_file()):
             raise ServiceError("Node.js or frontend dependencies are missing; run npm ci in src/frontend.")
         if not (E2E_DIR / "node_modules" / "cypress").is_dir():
-            raise ServiceError("Cypress is missing; run npm ci and npx cypress install in e2e.")
+            raise ServiceError("Cypress is missing; run npm ci and npx cypress install in src/e2e.")
         if not (BACKEND_DIR / ".env").is_file():
             raise ServiceError("Backend configuration is missing: create src/backend/.env using the backend setup guide.")
         try:

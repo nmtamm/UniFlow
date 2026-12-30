@@ -6,8 +6,8 @@ import json
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent.parent
-E2E_DIR = ROOT / "e2e"
+ROOT = Path(__file__).resolve().parent.parent.parent.parent
+E2E_DIR = ROOT / "src" / "e2e"
 TESTS_DIR = E2E_DIR / "tests"
 DEFAULT_REPORT_DIR = ROOT / "reports" / "system-tests"
 

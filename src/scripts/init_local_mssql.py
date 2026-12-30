@@ -11,7 +11,7 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+ROOT = Path(__file__).resolve().parent.parent.parent
 DB_DIR = ROOT / "src" / "database"
 
 DEFAULT_CONTAINER = "local-mssql"

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-REPO_ROOT = Path(__file__).resolve().parent.parent.parent
+REPO_ROOT = Path(__file__).resolve().parent.parent.parent.parent
 BACKEND_DIR = REPO_ROOT / "src" / "backend"
 TELEGRAM_DIR = REPO_ROOT / "src" / "telegram_server"
 FRONTEND_DIR = REPO_ROOT / "src" / "frontend"

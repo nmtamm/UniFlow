@@ -83,7 +83,7 @@ async function main() {
           nycBin,
           'report',
           '--cwd',
-          path.resolve(__dirname, '..', 'src', 'frontend'),
+          path.resolve(__dirname, '..', 'frontend'),
           '--temp-dir',
           mergedDir,
           '--report-dir',

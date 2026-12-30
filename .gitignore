@@ -9,9 +9,9 @@ __pycache__/
 .ruff_cache/
 draft/
 __init__.py
-!scripts/unit_testing_agent_pkg/__init__.py
-!scripts/unit_testing_agent_pkg/runners/__init__.py
-!scripts/system_testing_agent_pkg/__init__.py
+!src/scripts/unit_testing_agent_pkg/__init__.py
+!src/scripts/unit_testing_agent_pkg/runners/__init__.py
+!src/scripts/system_testing_agent_pkg/__init__.py
 
 # Act as a cache for the Act CLI tool
 bin/

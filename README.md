@@ -1,4 +1,39 @@
-# CS300_Project
+# CS300_Project — UniFlow
+
+**UniFlow** is a web application that bridges real-time team communication (Discord and Telegram) with structured project management. It transforms chat conversations into actionable tasks, automates chat summarization, supports AI-powered and manual task organization, monitors deadlines proactively, and streamlines team performance reviews.
+
+## Product Features
+
+The following features are defined in the [Vision Document](docs/requirements/Vision_Document.pdf):
+
+| No. | Feature | Summary | Priority |
+| --- | --- | --- | --- |
+| 1 | **Register** | Allows a user (Member or Manager) to create a new UniFlow account with a unique username, full name, and password. | High |
+| 2 | **Log In** | Authenticates existing users with their username and password to grant access to UniFlow. | High |
+| 3 | **Update Full Name** | Allows logged-in users to update their display full name in the Account tab. | High |
+| 4 | **Update Password** | Allows users to change their password after validating their current password. | High |
+| 5 | **Forget Password** | Supports password recovery for users who have forgotten their login credentials. | High |
+| 6 | **Delete Account** | Allows users to permanently delete their UniFlow account after confirming their username and password. | High |
+| 7 | **Add a Project** | Enables Managers to create a project by connecting a Discord server or Telegram group and assigning member roles. | High |
+| 8 | **BYO-LLM** | Allows Managers to add a Google AI Studio API key to bypass UniFlow AI quota limitations. | High |
+| 9 | **Adjust Project Settings** | Enables Managers to configure Auto Extract, Auto Summarize, extraction/summarization intervals, LLM cooldown, and task reminder intervals. | High |
+| 10 | **Add Project Members** | Allows Managers to invite and add new members from the connected Discord server or Telegram group to an existing project. | High |
+| 11 | **Remove Project Members** | Allows Managers to remove members from a project. | High |
+| 12 | **Delete Project** | Enables Managers to permanently delete a project by confirming its exact project name. | High |
+| 13 | **Add Project's Sprints** | Allows Managers to create project sprints with a name, start date, end date, and optional description. | High |
+| 14 | **Add Project's Purposes** | Allows Managers to create project purposes for organizing tasks. | High |
+| 15 | **Organize Tasks** | Enables Managers to partition backlog tasks into sprints and purposes either automatically via AI (LLM) or manually. | High |
+| 16 | **Manual Task Assignment** | Allows Managers to manually create tasks with attached documents/links, assign them to members, and handle member approval. | High |
+| 17 | **Personal Task Creation** | Allows Members and Managers to create personal tasks in To Do status to track their own work. | High |
+| 18 | **Edit & Delete Task** | Allows updating task sprint, purpose, and attachments, as well as deleting pending-accept official tasks or personal tasks. | High |
+| 19 | **Progress Tracking** | Provides a task board with four workflow columns (`To Do`, `On Going`, `Rework`, `Done`), grouping by Sprint or Purpose, and filtering by Assignee, Status, or Sprint. | High |
+| 20 | **Task's Status Update** | Allows users to transition tasks across lifecycle states (e.g., `To Do` to `On Going` to `In Review`). | High |
+| 21 | **Review & Rework Management** | Allows Managers (and Members for personal tasks) to approve `In Review` tasks to `Done` or request rework via parent-child tasks. | High |
+| 22 | **Intelligent Chat Summarization** | Uses an LLM pipeline to generate concise, structured summaries of recent chat logs without modifying original messages. | High |
+| 23 | **Task Extraction** | Uses an LLM to extract candidate tasks, assignees, due dates, and documents from chat messages for Manager and Member approval. | High |
+| 24 | **Proactive Notification** | Sends reminders for unsubmitted or `In Review` tasks in UniFlow and via UniFlow bots on Discord or Telegram. | High |
+| 25 | **Performance Review** | Supports end-to-end review cycles with quantitative metrics, peer feedback, optional LLM-generated summaries, and report export (Markdown, PDF, DOCX). | High |
+| 26 | **In-Chat Command Execution** | Allows users to invoke core UniFlow features directly in Discord or Telegram using slash commands (e.g., `/tasks`, `/summarize`, `/report`). | High |
 
 To run this project, you have to run through these steps, one by one
 
@@ -94,27 +129,27 @@ Run backend (`unittest` + `coverage.py`), Telegram server (`unittest` + `coverag
 #### Windows (PowerShell)
 ```powershell
 # Run all Backend, Telegram Server, and Frontend unit tests + coverage
-.\.venv\Scripts\python.exe scripts/unit_testing_agent.py --all
+.\.venv\Scripts\python.exe src\scripts\unit_testing_agent.py --all
 
 # Run a specific component suite + coverage
-.\.venv\Scripts\python.exe scripts/unit_testing_agent.py --component performance-review
+.\.venv\Scripts\python.exe src\scripts\unit_testing_agent.py --component performance-review
 
 # Run only backend, telegram, or frontend target without coverage
-.\.venv\Scripts\python.exe scripts/unit_testing_agent.py --component auth-account --target backend --no-coverage
+.\.venv\Scripts\python.exe src\scripts\unit_testing_agent.py --component auth-account --target backend --no-coverage
 ```
 
 #### Linux / macOS (bash / zsh)
 ```bash
 # Run all Backend, Telegram Server, and Frontend unit tests + coverage
-./.venv/bin/python scripts/unit_testing_agent.py --all
+./.venv/bin/python src/scripts/unit_testing_agent.py --all
 
 # Run a specific component suite + coverage
-./.venv/bin/python scripts/unit_testing_agent.py --component performance-review
+./.venv/bin/python src/scripts/unit_testing_agent.py --component performance-review
 
 # Run only backend, telegram, or frontend target without coverage
-./.venv/bin/python scripts/unit_testing_agent.py --component auth-account --target backend --no-coverage
+./.venv/bin/python src/scripts/unit_testing_agent.py --component auth-account --target backend --no-coverage
 ```
-*(You can also run `./scripts/unit_testing_agent.py --all` directly on Linux/macOS if your active Python environment has `coverage` installed.)*
+*(You can also run `./src/scripts/unit_testing_agent.py --all` directly on Linux/macOS if your active Python environment has `coverage` installed.)*
 
 ### CLI Options
 - `--all`: Shorthand for `--component all` (runs all Backend unit tests excluding `test_system_review_rework.py`, all Telegram Server tests, and all Frontend unit tests excluding `inbox.live.test.ts`).
@@ -138,15 +173,15 @@ Reports are written to `reports/unit-tests/` (`unit-test-report.json`, `unit-tes
 
 ## Automated System Testing Agent
 
-Run Cypress system tests from one command. The agent discovers `*.cy.js` files recursively under `e2e/tests`, starts dedicated frontend and backend services, reports results per spec, and collects coverage by default. It stops its own services after the run without stopping existing services.
+Run Cypress system tests from one command. The agent discovers `*.cy.js` files recursively under `src/e2e/tests`, starts dedicated frontend and backend services, reports results per spec, and collects coverage by default. It stops its own services after the run without stopping existing services.
 
 ### Prerequisites
 
-- Install Python, Node.js, Docker, the frontend dependencies (`npm ci` in `src/frontend`), and the Cypress dependencies (`npm ci` followed by `npx cypress install` in `e2e`).
+- Install Python, Node.js, Docker, the frontend dependencies (`npm ci` in `src/frontend`), and the Cypress dependencies (`npm ci` followed by `npx cypress install` in `src/e2e`).
 - Configure `src/backend/.env` and bootstrap the ephemeral `local-mssql` SQL Server container (keeps any remote/Tailscale `src/backend/.env` untouched):
   ```bash
   docker build -t backend src/backend
-  python3 scripts/init_local_mssql.py
+  python3 src/scripts/init_local_mssql.py
   # Optional flags: --no-host-port (skip binding 127.0.0.1:1433), --reset, --teardown
   ```
 - For coverage, the `backend` image needs `coverage.py` with `--save-signal` and function-level JSON support (included in `src/backend/requirements.txt`).
@@ -160,21 +195,21 @@ From the repository root, use `python3` on Linux/macOS:
 
 ```bash
 # Run all specs with per-worker isolated DBs and deterministic external stubs
-python3 scripts/system_testing_agent.py --all --workers 4 --isolate-db --mock-external
+python3 src/scripts/system_testing_agent.py --all --workers 4 --isolate-db --mock-external
 
 # List specs or run a single spec
-python3 scripts/system_testing_agent.py --list
-python3 scripts/system_testing_agent.py --component ai-summary
+python3 src/scripts/system_testing_agent.py --list
+python3 src/scripts/system_testing_agent.py --component ai-summary
 
 # Re-run only failed/incomplete specs from checkpoints
-python3 scripts/system_testing_agent.py --all --rerun-failed --workers 4
+python3 src/scripts/system_testing_agent.py --all --rerun-failed --workers 4
 
 # Run sharded CI slices (with dynamic timings) and merge shard reports
-python3 scripts/system_testing_agent.py --all --shard 1/4 --timings-file reports/system-tests/spec-timings.json --report-dir reports/shard-1
-python3 scripts/system_testing_agent.py --all --merge-reports reports/shard-* --report-dir reports/system-tests
+python3 src/scripts/system_testing_agent.py --all --shard 1/4 --timings-file reports/system-tests/spec-timings.json --report-dir reports/shard-1
+python3 src/scripts/system_testing_agent.py --all --merge-reports reports/shard-* --report-dir reports/system-tests
 
 # Skip coverage reporting
-python3 scripts/system_testing_agent.py --all --no-coverage
+python3 src/scripts/system_testing_agent.py --all --no-coverage
 ```
 
 On Windows PowerShell, use `python` in place of `python3`.
@@ -182,7 +217,7 @@ On Windows PowerShell, use `python` in place of `python3`.
 ### CLI options
 
 - `--all`: Run all discovered specs. This is equivalent to `--component all` and cannot be combined with `--component`.
-- `--component <name>`: Run one or more comma-separated specs, using paths relative to `e2e/tests` without the `.cy.js` suffix. The default is `all`. Current names are `add-api-key`, `add-project`, `add-project-members`, `add-project-purposes`, `add-project-sprints`, `ai-summary`, `auto-division`, `delete-account`, `delete-project`, `edit-task-detail-and-delete-task`, `extract-task`, `forget-password`, `inchat-commands`, `login`, `manual-task-assignment`, `non-functional`, `performance-review`, `personal-task-creation`, `proactive-notification`, `progress-tracking`, `project-settings`, `register`, `remove-project-members`, `review-rework-management`, `task-status-update`, `update-full-name`, and `update-password`.
+- `--component <name>`: Run one or more comma-separated specs, using paths relative to `src/e2e/tests` without the `.cy.js` suffix. The default is `all`. Current names are `add-api-key`, `add-project`, `add-project-members`, `add-project-purposes`, `add-project-sprints`, `ai-summary`, `auto-division`, `delete-account`, `delete-project`, `edit-task-detail-and-delete-task`, `extract-task`, `forget-password`, `inchat-commands`, `login`, `manual-task-assignment`, `non-functional`, `performance-review`, `personal-task-creation`, `proactive-notification`, `progress-tracking`, `project-settings`, `register`, `remove-project-members`, `review-rework-management`, `task-status-update`, `update-full-name`, and `update-password`.
 - `--list`: List discovered component names without running tests.
 - `--browser <name>`: Select an installed Cypress browser; the default is headless `electron`.
 - `--workers <n>`: Parallel spec workers; each worker gets an isolated backend container (default `1`; recommended `4-6` on multi-core hosts).

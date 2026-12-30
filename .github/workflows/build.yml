@@ -98,7 +98,7 @@ jobs:
         working-directory: src/frontend
         run: npm ci
       - name: Run Unit Testing Agent
-        run: python scripts/unit_testing_agent.py --all
+        run: python src/scripts/unit_testing_agent.py --all
       - name: Publish Unit Test Summary
         if: always()
         run: |
@@ -132,7 +132,7 @@ jobs:
           cache: npm
           cache-dependency-path: |
             src/frontend/package-lock.json
-            e2e/package-lock.json
+            src/e2e/package-lock.json
 
       - name: Install Cypress Linux runtime dependencies
         run: |
@@ -170,10 +170,10 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.cache/Cypress
-          key: cypress-${{ runner.os }}-${{ hashFiles('e2e/package-lock.json') }}
+          key: cypress-${{ runner.os }}-${{ hashFiles('src/e2e/package-lock.json') }}
 
       - name: Install E2E dependencies & Cypress
-        working-directory: e2e
+        working-directory: src/e2e
         run: |
           npm ci
           if [ "${{ steps.cypress-cache.outputs.cache-hit }}" != "true" ]; then
@@ -273,7 +273,7 @@ jobs:
             system-test-timings-
 
       - name: Bootstrap ephemeral local-mssql container
-        run: python3 scripts/init_local_mssql.py --no-host-port
+        run: python3 src/scripts/init_local_mssql.py --no-host-port
 
       - name: Run System Testing Agent Shard ${{ matrix.shard }}/4
         env:
@@ -289,7 +289,7 @@ jobs:
           else
             echo "External mode: live Gemini, Backblaze B2, and Discord APIs"
           fi
-          python3 scripts/system_testing_agent.py \
+          python3 src/scripts/system_testing_agent.py \
             --all \
             --shard "${{ matrix.shard }}/4" \
             --workers 1 \
@@ -310,7 +310,7 @@ jobs:
 
       - name: Teardown local-mssql & test containers
         if: always()
-        run: python3 scripts/init_local_mssql.py --teardown
+        run: python3 src/scripts/init_local_mssql.py --teardown
 
   system-test-report:
     name: Merge System Test Reports
@@ -332,9 +332,9 @@ jobs:
         with:
           node-version-file: src/frontend/.nvmrc
           cache: npm
-          cache-dependency-path: e2e/package-lock.json
+          cache-dependency-path: src/e2e/package-lock.json
       - name: Install nyc for coverage merge (skip Cypress binary)
-        working-directory: e2e
+        working-directory: src/e2e
         env:
           CYPRESS_INSTALL_BINARY: "0"
         run: npm ci
@@ -345,7 +345,7 @@ jobs:
           path: reports/shards
       - name: Merge shard reports & coverage
         run: |
-          python3 scripts/system_testing_agent.py \
+          python3 src/scripts/system_testing_agent.py \
             --all \
             --merge-reports reports/shards/system-test-shard-* \
             --report-dir reports/system-tests
