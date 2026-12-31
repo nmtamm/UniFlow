@@ -7,7 +7,6 @@ const MEM2_USER = `e2e_pr_mem2_${SUFFIX}`;
 const PR_SERVER_ID = `e2e_pr_srv_${SUFFIX}`;
 const PR_PROJECT_NAME = `Cypress PR ${SUFFIX}`;
 const CYCLE_NAME = `Cypress PR Cycle ${SUFFIX}`;
-const CYCLE_NAME_2 = `Cypress PR Extended ${SUFFIX}`;
 const LONG_REVIEW_MD =
   '## Performance Overview\n' +
   'Review Member delivered **strong** results across all *sprint* deliverables on schedule with thorough `unit tests` and `integration tests`.\n\n' +
@@ -37,6 +36,39 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
   let mem2Id = 0;
   let createdCycleId = 0;
   let createdCycle2Id = 0;
+  let tempCycleSeq = 0;
+  const tempCycleIds = new Set();
+
+  function uniqueCycleName(prefix) {
+    tempCycleSeq += 1;
+    return `${prefix} ${SUFFIX} r${tempCycleSeq}`;
+  }
+
+  function trackTempCycle(cycleId) {
+    if (cycleId) tempCycleIds.add(Number(cycleId));
+  }
+
+  function untrackTempCycle(cycleId) {
+    if (cycleId) tempCycleIds.delete(Number(cycleId));
+  }
+
+  function calibrateRevieweeWeights(weightLabel, weightAlias) {
+    cy.get('body').then(($body) => {
+      const taskCount = $body.find('.tw-list button').length;
+      for (let idx = 0; idx < taskCount; idx += 1) {
+        cy.get('.tw-list button').eq(idx).click();
+        cy.get('body').then(($inner) => {
+          const choiceBtn = $inner.find(`.tw-choices button:contains("${weightLabel}")`);
+          if (choiceBtn.length) {
+            cy.contains('.tw-choices button', weightLabel)
+              .should('be.enabled')
+              .click();
+            cy.wait(weightAlias).its('response.statusCode').should('eq', 200);
+          }
+        });
+      }
+    });
+  }
 
   before(() => {
     cy.request('POST', `${API_BASE}/auth/register`, {
@@ -116,6 +148,22 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     });
   });
 
+  afterEach(() => {
+    if (!tempCycleIds.size || !mgrId || !projectId || !mgrToken) return;
+    const ids = Array.from(tempCycleIds);
+    tempCycleIds.clear();
+    const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
+    const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
+    ids.forEach((cid) => {
+      cy.request({
+        method: 'DELETE',
+        url: `${mgrBase}/${cid}`,
+        headers: mgrAuth,
+        failOnStatusCode: false,
+      });
+    });
+  });
+
   after(() => {
     const projectCleanup = projectId
       ? `
@@ -147,7 +195,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       'runSql',
       `
       ${deleteCycleSql}
-      DELETE FROM [Performance_Cycle] WHERE [name] IN (N'${CYCLE_NAME}', N'${CYCLE_NAME_2}');
+      DELETE FROM [Performance_Cycle] WHERE [name] = N'${CYCLE_NAME}';
       DELETE FROM [Notification_User]
       WHERE [user_id] IN (SELECT [id] FROM [User] WHERE [user_name] IN (N'${MGR_USER}', N'${MEM_USER}', N'${MEM2_USER}'));
       ${projectCleanup}
@@ -413,10 +461,20 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
     const memAuth = { Authorization: `Bearer ${memToken}` };
     const mem2Auth = { Authorization: `Bearer ${mem2Token}` };
+    const cycle8Name = uniqueCycleName('Cypress PR Extended');
 
     cy.task(
       'runSql',
       `
+      DELETE FROM [Performance_Task_Weight]
+      WHERE [task_id] IN (
+        SELECT [id] FROM [Task]
+        WHERE [project_id] = ${projectId}
+          AND [title] IN (N'Completed PR Evidence Task', N'Plan the release')
+      );
+      DELETE FROM [Task]
+      WHERE [project_id] = ${projectId}
+        AND [title] IN (N'Completed PR Evidence Task', N'Plan the release');
       INSERT INTO [Task] ([title], [description], [assigned_time], [due_date], [status], [personal], [user_id], [project_id])
       VALUES (N'Completed PR Evidence Task', N'Seeded completed task inside cycle window', DATEADD(DAY, -3, GETUTCDATE()), DATEADD(DAY, -2, GETUTCDATE()), N'done', 0, ${memId}, ${projectId}),
              (N'Plan the release', N'Manager evidence', DATEADD(DAY, -4, GETUTCDATE()), DATEADD(DAY, -2, GETUTCDATE()), N'done', 0, ${mgrId}, ${projectId});
@@ -434,7 +492,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     cy.get('[role="dialog"]')
       .should('be.visible')
       .within(() => {
-        cy.get('input[type="text"]').first().clear().type(CYCLE_NAME_2);
+        cy.get('input[type="text"]').first().clear().type(cycle8Name);
         cy.get('.metric-toggle-btn').first().click().click();
         cy.contains('button:enabled', /^Exclude$/i).first().click();
         cy.contains('button', /^Include$/i).first().click();
@@ -449,12 +507,13 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     cy.wait('@createCycle2').then(({ response }) => {
       expect(response.statusCode).to.eq(201);
       createdCycle2Id = Number(response.body.id);
+      trackTempCycle(createdCycle2Id);
     });
 
     // 2. Member opens Screen 3: task list, weight selector, Preview/Write tabs, draft save, submit & Edit Review
     loginAs(MEM_USER);
     cy.visit('/performance-review');
-    cy.contains('article', CYCLE_NAME_2).within(() => {
+    cy.contains('article', cycle8Name).within(() => {
       cy.contains('button', /^Review$/i).click();
     });
 
@@ -494,7 +553,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     // 3. A peer can read evidence but cannot calibrate the assignee.
     loginAs(MEM2_USER);
     cy.visit('/performance-review');
-    cy.contains('article', CYCLE_NAME_2).contains('button', /^Review$/i).click();
+    cy.contains('article', cycle8Name).contains('button', /^Review$/i).click();
     cy.contains('.ws-reviewee-card', 'Review Member').click();
     cy.contains('.tw-list button', 'Completed PR Evidence Task').should('be.visible');
     cy.get('.tw-choices').should('not.exist');
@@ -527,7 +586,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     // 4. Manager Screen 4: Send Reminder, ResolveDeadlineModal, skip-pending, weight, draft, AI, publish, complete & PDF/DOCX export
     loginAs(MGR_USER);
     cy.visit('/performance-review');
-    cy.contains('article', CYCLE_NAME_2).within(() => {
+    cy.contains('article', cycle8Name).within(() => {
       cy.contains('button', /^Track$/i).click();
     });
     cy.contains(/Cycle Tracking & Calibration/i).should('be.visible');
@@ -581,7 +640,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
 
     // Reload Screen 4 in manager_reviewing state, calibrate weight & type manager draft
     cy.visit('/performance-review');
-    cy.contains('article', CYCLE_NAME_2).within(() => {
+    cy.contains('article', cycle8Name).within(() => {
       cy.contains('button', /^Review$/i).click();
     });
     cy.contains('.ws-reviewee-card', 'Review Member').click();
@@ -685,7 +744,10 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       })
         .its('status')
         .should('be.oneOf', [200, 204]);
-      cy.then(() => { createdCycle2Id = 0; });
+      cy.then(() => {
+        untrackTempCycle(createdCycle2Id);
+        createdCycle2Id = 0;
+      });
     });
   });
 
@@ -694,7 +756,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
     const memAuth = { Authorization: `Bearer ${memToken}` };
-    const cycle9Name = `Cypress PR TC9 ${SUFFIX}`;
+    const cycle9Name = uniqueCycleName('Cypress PR TC9');
     let cycle9Id = 0;
 
     cy.request({
@@ -714,6 +776,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       cycle9Id = Number(res.body.id);
+      trackTempCycle(cycle9Id);
 
       // Move cycle to manager_reviewing for calibration editor & AI error boundary checks
       cy.task(
@@ -850,7 +913,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
         method: 'DELETE',
         url: `${mgrBase}/${cycle9Id}`,
         headers: mgrAuth,
-      }).its('status').should('be.oneOf', [200, 204]);
+      }).its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle9Id));
     });
   });
 
@@ -933,7 +996,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).its('status').should('eq', 404);
 
     // 2. UI error branches on MemberWorkspace (500 on self-review submit) & ManagerCalibration (500 on auto-save)
-    const cycle11Name = `Cypress PR TC11 ${SUFFIX}`;
+    const cycle11Name = uniqueCycleName('Cypress PR TC11');
     cy.request({
       method: 'POST',
       url: mgrBase,
@@ -951,6 +1014,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cycle11Id = Number(res.body.id);
+      trackTempCycle(cycle11Id);
 
       // Member self-review 500 error branch
       cy.intercept('PUT', `**/performance-cycles/${cycle11Id}/reviews/self`, {
@@ -991,14 +1055,14 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
 
       cy.request({
         method: 'DELETE', url: `${mgrBase}/${cycle11Id}`, headers: mgrAuth,
-      }).its('status').should('be.oneOf', [200, 204]);
+      }).its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle11Id));
     });
   });
 
   it('TC12 (FE UI Coverage): UI-driven MemberWorkspace AI/Edit/Preview & ManagerCalibration AI/Rating/Finalize/Complete flows', () => {
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
-    const cycle12Name = `Cypress PR TC12 ${SUFFIX}`;
+    const cycle12Name = uniqueCycleName('Cypress PR TC12');
 
     cy.request({
       method: 'POST',
@@ -1017,6 +1081,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cycle12Id = Number(res.body.id);
+      trackTempCycle(cycle12Id);
 
       // 1. MemberWorkspace UI: Generate AI draft (stubbed) -> Polish -> Preview -> Undo/Redo -> Submit
       cy.intercept('POST', `**/performance-cycles/${cycle12Id}/ai/report`, {
@@ -1095,26 +1160,28 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       cy.contains('button', /Edit Review/i, { timeout: 15_000 }).should('be.visible');
 
       // Complete Cycle via UI modal
+      cy.intercept('POST', `**/performance-cycles/${cycle12Id}/complete`).as('completeCycle12');
       cy.get('body').then(($body) => {
-        const completeBtn = $body.find('button:contains("Complete Cycle"), button:contains("Complete cycle")');
+        const completeBtn = $body.find('button:contains("Finalize Cycle"), button:contains("Complete Cycle"), button:contains("Complete cycle")');
         if (completeBtn.length && !completeBtn.first().prop('disabled')) {
           cy.wrap(completeBtn.first()).click({ force: true });
           cy.get('[role="dialog"]:visible', { timeout: 10_000 }).within(() => {
             cy.contains('button', /^Confirm$/i).click();
           });
+          cy.wait('@completeCycle12', { timeout: 15_000 }).its('response.statusCode').should('eq', 200);
         }
       });
 
       cy.request({
         method: 'DELETE', url: `${mgrBase}/${cycle12Id}`, headers: mgrAuth,
-      }).its('status').should('be.oneOf', [200, 204]);
+      }).its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle12Id));
     });
   });
 
   it('TC13 (FE Method Boost): CreateCycleModal peer dropdown, CyclesOverview stage filters, Send Reminder, Finish Peer Review, Edit/Cancel Finalized & Export UI', () => {
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
-    const cycle13Name = `Cypress PR TC13 ${SUFFIX}`;
+    const cycle13Name = uniqueCycleName('Cypress PR TC13');
 
     cy.intercept('POST', `**/api/${mgrId}/projects/${projectId}/performance-cycles`).as('createCycle13');
 
@@ -1124,12 +1191,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     cy.get('[role="dialog"]:visible').first().within(() => {
       cy.get('input[type="text"]').first().clear().type(cycle13Name);
       cy.get('.metric-toggle-btn').first().click().click();
-      cy.get('button').then(($btns) => {
-        const peerTriggers = $btns.filter((_, el) => el.querySelector('svg') && /peer|reviewer|Select|None|Assign|\d+\s+selected/i.test(el.textContent || ''));
-        if (peerTriggers.length) {
-          cy.wrap(peerTriggers.first()).click({ force: true });
-        }
-      });
+      cy.get('.reviewer-select-trigger:not(:disabled)', { timeout: 10_000 }).first().click({ force: true });
     });
     cy.get('body').then(($body) => {
       const selectAll = $body.find('.reviewer-popover label:contains("Select all") input[type="checkbox"]');
@@ -1149,6 +1211,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     cy.wait('@createCycle13', { timeout: 15_000 }).then(({ response }) => {
       expect(response.statusCode).to.eq(201);
       const cycle13Id = Number(response.body.id);
+      trackTempCycle(cycle13Id);
 
       // CyclesOverview stage filter chips (exercise setStageFilter + emptyFilterMascot)
       cy.visit('/performance-review');
@@ -1161,6 +1224,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       cy.contains('article', cycle13Name, { timeout: 15_000 }).within(() => {
         cy.contains('button', /^Track$/i).click();
       });
+      cy.get('.calib-finish-phase-btn', { timeout: 15_000 }).should('be.enabled');
 
       cy.intercept('POST', `**/performance-cycles/${cycle13Id}/reminders`).as('sendReminders13');
       cy.get('body').then(($body) => {
@@ -1172,25 +1236,31 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       });
 
       cy.intercept('POST', `**/performance-cycles/${cycle13Id}/skip-pending`).as('finishPhase13');
+      cy.intercept('GET', `**/performance-cycles/${cycle13Id}/tracking`).as('trackingAfterSkip13');
+      cy.intercept('PATCH', `**/performance-cycles/${cycle13Id}/reviewees/*/weights`).as('updateWeight13');
+      cy.intercept('POST', `**/performance-cycles/${cycle13Id}/reviewees/*/publish`).as('publishReview13');
+      cy.intercept('POST', `**/performance-cycles/${cycle13Id}/complete`).as('completeCycle13');
+
       cy.get('.calib-finish-phase-btn', { timeout: 10_000 }).should('be.enabled').click();
       cy.get('[role="dialog"]:visible', { timeout: 10_000 }).within(() => {
         cy.contains('button', /Confirm|Finish/i).click();
       });
       cy.wait('@finishPhase13').its('response.statusCode').should('eq', 200);
+      cy.wait('@trackingAfterSkip13', { timeout: 15_000 }).its('response.statusCode').should('eq', 200);
+      cy.get('.calib-finish-phase-btn').should('not.exist');
+      cy.get('textarea', { timeout: 15_000 }).last().scrollIntoView().should('be.visible');
 
       // ManagerCalibration: finalize Review Member -> Edit Review -> Cancel (reverts draft/rating)
       cy.contains('.ws-reviewee-card', 'Review Member', { timeout: 15_000 }).click();
-      cy.get('body').then(($body) => {
-        $body.find('.tw-choices button:contains("Normal")').each((_, el) => {
-          cy.wrap(el).click({ force: true });
-        });
-      });
+      cy.get('.ws-reviewee-card.active').should('contain', 'Review Member');
+      calibrateRevieweeWeights('Normal', '@updateWeight13');
       cy.get('textarea').last().scrollIntoView().should('be.visible').clear().type(LONG_REVIEW_MD);
       cy.get('.weight-pill').contains(/^5/).click({ force: true });
       cy.contains('button', /Finalize review for/i).should('be.enabled').click();
       cy.get('[role="dialog"]:visible').within(() => {
         cy.contains('button', /^Confirm$/i).click();
       });
+      cy.wait('@publishReview13', { timeout: 15_000 }).its('response.statusCode').should('eq', 200);
       cy.contains('button', /Edit Review/i, { timeout: 15_000 }).should('be.visible').click();
       cy.get('textarea').last().should('be.visible').type(' temporary edit to cancel');
       cy.contains('button', /^Cancel$/i).click();
@@ -1198,17 +1268,17 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
 
       // Finalize Review Manager -> Complete Cycle
       cy.contains('.ws-reviewee-card', 'Review Manager').click();
-      cy.get('body').then(($body) => {
-        $body.find('.tw-choices button:contains("Light")').each((_, el) => {
-          cy.wrap(el).click({ force: true });
-        });
-      });
+      cy.get('.ws-reviewee-card.active').should('contain', 'Review Manager');
+      calibrateRevieweeWeights('Light', '@updateWeight13');
       cy.get('textarea').last().scrollIntoView().should('be.visible').clear().type(LONG_REVIEW_MD);
       cy.get('.weight-pill').contains(/^4/).click({ force: true });
       cy.contains('button', /Finalize review for/i).should('be.enabled').click();
       cy.get('[role="dialog"]:visible').within(() => {
         cy.contains('button', /^Confirm$/i).click();
       });
+      cy.wait('@publishReview13', { timeout: 15_000 }).its('response.statusCode').should('eq', 200);
+      cy.contains('button', /Edit Review/i, { timeout: 15_000 }).scrollIntoView().should('be.visible');
+
       cy.get('body').then(($body) => {
         const finalizeCycleBtn = $body.find('button:contains("Finalize Cycle")');
         if (finalizeCycleBtn.length && !finalizeCycleBtn.first().prop('disabled')) {
@@ -1216,11 +1286,12 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
           cy.get('[role="dialog"]:visible').within(() => {
             cy.contains('button', /^Confirm$/i).click();
           });
+          cy.wait('@completeCycle13', { timeout: 15_000 }).its('response.statusCode').should('eq', 200);
         } else {
           // Ensure any remaining active reviewees (e.g. peer member) are finalized, then complete cycle
           cy.task(
             'runSqlRows',
-            `SELECT [user_id] FROM [Performance_Reviewee] WHERE [cycle_id] = ${cycle13Id} AND [excluded] = 0;`,
+            `SELECT [user_id] FROM [Performance_Reviewee] WHERE [cycle_id] = ${cycle13Id} AND [excluded] = 0 AND [is_calibrated] = 0;`,
           ).then((res) => {
             expect(res.ok).to.eq(true);
             res.rows.forEach(([uid]) => {
@@ -1229,12 +1300,15 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
                 url: `${mgrBase}/${cycle13Id}/reviewees/${uid}/publish`,
                 headers: mgrAuth,
                 body: { rating: 4, markdown: LONG_REVIEW_MD },
-              });
+              }).its('status').should('eq', 200);
             });
           });
           cy.request({
             method: 'POST', url: `${mgrBase}/${cycle13Id}/complete`, headers: mgrAuth,
-          }).its('status').should('eq', 200);
+          }).then((compRes) => {
+            expect(compRes.status).to.eq(200);
+            expect(compRes.body.status).to.eq('completed');
+          });
         }
       });
 
@@ -1258,14 +1332,14 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
 
       cy.request({
         method: 'DELETE', url: `${mgrBase}/${cycle13Id}`, headers: mgrAuth,
-      }).its('status').should('be.oneOf', [200, 204]);
+      }).its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle13Id));
     });
   });
 
   it('TC14 (Coverage Batch): CreateCycleModal toggles, MemberWorkspace 800ms autosave/AI-500/peer-submit, Remind-single & ResolveDeadlineModal', () => {
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
-    const cycle14Name = `Cypress PR TC14 ${SUFFIX}`;
+    const cycle14Name = uniqueCycleName('Cypress PR TC14');
 
     // 1. CreateCycleModal: toggle metric buttons & exclude/include member rows
     loginAs(MGR_USER);
@@ -1306,6 +1380,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cycle14Id = Number(res.body.id);
+      trackTempCycle(cycle14Id);
 
       // 3. MemberWorkspace: AI 500 error branch + 800ms debounced autosave + self submit + peer review submit
       cy.intercept('POST', `**/performance-cycles/${cycle14Id}/ai/report`, {
@@ -1391,14 +1466,14 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
 
       cy.request({
         method: 'DELETE', url: `${mgrBase}/${cycle14Id}`, headers: mgrAuth,
-      }).its('status').should('be.oneOf', [200, 204]);
+      }).its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle14Id));
     });
   });
 
   it('TC15: TaskWeightReview sort dropdown, keyboard navigation/hotkeys & 500 weight error recovery', () => {
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
-    const cycle15Name = `Cypress PR TC15 ${SUFFIX}`;
+    const cycle15Name = uniqueCycleName('Cypress PR TC15');
 
     cy.task(
       'runSql',
@@ -1426,6 +1501,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cycle15Id = Number(res.body.id);
+      trackTempCycle(cycle15Id);
 
       loginAs(MEM_USER);
       cy.visit('/performance-review');
@@ -1453,7 +1529,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       cy.get('.tw-list button').first().focus().type('2').type('3').type('{downarrow}').type('{uparrow}');
 
       cy.request({ method: 'DELETE', url: `${mgrBase}/${cycle15Id}`, headers: mgrAuth })
-        .its('status').should('be.oneOf', [200, 204]);
+        .its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle15Id));
       cy.task(
         'runSql',
         `DELETE FROM [Task] WHERE [project_id] = ${projectId} AND [title] IN (N'PR15 Done A', N'PR15 Done B', N'PR15 Pending C');`,
@@ -1466,7 +1542,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       .should('deep.include', { ok: true });
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
-    const cycle16Name = `Cypress PR TC16 ${SUFFIX}`;
+    const cycle16Name = uniqueCycleName('Cypress PR TC16');
 
     cy.request({
       method: 'POST',
@@ -1483,6 +1559,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cycle16Id = Number(res.body.id);
+      trackTempCycle(cycle16Id);
 
       loginAs(MEM_USER);
       cy.visit('/performance-review');
@@ -1510,14 +1587,14 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       cy.contains(/This review has been submitted and locked/i, { timeout: 15_000 }).should('be.visible');
 
       cy.request({ method: 'DELETE', url: `${mgrBase}/${cycle16Id}`, headers: mgrAuth })
-        .its('status').should('be.oneOf', [200, 204]);
+        .its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle16Id));
     });
   });
 
   it('TC17: ResolveDeadlineModal tracking 500 retry and real PATCH deadline extension confirm', () => {
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
-    const cycle17Name = `Cypress PR TC17 ${SUFFIX}`;
+    const cycle17Name = uniqueCycleName('Cypress PR TC17');
 
     cy.request({
       method: 'POST',
@@ -1534,6 +1611,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cycle17Id = Number(res.body.id);
+      trackTempCycle(cycle17Id);
 
       cy.task(
         'runSql',
@@ -1577,14 +1655,14 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       });
 
       cy.request({ method: 'DELETE', url: `${mgrBase}/${cycle17Id}`, headers: mgrAuth })
-        .its('status').should('be.oneOf', [200, 204]);
+        .its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle17Id));
     });
   });
 
   it('TC18: CreateCycleModal outside-click closes peer dropdown & FinalReport switches reviewees for manager/member', () => {
     const mgrBase = `${API_BASE}/${mgrId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
-    const cycle18Name = `Cypress PR TC18 ${SUFFIX}`;
+    const cycle18Name = uniqueCycleName('Cypress PR TC18');
 
     // Outside-click closes peer dropdown
     loginAs(MGR_USER);
@@ -1621,6 +1699,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cycle18Id = Number(res.body.id);
+      trackTempCycle(cycle18Id);
 
       cy.task('runSql', `UPDATE [Performance_Cycle] SET [status] = N'manager_reviewing' WHERE [id] = ${cycle18Id};`)
         .should('deep.include', { ok: true });
@@ -1661,7 +1740,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       cy.contains('Final Performance Report', { timeout: 10_000 }).should('be.visible');
 
       cy.request({ method: 'DELETE', url: `${mgrBase}/${cycle18Id}`, headers: mgrAuth })
-        .its('status').should('be.oneOf', [200, 204]);
+        .its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cycle18Id));
     });
   });
 
@@ -1670,7 +1749,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     const memBase = `${API_BASE}/${memId}/projects/${projectId}/performance-cycles`;
     const mgrAuth = { Authorization: `Bearer ${mgrToken}` };
     const memAuth = { Authorization: `Bearer ${memToken}` };
-    const cycle19Name = `Cypress PR TC19 ${SUFFIX}`;
+    const cycle19Name = uniqueCycleName('Cypress PR TC19');
 
     // 1. New CreateCycleRequest validations (empty metrics, startDate > endDate)
     cy.request({
@@ -1704,6 +1783,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cid = Number(res.body.id);
+      trackTempCycle(cid);
 
       // 3. Zero-task generate -> 422 Insufficient data
       cy.request({
@@ -1808,7 +1888,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
 
       // Cleanup
       cy.request({ method: 'DELETE', url: `${mgrBase}/${cid}`, headers: mgrAuth })
-        .its('status').should('be.oneOf', [200, 204]);
+        .its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cid));
     });
   });
 
@@ -1918,7 +1998,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       url: mgrBase,
       headers: mgrAuth,
       body: {
-        name: `Cypress PR BVA ${SUFFIX}`,
+        name: uniqueCycleName('Cypress PR BVA'),
         preset: 'custom',
         startDate: '2026-12-01',
         endDate: '2026-12-10',
@@ -1931,6 +2011,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
     }).then((res) => {
       expect(res.status).to.eq(201);
       const cid = Number(res.body.id);
+      trackTempCycle(cid);
 
       // peer_reviewing: 0-char draft allowed; 0 / 49 non-ws submit rejected; 50 non-ws accepted
       cy.request({
@@ -1983,7 +2064,7 @@ describe('System Test (Cypress): UC 2.25 Performance Review (TC 1 - TC 20)', () 
       }).its('status').should('eq', 200);
 
       cy.request({ method: 'DELETE', url: `${mgrBase}/${cid}`, headers: mgrAuth })
-        .its('status').should('be.oneOf', [200, 204]);
+        .its('status').should('be.oneOf', [200, 204]).then(() => untrackTempCycle(cid));
     });
   });
 });

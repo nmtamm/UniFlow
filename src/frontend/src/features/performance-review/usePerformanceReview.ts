@@ -7,10 +7,11 @@ import type {
   AiPerformanceReportInput,
   CreateCycleInput,
   CycleTrackingSnapshot,
-  ReviewEvidenceTask,
   FinalReportExportFormat,
   PublishFinalReviewInput,
   ResolveDeadlineInput,
+  ReviewCycle,
+  ReviewEvidenceTask,
   SaveManagerDraftInput,
   SendCycleReminderPayload,
   UpdateTaskWeightInput,
@@ -60,6 +61,18 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
     }
   };
 
+  const syncCycleCache = (targetCycleId: string, updatedCycle?: ReviewCycle) => {
+    if (!updatedCycle?.id) return;
+    qc.setQueryData<CycleTrackingSnapshot>(
+      queryKeys.performanceTracking(projectId, targetCycleId),
+      (data) => (data ? { ...data, cycle: updatedCycle } : data),
+    );
+    qc.setQueryData<ReviewCycle[]>(
+      queryKeys.performanceCycles(projectId),
+      (list) => list?.map((item) => (item.id === updatedCycle.id ? updatedCycle : item)),
+    );
+  };
+
   const createCycle = useMutation({
     mutationFn: (input: CreateCycleInput) =>
       api.performanceReview.createPerformanceCycle(userId, projectId, input),
@@ -89,7 +102,8 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
         args.targetCycleId,
         args.input,
       ),
-    onSuccess: () => {
+    onSuccess: (updatedCycle, vars) => {
+      syncCycleCache(vars.targetCycleId, updatedCycle);
       showToast('Cycle deadline updated.', 'success');
       invalidateAll();
     },
@@ -104,7 +118,8 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
         args.targetCycleId,
         args.reviewerIds,
       ),
-    onSuccess: () => {
+    onSuccess: (updatedCycle, vars) => {
+      syncCycleCache(vars.targetCycleId, updatedCycle);
       showToast('Pending reviewers skipped. Proceeding to Manager calibration.', 'info');
       invalidateAll();
     },
@@ -293,7 +308,8 @@ export function usePerformanceReviewMutations(userId: number, projectId: number,
   const completeCycle = useMutation({
     mutationFn: (targetCycleId: string) =>
       api.performanceReview.completePerformanceCycle(userId, projectId, targetCycleId),
-    onSuccess: () => {
+    onSuccess: (updatedCycle, targetCycleId) => {
+      syncCycleCache(targetCycleId, updatedCycle);
       showToast('Review cycle finalized and completed!', 'success');
       invalidateAll();
     },

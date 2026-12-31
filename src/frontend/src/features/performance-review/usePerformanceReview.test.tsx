@@ -261,4 +261,59 @@ describe('usePerformanceReview hooks & mutations', () => {
     expect(createUrlSpy).toHaveBeenCalledTimes(2);
     expect(revokeUrlSpy).toHaveBeenCalledWith('blob:mock');
   });
+
+  it('syncs cycle cache immediately on skipPending, resolveDeadline, and completeCycle', async () => {
+    const { client, wrapper } = makeWrapper();
+    const cyclesKey = queryKeys.performanceCycles(1);
+    const trackingKey = queryKeys.performanceTracking(1, 'c1');
+    client.setQueryData(cyclesKey, [sampleSnapshot.cycle]);
+    client.setQueryData(trackingKey, sampleSnapshot);
+
+    const managerCycle = { ...sampleSnapshot.cycle, status: 'manager_reviewing' as const };
+    const extendedCycle = {
+      ...sampleSnapshot.cycle,
+      status: 'peer_reviewing' as const,
+      deadline: '2027-02-01T00:00:00Z',
+    };
+    const completedCycle = { ...sampleSnapshot.cycle, status: 'completed' as const };
+
+    vi.spyOn(api.performanceReview, 'skipPendingPerformanceReviewers').mockResolvedValue(
+      managerCycle,
+    );
+    vi.spyOn(api.performanceReview, 'resolvePerformanceCycleDeadline').mockResolvedValue(
+      extendedCycle,
+    );
+    vi.spyOn(api.performanceReview, 'completePerformanceCycle').mockResolvedValue(completedCycle);
+
+    const { result } = renderHook(() => usePerformanceReviewMutations(7, 1, 'c1'), { wrapper });
+
+    await act(async () => {
+      await result.current.skipPending.mutateAsync({ targetCycleId: 'c1', reviewerIds: [] });
+    });
+    expect(client.getQueryData<CycleTrackingSnapshot>(trackingKey)?.cycle.status).toBe(
+      'manager_reviewing',
+    );
+    expect(client.getQueryData<typeof sampleSnapshot.cycle[]>(cyclesKey)?.[0].status).toBe(
+      'manager_reviewing',
+    );
+
+    await act(async () => {
+      await result.current.resolveDeadline.mutateAsync({
+        targetCycleId: 'c1',
+        input: { extendedDeadline: '2027-02-01T00:00:00Z', skippedReviewerIds: [] },
+      });
+    });
+    expect(client.getQueryData<CycleTrackingSnapshot>(trackingKey)?.cycle).toEqual(extendedCycle);
+    expect(client.getQueryData<typeof sampleSnapshot.cycle[]>(cyclesKey)?.[0]).toEqual(
+      extendedCycle,
+    );
+
+    await act(async () => {
+      await result.current.completeCycle.mutateAsync('c1');
+    });
+    expect(client.getQueryData<CycleTrackingSnapshot>(trackingKey)?.cycle.status).toBe('completed');
+    expect(client.getQueryData<typeof sampleSnapshot.cycle[]>(cyclesKey)?.[0].status).toBe(
+      'completed',
+    );
+  });
 });
