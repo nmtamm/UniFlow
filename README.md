@@ -15,7 +15,7 @@ The following features are defined in the [Vision Document](docs/requirements/Vi
 | 5 | **Forget Password** | Supports password recovery for users who have forgotten their login credentials. | High |
 | 6 | **Delete Account** | Allows users to permanently delete their UniFlow account after confirming their username and password. | High |
 | 7 | **Add a Project** | Enables Managers to create a project by connecting a Discord server or Telegram group and assigning member roles. | High |
-| 8 | **BYO-LLM** | Allows Managers to add a Google AI Studio API key to bypass UniFlow AI quota limitations. | High |
+| 8 | **Add API key** | Allows Managers to add a Google AI Studio API key to bypass UniFlow AI quota limitations. | High |
 | 9 | **Adjust Project Settings** | Enables Managers to configure Auto Extract, Auto Summarize, extraction/summarization intervals, LLM cooldown, and task reminder intervals. | High |
 | 10 | **Add Project Members** | Allows Managers to invite and add new members from the connected Discord server or Telegram group to an existing project. | High |
 | 11 | **Remove Project Members** | Allows Managers to remove members from a project. | High |
@@ -38,83 +38,23 @@ The following features are defined in the [Vision Document](docs/requirements/Vi
 To run this project, you have to run through these steps, one by one
 
 ## Set Up and Guidelines:
-Run this to link 2 separate Docker:
+
+### Step 0: Prepare database
+Read and follow guidelines in [Database Implement Guidelines](src/database/README.md)
+
+### Step 1: Create internal network between two dockers
 ```bash
 docker network create uniflow-network
 ```
 
-### Step 1: Run Telegram Bot Server
+### Step 2: Run Telegram Bot Server
 Read and follow guidelines in [Telegram Bot Server Guidelines](src/telegram_server/README.md)
 
-### Step 2: Run backend
+### Step 3: Run backend
 Read and follow guidelines in [Backend Guidelines](src/backend/README.md)
 
-### Step 3: Run frontend
+### Step 4: Run frontend
 Read and follow guidelines in [Frontend Guidelines](src/frontend/README.md)
-
-## How to run build.yml before pushing to Github
-
-Use `act` to simulate the GitHub Actions CI/CD pipeline locally inside Docker before pushing to GitHub (to run unit tests and measure coverage directly without Docker or `act`, use the **Automated Unit Testing Agent** section below).
-
-### For Windows:
-
-First download act using winget (if you did not install)
-```bash
-winget install nektos.act
-```
-
-Remember to reload terminal before running
-```bash
-act push
-```
-
-### For Linux/Ubuntu:
-First download act (if you did not install)
-```bash
-curl -s https://raw.githubusercontent.com/nektos/act/master/install.sh | sudo bash
-```
-
-If your folder path has space, run this:
-```bash
-ln -s "your-repository-path" ~/your-repository
-cd ~/your-repository
-```
-
-Remember to reload terminal before running
-```bash
-sudo ./bin/act push
-```
-
-### For macOS:
-First download act using Homebrew (if you did not install)
-```bash
-brew install act
-```
-
-Remember to reload terminal before running
-```bash
-act push
-```
-
-## Build with GitHub Actions
-
-**Build UniFlow** runs on pushes to `main` and on pull requests targeting `main`.
-Once the workflow is on `main`, you can also start it from **Actions → Build UniFlow → Run workflow**.
-
-Open the run summary and download the files under **Artifacts**.
-
-- `uniflow-frontend` contains the Vite bundle. The build checks TypeScript before bundling.
-- `uniflow-backend` and `uniflow-telegram_server` contain Docker image archives tagged with the build commit SHA. The archives are kept for seven days.
-- `unit-test-reports` contains the unified JSON/Markdown test summary and Backend/Frontend HTML code coverage reports produced by `unit_testing_agent.py`. The archive is kept for seven days.
-
-Extract the downloaded Docker artifact ZIPs, then load the images locally.
-
-```bash
-docker load --input uniflow-backend.tar.gz
-docker load --input uniflow-telegram_server.tar.gz
-```
-
-Use the component setup guides above for runtime configuration and database setup.
 
 ## Automated Unit Testing Agent
 
@@ -251,3 +191,68 @@ In GitHub Actions (`.github/workflows/build.yml`):
 - Passing merged runs cache `spec-timings.json` via `actions/cache` for dynamic shard balancing on subsequent runs.
 
 The agent exits nonzero when tests fail, a spec does not run, the runner fails, or requested coverage is missing. It does not enforce a coverage percentage threshold.
+
+## How to run build.yml before pushing to Github
+
+Use `act` to simulate the GitHub Actions CI/CD pipeline locally inside Docker before pushing to GitHub (to run unit tests and measure coverage directly without Docker or `act`, use the **Automated Unit Testing Agent** section below).
+
+### For Windows:
+
+First download act using winget (if you did not install)
+```bash
+winget install nektos.act
+```
+
+Remember to reload terminal before running
+```bash
+act push
+```
+
+### For Linux/Ubuntu:
+First download act (if you did not install)
+```bash
+curl -s https://raw.githubusercontent.com/nektos/act/master/install.sh | sudo bash
+```
+
+If your folder path has space, run this:
+```bash
+ln -s "your-repository-path" ~/your-repository
+cd ~/your-repository
+```
+
+Remember to reload terminal before running
+```bash
+sudo ./bin/act push
+```
+
+### For macOS:
+First download act using Homebrew (if you did not install)
+```bash
+brew install act
+```
+
+Remember to reload terminal before running
+```bash
+act push
+```
+
+## Build with GitHub Actions
+
+**Build UniFlow** runs on pushes to `main` and on pull requests targeting `main`.
+Once the workflow is on `main`, you can also start it from **Actions → Build UniFlow → Run workflow**.
+
+Open the run summary and download the files under **Artifacts**.
+
+- `uniflow-frontend` contains the Vite bundle. The build checks TypeScript before bundling.
+- `uniflow-backend` and `uniflow-telegram_server` contain Docker image archives tagged with the build commit SHA. The archives are kept for seven days.
+- `unit-test-reports` contains the unified JSON/Markdown test summary and Backend/Frontend HTML code coverage reports produced by `unit_testing_agent.py`. The archive is kept for seven days.
+
+Extract the downloaded Docker artifact ZIPs, then load the images locally.
+
+```bash
+docker load --input uniflow-backend.tar.gz
+docker load --input uniflow-telegram_server.tar.gz
+```
+
+Use the component setup guides above for runtime configuration and database setup.
+
